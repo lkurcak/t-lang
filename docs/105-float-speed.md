@@ -268,6 +268,21 @@ one.
 - **D5 (Claude's): what to compare with.** Rust, as it has T's float
   rules, and C compiled with T's flags, as the same compiler's ceiling;
   never fast-math, which would give other answers.
+- **D6 (owner's, after the step): `--release` is never fast-math.** It
+  trusts what the checker proved, and nothing else, so a release build of
+  a program the checker is right about gives a debug build's answers, on
+  every machine. Fast-math would change the answers of right programs, by
+  reordering sums and fusing products, and, assuming no NaN, could delete
+  the range check of `x as usize`. Faster floats come from code that says
+  them, `mul_add` and sums in a fixed order, the same in every build.
+- **D7 (owner's, after the step): the C library is for the operating
+  system, and for what's specified exactly.** A compiled program calls it
+  to read and write, allocate, take the time and start threads, and may
+  let it do what every correct implementation does to the bit, as
+  `memcpy` does, or `sqrt`. What leaves room, the math functions and a
+  float's digits, is T's own, so it's the same everywhere. Only the
+  freestanding target has no C library: on macOS and Windows the system's
+  library is the way to the operating system, as Go found on macOS.
 
 ## Exercises
 
