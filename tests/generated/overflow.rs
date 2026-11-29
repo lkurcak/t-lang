@@ -84,24 +84,30 @@ fn generated_checked_arithmetic_compiled() {
              fn main() {{}}\n"
         );
         let mut want = Vec::new();
+        // The exact result, or none where even an `i128` can't hold it,
+        // as `u64::MAX * u64::MAX` can't: then it doesn't fit the type either.
         for (op, f, exact) in [
-            ("add", "+", (|a, b| a + b) as fn(i128, i128) -> i128),
-            ("sub", "-", |a, b| a - b),
-            ("mul", "*", |a, b| a * b),
+            (
+                "add",
+                "+",
+                i128::checked_add as fn(i128, i128) -> Option<i128>,
+            ),
+            ("sub", "-", i128::checked_sub),
+            ("mul", "*", i128::checked_mul),
         ] {
             for (i, a) in vs.iter().enumerate() {
                 for (j, b) in vs.iter().enumerate() {
                     let r = exact(*a, *b);
                     let name = format!("{op}_{i}_{j}");
                     let (a, b) = (lit(*a, ty, lo), lit(*b, ty, lo));
-                    match (lo..=hi).contains(&r) {
-                        true => writeln!(
+                    match r.filter(|r| (lo..=hi).contains(r)) {
+                        Some(r) => writeln!(
                             src,
                             "#[test]\nfn {name}() {{\n    \
                              if {op}({a}, {b}) != {} {{ panic(\"{a} {f} {b}\") }}\n}}",
                             lit(r, ty, lo)
                         ),
-                        false => writeln!(
+                        None => writeln!(
                             src,
                             "#[test(panics)]\nfn {name}() {{ let _ = {op}({a}, {b}); }}"
                         ),
