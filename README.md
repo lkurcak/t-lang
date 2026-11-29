@@ -35,7 +35,7 @@ cargo install t-lang    # either way, installs the `t` command
 
 (`cargo install` also needs a C compiler, for the tree-sitter parser `t`
 carries; see [Syntax highlighting](#syntax-highlighting). So does running
-a program: `t` compiles it through C, with `$CC` or `cc`.)
+a program: `t` compiles it through C, with `$CC`, or clang, or `cc`.)
 
 ## Usage
 
@@ -48,6 +48,8 @@ t test examples/hello.t     # type-check, then run each #[test] (see docs/31-tes
 t mono examples/hello.t     # print the program after monomorphisation
 t build examples/hello.t    # compile, through C, to ./hello (see docs/33-c-backend.md)
                             # (--target freestanding: an object for bare metal, docs/39)
+                            # (--release, with run and test too: trust what was proved,
+                            # faster where a check kept a loop from vectorising, docs/105)
 t fmt examples/hello.t      # format the file in place (--check: just print a diff)
 t lsp                       # language server (see below)
 ```
@@ -516,6 +518,7 @@ combine features in ways nobody planned for.
 | 102 | Math functions, correctly rounded, of `f32` and `f64`: `exp`, `exp2`, `exp_m1`, `ln`, `log2`, `log10`, `ln_1p`, `pow` (IEEE 754's), `sin`, `cos`, `tan`, `sinh`, `cosh`, `tanh`, written in T, every one `with {}`; a double-double fast path, and where it can't tell which float is nearest, a fixed-point slow path to 288 and 1056 bits; huge arguments of `sin` reduced by the bits of 2/π; checked against MPFR on every `f32` input. A const read by index or field is read where its value is | each fast path's error below its stated bound (M1); rounding is monotone, so an interval whose ends round alike decides (M2); the slow paths add up their errors (M3); `pow`'s exact and halfway values found exactly first (M4); the same bits everywhere (M6); a const's plain data read in place can't be told from a copy (P1); a refined `let`'s refinement holds where paths meet (J3) | [docs/102-math.md](docs/102-math.md) |
 | 103 | More math functions, correctly rounded, of `f32` and `f64`: `asin`, `acos`, `atan`, `atan2` (IEEE 754's values at the axes), `asinh`, `acosh`, `atanh`, `cbrt`, `hypot` (no overflow on the way), and `sin_pi` and `cos_pi`, reduced exactly; on step 102's fast and slow paths, but `cbrt` and `hypot`, whose rounding a comparison of a midpoint's cube or square decides exactly; each slow path and comparison checked against MPFR on its own, in a build that sends every input there | each fast path's error far below the bound it decides with, so that the hardest of random inputs go the slow way and test it (M1); a midpoint of 54 bits cubed or squared fits a `Fix` exactly (R1), and no cube root is halfway between two floats (R2); a tiny exact quotient's angle rounds as the quotient less half a unit (A1); `sin_pi`'s reduction is exact (S1) | [docs/103-more-math.md](docs/103-more-math.md) |
 | 104 | `Fn` bounds leave what calls do open: `F: Fn(i64) -> i64` with no `with` says nothing of its calls' effects, named `F::e`, so a helper over closures needs no `effect e`, and one whose effects are inferred has its closure's; `with {}` says none; an opaque result's bound is open too, and a struct's says nothing of effects, its fields can't name `F::e` | each open bound of a function or a method is an effect parameter of its own, so effect inference and checking are as before (O1); `F::e` is decided where it's called, never by what the copy's `F` does (O2); an opaque type's is rigid outside (O3); a type's bound constrains no effects, and its fields can't read one (O4); an impl's method is open where its trait's is (O5); an impl's open bound is a type's, rigid at a type parameter, as an impl is copied for each type (O6, 0.112.1) | [docs/104-open-fn-bounds.md](docs/104-open-fn-bounds.md) |
+| 105 | Float speed, measured: n-body, spectral-norm, mandelbrot, a dot product, matrix multiplies naive and in tiles, and the math functions, in T, Rust and C (`bench/float/`), each giving the same answer to the bit; then fixed: programs compiled at `-O3`, with clang when `$CC` doesn't say and there's one, the shim's failures out of the way and its checks cheaper; debug and release builds, `--release` leaving out the checks of what the checker proved, so loops over computed indices vectorise. As fast as Rust but the math functions, T's own | a release build is a debug one without the checks whose conditions negate a proved precondition, so a program the checker is right about does the same either way (R1); the shim's helpers mean what they did (R2); the C has no undefined behaviour and no fused float operations at any level, for any C11 compiler (R3) | [docs/105-float-speed.md](docs/105-float-speed.md) |
 
 ## License
 

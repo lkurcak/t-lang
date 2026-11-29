@@ -2,9 +2,11 @@
 
 ## Now
 
-1. Step 105, CPU float speed, measured before it's tuned: n-body, spectral-norm, mandelbrot, a
-   dot product and matrix multiplies in T, Rust and C, then what the numbers show (item 3 of
-   [the ML and GPU path](backlog/ml-path.md)).
+1. Step 106, the math functions as fast as the C library's, still correctly rounded: today 5 to 7
+   times glibc's (`bench/float/run.py math`). `mul_add` (one rounding) for the exact products,
+   which are Dekker's 17 operations, chosen at run time where x86-64's baseline has no FMA, and
+   `f32` paths of their own, checked on every input (item 3 of
+   [the ML and GPU path](backlog/ml-path.md); "What it doesn't do" in `docs/105-float-speed.md`).
 
 ## Later
 
@@ -32,10 +34,14 @@
 - Keywords that are ordinary words (`sealed`, `law`, `ensures`, `invariant`, `effect`,
   `with`) as names wherever they can't be read as the keyword. t-fmt's `FRICTION.md` says
   they bite constantly; step 100 only makes the message say it's a keyword.
-- [The ML and GPU path](backlog/ml-path.md), after CPU float speed: a matrix and
+- [The ML and GPU path](backlog/ml-path.md), after the math functions' speed: a matrix and
   neural-network library in t-libs, tested on MNIST from a linear model to a small residual
   net; an agent that learns to play a T game such as t-maze; then FFI with pointers and
   linking shared libraries; GPU kernels later.
+- An index into a slice in three nested `for` loops, `a[i * n + k]`, isn't proved, though in
+  two it is ("the proof exceeded the solver's checked integer arithmetic range"); a function
+  whose parameters say the bounds is (`at` in `docs/105-float-speed.md`).
+- `step_by` of a range, so loops over tiles needn't be `while`s (`bench/float/matmul.t`).
 - A call of an open opaque result, `-> impl Fn() -> u8` with no `with`, from a function that
   says its effects: the message says where the result's bound can say them, but offers no edit
   (it would add `with ..` to the bound, in the other function); see "What it doesn't do" in
@@ -144,6 +150,10 @@
 
 ## Done
 
+- Step 105 (0.113.0): float speed measured against Rust and C (`bench/float/`), then `-O3`,
+  clang when there's one, and `--release` builds that leave out the checks of what the checker
+  proved; within 10% of Rust everywhere but the math functions, T's own, 5 to 7 times
+  glibc's (#170).
 - Retrospective 21 (0.112.1): copies of functions could run what they said they don't. One
   that said `with F::e` was copied with its closure's effects, not its caller's decision
   (since 0.112.0); an impl's effect parameter decided by an `Fn` bound was, at a type
@@ -177,7 +187,3 @@
 - Step 101 (0.109.0): floats, `f32` and `f64`: IEEE 754's arithmetic, literals, comparisons
   (neither `Eq` nor `Ord`), `as` the same number or a panic, a sealed `Float`, and `Display`,
   `Parse` and `{x:.3}` written in T on exact big numbers, the same in the interpreter and C.
-- Step 100 (0.108.0): let chains in `if` and `while`, `..` in variant, tuple and array
-  patterns, consts and const parameters as patterns, and clearer messages for a keyword used
-  as a name, a parameter called as a function, and which lifetime an error means; t-fmt takes
-  the new syntax.

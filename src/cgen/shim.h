@@ -1,9 +1,10 @@
 /* The runtime of a T program compiled to C (docs/33-c-backend.md): what
  * its intrinsics need, and arithmetic as T defines it. Everything here is
- * defined behaviour in ISO C11: integers are computed in
- * `int64_t`/`uint64_t` and checked before anything could overflow,
- * conversions to signed types go through `t_sx`, and shifts never reach
- * the width of their type.
+ * defined behaviour in ISO C11, with GCC's and Clang's builtins: integers
+ * are computed in `int64_t`/`uint64_t` and checked before anything could
+ * overflow, or checked by `__builtin_add_overflow` and its kin, which are
+ * defined whatever the operands; conversions to signed types go through
+ * `t_sx`, and shifts never reach the width of their type.
  *
  * It needs no C library, only C11's freestanding headers: what it needs
  * of the machine it gets from the platform's functions below
@@ -46,6 +47,11 @@ static void t_spin(void);
 #else
 #define T_SYMBOL(name) name
 #endif
+
+/* What every function that stops the program is: rare, so out of the way
+ * of the code that runs, and never inlined, so that a function that may
+ * stop is still small enough to inline where it's called. */
+#define T_COLD __attribute__((cold, noinline))
 
 /* Writes `len` bytes, from `bytes`, where errors go. */
 static void t_write(const uint8_t *bytes, size_t len) {
@@ -92,7 +98,7 @@ static void t_say_i(int64_t n) {
     }
 }
 
-static _Noreturn void t_end(uint32_t site) {
+static T_COLD _Noreturn void t_end(uint32_t site) {
     t_say("\n");
     t_say(t_site_text(site));
     /* A panic aborts: nothing is dropped, or freed, on the way out. */
@@ -125,14 +131,14 @@ static void t_begin_panic(void) {
 
 /* Stops the program with message `msg`, at `site`: for what isn't a panic,
  * running out of memory. */
-static _Noreturn void t_fail(const char *msg, uint32_t site) {
+static T_COLD _Noreturn void t_fail(const char *msg, uint32_t site) {
     t_begin();
     t_say(msg);
     t_end(site);
 }
 
 /* Stops the program with message `msg`, at `site`, a panic. */
-static _Noreturn void t_fail_panic(const char *msg, uint32_t site) {
+static T_COLD _Noreturn void t_fail_panic(const char *msg, uint32_t site) {
     t_begin_panic();
     t_say(msg);
     t_end(site);
@@ -140,14 +146,14 @@ static _Noreturn void t_fail_panic(const char *msg, uint32_t site) {
 
 /* A bug of the checker's or this backend's: what it proved can't happen
  * did. Not a panic: no T program can make it happen. */
-static _Noreturn void t_bug(const char *what) {
+static T_COLD _Noreturn void t_bug(const char *what) {
     t_say("internal error: ");
     t_say(what);
     t_say("\n");
     t_platform_halt();
 }
 
-static _Noreturn void t_unreachable(void) { t_bug("control got where it can't"); }
+static T_COLD _Noreturn void t_unreachable(void) { t_bug("control got where it can't"); }
 
 /* Are the `n` bytes at `a` the `m` at `b`? A string pattern's test, with
    no C library to call. */
@@ -180,28 +186,22 @@ static inline int64_t t_sx(uint64_t u, unsigned w) {
 }
 
 #define T_SIGNED(N, T, W, MIN, MAX)                                                    \
-    static inline bool t_add_ok_##N(int64_t a, int64_t b) {                            \
-        return !((b > 0 && a > MAX - b) || (b < 0 && a < MIN - b));                    \
-    }                                                                                  \
-    static inline bool t_sub_ok_##N(int64_t a, int64_t b) {                            \
-        return !((b < 0 && a > MAX + b) || (b > 0 && a < MIN + b));                    \
-    }                                                                                  \
-    static inline bool t_mul_ok_##N(int64_t a, int64_t b) {                            \
-        if (a > 0) return b > 0 ? a <= MAX / b : b >= MIN / a;                         \
-        if (b > 0) return a >= MIN / b;                                                \
-        return a == 0 || b >= MAX / a;                                                 \
-    }                                                                                  \
+    /* The compilers' builtins: the exact result, and whether it fits in a             \
+     * `T`, defined whatever the operands; one instruction and a branch. */            \
     static inline T t_add_##N(T a, T b, uint32_t s) {                                  \
-        if (!t_add_ok_##N(a, b)) t_fail_panic("integer overflow", s);                        \
-        return (T)((int64_t)a + b);                                                    \
+        T r;                                                                           \
+        if (__builtin_add_overflow(a, b, &r)) t_fail_panic("integer overflow", s);     \
+        return r;                                                                      \
     }                                                                                  \
     static inline T t_sub_##N(T a, T b, uint32_t s) {                                  \
-        if (!t_sub_ok_##N(a, b)) t_fail_panic("integer overflow", s);                        \
-        return (T)((int64_t)a - b);                                                    \
+        T r;                                                                           \
+        if (__builtin_sub_overflow(a, b, &r)) t_fail_panic("integer overflow", s);     \
+        return r;                                                                      \
     }                                                                                  \
     static inline T t_mul_##N(T a, T b, uint32_t s) {                                  \
-        if (!t_mul_ok_##N(a, b)) t_fail_panic("integer overflow", s);                        \
-        return (T)((int64_t)a * b);                                                    \
+        T r;                                                                           \
+        if (__builtin_mul_overflow(a, b, &r)) t_fail_panic("integer overflow", s);     \
+        return r;                                                                      \
     }                                                                                  \
     static inline T t_div_##N(T a, T b, uint32_t s) {                                  \
         if (b == 0) t_fail_panic("division by zero", s);                                     \
@@ -251,22 +251,20 @@ static inline int64_t t_sx(uint64_t u, unsigned w) {
     static inline T t_wrap_##N(uint64_t u) { return (T)t_sx(u, W); }
 
 #define T_UNSIGNED(N, T, W, MAX)                                                       \
-    static inline bool t_add_ok_##N(uint64_t a, uint64_t b) { return a <= (uint64_t)MAX - b; }   \
-    static inline bool t_sub_ok_##N(uint64_t a, uint64_t b) { return a >= b; }         \
-    static inline bool t_mul_ok_##N(uint64_t a, uint64_t b) {                          \
-        return b == 0 || a <= (uint64_t)MAX / b;                                       \
-    }                                                                                  \
     static inline T t_add_##N(T a, T b, uint32_t s) {                                  \
-        if (!t_add_ok_##N(a, b)) t_fail_panic("integer overflow", s);                        \
-        return (T)((uint64_t)a + b);                                                   \
+        T r;                                                                           \
+        if (__builtin_add_overflow(a, b, &r)) t_fail_panic("integer overflow", s);     \
+        return r;                                                                      \
     }                                                                                  \
     static inline T t_sub_##N(T a, T b, uint32_t s) {                                  \
-        if (!t_sub_ok_##N(a, b)) t_fail_panic("integer overflow", s);                        \
-        return (T)((uint64_t)a - b);                                                   \
+        T r;                                                                           \
+        if (__builtin_sub_overflow(a, b, &r)) t_fail_panic("integer overflow", s);     \
+        return r;                                                                      \
     }                                                                                  \
     static inline T t_mul_##N(T a, T b, uint32_t s) {                                  \
-        if (!t_mul_ok_##N(a, b)) t_fail_panic("integer overflow", s);                        \
-        return (T)((uint64_t)a * b);                                                   \
+        T r;                                                                           \
+        if (__builtin_mul_overflow(a, b, &r)) t_fail_panic("integer overflow", s);     \
+        return r;                                                                      \
     }                                                                                  \
     static inline T t_div_##N(T a, T b, uint32_t s) {                                  \
         if (b == 0) t_fail_panic("division by zero", s);                                     \
@@ -310,7 +308,7 @@ T_UNSIGNED(u32, uint32_t, 32, UINT32_MAX)
 T_UNSIGNED(u64, uint64_t, 64, UINT64_MAX)
 
 /* `n as T` that doesn't fit, `what` being "a `u8`" or the like. */
-static _Noreturn void t_as_fail_i(int64_t n, const char *what, uint32_t site) {
+static T_COLD _Noreturn void t_as_fail_i(int64_t n, const char *what, uint32_t site) {
     t_begin_panic();
     t_say("`as` overflowed: ");
     t_say_i(n);
@@ -319,7 +317,7 @@ static _Noreturn void t_as_fail_i(int64_t n, const char *what, uint32_t site) {
     t_end(site);
 }
 
-static _Noreturn void t_as_fail_u(uint64_t n, const char *what, uint32_t site) {
+static T_COLD _Noreturn void t_as_fail_u(uint64_t n, const char *what, uint32_t site) {
     t_begin_panic();
     t_say("`as` overflowed: ");
     t_say_u(n);
@@ -328,7 +326,7 @@ static _Noreturn void t_as_fail_u(uint64_t n, const char *what, uint32_t site) {
     t_end(site);
 }
 
-static _Noreturn void t_char_fail_i(int64_t n, uint32_t site) {
+static T_COLD _Noreturn void t_char_fail_i(int64_t n, uint32_t site) {
     t_begin_panic();
     t_say("`");
     t_say_i(n);
@@ -336,7 +334,7 @@ static _Noreturn void t_char_fail_i(int64_t n, uint32_t site) {
     t_end(site);
 }
 
-static _Noreturn void t_char_fail_u(uint64_t n, uint32_t site) {
+static T_COLD _Noreturn void t_char_fail_u(uint64_t n, uint32_t site) {
     t_begin_panic();
     t_say("`");
     t_say_u(n);
@@ -376,7 +374,7 @@ static inline float t_f32_from_bits(uint32_t b) {
     return x;
 }
 
-static _Noreturn void t_as_fail_f(const char *from, const char *what, uint32_t site) {
+static T_COLD _Noreturn void t_as_fail_f(const char *from, const char *what, uint32_t site) {
     t_begin_panic();
     t_say("`as` failed: the ");
     t_say(from);
@@ -385,7 +383,7 @@ static _Noreturn void t_as_fail_f(const char *from, const char *what, uint32_t s
     t_end(site);
 }
 
-static _Noreturn void t_as_fail_if(int64_t n, const char *what, uint32_t site) {
+static T_COLD _Noreturn void t_as_fail_if(int64_t n, const char *what, uint32_t site) {
     t_begin_panic();
     t_say("`as` failed: ");
     t_say_i(n);
@@ -395,7 +393,7 @@ static _Noreturn void t_as_fail_if(int64_t n, const char *what, uint32_t site) {
     t_end(site);
 }
 
-static _Noreturn void t_as_fail_uf(uint64_t n, const char *what, uint32_t site) {
+static T_COLD _Noreturn void t_as_fail_uf(uint64_t n, const char *what, uint32_t site) {
     t_begin_panic();
     t_say("`as` failed: ");
     t_say_u(n);
@@ -422,26 +420,33 @@ static inline uint64_t t_f_to_u(double x, double hi, const char *from, const cha
 
 /* An integer, widened to 64 bits, as a float, if it's one exactly: the
  * nearest is, and is in range to convert back (the nearest of the
- * greatest `int64_t` is 2^63, which isn't). */
+ * greatest `int64_t` is 2^63, which isn't). First, in one comparison,
+ * what's at most 2^53 either way (2^24 for a `float`), which is a float
+ * exactly, and converts as a signed integer: one instruction, where an
+ * unsigned one takes several on x86-64, and the check back as many. */
 static inline double t_i_to_f64(int64_t n, uint32_t site) {
+    if ((uint64_t)n + ((uint64_t)1 << 53) <= (uint64_t)1 << 54) return (double)n;
     double x = (double)n;
     if (!(x < 0x1p63) || (int64_t)x != n) t_as_fail_if(n, "an `f64`", site);
     return x;
 }
 
 static inline double t_u_to_f64(uint64_t n, uint32_t site) {
+    if (n <= (uint64_t)1 << 53) return (double)(int64_t)n;
     double x = (double)n;
     if (!(x < 0x1p64) || (uint64_t)x != n) t_as_fail_uf(n, "an `f64`", site);
     return x;
 }
 
 static inline float t_i_to_f32(int64_t n, uint32_t site) {
+    if ((uint64_t)n + ((uint64_t)1 << 24) <= (uint64_t)1 << 25) return (float)n;
     float x = (float)n;
     if (!(x < 0x1p63f) || (int64_t)x != n) t_as_fail_if(n, "an `f32`", site);
     return x;
 }
 
 static inline float t_u_to_f32(uint64_t n, uint32_t site) {
+    if (n <= (uint64_t)1 << 24) return (float)(int64_t)n;
     float x = (float)n;
     if (!(x < 0x1p64f) || (uint64_t)x != n) t_as_fail_uf(n, "an `f32`", site);
     return x;
@@ -459,14 +464,14 @@ static inline bool t_is_char(uint64_t n) {
 }
 
 /* `panic(why)`, its bytes `ptr`, `len` of them. */
-static _Noreturn void t_panic(const uint8_t *ptr, uint64_t len, uint32_t site) {
+static T_COLD _Noreturn void t_panic(const uint8_t *ptr, uint64_t len, uint32_t site) {
     t_begin_panic();
     t_say("panicked: ");
     t_write(ptr, len);
     t_end(site);
 }
 
-static _Noreturn void t_oom_slots(uint64_t n, uint32_t site) {
+static T_COLD _Noreturn void t_oom_slots(uint64_t n, uint32_t site) {
     t_begin();
     t_say("out of memory for ");
     t_say_u(n);

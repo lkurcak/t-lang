@@ -14,9 +14,13 @@
 //!
 //! A program that needs no std is also built for the freestanding target
 //! (docs/39-freestanding.md), linked with a platform for this machine
-//! (`shared/platform.c`), and must run the same way again.
+//! (`shared/platform.c`), and must run the same way again. The hosted
+//! build is a release one, which trusts what the checker proved, and the
+//! freestanding one a debug one, which checks it again: so each kind of
+//! build runs, and the sanitizers' run sees the one where a wrong proof
+//! would be undefined behaviour (docs/105-float-speed.md).
 //!
-//! It needs a C compiler, `$CC` or `cc`. `$T_LANG_CFLAGS` adds flags, as
+//! It needs a C compiler, `$CC`, `clang` or `cc`. `$T_LANG_CFLAGS` adds flags, as
 //! for `t build`: CI runs this again with
 //! `-fsanitize=address,undefined -fno-sanitize-recover=all`.
 
@@ -185,9 +189,12 @@ fn differential(p: &Program, dir: &Path) -> Outcome {
         Some((_, text)) => Ok(text.clone()),
         None => t_lang::no_files(p),
     };
+    // A release build, which trusts what the checker proved: where it
+    // was wrong, the sanitizers' run of these says so (docs/105-float-speed.md).
     let options = t_lang::cgen::Options {
         lines: true,
         target: t_lang::Target::Hosted,
+        release: true,
     };
     let c = match t_lang::build_c(root, src, &read, options).result {
         Ok(c) => c,
@@ -209,9 +216,11 @@ fn differential(p: &Program, dir: &Path) -> Outcome {
         return Outcome::Differs(why);
     }
     // Again for the freestanding target, if it needs no std.
+    // A debug build, which checks it again.
     let options = t_lang::cgen::Options {
         lines: true,
         target: t_lang::Target::Freestanding,
+        release: false,
     };
     let Ok(c) = t_lang::build_c(root, src, &read, options).result else {
         return Outcome::Same(false);
@@ -422,7 +431,7 @@ fn compiled_tests_run_as_interpreted() {
         }) {
             return Outcome::Skipped("a test fails where only the interpreter can say");
         }
-        let compiled = match t_lang::test_native(root, src, &read, None) {
+        let compiled = match t_lang::test_native(root, src, &read, None, false) {
             Ok(run) => run,
             Err(e) => return Outcome::Differs(format!("didn't compile: {e}")),
         };

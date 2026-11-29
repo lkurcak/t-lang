@@ -1,5 +1,46 @@
 # Changelog
 
+## 0.113.0 (2026-11-29)
+
+Step 105: how fast float code runs, measured against Rust and C on six
+benchmarks, `bench/float/`, and what the numbers showed fixed. A program
+now runs within 10% of Rust's on each, but the math functions, which are
+T's own and five to seven times the C library's. See
+[docs/105-float-speed.md](docs/105-float-speed.md).
+
+### Added
+
+- Debug and release builds. `--release`, of `t build`, `t run`, `t test`
+  and `t <file>`, leaves out the checks of what the checker proved: that
+  an index is in range, and the lengths of a split and of a copy. A
+  debug build, the default, still makes them, so a bug of the checker's
+  is an internal error; in a release build it's undefined behaviour. A
+  program the checker is right about does the same either way. A tiled
+  matrix multiply: 1.3 times as fast built `--release` with clang, 3
+  times with gcc.
+- `bench/float/`: n-body, spectral-norm, mandelbrot, a dot product,
+  matrix multiplies naive and in tiles, and `exp`, `ln`, `sin` and
+  `tanh`, each in T, Rust and C, and `run.py`, which builds them every
+  way, checks each gives the same answer to the bit, and times them.
+- Generated tests: `+`, `-` and `*` of every integer type at the edges
+  of its range, compiled and interpreted, against `i128`.
+
+### Changed
+
+- With no `$CC`, programs are compiled with clang if there's one on the
+  `PATH`, and with `cc` if not. clang builds T's C faster than gcc does
+  and makes faster code of it.
+- At `-O3`, not `-O2`: spectral-norm 2.4 times as fast with gcc, n-body
+  1.45 times with clang. t-fmt's `t build` takes 14.9 seconds with clang
+  at `-O3`, against 15.5 with gcc at `-O2` before.
+- What stops a compiled program is out of the way (`cold`, never
+  inlined), so a function that may panic is still inlined; `+`, `-` and
+  `*` are checked by the C compilers' `__builtin_*_overflow`, where a
+  signed `*` divided to check; and an integer at most 2^53 either way
+  (2^24 for an `f32`) converts to a float in one comparison. Each does
+  what it did.
+- The C has no `if ((a == b))`, which clang warns of.
+
 ## 0.112.1 (2026-11-29)
 
 Retrospective 21's fixes, of two ways a copy of a function could run what

@@ -65,6 +65,7 @@ fn what_needs_the_machine_runs_on_one() {
         let options = t_lang::cgen::Options {
             lines: false,
             target,
+            release: false,
         };
         let c = match t_lang::build_c(&p, &src, &t_lang::load::read_file, options).result {
             Ok(c) => c,

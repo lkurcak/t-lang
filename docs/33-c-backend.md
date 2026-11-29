@@ -7,7 +7,8 @@ differential tests).
 
 Until now a T program only ran inside `t`, interpreted. `t build` makes
 a native program of it, by way of C: it writes one C file and has a C
-compiler (`$CC`, or `cc`) compile it.
+compiler (`$CC`, or `cc`; since step 105, clang if there's one) compile
+it.
 
 ```rust
 #[derive(Discard)]
@@ -156,7 +157,11 @@ but still without undefined behaviour (C3, D4 of the backend design):
 program would compute a wrong number, not anything at all. The C never
 tells its compiler what the T checker proved (`__builtin_unreachable`,
 `restrict`, `assume`), as a bug in the checker must not become one in
-the compiled program.
+the compiled program. A debug build, the default, also checks again
+that a proved index is in range; a release build, `--release`, doesn't,
+so that a loop over computed indices can be vectorised, and there a
+wrong proof of an index would be a memory error (D3 of
+docs/105-float-speed.md).
 
 The differential tests check this too: CI runs them again with every
 program built with `-fsanitize=address,undefined`, which stops a program
@@ -217,7 +222,9 @@ the hosted target writes over the C library (docs/39-freestanding.md).
   defined for every value it can get, not just those the checker allows.
 - **C3, proofs aren't trusted with more than a wrong number.** A proved
   operator wraps; an index into a slice is checked anyway (as it costs
-  a compare, and a wrong proof there would be a memory error).
+  a compare, and a wrong proof there would be a memory error), but in a
+  release build, where the compare kept loops from being vectorised
+  (step 105).
 - **C4, what's left out.** The interpreter's checks of refinements,
   effects, leaks, and its `unsound(..)`s, are each a theorem of the
   checker about every program it accepts; the interpreter checks them

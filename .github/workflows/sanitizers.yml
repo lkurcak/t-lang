@@ -30,7 +30,9 @@ jobs:
   # with AddressSanitizer (and LeakSanitizer) and UndefinedBehaviorSanitizer,
   # stopping at the first report: the C it writes must have no undefined
   # behaviour and free all it allocates (docs/33-c-backend.md). Then with
-  # ThreadSanitizer.
+  # ThreadSanitizer. The first with gcc, as everything else here runs with
+  # clang, which `t` prefers (docs/105-float-speed.md), and must work with
+  # any C compiler.
   sanitizers:
     runs-on: ubuntu-latest
     steps:
@@ -39,6 +41,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: cargo test --test compiled --locked
         env:
+          CC: gcc
           T_LANG_CFLAGS: -fsanitize=address,undefined -fno-sanitize-recover=all
       # And with ThreadSanitizer, which can't be with AddressSanitizer: a
       # program the checker accepted has no data races (lemma Z2 of
