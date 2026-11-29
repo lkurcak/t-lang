@@ -16,7 +16,7 @@
 use crate::num::{Float, wrap, wrapping_sub};
 use crate::option::Option;
 use super::dec::{f32_format, f64_format};
-use super::fix;
+use super::{fix, fused};
 
 /// `a + b` exactly, as `s + e`: Knuth's two-sum.
 fn two_sum(a: f64, b: f64) -> (f64, f64) with {} {
@@ -40,13 +40,20 @@ fn split(a: f64) -> (f64, f64) with {} {
     (hi, a - hi)
 }
 
-/// `a · b` exactly, as `p + e`: Dekker's product, of factors whose product
-/// and halves neither overflow nor underflow.
+/// `a · b` exactly, as `p + e`, of factors whose product and halves
+/// neither overflow nor underflow: `e` is `a · b - p`, rounded once, which
+/// is then exact, by a fused multiply-add where the machine has one, else
+/// as Dekker's product, from halves of 26 bits whose products are exact,
+/// 17 operations. The same `e` either way, so `fused` may choose.
 fn two_prod(a: f64, b: f64) -> (f64, f64) with {} {
     let p = a * b;
-    let (ah, al) = split(a);
-    let (bh, bl) = split(b);
-    (p, ah * bh - p + ah * bl + al * bh + al * bl)
+    if fused() {
+        (p, a.mul_add(b, -p))
+    } else {
+        let (ah, al) = split(a);
+        let (bh, bl) = split(b);
+        (p, ah * bh - p + ah * bl + al * bh + al * bl)
+    }
 }
 
 /// `|x|`.

@@ -704,3 +704,213 @@ fn generated_float_conversions() {
         }
     }
 }
+
+/// `mul_add` (docs/106-math-speed.md): of each type, `n` cases of five
+/// kinds, by turns: random bits, infinities and NaNs among them; ordinary
+/// sizes near each other; an addend within four of minus the rounded
+/// product, so the sum cancels to the product's rounding error; products
+/// near and below the least normal; and near the greatest finite, with
+/// huge addends. The oracle is Rust's `mul_add`, the machine's fused
+/// multiply-add on Linux. The program runs in the interpreter, natively,
+/// where the machine's instruction does it, and natively again with the
+/// shim's own software (`T_FMA_SOFT`), which the machines CI runs on never
+/// use otherwise: all must give the oracle's bits.
+#[test]
+#[cfg_attr(
+    not(target_os = "linux"),
+    ignore = "the same on every platform: run on Linux"
+)]
+fn generated_float_mul_add() {
+    let n = 4000;
+    let src = format!(
+        "use core::num::{{wrapping_add, wrapping_mul, wrap}};
+
+fn next(s: &mut u64) -> u64 {{
+    *s = wrapping_add(*s, 0x9E37_79B9_7F4A_7C15);
+    let mut z = *s;
+    z = wrapping_mul(z ^ (z >> 30), 0xBF58_476D_1CE4_E5B9);
+    z = wrapping_mul(z ^ (z >> 27), 0x94D0_49BB_1331_11EB);
+    z ^ (z >> 31)
+}}
+
+/// An `f64` of random sign and significand, its exponent field in `lo..hi`.
+fn f64_in(s: &mut u64, lo: u64, hi: u64) -> f64 {{
+    let b = next(s);
+    f64::from_bits((b & 0x800F_FFFF_FFFF_FFFF) | ((lo + (b >> 52) % (hi - lo)) << 52))
+}}
+
+fn f32_in(s: &mut u64, lo: u32, hi: u32) -> f32 {{
+    let b: u32 = wrap(next(s));
+    f32::from_bits((b & 0x807F_FFFF) | ((lo + (b >> 23) % (hi - lo)) << 23))
+}}
+
+/// `x`'s bits, moved `k` either way, of a nonzero finite `x`.
+fn nudge(x: u64, k: u64) -> u64 {{
+    if k >= 4 {{ x + (k - 4) }} else {{ x - (4 - k) }}
+}}
+
+fn nudge32(x: u32, k: u64) -> u32 {{
+    let k: u32 = wrap(k);
+    if k >= 4 {{ x + (k - 4) }} else {{ x - (4 - k) }}
+}}
+
+fn case64(s: &mut u64, i: usize) -> (f64, f64, f64) {{
+    match i % 5 {{
+        0 => (f64::from_bits(next(s)), f64::from_bits(next(s)), f64::from_bits(next(s))),
+        1 => (f64_in(s, 1000, 1050), f64_in(s, 1000, 1050), f64_in(s, 1000, 1050)),
+        2 => {{
+            let a = f64_in(s, 900, 1150);
+            let b = f64_in(s, 900, 1150);
+            let k = next(s) % 9;
+            (a, b, f64::from_bits(nudge((-(a * b)).to_bits(), k)))
+        }}
+        3 => (f64_in(s, 0, 540), f64_in(s, 400, 560), f64_in(s, 0, 60)),
+        _ => (f64_in(s, 1500, 1600), f64_in(s, 1500, 1600), f64_in(s, 2000, 2047)),
+    }}
+}}
+
+fn case32(s: &mut u64, i: usize) -> (f32, f32, f32) {{
+    match i % 5 {{
+        0 => (f32::from_bits(wrap(next(s))), f32::from_bits(wrap(next(s))), f32::from_bits(wrap(next(s)))),
+        1 => (f32_in(s, 120, 135), f32_in(s, 120, 135), f32_in(s, 120, 135)),
+        2 => {{
+            let a = f32_in(s, 100, 150);
+            let b = f32_in(s, 100, 150);
+            let k = next(s) % 9;
+            (a, b, f32::from_bits(nudge32((-(a * b)).to_bits(), k)))
+        }}
+        3 => (f32_in(s, 0, 70), f32_in(s, 40, 80), f32_in(s, 0, 10)),
+        _ => (f32_in(s, 190, 200), f32_in(s, 190, 200), f32_in(s, 240, 255)),
+    }}
+}}
+
+fn main(os: std::Os) -> Result<(), std::io::Error> {{
+    let mut out = os.stdout;
+    let mut s: u64 = 106;
+    for i in 0..{n}usize {{
+        let (a, b, c) = case64(&mut s, i);
+        let r = a.mul_add(b, c);
+        if r.is_nan() {{ out.line(\"nan\")?; }} else {{ out.line(&r.to_bits())?; }}
+    }}
+    for i in 0..{n}usize {{
+        let (a, b, c) = case32(&mut s, i);
+        let r = a.mul_add(b, c);
+        if r.is_nan() {{ out.line(\"nan\")?; }} else {{ out.line(&r.to_bits())?; }}
+    }}
+    Ok(())
+}}
+"
+    );
+    // The same cases, and the machine's answers.
+    let mut rng = Rng(106);
+    let f64_in = |rng: &mut Rng, lo: u64, hi: u64| {
+        let b = rng.next();
+        f64::from_bits((b & 0x800F_FFFF_FFFF_FFFF) | ((lo + (b >> 52) % (hi - lo)) << 52))
+    };
+    let f32_in = |rng: &mut Rng, lo: u32, hi: u32| {
+        let b = rng.next() as u32;
+        f32::from_bits((b & 0x807F_FFFF) | ((lo + (b >> 23) % (hi - lo)) << 23))
+    };
+    let mut want = String::new();
+    let mut put = |nan: bool, bits: u64| match nan {
+        true => want.push_str("nan\n"),
+        false => writeln!(want, "{bits}").unwrap(),
+    };
+    for i in 0..n {
+        let (a, b, c) = match i % 5 {
+            0 => (
+                f64::from_bits(rng.next()),
+                f64::from_bits(rng.next()),
+                f64::from_bits(rng.next()),
+            ),
+            1 => (
+                f64_in(&mut rng, 1000, 1050),
+                f64_in(&mut rng, 1000, 1050),
+                f64_in(&mut rng, 1000, 1050),
+            ),
+            2 => {
+                let a = f64_in(&mut rng, 900, 1150);
+                let b = f64_in(&mut rng, 900, 1150);
+                let k = rng.next() % 9;
+                let p = (-(a * b)).to_bits();
+                (a, b, f64::from_bits(p + k - 4))
+            }
+            3 => (
+                f64_in(&mut rng, 0, 540),
+                f64_in(&mut rng, 400, 560),
+                f64_in(&mut rng, 0, 60),
+            ),
+            _ => (
+                f64_in(&mut rng, 1500, 1600),
+                f64_in(&mut rng, 1500, 1600),
+                f64_in(&mut rng, 2000, 2047),
+            ),
+        };
+        let r = a.mul_add(b, c);
+        put(r.is_nan(), r.to_bits());
+    }
+    for i in 0..n {
+        let (a, b, c) = match i % 5 {
+            0 => (
+                f32::from_bits(rng.next() as u32),
+                f32::from_bits(rng.next() as u32),
+                f32::from_bits(rng.next() as u32),
+            ),
+            1 => (
+                f32_in(&mut rng, 120, 135),
+                f32_in(&mut rng, 120, 135),
+                f32_in(&mut rng, 120, 135),
+            ),
+            2 => {
+                let a = f32_in(&mut rng, 100, 150);
+                let b = f32_in(&mut rng, 100, 150);
+                let k = (rng.next() % 9) as u32;
+                let p = (-(a * b)).to_bits();
+                (a, b, f32::from_bits(p + k - 4))
+            }
+            3 => (
+                f32_in(&mut rng, 0, 70),
+                f32_in(&mut rng, 40, 80),
+                f32_in(&mut rng, 0, 10),
+            ),
+            _ => (
+                f32_in(&mut rng, 190, 200),
+                f32_in(&mut rng, 190, 200),
+                f32_in(&mut rng, 240, 255),
+            ),
+        };
+        let r = a.mul_add(b, c);
+        put(r.is_nan(), u64::from(r.to_bits()));
+    }
+    let got = run_both("mul_add", &src);
+    let soft = native("mul_add_soft", &src, "#define T_FMA_SOFT 1\n");
+    assert_eq!(
+        got, soft,
+        "the shim's software and the machine's instruction disagree"
+    );
+    for (i, (g, w)) in got.lines().zip(want.lines()).enumerate() {
+        assert_eq!(g, w, "case {i}");
+    }
+    assert_eq!(got.lines().count(), want.lines().count());
+}
+
+/// A program's output, compiled with `define` before its C, and run.
+fn native(name: &str, src: &str, define: &str) -> String {
+    let read = |p: &Path| t_lang::no_files(p);
+    let options = t_lang::cgen::Options {
+        lines: false,
+        target: t_lang::Target::Hosted,
+        release: false,
+    };
+    let c = t_lang::build_c(Path::new("float.t"), src, &read, options)
+        .result
+        .unwrap_or_else(|e| panic!("{name}: didn't build: {}", e.message));
+    let dir = std::env::temp_dir().join(format!("t-lang-floats-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let exe = dir.join(name);
+    t_lang::cgen::compile(&format!("{define}{c}"), &exe, t_lang::Target::Hosted)
+        .unwrap_or_else(|e| panic!("{name}: didn't compile: {}", String::from(e)));
+    let out = std::process::Command::new(&exe).output().unwrap();
+    let _ = std::fs::remove_file(&exe);
+    String::from_utf8(out.stdout).unwrap()
+}

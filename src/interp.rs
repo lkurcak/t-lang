@@ -2728,6 +2728,19 @@ impl<'p> Interp<'p, '_> {
             Intrinsic::Volatile(VolatileOp::Read | VolatileOp::Write) => {
                 unsound("a volatile value the interpreter never made")
             }
+            // The interpreter says `mul_add` isn't the machine's own, so
+            // core's math works out its exact products as Dekker's, which
+            // the C backend then does only where the machine has no fused
+            // multiply-add: both ways are run by the tests (docs/106-math-speed.md).
+            Intrinsic::Float(FloatOp::Fused) => Ok(Value::Bool(false)),
+            Intrinsic::Float(FloatOp::MulAdd) => {
+                let [x, a, b] =
+                    <[Value; 3]>::try_from(args).unwrap_or_else(|_| unsound("checked arity"));
+                let (Value::Float(x, t), Value::Float(a, _), Value::Float(b, _)) = (x, a, b) else {
+                    unsound("`mul_add` of what isn't a float")
+                };
+                Ok(Value::Float(floats::mul_add(x, a, b, t), t))
+            }
             Intrinsic::Float(op) => {
                 let [x] = <[Value; 1]>::try_from(args).unwrap_or_else(|_| unsound("checked arity"));
                 let ret = &self.fns[copy].ret;

@@ -440,6 +440,23 @@ static int t_exit(bool failed, uint32_t site) {
     return failed ? 1 : 0;
 }
 
+#if !T_FMA_ALWAYS && defined(__x86_64__) && !defined(T_FMA_SOFT)
+#include <cpuid.h>
+/* Whether the processor has a fused multiply-add, and the system keeps the
+ * registers it uses (AVX's), as `cpuid` and `xgetbv` say: before `main`,
+ * so it's set before any T runs, and the same all the program long. */
+__attribute__((constructor)) static void t_fma_find(void) {
+    unsigned a, b, c, d;
+    if (!__get_cpuid(1, &a, &b, &c, &d)) return;
+    /* FMA, OSXSAVE and AVX. */
+    if ((c & (1u << 12 | 1u << 27 | 1u << 28)) != (1u << 12 | 1u << 27 | 1u << 28)) return;
+    unsigned lo, hi;
+    __asm__("xgetbv" : "=a"(lo), "=d"(hi) : "c"(0));
+    /* The SSE and AVX state. */
+    t_fma_found = (lo & 6) == 6;
+}
+#endif
+
 static void t_start(void) {
 #ifdef SIGPIPE
     signal(SIGPIPE, SIG_IGN);
