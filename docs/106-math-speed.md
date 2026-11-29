@@ -1,7 +1,7 @@
 # Step 106: the math functions, quickly
 
 Code: `core/float/math.t` (the quick paths: `exp_quick`, `exp2_quick` and
-`exp_quick_of`, `ln_quick`, `trig_reduce_quick`, `sincos_quick` and
+`ln_quick`, `trig_reduce_quick`, `sincos_quick` and
 `trig_quick`, and at the end of the file those of `f32`), `mul_add` and
 `fused` (`core/float.t`), `Float::mul_add` (`core/num.t`), the shim's
 `t_fma_f64`, `t_fma_f32`, `t_fma_soft` and `t_fmaf_soft`
@@ -130,8 +130,10 @@ and `tanh` by one table of 64 and a series; `ln`, `log2`, `log10`,
 of a significand of at most 45 bits; `sin`, `cos`, `tan`, `sin_pi` and
 `cos_pi` by their series to `r^16`; `atan`, `asin`, `acos` and `atan2` by
 `atan`'s table; `cbrt` by Newton's iteration for `u^(-1/3)`, which divides
-only once, for its first guess; and `hypot` as the square root of a sum of
-exact squares.
+only once, for its first guess; `hypot` as the square root of a sum of
+exact squares; and `asinh`, `acosh` and `atanh` as `ln(1 + w)` of a `w`
+that doesn't cancel, `1 + w` an exact two-sum `u + c` and `ln u` by `f64`'s
+quick path.
 
 ## What 0.114.0 does
 
@@ -223,9 +225,6 @@ quick paths don't decide.
   `sin_pi` and `cos_pi` still go the double-double way, faster by the
   fused products alone. Each needs a quick path and an error bound of its
   own, as `exp`'s and `ln`'s here.
-- **`asinh`, `acosh` and `atanh` of `f32`**: `ln(1 + w)` of an `f64` `w`
-  needs `w`'s own rounding error carried, which `LNQ`'s exact `v` doesn't
-  give; they go the `f64` way.
 - **Fused polynomials.** A machine with a fused multiply-add could
   evaluate each series in half the operations; but then a value part way
   through would differ from the interpreter's and from other machines',

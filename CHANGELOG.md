@@ -18,10 +18,10 @@ correctly rounded. Every answer is the same as before. See
   interpreter and const eval work it out the same way, so they don't hang
   on the C library's `fma`.
 - Before each math function's double-double path, a quick one, in `f64`,
-  that decides about 999 calls in a thousand: of `f64`, `exp`, `exp2`,
-  `ln`, `log2`, `log10`, `sin` and `cos`; of `f32`, every function but
-  `asinh`, `acosh` and `atanh`. Checked against MPFR on every `f32` input,
-  and on millions of `f64` ones, with and without a fused multiply-add.
+  that decides all but about one call in a thousand: of `f64`, `exp`,
+  `exp2`, `ln`, `log2`, `log10`, `sin` and `cos`; of `f32`, every one.
+  Checked against MPFR on every `f32` input, and on millions of `f64`
+  ones, with and without a fused multiply-add.
 - `bench/float/` times ten math functions of `f64` and five of `f32`.
   The C library's `f32` ones aren't correctly rounded (glibc's `sinf`
   misses on 1.3% of the inputs there), so `run.py` compares those rows

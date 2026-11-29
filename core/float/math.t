@@ -461,37 +461,55 @@ const EXP_QUICK_ERR: f64 = 1.6263032587282567e-19;
 /// whose magnitude is below 2^22, so `|r|` is below 2^-13.5. Taking `k ·
 /// EXP_C1` from `x` is exact, the product exact and the two within a factor
 /// of two of each other (Sterbenz), so `r` is rounded once, within 2^-66.4
-/// of the exact one with `EXP_C2`'s part.
+/// of the exact one with `EXP_C2`'s part. Then `e^x = 2^m · 2^(i/64) ·
+/// 2^(j/4096) · e^r`, of `k = 4096m + 64i + j`. The tables' product is `th
+/// + tl`, within 2^-103 of it, `th` from 1 to 2; `e^r - 1` is `p = r + r^2
+/// (1/2 + r/6 + r^2/24)`, which leaves out less than 2^-74 and is rounded
+/// within 2^-66.4. So `th + (th · p + tl)` is within 2^-63.3 of `e^x / 2^m`:
+/// `th` times `r`'s error, and three roundings, of `p`, `th · p` and their
+/// sum, each within 2^-65.4, as `th` is below 2 (lemma Q1). The rounding
+/// test is in that scale, from 1 to 2, which scaling by 2^m then keeps
+/// exactly: the result is normal.
 fn exp_quick(x: f64) -> Option<f64> with {} {
     let t = x * 5909.278887481194 + SHIFTER;
     let kf = t - SHIFTER;
-    exp_quick_of(x - kf * EXP_C1 - kf * EXP_C2, t.to_bits())
+    let bits = t.to_bits();
+    let k: i32 = wrap(bits);
+    let j = (bits % 64) as usize;
+    let i = ((bits >> 6) % 64) as usize;
+    let r = x - kf * EXP_C1 - kf * EXP_C2;
+    let q = (r * 0.041666666666666664 + 0.16666666666666666) * r + 0.5;
+    let p = r + r * r * q;
+    let ah = f64::from_bits(EXP2[2 * i]);
+    let al = f64::from_bits(EXP2[2 * i + 1]);
+    let bh = f64::from_bits(EXP2_FINE[2 * j]);
+    let bl = f64::from_bits(EXP2_FINE[2 * j + 1]);
+    let (th, te) = two_prod(ah, bh);
+    let lo = th * p + (te + (ah * bl + al * bh));
+    let y = th + (lo + EXP_QUICK_ERR);
+    let m = ((k as i64 - (64 * i + j) as i64) / 4096) as i32;
+    if y == th + (lo - EXP_QUICK_ERR) && m >= -1022 && m <= 1023 {
+        Option::Some(y * two_to(m))
+    } else {
+        Option::None
+    }
 }
 
 /// 2^x, quickly, as `exp_quick`, of an `|x|` from 2^-54 to below 1021 and
 /// not an integer: `x = k/4096 + f`, `f` exact, as `k/4096` is within 2^-13
 /// of `x`, and `r = f · ln 2`, `ln 2` within 2^-54 of itself, so `r` within
-/// 2^-65.9 of the exact one.
+/// 2^-65.9 of the exact one, and the rest as `exp_quick`'s, still within
+/// 2^-63.3. A copy of it rather than a call of a function both share: a C
+/// compiler doesn't inline one this long where it's called from two places,
+/// which cost `exp` a fifth of its time.
 fn exp2_quick(x: f64) -> Option<f64> with {} {
     let t = x * 4096.0 + SHIFTER;
     let kf = t - SHIFTER;
-    exp_quick_of((x - kf * 0.000244140625) * LN2_H, t.to_bits())
-}
-
-/// e^r · 2^(k/4096), of `bits`, those of `k + SHIFTER`, and of an `|r|` below
-/// 2^-13.5 within 2^-65.9 of the exact one, if that's enough to tell. It's
-/// `2^m · 2^(i/64) · 2^(j/4096) · e^r`, of `k = 4096m + 64i + j`. The tables'
-/// product is `th + tl`, within 2^-103 of it, `th` from 1 to 2; `e^r - 1`
-/// is `p = r + r^2 (1/2 + r/6 + r^2/24)`, which leaves out less than 2^-74
-/// and is rounded within 2^-66.4. So `th + (th · p + tl)` is within 2^-63.3
-/// of `e^r · 2^(k/4096) / 2^m`: `th` times `r`'s error, and three roundings,
-/// of `p`, `th · p` and their sum, each within 2^-65.4, as `th` is below 2
-/// (lemma Q1). The rounding test is in that scale, from 1 to 2, which
-/// scaling by 2^m then keeps exactly: the result is normal.
-fn exp_quick_of(r: f64, bits: u64) -> Option<f64> with {} {
+    let bits = t.to_bits();
     let k: i32 = wrap(bits);
     let j = (bits % 64) as usize;
     let i = ((bits >> 6) % 64) as usize;
+    let r = (x - kf * 0.000244140625) * LN2_H;
     let q = (r * 0.041666666666666664 + 0.16666666666666666) * r + 0.5;
     let p = r + r * r * q;
     let ah = f64::from_bits(EXP2[2 * i]);
@@ -3605,16 +3623,21 @@ pub fn atan2_f32(y: f32, x: f32) -> f32 with {} {
         let t = atan32(a / b);
         match decide32(if left { PI_H - t + PI_L } else { t }, 0.0, F32_EPS) {
             Option::Some(r) => r,
-            Option::None => {
-                let (hi, lo, m) = atan2_core(a, b, left);
-                match decide32(scale(hi, m), scale(lo, m), ARC_EPS) {
-                    Option::Some(r) => r,
-                    Option::None => f32::from_bits(wrap(fix::atan2(a, b, left, false, f32_format()))),
-                }
-            },
+            Option::None => atan2_slow32(a, b, left),
         }
     };
     if y.is_sign_negative() { -r } else { r }
+}
+
+/// The `f32` nearest the angle of `(b, a)`, or of `(-b, a)` if `left`, of
+/// finite nonzero `a` and `b`, the way `atan2_f32` takes where `atan32`
+/// can't tell.
+fn atan2_slow32(a: f64, b: f64, left: bool) -> f32 with {} {
+    let (hi, lo, m) = atan2_core(a, b, left);
+    match decide32(scale(hi, m), scale(lo, m), ARC_EPS) {
+        Option::Some(r) => r,
+        Option::None => f32::from_bits(wrap(fix::atan2(a, b, left, false, f32_format()))),
+    }
 }
 
 /// cbrt u, as `hi + lo`, of a `u` from 1 to below 8, within 2^-100 of it:
@@ -3890,6 +3913,14 @@ pub fn asinh_f32(x: f32) -> f32 with {} {
     if a < 0.000244140625 {
         return x;
     }
+    // ln(1 + w), `w = a + a^2 / (1 + sqrt(1 + a^2))`, which doesn't cancel:
+    // `a^2` is exact, of an `f32`, and the rest rounded four times, so `w`
+    // within 2^-51 of itself, which `ln(1 + w)` keeps.
+    let s = a * a;
+    match decide32(ln1p_quick(a + s / (1.0 + (1.0 + s).sqrt())), 0.0, F32_EPS) {
+        Option::Some(y) => return if x < 0.0 { -y } else { y },
+        Option::None => {},
+    }
     let (hi, lo) = asinh_core(a);
     match decide32(hi, lo, LN_EPS) {
         Option::Some(y) => if x < 0.0 { -y } else { y },
@@ -3945,6 +3976,13 @@ pub fn acosh_f32(x: f32) -> f32 with {} {
         return if x == 1.0 { 0.0 } else if x > 1.0 { x } else { f32::nan() + x };
     }
     let d = x as f64;
+    // ln(1 + w), `w = t + sqrt(t (x + 1))` of `t = x - 1`, exact, of an `f32`:
+    // within 2^-51.4 of itself.
+    let t = d - 1.0;
+    match decide32(ln1p_quick(t + (t * (d + 1.0)).sqrt()), 0.0, F32_EPS) {
+        Option::Some(y) => return y,
+        Option::None => {},
+    }
     let (hi, lo) = acosh_core(d);
     match decide32(hi, lo, LN_EPS) {
         Option::Some(y) => y,
@@ -3988,6 +4026,12 @@ pub fn atanh_f32(x: f32) -> f32 with {} {
     }
     if a < 0.000244140625 {
         return x;
+    }
+    // ln(1 + w) / 2, `w = 2a / (1 - a)`, `1 - a` exact, of an `f32`: within
+    // 2^-53 of itself.
+    match decide32(ln1p_quick(2.0 * a / (1.0 - a)) * 0.5, 0.0, F32_EPS) {
+        Option::Some(y) => return if x < 0.0 { -y } else { y },
+        Option::None => {},
     }
     let (hi, lo) = atanh_core(a);
     match decide32(hi, lo, LN_EPS) {
@@ -4116,15 +4160,15 @@ pub fn sin_pi_f32(x: f32) -> f32 with {} {
 }
 
 /// sin(π(r + q/2)) as an `f32`, of an `r` from -1/4 to 1/4 and not 0: by
-/// `sincos32` of `πr`, rounded within 2^-52.4, if that can tell, or else as
-/// `sin_pi_f64` does.
+/// `sin32` or `cos32` of `πr`, rounded within 2^-52.4, if that can tell, or
+/// else as `sin_pi_f64` does.
 fn sin_pi32(r: f64, q: { q: u32 | q < 4 }) -> f32 with {} {
-    let (sr, cr) = sincos32(PI_H * r);
+    let w = PI_H * r;
     let quick = match q {
-        0 => sr,
-        1 => cr,
-        2 => -sr,
-        _ => -cr,
+        0 => sin32(w),
+        1 => cos32(w),
+        2 => -sin32(w),
+        _ => -cos32(w),
     };
     match decide32(quick, 0.0, F32_EPS) {
         Option::Some(y) => return y,
@@ -4161,12 +4205,12 @@ pub fn cos_pi_f32(x: f32) -> f32 with {} {
         return if q == 0 { 1.0 } else if q == 2 { -1.0 } else { 0.0 };
     }
     // cos(π(r + q/2)) is sin(π(r + (q + 1)/2)).
-    let (sr, cr) = sincos32(PI_H * r);
+    let w = PI_H * r;
     let quick = match q {
-        0 => cr,
-        1 => -sr,
-        2 => -cr,
-        _ => sr,
+        0 => cos32(w),
+        1 => -sin32(w),
+        2 => -cos32(w),
+        _ => sin32(w),
     };
     match decide32(quick, 0.0, F32_EPS) {
         Option::Some(y) => return y,
@@ -4200,13 +4244,15 @@ const F32_EPS: f64 = 3.552713678800501e-15;
 
 /// e^r - 1 of an `|r|` at most a little over ln 2 / 128, below 2^-7.5, in
 /// `f64`: the series to `r^6/720`, which leaves out less than 2^-57 of it,
-/// within 2^-52.9 of it.
+/// within 2^-52.9 of it. In Estrin's order, by pairs of terms, so that
+/// few of the operations wait for each other: `r + r^2 (1/2 + r/6) + r^4
+/// (1/24 + r/120 + r^2/720)`; the terms past `r` are below 2^-8.5 of it, so
+/// their roundings are far below the last one's.
 fn em1_small(r: f64) -> f64 with {} {
-    let q = (((r * 0.001388888888888889 + 0.008333333333333333) * r + 0.041666666666666664) * r
-        + 0.16666666666666666)
-        * r
-        + 0.5;
-    r + r * r * q
+    let r2 = r * r;
+    let a = r * 0.16666666666666666 + 0.5;
+    let b = r * 0.008333333333333333 + 0.041666666666666664 + r2 * 0.001388888888888889;
+    r + (r2 * a + r2 * r2 * b)
 }
 
 /// `x = (64m + j) · ln 2 / 64 + r`, as in `exp_core`, of an `|x|` below 104:
@@ -4263,18 +4309,17 @@ fn em1_32(x: f64) -> f64 with {} {
 
 /// e^x of an `f32` from its `f64`, `d`, quickly, of an `|x|` from 2^-26 to
 /// below 88: `None` if the `f64`'s path must tell.
-fn exp_f32_quick(d: f64) -> Option<f32> with {} {
-    decide32(exp32(d), 0.0, EXP32_EPS)
-}
+fn exp_f32_quick(d: f64) -> Option<f32> with {} { decide32(exp32(d), 0.0, EXP32_EPS) }
 
 /// ln(1 + v) of a `|v|` at most 2^-7, in `f64`: the series to `v^7/7`,
-/// which leaves out less than 2^-52 of it, within 2^-52.5 of it.
+/// which leaves out less than 2^-52 of it, within 2^-52.5 of it; in
+/// Estrin's order, as `em1_small`, `v + v^2 (-1/2 + v/3) + v^4 (-1/4 + v/5 +
+/// v^2 (-1/6 + v/7))`, the terms past `v` below 2^-7 of it.
 fn ln1p_series(v: f64) -> f64 with {} {
-    let q = ((((v * -0.14285714285714285 + 0.16666666666666666) * v - 0.2) * v + 0.25) * v
-        - 0.3333333333333333)
-        * v
-        + 0.5;
-    v - v * v * q
+    let v2 = v * v;
+    let a = v * 0.3333333333333333 - 0.5;
+    let b = v * 0.2 - 0.25 + v2 * (v * 0.14285714285714285 - 0.16666666666666666);
+    v + (v2 * a + v2 * v2 * b)
 }
 
 /// ln x in `f64`, within 2^-50.4 of it, of a positive finite `x` whose
@@ -4312,46 +4357,45 @@ fn trig32(x: f64, which: fix::Trig) -> Option<f64> with {} {
     if abs(r) < 2.9802322387695312e-8 {
         return Option::None;
     }
-    let (sr, cr) = sincos32(r);
+    // sin x is, by `q`, sin r, cos r, -sin r, -cos r; cos x is cos r, -sin
+    // r, -cos r, sin r; only the one needed is worked out.
     Option::Some(match which {
-        fix::Trig::Sin => match q {
-            0 => sr,
-            1 => cr,
-            2 => -sr,
-            _ => -cr,
+        fix::Trig::Sin => {
+            let y = if q % 2 == 0 { sin32(r) } else { cos32(r) };
+            if q >= 2 { -y } else { y }
         },
-        fix::Trig::Cos => match q {
-            0 => cr,
-            1 => -sr,
-            2 => -cr,
-            _ => sr,
+        fix::Trig::Cos => {
+            let y = if q % 2 == 0 { cos32(r) } else { sin32(r) };
+            if q == 1 || q == 2 { -y } else { y }
         },
-        fix::Trig::Tan => if q % 2 == 0 { sr / cr } else { -cr / sr },
+        fix::Trig::Tan => if q % 2 == 0 { sin32(r) / cos32(r) } else { -cos32(r) / sin32(r) },
     })
 }
 
-/// `sin r` and `cos r` in `f64`, each within 2^-51.1 of it and of what `r`'s
-/// own error makes of it, of an `|r|` at most a little over π/4: their
-/// series to `r^15` and `r^16`, which leave out less than 2^-54.
-fn sincos32(r: f64) -> (f64, f64) with {} {
+/// `sin r` in `f64`, within 2^-51.1 of it and of what `r`'s own error
+/// makes of it, of an `|r|` at most a little over π/4: `r + r z S(z)`, of
+/// `z = r^2`, `S` the series from -1/3! to -z^6/15!, which leaves out less
+/// than 2^-54; in Estrin's order, pairs, then pairs of pairs, the terms
+/// past the first below 1/10 of it.
+fn sin32(r: f64) -> f64 with {} {
     let z = r * r;
-    let mut s = -7.647163731819816e-13;
-    s = s * z + 1.6059043836821613e-10;
-    s = s * z - 2.505210838544172e-08;
-    s = s * z + 2.7557319223985893e-06;
-    s = s * z - 0.0001984126984126984;
-    s = s * z + 0.008333333333333333;
-    s = s * z - 0.16666666666666666;
-    let sr = r + r * z * s;
-    let mut c = 4.779477332387385e-14;
-    c = c * z - 1.1470745597729725e-11;
-    c = c * z + 2.08767569878681e-09;
-    c = c * z - 2.755731922398589e-07;
-    c = c * z + 2.48015873015873e-05;
-    c = c * z - 0.001388888888888889;
-    c = c * z + 0.041666666666666664;
-    c = c * z - 0.5;
-    (sr, 1.0 + z * c)
+    let z2 = z * z;
+    let s01 = z * 0.008333333333333333 - 0.16666666666666666;
+    let s23 = z * 2.7557319223985893e-06 - 0.0001984126984126984;
+    let s45 = z * 1.6059043836821613e-10 - 2.505210838544172e-08;
+    let s = s01 + z2 * s23 + z2 * z2 * (s45 - z2 * 7.647163731819816e-13);
+    r + r * z * s
+}
+
+/// `cos r` the same: `1 + z C(z)`, `C` from -1/2! to z^7/16!.
+fn cos32(r: f64) -> f64 with {} {
+    let z = r * r;
+    let z2 = z * z;
+    let c01 = z * 0.041666666666666664 - 0.5;
+    let c23 = z * 2.48015873015873e-05 - 0.001388888888888889;
+    let c45 = z * 2.08767569878681e-09 - 2.755731922398589e-07;
+    let c67 = z * 4.779477332387385e-14 - 1.1470745597729725e-11;
+    1.0 + z * (c01 + z2 * c23 + z2 * z2 * (c45 + z2 * c67))
 }
 
 /// sin x, cos x or tan x of an `f32` from its `f64`, `d`, quickly, of an
@@ -4403,4 +4447,15 @@ fn cbrt32(u: f64) -> f64 with {} {
         r = r * (4.0 - u * (r * r * r)) * 0.3333333333333333;
     }
     u * (r * r)
+}
+
+/// ln(1 + w) in `f64`, within 2^-52.9 of it, of a finite `w` from 0 up:
+/// `1 + w = u + c` exactly (Knuth's two-sum), and `ln(u + c) = ln u + c/u`,
+/// to less than `(c/u)^2 / 2`, below 2^-107; `ln u` by `ln_quick`, within
+/// 2^-66 of itself, then one rounding. Where `w` doesn't change `1`, `u`
+/// is 1, `ln u` 0, and it's `c/u`, which is `w`.
+fn ln1p_quick(w: f64) -> f64 with {} {
+    let (u, c) = two_sum(1.0, w);
+    let (h, l) = ln_quick(u);
+    h + (l + c / u)
 }

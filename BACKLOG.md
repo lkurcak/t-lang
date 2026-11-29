@@ -4,9 +4,8 @@
 
 1. Step 107, quick paths for the rest of the math functions, as step 106's for `exp`, `ln`, `sin`
    and `cos`: of `f64`, `tan`, `exp_m1`, `ln_1p`, `pow`, `sinh`, `cosh`, `tanh`, the inverses,
-   `cbrt`, `hypot`, `sin_pi` and `cos_pi`, today 3 to 10 times glibc's; of `f32`, `asinh`, `acosh`
-   and `atanh`, which need `ln(1 + w)` of an `f64` `w` with its rounding error carried ("What it
-   doesn't do" in `docs/106-math-speed.md`).
+   `cbrt`, `hypot`, `sin_pi` and `cos_pi`, today 3 to 10 times glibc's ("What it doesn't do" in
+   `docs/106-math-speed.md`).
 
 ## Later
 
