@@ -102,7 +102,7 @@ pub fn link_with(
     let platform = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("tests/shared")
         .join(machine);
-    let cc = std::env::var("CC").unwrap_or_else(|_| "cc".to_string());
+    let cc = t_lang::cgen::c_compiler();
     let out = std::process::Command::new(&cc)
         .args(["-std=c11", "-O2", "-o"])
         .arg(exe)

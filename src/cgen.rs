@@ -73,6 +73,15 @@ pub struct Options {
     /// What it's for: with a C library, or with only the platform's
     /// functions (see docs/39-freestanding.md).
     pub target: crate::Target,
+    /// A release build, `--release`: what the checker proved of a slice's
+    /// index, or of the lengths of a split or a copy, isn't checked again,
+    /// as a debug build checks it, so that a loop over computed indices can
+    /// be vectorised (docs/105-float-speed.md, D3). A program the checker
+    /// is right about does the same either way; one it's wrong about is
+    /// an "internal error" in a debug build and undefined behaviour in a
+    /// release one. An `unsafe` block's obligations, promised rather than
+    /// proved, are checked in both.
+    pub release: bool,
 }
 
 /// The C program for `exe`, whose files are `sources`.
@@ -1159,6 +1168,18 @@ impl<'e> Gen<'e> {
         self.exe.program().proved.contains(&id)
     }
 
+    /// The check, as a line of C, that what the checker proved of an
+    /// intrinsic's arguments holds, `broken` being when it doesn't: a bug
+    /// of the checker's, `what`, if it does. Left out of a release build,
+    /// which trusts the proof (D3 of docs/105-float-speed.md); never a
+    /// `__builtin_unreachable`, as gcc keeps that as control flow too.
+    fn proved_check(&self, broken: &str, what: &str) -> String {
+        match self.options.release {
+            true => String::new(),
+            false => format!("    if ({broken}) t_bug(\"{what}\");\n"),
+        }
+    }
+
     fn binary(
         &mut self,
         cx: &Cx,
@@ -1443,8 +1464,12 @@ impl<'e> Gen<'e> {
             Term::Match(p, pats, targets) => {
                 let (e, t) = self.place(cx, p);
                 for (pat, target) in pats.iter().zip(targets) {
-                    let c = self.pat(pat, &e, &t);
-                    let _ = writeln!(out, "    if ({c}) goto bb{};", target.0);
+                    // In parentheses once: clang warns of `if ((a == b))`.
+                    let c = match self.pat(pat, &e, &t) {
+                        c if c.starts_with('(') => c,
+                        c => format!("({c})"),
+                    };
+                    let _ = writeln!(out, "    if {c} goto bb{};", target.0);
                 }
                 out.push_str("    t_unreachable();\n");
             }
@@ -1453,7 +1478,8 @@ impl<'e> Gen<'e> {
         }
     }
 
-    /// The C condition that the value `e`, of type `t`, matches `pat`.
+    /// The C condition that the value `e`, of type `t`, matches `pat`: `1`,
+    /// a call, or in parentheses, which close at its end.
     fn pat(&mut self, pat: &Pat, e: &str, t: &Type) -> String {
         let all = |conds: Vec<String>| match conds.is_empty() {
             true => "1".to_string(),
@@ -1897,13 +1923,14 @@ impl<'e> Gen<'e> {
                     }
                 }
             }
+            // What the checker proved, each `t_bug`'s condition, is checked
+            // again in a debug build only (`proved`, D3 of docs/105).
             Intrinsic::Slice(op) => match op {
                 SliceOp::Len => "    return a0.len;\n".to_string(),
-                SliceOp::Index | SliceOp::IndexMut => {
-                    "    if (a1 >= a0.len) t_bug(\"index out of range\");\n    \
-                     return a0.ptr + a1;\n"
-                        .to_string()
-                }
+                SliceOp::Index | SliceOp::IndexMut => format!(
+                    "{}    return a0.ptr + a1;\n",
+                    self.proved_check("a1 >= a0.len", "index out of range")
+                ),
                 SliceOp::Get | SliceOp::GetMut => {
                     let (some, none) = some_none(self);
                     format!(
@@ -1914,14 +1941,17 @@ impl<'e> Gen<'e> {
                 // The two are a `&mut` and a `&` alive at once, so they share
                 // no values: one copy of the memory, all at once.
                 SliceOp::CopyFrom => format!(
-                    "    if (a0.len != a1.len) t_bug(\"copy between slices of different lengths\");\n    \
-                     if (a0.len) __builtin_memcpy(a0.ptr, a1.ptr, a0.len * sizeof *a0.ptr);\n{unit}"
+                    "{}    if (a0.len) __builtin_memcpy(a0.ptr, a1.ptr, a0.len * sizeof *a0.ptr);\n{unit}",
+                    self.proved_check(
+                        "a0.len != a1.len",
+                        "copy between slices of different lengths"
+                    )
                 ),
                 SliceOp::Cut | SliceOp::CutMut => {
                     let sl = self.cty(&params[0]);
                     format!(
-                        "    if (a1 > a0.len) t_bug(\"split out of range\");\n    \
-                         return ({r}){{({sl}){{a0.ptr, a1}}, ({sl}){{a1 ? a0.ptr + a1 : a0.ptr, a0.len - a1}}}};\n"
+                        "{}    return ({r}){{({sl}){{a0.ptr, a1}}, ({sl}){{a1 ? a0.ptr + a1 : a0.ptr, a0.len - a1}}}};\n",
+                        self.proved_check("a1 > a0.len", "split out of range")
                     )
                 }
             },
@@ -2183,7 +2213,7 @@ impl<'e> Gen<'e> {
 }
 
 /// Compiles C program `c` to an executable at `out`, with the C compiler
-/// `$CC` names, or `cc`, and the flags `$T_LANG_CFLAGS` adds after the
+/// `c_compiler` names, and the flags `$T_LANG_CFLAGS` adds after the
 /// usual ones. What it says when it fails is the error. For the
 /// freestanding target, to an object, with no C library: the platform
 /// links it with what it needs (see docs/39-freestanding.md). With no
@@ -2205,16 +2235,19 @@ pub fn compile(c: &str, out: &std::path::Path, target: crate::Target) -> Result<
     let result = (|| {
         std::fs::write(&file, c)
             .map_err(|e| CompileError::Failed(format!("cannot write `{}`: {e}", file.display())))?;
-        let cc = std::env::var("CC").unwrap_or_else(|_| "cc".to_string());
+        let cc = c_compiler();
         let extra = std::env::var("T_LANG_CFLAGS").unwrap_or_default();
         let freestanding: &[&str] = match target {
             crate::Target::Hosted => &["-pthread"],
             crate::Target::Freestanding => &["-ffreestanding", "-fno-stack-protector", "-c"],
         };
         let output = std::process::Command::new(&cc)
-            // Each float operation rounded once, as IEEE 754 says, as
-            // the interpreter does (lemma F7 of docs/101-floats.md).
-            .args(["-std=c11", "-O2", "-ffp-contract=off", "-fno-math-errno"])
+            // `-O3`, as Rust's release builds are: at `-O2`, gcc inlines
+            // too little of the small functions T's C is made of, and clang
+            // unrolls too little (docs/105-float-speed.md). Each float
+            // operation rounded once, as IEEE 754 says, as the interpreter
+            // does (lemma F7 of docs/101-floats.md).
+            .args(["-std=c11", "-O3", "-ffp-contract=off", "-fno-math-errno"])
             .args(freestanding)
             .arg("-o")
             .arg(out)
@@ -2243,6 +2276,26 @@ pub fn compile(c: &str, out: &std::path::Path, target: crate::Target) -> Result<
     result
 }
 
+/// The C compiler programs are compiled with: `$CC`, or else `clang` if
+/// there's one on the `PATH`, or else `cc` (D1 of docs/105-float-speed.md).
+/// clang compiles T's C faster than gcc does, and makes faster code of it,
+/// as LLVM does Rust's; and it's what `cc` is on macOS. The C means the
+/// same to either, so a program does the same whichever compiles it.
+pub fn c_compiler() -> String {
+    static FOUND: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    if let Ok(cc) = std::env::var("CC") {
+        return cc;
+    }
+    let found = FOUND.get_or_init(|| {
+        let path = std::env::var_os("PATH").unwrap_or_default();
+        match std::env::split_paths(&path).any(|dir| dir.join("clang").is_file()) {
+            true => "clang".to_string(),
+            false => "cc".to_string(),
+        }
+    });
+    found.clone()
+}
+
 /// The type whose C struct a field or element of type `t` holds by value,
 /// which must be defined before the struct it's in: a reference to a
 /// slice or `str`, or a box of one, holds the struct of the slice.
@@ -2260,7 +2313,7 @@ fn held(t: &Type) -> Type {
 /// Why `compile` failed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CompileError {
-    /// There's no C compiler of this name: `$CC`'s, or `cc`.
+    /// There's no C compiler of this name: `c_compiler`'s.
     NoCompiler(String),
     /// The C backend isn't for this machine's system: it's for 64-bit
     /// Linux and macOS (docs/33-c-backend.md).
@@ -2274,8 +2327,8 @@ impl std::fmt::Display for CompileError {
         match self {
             CompileError::NoCompiler(cc) => write!(
                 f,
-                "there's no C compiler `{cc}`, which `t` compiles programs with: install one, \
-                 or name one with $CC"
+                "there's no C compiler `{cc}`, which `t` compiles programs with: install clang \
+                 or another, or name one with $CC"
             ),
             CompileError::Unsupported => {
                 f.write_str("compiling programs is for Linux and macOS, for now, which this isn't")

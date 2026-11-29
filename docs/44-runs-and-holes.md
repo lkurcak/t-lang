@@ -217,7 +217,8 @@ it's one of the two above. `--deny-warnings` fails on what's on.
 - **`-O2`, as `t build`.** `t main.t` means `t build` and run, exactly:
   one compiled program, not a debug one and a release one. On
   t-nonograms (19,000 lines of C) that's 0.9 seconds of compiling,
-  against 0.4 at `-O0`.
+  against 0.4 at `-O0`. (`-O3` since step 105, which measured what
+  `-O2` left: `docs/105-float-speed.md`.)
 - **101 for a panic.** Rust's convention, so that tools that know it
   already know T's.
 - **Holes are arguments.** F1 was a restriction without a soundness

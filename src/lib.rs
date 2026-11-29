@@ -518,12 +518,14 @@ pub fn test_files(path: &Path, src: &str, read: load::Read, filter: Option<&str>
 /// its output thrown away, and with nothing shared (docs/44-runs-and-holes.md).
 /// Its status says how it went: 0 passed, 101 panicked, and anything
 /// else failed some other way. What it wrote where errors go is why it
-/// failed, as the interpreter would say it.
+/// failed, as the interpreter would say it. A `release` build leaves out
+/// the checks of what the checker proved (`cgen::Options::release`).
 pub fn test_native(
     path: &Path,
     src: &str,
     read: load::Read,
     filter: Option<&str>,
+    release: bool,
 ) -> Result<TestRun, cgen::CompileError> {
     let Checked {
         sources,
@@ -555,6 +557,7 @@ pub fn test_native(
     let options = cgen::Options {
         lines: true,
         target: Target::Hosted,
+        release,
     };
     let c = cgen::emit_tests(&program, &sources, options, &symbols);
     let dir = scratch_dir("test");

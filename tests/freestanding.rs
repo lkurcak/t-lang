@@ -69,6 +69,7 @@ fn build(p: &Path) -> t_lang::Built {
     let options = t_lang::cgen::Options {
         lines: false,
         target: Target::Freestanding,
+        release: false,
     };
     t_lang::build_c(&root, &src, &t_lang::load::read_file, options)
 }

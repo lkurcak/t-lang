@@ -52,6 +52,7 @@ fn run(name: &str, src: &str, interpret: bool) -> String {
     let options = t_lang::cgen::Options {
         lines: false,
         target: t_lang::Target::Hosted,
+        release: false,
     };
     let c = t_lang::build_c(Path::new("float.t"), src, &read, options)
         .result

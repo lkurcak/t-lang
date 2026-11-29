@@ -1,15 +1,15 @@
 use std::process::ExitCode;
 use t_lang::error::Warning;
 
-const USAGE: &str = "usage: t [run] <file.t> [args...]\n       t [check|mono] <file.t>\n       t build [-o <out>] [--emit-c] [--target hosted|freestanding] <file.t>\n       t test <file.t> [filter]\n       t fmt [--check] <file.t>...\n       t lsp\n       t tree-sitter [--helix] <dir>";
+const USAGE: &str = "usage: t [run] [--release] <file.t> [args...]\n       t [check|mono] <file.t>\n       t build [--release] [-o <out>] [--emit-c] [--target hosted|freestanding] <file.t>\n       t test [--release] <file.t> [filter]\n       t fmt [--check] <file.t>...\n       t lsp\n       t tree-sitter [--helix] <dir>";
 
 const HELP: &str = "\
 T: like C, but a different letter.
 
-usage: t [run] <file.t> [args...]
+usage: t [run] [--release] <file.t> [args...]
        t [check|mono] <file.t>
-       t build [-o <out>] [--emit-c] [--target hosted|freestanding] <file.t>
-       t test <file.t> [filter]
+       t build [--release] [-o <out>] [--emit-c] [--target hosted|freestanding] <file.t>
+       t test [--release] <file.t> [filter]
        t fmt [--check] <file.t>...
        t lsp
        t tree-sitter [--helix] <dir>
@@ -24,10 +24,15 @@ usage: t [run] <file.t> [args...]
   --interp            with `run` or `test`: run in the interpreter rather
                       than compiled, checking as it goes what the checker
                       proved (slow; needs no C compiler)
+  --release           with `run`, `build` or `test`: leave out the checks
+                      of what the checker proved, as an index in range,
+                      which a debug build, the default, makes again; it
+                      does the same unless the checker is wrong, faster
+                      where they kept a loop from being vectorised
   t mono <file.t>     print the program after monomorphisation
   t build <file.t>    type-check and compile, through C, to a program named
                       after the file (-o: to <out>; --emit-c: print the C
-                      instead); the C compiler is $CC, or cc
+                      instead); the C compiler is $CC, or clang, or cc
                       (--target freestanding: an object with `t_main`,
                       for a machine with no C library, named after the
                       file with `.o`; see docs/39-freestanding.md)
@@ -56,7 +61,7 @@ const COMMANDS: &[&str] = &[
 
 /// `t`'s own arguments, `args`, apart from those after the file of `t run
 /// <file.t>` or `t <file.t>`, which are the program's: all of them after
-/// a `--`, and before it, all but `--interp`.
+/// a `--`, and before it, all but `--interp` and `--release`.
 fn split_args(args: Vec<std::ffi::OsString>) -> (Vec<String>, Vec<std::ffi::OsString>) {
     let words: Vec<String> = (args.iter())
         .map(|a| a.to_string_lossy().into_owned())
@@ -78,7 +83,7 @@ fn split_args(args: Vec<std::ffi::OsString>) -> (Vec<String>, Vec<std::ffi::OsSt
     for (a, w) in args.into_iter().zip(words).skip(file + 1) {
         match (dashes, w.as_str()) {
             (false, "--") => dashes = true,
-            (false, "--interp") => own.push(w),
+            (false, "--interp" | "--release") => own.push(w),
             _ => program.push(a),
         }
     }
@@ -154,23 +159,32 @@ fn run() -> ExitCode {
         return build(rest);
     }
     // `--deny-warnings`, wherever it is after `check` or `test`, and
-    // `--interp` after `run` or `test`, or before the file.
+    // `--interp` and `--release` after `run` or `test`, or before the file.
     let deny = matches!(args.first().map(String::as_str), Some("check" | "test"))
         && args.iter().any(|a| a == "--deny-warnings");
-    let interp = !matches!(args.first().map(String::as_str), Some("check" | "mono"))
-        && args.iter().any(|a| a == "--interp");
+    let runs = !matches!(args.first().map(String::as_str), Some("check" | "mono"));
+    let interp = runs && args.iter().any(|a| a == "--interp");
+    let release = runs && args.iter().any(|a| a == "--release");
+    if interp && release {
+        eprintln!(
+            "error: `--release` is for a compiled program, and `--interp` runs it in the \
+             interpreter, which checks everything the checker proved"
+        );
+        return ExitCode::from(2);
+    }
     let args: Vec<String> = args
         .into_iter()
         .filter(|a| !deny || a != "--deny-warnings")
         .filter(|a| !interp || a != "--interp")
+        .filter(|a| !release || a != "--release")
         .collect();
     if let [cmd, rest @ ..] = args.as_slice()
         && cmd == "test"
     {
         return match rest {
-            [path] if !path.starts_with('-') => test(path, None, deny, interp),
+            [path] if !path.starts_with('-') => test(path, None, deny, interp, release),
             [path, filter] if !path.starts_with('-') && !filter.starts_with('-') => {
-                test(path, Some(filter), deny, interp)
+                test(path, Some(filter), deny, interp, release)
             }
             _ => {
                 eprintln!("{USAGE}");
@@ -226,7 +240,7 @@ fn run() -> ExitCode {
     }
 
     if !interp {
-        return run_compiled(path, &src, program_args);
+        return run_compiled(path, &src, program_args, release);
     }
     let run = t_lang::run_process(path, &src, program_args, |sources, warnings| {
         for w in Warning::render_all_in(warnings, sources) {
@@ -254,11 +268,17 @@ const PANICKED: u8 = 101;
 /// `t run <file.t>`, compiled: builds the program as `t build` does, into
 /// a directory of its own that's removed after, and runs it with this
 /// process's streams and environment, as `path`, with arguments `args`,
-/// ending as it ends.
-fn run_compiled(path: &std::path::Path, src: &str, args: Vec<std::ffi::OsString>) -> ExitCode {
+/// ending as it ends. A `release` build, if it's one.
+fn run_compiled(
+    path: &std::path::Path,
+    src: &str,
+    args: Vec<std::ffi::OsString>,
+    release: bool,
+) -> ExitCode {
     let options = t_lang::cgen::Options {
         lines: true,
         target: t_lang::Target::Hosted,
+        release,
     };
     let built = t_lang::build_c(path, src, &t_lang::load::read_file, options);
     for w in Warning::render_all_in(&built.warnings, &built.sources) {
@@ -325,9 +345,10 @@ fn ended(status: std::process::ExitStatus) -> ExitCode {
     ExitCode::FAILURE
 }
 
-/// `t build [-o <out>] [--emit-c] [--target hosted|freestanding] <file.t>`.
+/// `t build [--release] [-o <out>] [--emit-c] [--target hosted|freestanding]
+/// <file.t>`.
 fn build(args: &[String]) -> ExitCode {
-    let (mut out, mut emit, mut path) = (None, false, None);
+    let (mut out, mut emit, mut release, mut path) = (None, false, false, None);
     let mut target = t_lang::Target::Hosted;
     let mut args = args.iter();
     while let Some(a) = args.next() {
@@ -340,6 +361,7 @@ fn build(args: &[String]) -> ExitCode {
                 }
             },
             "--emit-c" => emit = true,
+            "--release" => release = true,
             "--target" => match args.next().and_then(|t| t_lang::Target::named(t)) {
                 Some(t) => target = t,
                 None => {
@@ -369,6 +391,7 @@ fn build(args: &[String]) -> ExitCode {
     let options = t_lang::cgen::Options {
         lines: !emit,
         target,
+        release,
     };
     let built = t_lang::build_c(path, &src, &t_lang::load::read_file, options);
     for w in Warning::render_all_in(&built.warnings, &built.sources) {
@@ -422,8 +445,9 @@ fn denied(n: usize) -> String {
 /// runs its tests, those whose name has `filter` in it if it's given, and
 /// says how each went: a line each as it goes, then why each that failed
 /// did, then how many passed and failed. It fails if any failed, if the
-/// program doesn't check, or, if `deny`, if there were warnings.
-fn test(path: &str, filter: Option<&str>, deny: bool, interp: bool) -> ExitCode {
+/// program doesn't check, or, if `deny`, if there were warnings. Compiled
+/// unless `interp`, as a `release` build if it's one.
+fn test(path: &str, filter: Option<&str>, deny: bool, interp: bool, release: bool) -> ExitCode {
     let src = match std::fs::read_to_string(path) {
         Ok(src) => src,
         Err(e) => {
@@ -434,7 +458,7 @@ fn test(path: &str, filter: Option<&str>, deny: bool, interp: bool) -> ExitCode 
     let (path, read) = (std::path::Path::new(path), &t_lang::load::read_file);
     let run = match interp {
         true => t_lang::test_files(path, &src, read, filter),
-        false => match t_lang::test_native(path, &src, read, filter) {
+        false => match t_lang::test_native(path, &src, read, filter, release) {
             Ok(run) => run,
             Err(e) => return compile_failed(&e),
         },

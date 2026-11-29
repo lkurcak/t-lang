@@ -35,6 +35,7 @@ fn run_both(name: &str, src: &str) -> String {
     let options = t_lang::cgen::Options {
         lines: false,
         target: t_lang::Target::Hosted,
+        release: false,
     };
     let c = t_lang::build_c(Path::new("places.t"), src, &read, options)
         .result
