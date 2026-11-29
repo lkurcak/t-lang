@@ -31,6 +31,9 @@ writes are a typing rule.
    connections); then Fashion-MNIST, the same format and harder. Supervised and seeded, so
    a wrong gradient shows as a wrong accuracy, unlike RL's noisy rewards.
    - Data: a script downloads and unzips it (T has no HTTP or gzip); T reads the IDX files.
+   - Rows padded so none is a multiple of 2048 bytes: a column of 768 or 1024 `f64`s a row
+     falls in one or two of the L1 cache's sets, and the naive multiply ran 3 and 8 times
+     slower for it (`docs/105-float-speed.md`).
    - Expected friction: backward passes by hand, or a small tape of operations; index
      proofs in convolutions over shapes known only at run time (`(c * h + y) * w + x` isn't
      linear) against fixed-size arrays, whose indices prove easily; a normal distribution

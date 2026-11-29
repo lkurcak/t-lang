@@ -15,8 +15,7 @@ rounding, no sums reordered, no fast-math. C is compiled as T compiles
 its C. Then it fixed what the numbers showed. A T program now runs as
 fast as Rust's on each of them, within 10%, but the math functions,
 which are T's own and five to seven times slower than the C library's;
-built `--release`, the multiply in tiles is faster than Rust's, and the
-naive one 20% slower, as C is.
+built `--release`, the multiply in tiles is faster than Rust's.
 
 ```text
 $ t build --release spectral.t   # leaves out the checks of what was proved
@@ -31,7 +30,7 @@ $ bench/float/run.py              # every benchmark, every build
 | `spectral` | The Benchmarks Game's spectral-norm, n = 4000: an element of the matrix is a division of a product of indices |
 | `mandelbrot` | The Benchmarks Game's mandelbrot, counting the points of 4000 by 4000 that stay |
 | `dot` | A dot product of 4096 `f64`s, 200,000 times, summed in order |
-| `matmul naive` | 768 by 768 matrices, each element a row times a column |
+| `matmul naive` | 800 by 800 matrices, each element a row times a column |
 | `matmul tiled` | The same in tiles of 64 by 64, so what's read stays in the cache: each element the same sum, in the same order |
 | `math` | 10,000,000 calls each of `exp`, `ln`, `sin` and `tanh` |
 
@@ -50,8 +49,8 @@ Seconds, and how many times Rust's:
 | spectral | 1.740 (2.45) | 0.671 (0.95) | 0.709 |
 | mandelbrot | 0.827 (1.02) | 0.814 (1.01) | 0.810 |
 | dot | 0.551 (1.00) | 0.549 (1.00) | 0.549 |
-| matmul naive | 0.714 (1.00) | 0.819 (1.15) | 0.713 |
-| matmul tiled | 0.215 (2.52) | 0.072 (0.85) | 0.085 |
+| matmul naive | 0.350 (1.00) | 0.344 (0.98) | 0.350 |
+| matmul tiled | 0.242 (2.49) | 0.082 (0.85) | 0.097 |
 | math exp | 0.202 (7.11) | 0.028 (0.98) | 0.028 |
 | math ln | 0.215 (7.39) | 0.030 (1.03) | 0.029 |
 | math sin | 0.498 (6.73) | 0.075 (1.01) | 0.074 |
@@ -120,8 +119,8 @@ Seconds, and how many times Rust's:
 | spectral | 0.681 (0.97) | 0.704 (1.00) | 0.724 (1.03) | 0.723 (1.03) | 0.702 | 0.700 (1.00) | 0.662 (0.94) |
 | mandelbrot | 0.808 (1.00) | 0.809 (1.00) | 0.815 (1.01) | 0.814 (1.01) | 0.806 | 0.804 (1.00) | 0.812 (1.01) |
 | dot | 0.549 (1.00) | 0.549 (1.00) | 0.551 (1.00) | 0.549 (1.00) | 0.549 | 0.549 (1.00) | 0.549 (1.00) |
-| matmul naive | 0.723 (1.01) | 0.861 (1.20) | 0.627 (0.88) | 0.867 (1.21) | 0.715 | 0.867 (1.21) | 0.860 (1.20) |
-| matmul tiled | 0.092 (1.09) | 0.071 (0.84) | 0.220 (2.59) | 0.072 (0.86) | 0.085 | 0.066 (0.78) | 0.060 (0.71) |
+| matmul naive | 0.356 (1.02) | 0.339 (0.97) | 0.362 (1.04) | 0.344 (0.98) | 0.350 | 0.338 (0.97) | 0.344 (0.98) |
+| matmul tiled | 0.106 (1.10) | 0.081 (0.84) | 0.247 (2.55) | 0.081 (0.83) | 0.097 | 0.077 (0.79) | 0.069 (0.72) |
 | math exp | 0.197 (6.89) | 0.196 (6.86) | 0.185 (6.49) | 0.181 (6.35) | 0.029 | 0.028 (0.97) | 0.028 (0.97) |
 | math ln | 0.201 (6.82) | 0.199 (6.76) | 0.190 (6.46) | 0.189 (6.42) | 0.029 | 0.029 (1.00) | 0.030 (1.03) |
 | math sin | 0.423 (5.77) | 0.422 (5.75) | 0.414 (5.64) | 0.416 (5.67) | 0.073 | 0.074 (1.00) | 0.074 (1.01) |
@@ -129,11 +128,21 @@ Seconds, and how many times Rust's:
 
 `t build` is the first column now. Under gcc, n-body is still 1.5 times
 Rust's, as gcc's C is, and the tiled multiply is 2.6 times unless it's
-built `--release`. The naive multiply is 20% slower built `--release`,
-as the same loop in C is: it waits on memory, reading a column a cache
-line at a time, and the check happens to help it along, as it does
-Rust's, which checks its indices too. Leaving clang's unrolling off
-doesn't bring it back.
+built `--release`.
+
+The matrices are 800 by 800, not 768 or 1024, as a row of those is a
+multiple of 2048 bytes. The naive multiply reads a column, a line of
+the cache for each element, and the L1 cache keeps a line in the set its
+address names modulo 4096: a column 6144 or 8192 bytes a row falls in
+two sets of it, or one, and every read misses. At 768 the naive multiply
+took 0.86 seconds, more than at 800, and at 1024 5.8; rows padded by 8
+elements, the same arithmetic, took 0.30 and 0.71. Starved like that,
+which build was faster flipped with the size, as tiny differences in how
+many reads overlap decide it: at 768, the debug build was 20% faster
+than the release one, though its loop does more, two compares an
+element, and at 640, 700 and 1000 the release one was faster. Nothing
+in the code generator can fix it, nor need: a matrix library pads its
+rows, or works in tiles, which read along them.
 
 ## Debug and release
 
@@ -249,7 +258,7 @@ one.
   `t run`, `t build` and `t test`; `--release` leaves out the checks of
   what the checker proved, and nothing else. Safe unless asked: the
   default costs about a third on a loop over computed indices under
-  clang (0.092 seconds to 0.071), and nothing elsewhere. Rather than keeping the checks always (C3
+  clang (0.106 seconds to 0.081), and nothing elsewhere. Rather than keeping the checks always (C3
   as it was), or leaving them out always.
 - **D4 (Claude's): left out, not assumed.** A release build drops the
   check rather than telling the C compiler it holds
@@ -259,6 +268,21 @@ one.
 - **D5 (Claude's): what to compare with.** Rust, as it has T's float
   rules, and C compiled with T's flags, as the same compiler's ceiling;
   never fast-math, which would give other answers.
+- **D6 (owner's, after the step): `--release` is never fast-math.** It
+  trusts what the checker proved, and nothing else, so a release build of
+  a program the checker is right about gives a debug build's answers, on
+  every machine. Fast-math would change the answers of right programs, by
+  reordering sums and fusing products, and, assuming no NaN, could delete
+  the range check of `x as usize`. Faster floats come from code that says
+  them, `mul_add` and sums in a fixed order, the same in every build.
+- **D7 (owner's, after the step): the C library is for the operating
+  system, and for what's specified exactly.** A compiled program calls it
+  to read and write, allocate, take the time and start threads, and may
+  let it do what every correct implementation does to the bit, as
+  `memcpy` does, or `sqrt`. What leaves room, the math functions and a
+  float's digits, is T's own, so it's the same everywhere. Only the
+  freestanding target has no C library: on macOS and Windows the system's
+  library is the way to the operating system, as Go found on macOS.
 
 ## Exercises
 

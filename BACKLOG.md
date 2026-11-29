@@ -42,6 +42,11 @@
   two it is ("the proof exceeded the solver's checked integer arithmetic range"); a function
   whose parameters say the bounds is (`at` in `docs/105-float-speed.md`).
 - `step_by` of a range, so loops over tiles needn't be `while`s (`bench/float/matmul.t`).
+- A release build that tells the C compiler what the borrow checker proved of aliasing: a
+  function's `&mut` slice shares no values with its other arguments, as Rust's `noalias` says,
+  so a loop over both needn't be versioned for it. Compilers mostly honor `restrict` only on
+  pointer parameters, so a slice's pointer would be passed apart from its length. Measure first
+  with `bench/float/run.py`; telling it an index is in range bought nothing (docs/105).
 - A call of an open opaque result, `-> impl Fn() -> u8` with no `with`, from a function that
   says its effects: the message says where the result's bound can say them, but offers no edit
   (it would add `with ..` to the bound, in the other function); see "What it doesn't do" in

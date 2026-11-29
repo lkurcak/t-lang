@@ -41,7 +41,10 @@ BENCHMARKS = [
     ("spectral", [("", ["4000"])]),
     ("mandelbrot", [("", ["4000"])]),
     ("dot", [("", ["4096", "200000"])]),
-    ("matmul", [("naive", ["768"]), ("tiled", ["768", "tiled"])]),
+    # 800, not 768 or 1024: a row of those is a multiple of 2048 bytes, so a
+    # column falls in a few of the cache's sets, and the naive multiply
+    # measures the cache, not the code (docs/105-float-speed.md).
+    ("matmul", [("naive", ["800"]), ("tiled", ["800", "tiled"])]),
     (
         "math",
         [
