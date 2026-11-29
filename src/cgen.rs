@@ -1633,6 +1633,13 @@ impl<'e> Gen<'e> {
                     FloatTy::F64 => "    return __builtin_sqrt(a0);\n".to_string(),
                     FloatTy::F32 => "    return __builtin_sqrtf(a0);\n".to_string(),
                 },
+                // The shim's: the machine's instruction where it has one,
+                // else worked out exactly (docs/106-math-speed.md).
+                FloatOp::MulAdd => match float(ret) {
+                    FloatTy::F64 => "    return t_fma_f64(a0, a1, a2);\n".to_string(),
+                    FloatTy::F32 => "    return t_fma_f32(a0, a1, a2);\n".to_string(),
+                },
+                FloatOp::Fused => "    return t_fma_fast();\n".to_string(),
                 // C's conversion of an integer, or a `double`, to a float
                 // rounds to the nearest, ties to even, as IEEE 754 does.
                 FloatOp::Nearest => {

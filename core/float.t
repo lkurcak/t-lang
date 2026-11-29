@@ -2,8 +2,8 @@
 //! binary64, and what they are as `Float`s (see docs/101-floats.md).
 //!
 //! What the checker takes on trust here is each type's bits, `to_bits` and
-//! `from_bits`, the square root, and the nearest float of an integer or an
-//! `f64`: all exactly what IEEE 754 says. The rest is written in T, over
+//! `from_bits`, the square root, `mul_add`, and the nearest float of an
+//! integer or an `f64`: all exactly what IEEE 754 says. The rest is written in T, over
 //! the operators, which are IEEE 754's too: the text of floats in `dec`,
 //! and the math functions, correctly rounded, in `math`, with `fix` for
 //! what `math` can't tell quickly (docs/102-math.md).
@@ -23,6 +23,18 @@ export use self::dec::ParseFloatError;
 /// The square root of `x`, rounded once.
 #[intrinsic]
 fn sqrt<F: Float>(x: F) -> F;
+
+/// `x · a + b`, rounded once.
+#[intrinsic]
+fn mul_add<F: Float>(x: F, a: F, b: F) -> F;
+
+/// Whether `mul_add` is the machine's own instruction where the program
+/// runs, rather than worked out in software, many times slower: for
+/// `math`, which then works out an exact product by it, or else by
+/// Dekker's, the same value either way. Nothing else may ask, as nothing
+/// else may tell machines apart (docs/106-math-speed.md).
+#[intrinsic]
+pub fn fused() -> bool;
 
 /// The `F` nearest integer `n`, ties to even.
 #[intrinsic]
@@ -104,6 +116,8 @@ impl Float for f64 {
 
     fn sqrt(self) -> f64 { sqrt(self) }
 
+    fn mul_add(self, a: f64, b: f64) -> f64 { mul_add(self, a, b) }
+
     fn exp(self) -> f64 { math::exp_f64(self) }
 
     fn exp2(self) -> f64 { math::exp2_f64(self) }
@@ -180,6 +194,8 @@ impl Float for f32 {
     fn trunc(self) -> f32 { trunc_below(self, 8388608.0) }
 
     fn sqrt(self) -> f32 { sqrt(self) }
+
+    fn mul_add(self, a: f32, b: f32) -> f32 { mul_add(self, a, b) }
 
     fn exp(self) -> f32 { math::exp_f32(self) }
 

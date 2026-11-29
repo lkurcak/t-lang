@@ -459,6 +459,150 @@ static inline float t_f64_to_f32(double x, uint32_t site) {
     return y;
 }
 
+/* `Float::mul_add`, `a · b + c` rounded once: IEEE 754's
+ * fusedMultiplyAdd (docs/106-math-speed.md). The machine's instruction
+ * where it has one: always, where the C compiler targets one with it
+ * (`__FMA__`, 64-bit ARM, RISC-V with doubles); else, on x86-64, where the
+ * hosted platform found one when the program started, `t_fma_fast`; else
+ * worked out exactly here, as the interpreter does, in integers. Never
+ * the C library's `fma`: there's none on the freestanding target, and
+ * the hosted ones needn't be right. `T_FMA_SOFT` makes it always the
+ * software, to test it. */
+#if !defined(T_FMA_SOFT) && \
+    (defined(__FMA__) || defined(__aarch64__) || (defined(__riscv_flen) && __riscv_flen >= 64))
+#define T_FMA_ALWAYS 1
+#else
+#define T_FMA_ALWAYS 0
+#endif
+
+#if T_FMA_ALWAYS
+#define t_fma_fast() true
+#else
+static bool t_fma_found;
+#define t_fma_fast() t_fma_found
+#endif
+
+/* Finite nonzero `x` as `±m · 2^*e`, `m` its significand, an integer. */
+static inline uint64_t t_fma_parts(double x, int *e) {
+    uint64_t b = t_f64_to_bits(x), field = b >> 52 & 0x7FF, frac = b & (((uint64_t)1 << 52) - 1);
+    *e = field ? (int)field - 1075 : -1074;
+    return field ? frac | (uint64_t)1 << 52 : frac;
+}
+
+/* How many 0s lead nonzero `v`. */
+static inline int t_clz128(unsigned __int128 v) {
+    uint64_t hi = (uint64_t)(v >> 64);
+    return hi ? __builtin_clzll(hi) : 64 + __builtin_clzll((uint64_t)v);
+}
+
+/* `v` shifted right `d` bits, its lowest bit set if a bit shifted out was:
+ * odd where it isn't exact, which keeps a sum with an even number off
+ * every point rounding is decided at, ties too, which are even. */
+static inline unsigned __int128 t_fma_jam(unsigned __int128 v, int d) {
+    if (d == 0) return v;
+    if (d >= 128) return v != 0;
+    return v >> d | ((v & (((unsigned __int128)1 << d) - 1)) != 0);
+}
+
+/* `a · b + c` of doubles, by integers: the significands' product exactly
+ * in 106 bits, each part with its top bit at bit 125, the lesser shifted
+ * to the greater's exponent, jammed, then added, then rounded once, to
+ * nearest, ties to even, at 53 bits or at 2^-1074, whichever is higher. */
+static double t_fma_soft(double a, double b, double c) {
+    /* A product of 0, an infinity or a NaN is exact, so unfused is fused. */
+    if (a - a != 0 || b - b != 0 || a == 0 || b == 0) return a * b + c;
+    /* An infinity, or a NaN, plus a finite product. */
+    if (c - c != 0) return c;
+    /* A nonzero product, rounded once, with its own sign. */
+    if (c == 0) return a * b;
+    int ea, eb, ec;
+    uint64_t ma = t_fma_parts(a, &ea), mb = t_fma_parts(b, &eb), mc = t_fma_parts(c, &ec);
+    bool sp = (t_f64_to_bits(a) ^ t_f64_to_bits(b)) >> 63, sc = t_f64_to_bits(c) >> 63;
+    unsigned __int128 x = (unsigned __int128)ma * mb, y = mc;
+    int sx = t_clz128(x) - 2, sy = t_clz128(y) - 2;
+    x <<= sx;
+    y <<= sy;
+    int ex = ea + eb - sx, ey = ec - sy;
+    unsigned __int128 big, small;
+    int e, es;
+    bool sign, small_sign;
+    if (ex > ey || (ex == ey && x >= y)) {
+        big = x, e = ex, sign = sp, small = y, es = ey, small_sign = sc;
+    } else {
+        big = y, e = ey, sign = sc, small = x, es = ex, small_sign = sp;
+    }
+    small = t_fma_jam(small, e - es);
+    unsigned __int128 r = sign == small_sign ? big + small : big - small;
+    /* Exactly 0, as `x + -x` is. */
+    if (r == 0) return 0.0;
+    int t = 127 - t_clz128(r);
+    int drop = t - 52 > -1074 - e ? t - 52 : -1074 - e;
+    unsigned __int128 m;
+    int q = e + drop;
+    if (drop <= 0) {
+        m = r << -drop;
+    } else if (drop >= 128) {
+        m = 0;
+    } else {
+        unsigned __int128 rem = r & (((unsigned __int128)1 << drop) - 1);
+        unsigned __int128 half = (unsigned __int128)1 << (drop - 1);
+        m = r >> drop;
+        m += rem > half || (rem == half && (m & 1));
+    }
+    if (m == (unsigned __int128)1 << 53) {
+        m >>= 1;
+        q += 1;
+    }
+    uint64_t bits = (uint64_t)sign << 63;
+    if (m < (unsigned __int128)1 << 52) {
+        bits |= (uint64_t)m;
+    } else if (q + 1075 >= 2047) {
+        bits |= 0x7FF0000000000000;
+    } else {
+        bits |= (uint64_t)(q + 1075) << 52 | ((uint64_t)m - ((uint64_t)1 << 52));
+    }
+    return t_f64_from_bits(bits);
+}
+
+/* `a · b + c` of floats: the product exact as a double, the sum rounded to
+ * odd there, then to nearest as a float, which is the float nearest the
+ * exact sum (Boldo and Melquiond's theorem). */
+static float t_fmaf_soft(float a, float b, float c) {
+    double p = (double)a * (double)b, w = c, s = p + w, bb = s - p;
+    double err = (p - (s - bb)) + (w - bb);
+    uint64_t sb = t_f64_to_bits(s);
+    if (s - s == 0 && err != 0 && !(sb & 1)) s = t_f64_from_bits((err > 0) == (s > 0) ? sb + 1 : sb - 1);
+    return (float)s;
+}
+
+static inline double t_fma_f64(double a, double b, double c) {
+#if T_FMA_ALWAYS
+    return __builtin_fma(a, b, c);
+#else
+#if defined(__x86_64__)
+    if (t_fma_found) {
+        __asm__("vfmadd231sd %2, %1, %0" : "+x"(c) : "x"(a), "x"(b));
+        return c;
+    }
+#endif
+    return t_fma_soft(a, b, c);
+#endif
+}
+
+static inline float t_fma_f32(float a, float b, float c) {
+#if T_FMA_ALWAYS
+    return __builtin_fmaf(a, b, c);
+#else
+#if defined(__x86_64__)
+    if (t_fma_found) {
+        __asm__("vfmadd231ss %2, %1, %0" : "+x"(c) : "x"(a), "x"(b));
+        return c;
+    }
+#endif
+    return t_fmaf_soft(a, b, c);
+#endif
+}
+
 static inline bool t_is_char(uint64_t n) {
     return n <= 0x10FFFF && !(n >= 0xD800 && n <= 0xDFFF);
 }

@@ -132,6 +132,14 @@ export sealed trait Float: Copy {
     /// which is `-0.0`.
     fn sqrt(self) -> Self;
 
+    /// `self · a + b`, rounded once, as IEEE 754's fusedMultiplyAdd: more
+    /// precise than `self * a + b`, which rounds the product too, and the
+    /// same on every machine. One instruction where the machine has a
+    /// fused multiply-add, as every 64-bit ARM and RISC-V one does and
+    /// x86-64 ones since about 2013; elsewhere, worked out exactly, and
+    /// many times slower.
+    fn mul_add(self, a: Self, b: Self) -> Self;
+
     /// e^x. Each of the math functions below gives the float nearest the
     /// exact value, ties to even, for every input: the same bits on every
     /// machine, and of any correct implementation (docs/102-math.md). 1 of

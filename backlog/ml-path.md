@@ -16,13 +16,11 @@ writes are a typing rule.
    `sin_pi` and `cos_pi`, `docs/103-more-math.md`).
 3. CPU float speed: measured, 0.113.0 (`docs/105-float-speed.md`, `bench/float/`). T is as
    fast as Rust on n-body, spectral-norm, mandelbrot, a dot product and matrix multiplies, once
-   built `-O3` with clang and, for loops over computed indices, `--release`. Left: the math
-   functions, five to seven times glibc's (`exp` 20 ns to 2.8, `sin` 49 to 7.4), as each exact
-   product is Dekker's 17 operations, where FMA makes it two, and an `f32` runs its `f64`'s path;
-   trigonometry above 2^20 reduces in fixed point, about a microsecond. Correct rounding means
-   any of these can change without changing an answer. Then sums in a fixed SIMD-shaped order
-   ("Fast floats" in `BACKLOG.md`), as a dot product in order is latency-bound in every
-   language. Never fast-math.
+   built `-O3` with clang and, for loops over computed indices, `--release`. The math functions:
+   0.114.0 (`docs/106-math-speed.md`) gave them `mul_add` for exact products and quick paths, so
+   `exp` takes 4.4 ns (glibc 2.8) and the `f32` ones 2 to 2.7 times glibc's; the other `f64` ones
+   are step 107. Then sums in a fixed SIMD-shaped order ("Fast floats" in `BACKLOG.md`), as a dot product
+   in order is latency-bound in every language. Never fast-math.
 4. MNIST: a matrix and neural-network library in t-libs, tested on MNIST, for numbers to
    compare with others: test accuracy and seconds per epoch, beside PyTorch on one CPU
    thread (library against library) and the same algorithm in plain Rust (language against

@@ -97,6 +97,12 @@ pub enum FloatOp {
     FromBits(bool),
     /// `core::float::sqrt`: the square root, rounded once.
     Sqrt,
+    /// `core::float::mul_add`: `x · a + b`, rounded once.
+    MulAdd,
+    /// `core::float::fused`: whether `mul_add` is the machine's own
+    /// instruction where the program runs, which only core asks, where
+    /// either answer gives the same value (docs/106-math-speed.md).
+    Fused,
     /// `core::float::nearest`: the float nearest an integer.
     Nearest,
     /// `core::float::nearest_f64`: the float nearest an `f64`.
@@ -278,6 +284,8 @@ impl Intrinsic {
             Float(FloatOp::FromBits(false)),
             Float(FloatOp::FromBits(true)),
             Float(FloatOp::Sqrt),
+            Float(FloatOp::MulAdd),
+            Float(FloatOp::Fused),
             Float(FloatOp::Nearest),
             Float(FloatOp::NearestF64),
             EmptySlice { mutable: false },
@@ -385,6 +393,8 @@ impl Intrinsic {
                 FloatOp::FromBits(false) => "f32::from_bits",
                 FloatOp::FromBits(true) => "f64::from_bits",
                 FloatOp::Sqrt => "core::float::sqrt",
+                FloatOp::MulAdd => "core::float::mul_add",
+                FloatOp::Fused => "core::float::fused",
                 FloatOp::Nearest => "core::float::nearest",
                 FloatOp::NearestF64 => "core::float::nearest_f64",
             },
