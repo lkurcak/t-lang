@@ -351,6 +351,7 @@ fn check_with(
         .map(|(s, _)| s.clone())
         .collect();
     cx.info.projections = cx.proj_traits.take();
+    cx.info.written_calls = cx.written_calls.take();
     // What the interpreter checks of each call: its free theorems.
     cx.info.measures.free = cx.free_table();
     // Which measures are traits', and which depend on the type they're of,
@@ -743,6 +744,9 @@ pub(crate) struct Checker {
     /// The trait of each projection written, by its node, as it's worked
     /// out while resolving types (see `Info::projections`).
     proj_traits: std::cell::RefCell<HashMap<NodeId, String>>,
+    /// What each `F::e` written is, by its node, as it's worked out while
+    /// resolving types (see `Info::written_calls`).
+    written_calls: std::cell::RefCell<HashMap<NodeId, Type>>,
     /// Each body's MIR, once the borrow checker has checked it, for
     /// running (see `Info::mir`).
     pub(crate) mir: std::cell::RefCell<HashMap<crate::mir::Key, std::sync::Arc<crate::mir::Body>>>,
@@ -1257,6 +1261,7 @@ impl Checker {
             diverges: None,
             diverging: Vec::new(),
             proj_traits: Default::default(),
+            written_calls: Default::default(),
             mir: Default::default(),
             fresh_mir: Default::default(),
             refine_mir: Default::default(),

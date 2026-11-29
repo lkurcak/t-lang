@@ -351,7 +351,10 @@ fn in_an_impl() {
                         says(c),
                         a.text
                     );
-                    cases.push((main, None, accepts(b, own, a.does, c)));
+                    // An impl's effect parameter must be in its type: one
+                    // an `Fn` bound would decide is refused (lemma O6).
+                    let accept = b != Bound::Param && accepts(b, own, a.does, c);
+                    cases.push((main, None, accept));
                 }
             }
         }
@@ -551,6 +554,254 @@ fn decided_where_called() {
                     );
                     let accept = p.within(*x) && a.does.within(*x) && c.is_none_or(|c| x.within(c));
                     cases.push((main, None, accept));
+                }
+            }
+        }
+    }
+    run_all(cases);
+}
+
+/// The same, with `inner` saying its effects, `with F::e` or `with <F as
+/// FnOnce>::e`, under an open bound or one that says `with Y`: what it says
+/// is what the bound says, in every copy, as monomorphisation must take it
+/// too (until 0.112.1 it worked a written `F::e` out again at the copy's
+/// closure; retrospective 21).
+#[test]
+#[cfg_attr(not(target_os = "linux"), ignore)]
+fn decided_where_called_said() {
+    let ptrs: [(&str, Fx); 3] = [
+        ("fn ptr() -> u8 { 3 }\n", Fx::NONE),
+        (
+            "fn ptr() -> u8 { opaque() + 250 }\n",
+            Fx {
+                alloc: false,
+                panic: true,
+            },
+        ),
+        (
+            "fn ptr() -> u8 {\n    let b = Box::new(3u8);\n    *b\n}\n",
+            Fx {
+                alloc: true,
+                panic: false,
+            },
+        ),
+    ];
+    let bounds = [
+        Bound::Open,
+        Bound::At(Fx::NONE),
+        Bound::At(Fx {
+            alloc: true,
+            panic: false,
+        }),
+        Bound::At(Fx {
+            alloc: false,
+            panic: true,
+        }),
+    ];
+    let owns = ["", " with F::e", " with <F as FnOnce>::e"];
+    let mut cases = Vec::new();
+    for (ptr, p) in ptrs {
+        for b in bounds {
+            for own in owns {
+                for x in CALLERS.iter().flatten() {
+                    for a in &ARGS {
+                        for c in [None, CALLERS[4]] {
+                            let main = format!(
+                                "{PRELUDE}\n{ptr}\nfn inner<F: Fn() -> u8{} + Discard>(_f: F, h: fn() -> u8 with F::e) -> u8{own} {{ h() }}\n\n\
+                                 fn outer<G: Fn() -> u8 with {x} + Discard>(g: G) -> u8 with {x} {{ inner(g, ptr) }}\n\n\
+                                 fn main(){} {{\n    let _v = outer({});\n}}\n",
+                                b.with(),
+                                says(c),
+                                a.text,
+                                x = x.text(),
+                            );
+                            // What `inner`'s `F::e` is: decided by `outer`,
+                            // as `X`, or what its bound says.
+                            let fe = match b {
+                                Bound::At(y) => y,
+                                _ => *x,
+                            };
+                            let accept = b.takes(*x)
+                                && p.within(fe)
+                                && fe.within(*x)
+                                && a.does.within(*x)
+                                && c.is_none_or(|c| x.within(c));
+                            cases.push((main, None, accept));
+                        }
+                    }
+                }
+            }
+        }
+    }
+    run_all(cases);
+}
+
+/// What an impl's open bound's calls are where the impl is used, through
+/// an inherent method, a trait's method called on the type, and an
+/// associated effect, `T::e`: of a closure, what it does; of a type
+/// parameter `G`, what calls of `G` do, `<G as FnOnce>::e`, which `G`'s
+/// own bound says only the most of. An impl is copied for each type, not
+/// for each use: so a function that does more than calls of `G` may do
+/// can't be given where calls of `G` are what it's typed by, though `G`'s
+/// bound allows that much (lemma O6 of docs/104-open-fn-bounds.md; until
+/// 0.112.1 the impl's effect parameter was decided by `G`'s bound, and the
+/// copy for the closure `G` stood for did less: retrospective 21). An
+/// impl whose bound says `with Y` has `Y`, as everywhere. In the program's
+/// package, and in another's.
+#[test]
+#[cfg_attr(not(target_os = "linux"), ignore)]
+fn impl_decided_where_used() {
+    #[derive(Clone, Copy, PartialEq)]
+    enum Kind {
+        Inherent,
+        Method,
+        Assoc,
+    }
+    #[derive(Clone, Copy, PartialEq)]
+    enum Site {
+        Generic(Bound),
+        Concrete,
+    }
+    #[derive(Clone, Copy, PartialEq)]
+    enum Pass {
+        // A function that does this.
+        Ptr(Fx),
+        // `outer`'s own `h: fn() -> u8 with G::e`, given one that does this.
+        Through(Fx),
+    }
+    let alloc = Fx {
+        alloc: true,
+        panic: false,
+    };
+    let ptr = |fx: Fx| if fx.alloc { "allocs" } else { "none" };
+    let args = [&ARGS[0], &ARGS[2]];
+    let mut cases = Vec::new();
+    for kind in [Kind::Inherent, Kind::Method, Kind::Assoc] {
+        for ib in [Bound::Open, Bound::At(alloc)] {
+            let lib = format!(
+                "use alloc::boxed::Box;\n\n\
+                 #[derive(Discard where F: Discard)]\nexport struct S<F> {{ f: F }}\n\n\
+                 impl<F> S<F> {{\n    export fn new(f: F) -> S<F> {{ S {{ f }} }}\n}}\n\n{}",
+                match kind {
+                    Kind::Inherent => format!(
+                        "impl<F: Fn() -> u8{} + Discard> S<F> {{\n    export fn conv(&self, h: fn() -> u8 with F::e) -> u8 with F::e {{ h() }}\n}}\n",
+                        ib.with()
+                    ),
+                    Kind::Method | Kind::Assoc => format!(
+                        "export trait Go {{\n    effect e;\n    fn go(&self, h: fn() -> u8 with Self::e) -> u8 with Self::e;\n}}\n\n\
+                         impl<F: Fn() -> u8{} + Discard> Go for S<F> {{\n    effect e = F::e;\n    fn go(&self, h: fn() -> u8 with F::e) -> u8 with F::e {{ h() }}\n}}\n\n\
+                         export fn run<T: Go>(t: &T, h: fn() -> u8 with T::e) -> u8 with T::e {{ t.go(h) }}\n",
+                        ib.with()
+                    ),
+                }
+            );
+            let sites = [
+                Site::Generic(Bound::At(alloc)),
+                Site::Generic(Bound::At(Fx::NONE)),
+                Site::Generic(Bound::Open),
+                Site::Concrete,
+            ];
+            for site in sites {
+                let passes: Vec<Pass> = match site {
+                    Site::Generic(_) => vec![
+                        Pass::Ptr(Fx::NONE),
+                        Pass::Ptr(alloc),
+                        Pass::Through(Fx::NONE),
+                        Pass::Through(alloc),
+                    ],
+                    Site::Concrete => vec![Pass::Ptr(Fx::NONE), Pass::Ptr(alloc)],
+                };
+                for pass in passes {
+                    for a in args {
+                        for other in [false, true] {
+                            let at = if other { "lib1::" } else { "" };
+                            let h = match pass {
+                                Pass::Ptr(fx) => ptr(fx),
+                                Pass::Through(_) => "h",
+                            };
+                            let call = match kind {
+                                Kind::Inherent => format!("s.conv({h})"),
+                                Kind::Method => format!("s.go({h})"),
+                                Kind::Assoc => format!("{at}run(&s, {h})"),
+                            };
+                            let body = match site {
+                                Site::Generic(gb) => {
+                                    let (hp, given) = match pass {
+                                        Pass::Through(fx) => {
+                                            (", h: fn() -> u8 with G::e", format!(", {}", ptr(fx)))
+                                        }
+                                        Pass::Ptr(_) => ("", String::new()),
+                                    };
+                                    format!(
+                                        "fn outer<G: Fn() -> u8{} + Discard>(g: G{hp}) -> u8 {{\n    let s = {at}S::new(g);\n    {call}\n}}\n\n\
+                                         fn main() {{\n    let _v = outer({}{given});\n}}\n",
+                                        gb.with(),
+                                        a.text
+                                    )
+                                }
+                                Site::Concrete => format!(
+                                    "fn main() {{\n    let s = {at}S::new({});\n    let _v = {call};\n}}\n",
+                                    a.text
+                                ),
+                            };
+                            let fns = "fn none() -> u8 { 3 }\n\nfn allocs() -> u8 {\n    let b = Box::new(3u8);\n    *b\n}\n";
+                            let uses = match (other, kind) {
+                                (true, Kind::Inherent) => "",
+                                (true, _) => "use lib1::Go;\n",
+                                (false, _) => "",
+                            };
+                            let main = match other {
+                                true => format!("{uses}use alloc::boxed::Box;\n\n{fns}\n{body}"),
+                                false => format!("{lib}\n{fns}\n{body}"),
+                            };
+                            // What the function given must be within, and
+                            // whether the impl's bound holds at all.
+                            enum Room {
+                                At(Fx),
+                                Rigid,
+                            }
+                            let (room, holds) = match (ib, site) {
+                                (Bound::At(y), Site::Generic(Bound::At(x))) => {
+                                    (Room::At(y), x.within(y))
+                                }
+                                (Bound::At(_), Site::Generic(_)) => (Room::Rigid, false),
+                                (Bound::At(y), Site::Concrete) => (Room::At(y), a.does.within(y)),
+                                (_, Site::Generic(_)) => (Room::Rigid, true),
+                                // A closure's effects are inferred, at
+                                // least what it does: as much as is needed.
+                                (_, Site::Concrete) => (
+                                    Room::At(Fx {
+                                        alloc: true,
+                                        panic: true,
+                                    }),
+                                    true,
+                                ),
+                            };
+                            // What's given does at most this, by its type.
+                            let given = match (pass, site) {
+                                (Pass::Ptr(fx), _) => Some(fx),
+                                (Pass::Through(_), Site::Generic(Bound::At(x))) => Some(x),
+                                // `G::e`, a parameter of `outer`'s.
+                                (Pass::Through(_), _) => None,
+                            };
+                            let fits = match (room, given) {
+                                (Room::At(y), Some(g)) => g.within(y),
+                                (Room::Rigid, Some(g)) => g == Fx::NONE,
+                                (Room::At(_), None) => false,
+                                (Room::Rigid, None) => false,
+                            };
+                            // `outer`'s own bound takes what `main` gives.
+                            let outer_takes = match (site, pass) {
+                                (Site::Generic(gb), Pass::Through(fx)) => {
+                                    gb.takes(a.does) && gb.takes(fx)
+                                }
+                                (Site::Generic(gb), _) => gb.takes(a.does),
+                                (Site::Concrete, _) => true,
+                            };
+                            let lib = other.then(|| lib.clone());
+                            cases.push((main, lib, holds && fits && outer_takes));
+                        }
+                    }
                 }
             }
         }

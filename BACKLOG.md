@@ -2,9 +2,6 @@
 
 ## Now
 
-1. Retrospective 21, after 0.112.0 (steps 101 to 104: floats, math, open `Fn` bounds): probe
-   open bounds beside every kind of effect item and position (as retro 19's axes ask), the
-   process (CI times, PR rounds), and the untracked programs on the latest `t`.
 1. Step 105, CPU float speed, measured before it's tuned: n-body, spectral-norm, mandelbrot, a
    dot product and matrix multiplies in T, Rust and C, then what the numbers show (item 3 of
    [the ML and GPU path](backlog/ml-path.md)).
@@ -117,7 +114,13 @@
   that what a parameter pointed to that deep isn't known; a scenario under nested
   projections lists every implied bound, eight times; the orphan error for `impl<T> lib::Tr
   for T` says "`T` is `core`'s"; a pattern in a `for` that can fail to match, `for (C, x)
-  in a`, says "non-exhaustive `match`: `Option::Some(_)` not covered".
+  in a`, says "non-exhaustive `match`: `Option::Some(_)` not covered"; a function that says
+  `with panic if n == 0` and calls an open bound's `F` is told to say `with {panic if n == 0,
+  F::e}`, which is refused (a condition beside an effect parameter); `t check` with no file
+  says "cannot read `check`".
+- A closure whose body only panics gives `!`, so where nothing says its result it doesn't meet
+  `Fn()`: `S { f: || panic("x") }` then `s.go()` says "`S<{closure}>` doesn't implement `Go`"
+  (0.111.0 too). Its result could be `()` where a bound wants one, and the message could say.
 - `IntoIterator` for t-libs' `Grid` and `HashMap` and std's `Args`, so `for` takes them.
 - Doctests: the code in doc comments checked and run (`README.md`, Tests, calls them the
   natural next step).
@@ -125,6 +128,10 @@
   tests spend (888 s of CPU on 4 cores) and the unit tests (3 minutes on Ubuntu, 6 on
   Windows); then maybe tests split into those for every platform and those for the home
   server only (a forge decision first). `scripts/ci_times.py` shows where a run's time goes.
+  Retrospective 21: Ubuntu's job is the one CI waits for, 14.7 to 21.6 minutes over the last
+  six merges (macOS 5 to 17.7, Windows 10 to 14.8), as the Linux-only binaries run there one
+  after another: golden 221 to 312 s, generated 220 to 313 s, compiled 145 to 202 s. A job of
+  their own, a forge input, would bring a round to about 13 minutes.
 - Homebrew: `brew upgrade t` says there's no formula named `t`; check the tap's formula name.
 - A look at the process for every project, in the owner's `CLAUDE.md`, with forge reporting
   CI times across repos, if t-lang's (each retrospective, in its `CLAUDE.md`) pays.
@@ -137,6 +144,13 @@
 
 ## Done
 
+- Retrospective 21 (0.112.1): copies of functions could run what they said they don't. One
+  that said `with F::e` was copied with its closure's effects, not its caller's decision
+  (since 0.112.0); an impl's effect parameter decided by an `Fn` bound was, at a type
+  parameter, its bound's set, though the impl's one copy for the closure did less (since
+  0.14.0). An impl's open bound is now a type's, rigid at a type parameter, and such
+  parameters are refused; `.mono` files number closures in order; math, downstream, timings
+  clean.
 - Step 104 (0.112.0): an `Fn` bound with no `with` leaves what its calls do open, `F::e`, an
   effect parameter of its own decided where it's called; opaque results' bounds too; core,
   alloc, std, t-libs, t-fmt and t-life name no effect parameter one bound uses; a recursive
@@ -167,5 +181,3 @@
   patterns, consts and const parameters as patterns, and clearer messages for a keyword used
   as a name, a parameter called as a function, and which lifetime an error means; t-fmt takes
   the new syntax.
-- t-fmt: `t fmt` written in T, about 9,600 lines, printing byte for byte what `t fmt` does
-  for every T file in this repo's tests, examples and libraries; its CI compares the two.

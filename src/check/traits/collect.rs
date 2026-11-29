@@ -679,22 +679,27 @@ impl Checker {
             // Each parameter must be decided by the type: otherwise nothing
             // could say what it is when the impl is used. Or by an equality
             // bound on a parameter that is, as what that's a function of
-            // the type, or, for an effect parameter, by an `Fn` bound, as
-            // the least effects that make it hold (see `traits::impl_args`).
+            // the type. Not an effect parameter by an `Fn` bound: at a type
+            // parameter, a bound says only what its calls may do, and the
+            // copy, made for the type, has what they do (lemma O6 of
+            // docs/104-open-fn-bounds.md; retrospective 21).
             for (p, decl) in params.iter().zip(&d.generics.types) {
                 if mentions(&self_ty, p) {
                     continue;
                 }
                 if params.is_effect(p) {
-                    if in_fn_bound(&d.generics, p) {
-                        continue;
-                    }
+                    let hint = match fn_bound_of(&d.generics, p) {
+                        Some(f) => format!(
+                            "; to leave what calls of `{f}` do open, take out `{p}` and the \
+                             `with` of `{f}`'s bound, and say `{f}::e`"
+                        ),
+                        None => String::new(),
+                    };
                     return Err(Error::ty(
                         decl.span,
                         format!(
-                            "effect parameter `{p}` isn't decided by anything: say it's the \
-                             effects of something the impl's type holds, with a bound like \
-                             `F: Fn() with {p}`"
+                            "effect parameter `{p}` isn't in `{self_ty}`, so nothing says what \
+                             it is where the impl is used{hint}"
                         ),
                     ));
                 }
@@ -1076,7 +1081,6 @@ impl Checker {
             unless.extend(guards?);
             let t =
                 Subst::new(&["Self".to_string()], std::slice::from_ref(self_ty)).apply(&resolved?);
-            decided_effects(&t, self_ty, eqs, e.effects.span)?;
             terminates(&t, self_ty, params, e.effects.span)?;
             out.push((n.clone(), t));
         }
@@ -1297,18 +1301,20 @@ fn mentions_self(t: &TypeExpr) -> Option<Span> {
     }
 }
 
-/// Does an `Fn` bound in `g` say its calls may have effect parameter `p`?
-fn in_fn_bound(g: &Generics, p: &str) -> bool {
-    let bounds = g
-        .bounds
-        .iter()
-        .map(|(_, b)| b)
-        .chain(g.wheres.iter().map(|(_, b)| b));
-    bounds
-        .flatten()
-        .flat_map(|b| &b.effects)
-        .flat_map(|e| &e.items)
-        .any(|e| matches!(&e.kind, EffectKind::Named(n) if n.name == p))
+/// What an `Fn` bound in `g` that says its calls may have effect
+/// parameter `p` is of, if one does: `F` in `F: Fn() with p`.
+fn fn_bound_of(g: &Generics, p: &str) -> Option<String> {
+    let bounds = (g.bounds.iter().map(|(s, b)| (s.name.clone(), b)))
+        .chain(g.wheres.iter().map(|(s, b)| (s.to_string(), b)));
+    for (subject, items) in bounds {
+        let says = (items.iter().flat_map(|b| &b.effects))
+            .flat_map(|e| &e.items)
+            .any(|e| matches!(&e.kind, EffectKind::Named(n) if n.name == p));
+        if says {
+            return Some(subject);
+        }
+    }
+    None
 }
 
 /// A set of effects in impl type `t`, of parameters `params`, that's
@@ -1326,34 +1332,6 @@ fn mixed_effects<'t>(t: &'t Type, params: &crate::types::Params) -> Option<&'t T
         }
         t => t.parts().find_map(|p| mixed_effects(p, params)),
     }
-}
-
-/// Rejects an impl's associated effect `t` with an effect parameter in it
-/// that nothing decides: one that isn't in `self_ty`, nor in the effects
-/// of an `Fn` bound, which give it its least value (see
-/// `traits::impl_args`).
-fn decided_effects(
-    t: &Type,
-    self_ty: &Type,
-    eqs: &[(Type, Type)],
-    span: Span,
-) -> Result<(), Error> {
-    for e in t.effect_items() {
-        let Type::Param(p, _) = e else { continue };
-        let in_bound = eqs.iter().any(|(lhs, rhs)| {
-            crate::traits::is_sig(lhs)
-                && matches!(rhs, Type::Fn(f) if f.effects.effect_items().contains(e))
-        });
-        if !in_bound && !mentions(self_ty, p) {
-            return Err(Error::ty(
-                span,
-                format!(
-                    "nothing decides what `{p}` is: say it's the effects of something an impl's                      type holds, with a bound like `F: Fn() with {p}`"
-                ),
-            ));
-        }
-    }
-    Ok(())
 }
 
 /// Where a projection is written in `t`, if one is.

@@ -1543,7 +1543,13 @@ impl Cx<'_, '_, '_> {
             }
         };
         let projections = &self.m.info.projections;
+        let written_calls = &self.m.info.written_calls;
         let proj = |s: Type, tr: Option<&Ident>, name: &Ident, t: &TypeExpr, _: check::Kind| {
+            // A written `F::e` is what the bounds where it's written say,
+            // not what the copy's `F` does (`Info::written_calls`).
+            if let Some(calls) = written_calls.get(&t.id) {
+                return Ok(calls.clone());
+            }
             let tr = match tr {
                 Some(tr) => tr.name.clone(),
                 None => projections[&t.id].clone(),

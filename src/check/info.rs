@@ -72,6 +72,12 @@ pub struct Info {
     /// The trait of each projection written, by its node: `Iter` for a
     /// `T::Item` where `T: Iter`, for monomorphisation to work it out by.
     pub projections: HashMap<NodeId, String>,
+    /// What each `F::e` written is, `<F as FnOnce>::e`, by its node, as the
+    /// bounds where it's written say: `F`'s own effect parameter, or the
+    /// `X` of `F: Fn() with X`. Monomorphisation takes it as it is, and
+    /// never works it out again at the copy's `F`, whose calls may do
+    /// less (lemma O2 of docs/104-open-fn-bounds.md; retrospective 21).
+    pub written_calls: HashMap<NodeId, crate::types::Type>,
     /// How each closure that captures captures each variable it does, by
     /// the closure, for `lift` to write into it.
     pub captures: HashMap<NodeId, Vec<(String, crate::ast::Capture)>>,
