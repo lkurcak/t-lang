@@ -28,9 +28,9 @@ same as before. See
   misses on 1.3% of the inputs there), so `run.py` compares those rows
   within each language.
 - Tests: `mul_add` against the machine's own, of sums that cancel,
-  subnormals and huge products, in the interpreter, compiled and compiled
-  with the shim's software; and a math vector in each interval of each
-  table the quick paths read.
+  subnormals, huge products and products halfway between two floats, in
+  the interpreter, compiled and compiled with the shim's software; and a
+  math vector in each interval of each table the quick paths read.
 
 ### Changed
 

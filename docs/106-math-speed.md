@@ -280,7 +280,10 @@ quick paths don't decide.
   are the one place the two ways give the same value.
 - **One copy for each kind of machine.** The choice is made at each
   exact product, a well-predicted branch, rather than once per function
-  by compiling it twice, which costs about 10% of `exp` here.
+  by compiling it twice. A build for machines that have a fused
+  multiply-add (`T_LANG_CFLAGS=-mfma`) is 2 to 12% faster here, `ln` 7.8 ns
+  against 8.7, as it also gets AVX's three-operand instructions
+  everywhere.
 - **As fast as the C library's.** With quick paths, the `f64` functions
   are 1.5 to 3.3 times glibc's, near what CORE-MATH and LLVM's libc
   report of theirs, and the `f32` ones 2 to 2.7 times. glibc's aren't
