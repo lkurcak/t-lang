@@ -134,9 +134,13 @@ impl Checker {
             // Or with effects being inferred, which wait for them.
             let open = |t: &Type| unify::has_vars(t) || super::infer::has_placeholder(t);
             if !open(&ge) && !open(&we) && !crate::traits::subset(&ge, &we) {
+                let why = match unify::rigid_calls(&ws) {
+                    Some(p) => unify::rigid_calls_text(&p),
+                    None => String::new(),
+                };
                 return Err(Error::ty(
                     result_span(e),
-                    format!("expected `{ws}`, found `{gs}`"),
+                    format!("expected `{ws}`, found `{gs}`{why}"),
                 ));
             }
             self.within(ge, we, result_span(e), why);

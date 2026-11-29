@@ -81,6 +81,11 @@ pub(super) fn has_type_vars(t: &Type) -> bool {
 /// If `a` and `b` mention two different types of the same name, which look
 /// the same in a message, the rest of the message, which says so.
 fn same_name(a: &Type, b: &Type) -> String {
+    // What calls of a type parameter do, which its bound says only the
+    // most of (`traits::calls`).
+    if let Some(p) = [b, a].into_iter().find_map(rigid_calls) {
+        return rigid_calls_text(&p);
+    }
     let (mut xs, mut ys) = (Vec::new(), Vec::new());
     opaques(a, &mut xs);
     opaques(b, &mut ys);
@@ -125,6 +130,28 @@ fn same_name(a: &Type, b: &Type) -> String {
         }
     }
     String::new()
+}
+
+/// What `<p as FnOnce>::e` is, for a message that has one.
+pub(super) fn rigid_calls_text(p: &str) -> String {
+    format!(
+        "; `<{p} as FnOnce>::e` is what calls of `{p}` do, which may be less than its bound \
+         says they may do"
+    )
+}
+
+/// The type parameter `p` of a `<p as FnOnce>::e` in `t`, if there's one.
+pub(super) fn rigid_calls(t: &Type) -> Option<String> {
+    match t {
+        Type::Proj(s, tr, n)
+            if matches!(**s, Type::Param(_, _))
+                && tr == crate::traits::FN_ONCE
+                && n == crate::traits::CALLS =>
+        {
+            Some(s.to_string())
+        }
+        t => t.parts().find_map(rigid_calls),
+    }
 }
 
 /// The symbols of the opaque types in `t`.
@@ -299,6 +326,12 @@ impl Checker {
                         Some(who) => format!("`{who}` needs calls of it to be `{b}`, not `{a}`"),
                         None => format!("expected `{b}`, found `{a}`"),
                     })?;
+                    // A bound that says its calls do what they do holds of
+                    // whatever it's of (`traits::own_calls`).
+                    let subject = g.proj.map(|t| self.solved(t));
+                    if crate::traits::own_calls(&subject, &self.solved(&want.effects)) {
+                        continue;
+                    }
                     let why = super::effects::Why::Bound {
                         who: g.who.clone().unwrap_or_default(),
                         sig: g.is.clone(),

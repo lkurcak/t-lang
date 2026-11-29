@@ -1412,8 +1412,9 @@ impl Rewrite<'_> {
                 self.trait_ref(t)?;
             }
             self.discard_when(d)?;
+            // Not `open_effects`: an impl's open bound is a type's (lemma O6
+            // of docs/104-open-fn-bounds.md).
             self.generics(&mut d.generics)?;
-            self.open_effects(&mut d.generics);
             self.ty(&mut d.self_ty)?;
             for a in &mut d.assoc {
                 self.ty(&mut a.ty)?;
@@ -1812,19 +1813,22 @@ impl Rewrite<'_> {
         Ok(())
     }
 
-    /// Each `Fn` bound of a function's, a method's or an impl's that says
-    /// no `with` leaves what its calls do open: it gets an effect
+    /// Each `Fn` bound of a function's or a method's that says no `with`
+    /// leaves what its calls do open: it gets an effect
     /// parameter of its own, `F::e`, which its calls have, as if `effect
     /// F::e` and `with F::e` were written. So each use decides it by what
     /// its argument's calls do, as it does a written one, and what's
     /// inferred and checked of it is what is of any (lemma O1 of
     /// docs/104-open-fn-bounds.md). Its name can't be written, as no
     /// parameter's can have `::` in it: `F::e` written is the projection
-    /// `<F as FnOnce>::e`, which is what `F`'s calls do, so it (see
-    /// `traits::binding`).
+    /// `<F as FnOnce>::e`, which is what `F`'s bound says its calls do, so
+    /// it (see `check::traits::bounds`'s `written_calls`).
     ///
     /// Not a type's: a struct can't have effect parameters, and its bound
-    /// with no `with` says nothing of its calls' effects (lemma O4).
+    /// with no `with` says nothing of its calls' effects (lemma O4). Nor an
+    /// impl's, whose copies are made for each type, not each effect
+    /// argument: one effect parameter decided where it's used could be
+    /// more there than what the type's calls do in the copy (lemma O6).
     fn open_effects(&mut self, g: &mut Generics) {
         let mut open: Vec<(String, Span)> = Vec::new();
         let subjects = (g.bounds.iter_mut())

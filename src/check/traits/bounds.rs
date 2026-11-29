@@ -485,7 +485,34 @@ impl Checker {
             }
         }
         self.proj_traits.borrow_mut().insert(t.id, tr.clone());
+        if tr == FN_ONCE && *n == crate::traits::CALLS {
+            let calls = self.written_calls(s);
+            self.written_calls.borrow_mut().insert(t.id, calls.clone());
+            return Ok(calls);
+        }
         Ok(self.adts.normalise(&Type::Proj(Box::new(s), tr, n.clone())))
+    }
+
+    /// What `F::e` written means, `<s as FnOnce>::e`: what the bounds in
+    /// scope say calls of `s` may do, its signature's effects. That's an
+    /// open bound's effect parameter, or the `X` of `F: Fn() with X`, so it
+    /// is what it says in every copy, whatever the copy's `F` does: lemma
+    /// O2 of docs/104-open-fn-bounds.md. Of a type's or an impl's open
+    /// bound, it's the projection itself, which nothing says more of.
+    fn written_calls(&self, s: Type) -> Type {
+        let sig = Type::Proj(
+            Box::new(s.clone()),
+            FN_ONCE.into(),
+            crate::traits::SIG.into(),
+        );
+        match self.adts.normalise(&sig) {
+            Type::Fn(f) => self.adts.normalise(&f.effects),
+            _ => self.adts.normalise(&Type::Proj(
+                Box::new(s),
+                FN_ONCE.into(),
+                crate::traits::CALLS.into(),
+            )),
+        }
     }
 }
 

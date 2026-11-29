@@ -22,8 +22,8 @@ impl Twice for Counter {
 }
 #[derive(Discard)]
 struct Wrap<F> { f: F }
-impl<effect f, F: Fn(i64) -> i64 with f + Discard> Wrap<F> {
-    fn run(&self, x: i64) -> i64 with f { (self.f)(x) }
+impl<F: Fn(i64) -> i64 + Discard> Wrap<F> {
+    fn run(&self, x: i64) -> i64 with F::e { (self.f)(x) }
 }
 fn main(os: std::Os) -> Result<(), std::io::Error> with panic {
     let mut out = os.stdout;

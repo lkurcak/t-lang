@@ -1,5 +1,52 @@
 # Changelog
 
+## 0.112.1 (2026-11-29)
+
+Retrospective 21's fixes, of two ways a copy of a function could run what
+it says it doesn't. Neither changed what a program built with `t build`
+does, as the C it's compiled to doesn't look at effects; the interpreter
+found each. See "An impl's bounds" in
+[docs/104-open-fn-bounds.md](docs/104-open-fn-bounds.md).
+
+### Changed
+
+- An impl's `Fn` bound with no `with` is a type's: what calls of its
+  type do, `F::e`, not an effect parameter of the impl's decided at each
+  use. At a closure that's what the closure does; at a type parameter
+  `G`, it's what calls of `G` do, which `G`'s bound says only the most
+  of: a function that says `with G::e` or `G`'s `with X` can use the
+  impl, but a function that may do more than nothing can't be given
+  where calls of `G` are what it's typed by. Until now `G`'s bound said
+  what they were, and the one copy of the impl's method for the closure
+  `G` stood for said less (since 0.112.0 for open bounds, and since
+  0.14.0 for an impl's effect parameter decided by an `Fn` bound).
+- An impl's effect parameter must be in its type, as in `impl<effect e>
+  Name for fn() with e`. One that only an `Fn` bound decided, `impl<effect
+  f, F: Fn() with f>`, is refused, and the message says to leave the
+  bound's `with` off and say `F::e`. Nothing in core, alloc, std or the
+  programs wrote one.
+- A message names `<G as FnOnce>::e`, what calls of `G` do, in full, as
+  `G::e` written is what `G`'s bound says they may do, and says which.
+
+### Fixed
+
+- A function that says its effects with `F::e`, `<F as FnOnce>::e` or
+  `I::Item::e`, or takes a `fn() with F::e`, is copied with what its
+  caller decided they are, as it's checked: until now each copy worked
+  them out again at its own closure, which may do less (since 0.112.0).
+
+### Added
+
+- Generated tests: a function that says `with F::e` or `with <F as
+  FnOnce>::e`, under an open bound and one that says `with Y`, called
+  from a function whose bound allows more than its closure does; and an
+  impl's open or closed bound used through an inherent method, a trait's
+  method and an associated effect, at a closure and at a type parameter
+  with each kind of bound, given functions that do nothing or allocate,
+  in the program's package and in another's.
+- `.mono` files number closures by where they're first named, so a change
+  to the libraries no longer changes them all.
+
 ## 0.112.0 (2026-11-28)
 
 Step 104: `Fn` bounds leave what calls do open. See

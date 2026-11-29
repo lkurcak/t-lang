@@ -636,7 +636,11 @@ impl Checker {
                 )
             }
             Why::Coerce { got, want } => {
-                format!("expected `{}`, found `{}`", shown(want), shown(got))
+                let why = match super::unify::rigid_calls(want) {
+                    Some(p) => super::unify::rigid_calls_text(&p),
+                    None => String::new(),
+                };
+                format!("expected `{}`, found `{}`{why}", shown(want), shown(got))
             }
             Why::Same => format!(
                 "expected the effects `{}`, found `{}`",

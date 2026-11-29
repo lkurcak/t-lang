@@ -1121,7 +1121,15 @@ impl fmt::Display for Type {
             Type::Nat(n) => write!(f, "{n}"),
             Type::Const(symbol) => f.write_str(&crate::check::source_name(symbol)),
             // `T::Item` is what's written, and says enough in a message.
-            Type::Proj(t, _, name) if matches!(**t, Type::Param(_, _)) => write!(f, "{t}::{name}"),
+            // Not `<F as FnOnce>::e`, what calls of `F` do: `F::e` written
+            // is what `F`'s bound says they may do, which may be more
+            // (docs/104-open-fn-bounds.md).
+            Type::Proj(t, tr, name)
+                if matches!(**t, Type::Param(_, _))
+                    && !(tr == crate::traits::FN_ONCE && name == crate::traits::CALLS) =>
+            {
+                write!(f, "{t}::{name}")
+            }
             Type::Proj(t, tr, name) => write!(f, "<{t} as {tr}>::{name}"),
             Type::Param(name, _) => f.write_str(name),
             // As written, which is where it's from: what it's at says little.

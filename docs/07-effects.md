@@ -215,13 +215,17 @@ fn main(os: std::Os) -> Result<(), std::io::Error> with panic {
 `I::e` is a projection, as `I::Item` is, and normalises the same way:
 `first(0..3)` has the effects of `<Range<i64> as Iterator>::e`, which are
 none. An adapter has those of what it adapts and what it calls: `Map`'s
-are `{I::e, f}`, where `f` is the impl's effect parameter for its
-closure's. That isn't in the impl's type, as a type parameter must be
-unless a bound decides it (docs/07.1-impl-parameters.md), but it doesn't
-need to be: it's the least set that makes the impl's
-bound `F: FnMut(I::Item) -> U with f` hold, which depends only on `F`
-(`traits::impl_args`). So the impl still means one thing for each type it's
-for, which is what coherence needs.
+are `{I::e, F::e}`, where `F::e` is what calls of its closure do: of a
+closure, its effects; of a type parameter `G`, `<G as FnOnce>::e`, which
+`G`'s own bound says only the most of (docs/104-open-fn-bounds.md). So the
+impl means one thing for each type it's for, which is what coherence
+needs. An impl's effect parameter must be in its type, as a type
+parameter must be unless a bound decides it
+(docs/07.1-impl-parameters.md): until 0.112.1 one could be decided by an
+`Fn` bound instead, `F: FnMut(I::Item) -> U with f`, as the least set that
+makes it hold, which at a type parameter is what its bound says calls may
+do, more than the copy's closure may (lemma O6 of docs/104; retrospective
+21).
 
 ## Why it's sound
 

@@ -1,5 +1,6 @@
-// An effect parameter of an impl must be decided by an `Fn` bound, if it
-// isn't in the impl's type.
+// An effect parameter of an impl must be in the impl's type, as nothing
+// else says what it is where the impl is used (lemma O6 of
+// docs/104-open-fn-bounds.md).
 trait Tr {
     fn a(&self) -> i64;
 }
@@ -12,4 +13,4 @@ impl<effect f> Tr for W {
 }
 
 fn main() {}
-// error: effect parameter `f` isn't decided by anything: say it's the effects of something the impl's type holds, with a bound like `F: Fn() with f`
+// error: effect parameter `f` isn't in `W`, so nothing says what it is where the impl is used

@@ -1165,7 +1165,19 @@ pub(crate) fn implements_at(
     for (lhs, rhs) in d.eqs.iter().filter(|_| !implied) {
         let (l, r) = (s.apply(lhs), s.apply(rhs));
         let normal = |t: &Type| normalise(impls, anon, eqs, t).erased();
-        if !fits(&normal(&l), &normal(&r), is_sig(lhs)) {
+        let (l, r) = match &r {
+            // A bound that says its calls do what they do holds of whatever
+            // it's of: only what they take and give is left to fit.
+            Type::Fn(f) if is_sig(lhs) && own_calls(&l, &f.effects) => {
+                let bare = |t: Type| match t {
+                    Type::Fn(f) => Type::Fn(f.with_effects(Type::no_effects())),
+                    t => t,
+                };
+                (bare(normal(&l)), bare(normal(&r)))
+            }
+            _ => (normal(&l), normal(&r)),
+        };
+        if !fits(&l, &r, is_sig(lhs)) {
             return Err(fail());
         }
     }
@@ -1192,6 +1204,21 @@ fn opaque_implements(anon: &Anon, ty: &Type, tr: &str) -> Option<Source> {
                 && implied(anon.defs, &p.trait_name).iter().any(|t| t == tr)
         })
         .then_some(Source::Assumed)
+}
+
+/// Does effects `want`, which bound `<F as FnOnce>::(signature) = fn(..)
+/// with want` says calls of `F` may have, say what they do, `<F as
+/// FnOnce>::e`? Then any `F` meets it, its calls doing just that: as an
+/// open bound of a type's or an impl's parameter says (lemmas O4 and O6
+/// of docs/104-open-fn-bounds.md). Where `F` is a type parameter, what its
+/// own bound says is only what its calls may do, which needn't be within
+/// what they do, rigid there.
+pub fn own_calls(sig: &Type, want: &Type) -> bool {
+    let Type::Proj(f, _, n) = sig else {
+        return false;
+    };
+    let own = Type::Proj(f.clone(), FN_ONCE.into(), CALLS.into());
+    n == SIG && want.effect_items().contains(&own)
 }
 
 /// Is `lhs`, of an equality bound, what an `Fn` bound says calls take and
@@ -1234,11 +1261,12 @@ pub fn subset(a: &Type, b: &Type) -> bool {
 /// what it is has no such part, or the part has a region of a function
 /// type it's in (`'^0` of `fn(&i64) -> &i64` is no region outside it).
 ///
-/// An effect parameter's needn't be in the header, as in `impl<f, F: Fn()
-/// with f> Tr for W<F>`: then it's the least that makes the impl's `Fn`
-/// bounds hold, the effects of what's called, less the others a bound
-/// allows. Effects form a join-semilattice, so the least always exists,
-/// and depends only on the type matched.
+/// An effect parameter is always in the header (`check::traits::collect`).
+/// Until 0.112.1 one could be decided by an `Fn` bound instead, as the
+/// least effects that make it hold, worked out from the bound's subject's
+/// signature: at a type parameter that's what its own bound says calls may
+/// do, which the type it stands for in a copy may not, so the arguments
+/// didn't commute with substitution (retrospective 21).
 ///
 /// So an impl found for a type has one meaning there, as for any of its
 /// parameters (coherence), and the arguments commute with substitution.
@@ -1274,33 +1302,6 @@ fn impl_args(
             return None;
         }
         args[i] = value;
-    }
-    let s = Subst::new(&d.params, &args);
-    for (i, p) in d.params.iter().enumerate() {
-        if found.contains_key(p) || !d.params.is_effect(p) {
-            continue;
-        }
-        let me = d.params.ty(p);
-        let mut items = Vec::new();
-        for (lhs, rhs) in &d.eqs {
-            let Type::Fn(want) = rhs else { continue };
-            if !is_sig(lhs) || !want.effects.effect_items().contains(&me) {
-                continue;
-            }
-            let others: Vec<Type> = want
-                .effects
-                .effect_items()
-                .iter()
-                .filter(|e| **e != me)
-                .map(|e| s.apply(e))
-                .collect();
-            let others = Type::effects(others);
-            if let Type::Fn(sig) = normalise(impls, anon, local, &s.apply(lhs)) {
-                let more = sig.effects.effect_items().iter();
-                items.extend(more.filter(|e| !others.effect_items().contains(e)).cloned());
-            }
-        }
-        args[i] = Type::effects(items);
     }
     Some(args)
 }
@@ -1415,11 +1416,8 @@ pub struct Anon<'a> {
 ///   inside a function type. Or type parameters an equality bound decides,
 ///   from a projection on a parameter in the header outside function types
 ///   (`decider`), as the part of what that is where the bound says, with
-///   no region of a function type it's in; or, for an associated effect,
-///   effect parameters an `Fn` bound decides (`decided_effects`), as the
-///   least effects that make it hold at the type matched (`impl_args`):
-///   functions of that type too, so substitution still commutes. The
-///   projections that decide them end as an associated type's do.
+///   no region of a function type it's in. The projections that decide
+///   them end as an associated type's do.
 /// - It's never cached by type with regions erased: `<&'x i64 as Tr>::Out`
 ///   and `<&'y i64 as Tr>::Out` are different types.
 /// - It ends: the projections in an impl's associated type are on smaller
@@ -1726,30 +1724,10 @@ fn binding(
         };
         return sig.map(|t| (t, Vec::new()));
     }
-    // What a call of it does: the effects of its signature, which a bound
-    // or an opaque type's says, or a function's or closure's type has. On a
-    // parameter whose bound says no `with`, that's the parameter's own
-    // effect parameter (`modules::Rewrite::open_effects`). Where its
-    // signature's effects are this projection itself, an opaque type's or
-    // a type's parameter's open bound, nothing says more: it's rigid
-    // (lemmas O3 and O4 of docs/104-open-fn-bounds.md).
+    // What a call of it does, where its type says: the effects of a
+    // function type's or a closure's signature (`calls`).
     if name == CALLS && tr == FN_ONCE {
-        let this = Type::Proj(Box::new(s.clone()), FN_ONCE.into(), CALLS.into());
-        let sig = Type::Proj(Box::new(s.clone()), FN_ONCE.into(), SIG.into());
-        let raw = match local.iter().find(|(p, _)| *p == sig) {
-            Some((_, u)) => Some(u.clone()),
-            None => project(impls, anon, local, s, FN_ONCE, SIG),
-        };
-        return match raw? {
-            Type::Fn(f) if f.effects.effect_items().contains(&this) => None,
-            Type::Fn(f) => Some((*f.effects, Vec::new())),
-            // Through a reference, what's behind it.
-            Type::Proj(inner, _, n) if n == SIG && *inner != *s => Some((
-                Type::effects([Type::Proj(inner, FN_ONCE.into(), CALLS.into())]),
-                Vec::new(),
-            )),
-            _ => None,
-        };
+        return calls(anon, local, s, impls, true).map(|t| (t, Vec::new()));
     }
     // A type parameter, a projection or an opaque type: if a bound says it
     // implements `tr`, the projection is rigid (lemma R2); or else it's a
@@ -1799,6 +1777,59 @@ fn binding(
     Some((s.apply(rhs), guards))
 }
 
+/// What calls of `s` do, `<s as FnOnce>::e`: of a function type, its
+/// effects; of a closure, its signature's; through a reference, what calls
+/// of what's behind it do. Of a type parameter, a projection or an opaque
+/// type, a bound says only what its calls may do, and what it stands for
+/// in a copy may do less: so there the projection stays itself, and what
+/// the bound says is what it is at most (`exact` false), never what it is,
+/// as lemma A2 of docs/96-associated-effects-unless.md has it. Where the
+/// bound says no more than the projection itself, an opaque type's or a
+/// type's parameter's open bound, nothing does (lemmas O3, O4 and O6 of
+/// docs/104-open-fn-bounds.md).
+///
+/// Until 0.112.1 a type parameter's was its bound's set: an impl's effect
+/// parameter decided through `F: Fn() with x` was then `{alloc}` at
+/// `S<G>`, for `G: Fn() with alloc`, in the checker, and the effects of
+/// the closure `G` stands for in the copy, which may be none
+/// (retrospective 21). A written `F::e` is still what the bound says
+/// (`check::traits::bounds`'s `projection`).
+fn calls(
+    anon: &Anon,
+    local: &[(Type, Type)],
+    s: &Type,
+    impls: &Impls,
+    exact: bool,
+) -> Option<Type> {
+    let this = Type::Proj(Box::new(s.clone()), FN_ONCE.into(), CALLS.into());
+    match s {
+        Type::Var(_) => None,
+        Type::Fn(f) => Some(*f.effects.clone()),
+        Type::Adt(symbol, ..) => match anon.closures.get(symbol)?.sig_at(s) {
+            Type::Fn(f) => Some(*f.effects),
+            _ => None,
+        },
+        Type::Ref(_, _, inner) => Some(Type::effects([Type::Proj(
+            inner.clone(),
+            FN_ONCE.into(),
+            CALLS.into(),
+        )])),
+        _ if exact => None,
+        _ => {
+            let sig = Type::Proj(Box::new(s.clone()), FN_ONCE.into(), SIG.into());
+            let raw = match local.iter().find(|(p, _)| *p == sig) {
+                Some((_, u)) => Some(u.clone()),
+                None => project(impls, anon, local, s, FN_ONCE, SIG),
+            };
+            match raw? {
+                Type::Fn(f) if f.effects.effect_items().contains(&this) => None,
+                Type::Fn(f) => Some(*f.effects),
+                _ => None,
+            }
+        }
+    }
+}
+
 /// `project`, or `upper` if not `exact`.
 fn projected(
     impls: &Impls,
@@ -1809,6 +1840,9 @@ fn projected(
     name: &str,
     exact: bool,
 ) -> Option<Type> {
+    if name == CALLS && tr == FN_ONCE {
+        return calls(anon, local, s, impls, exact);
+    }
     let (bound, guards) = binding(impls, anon, local, s, tr, name)?;
     if !exact {
         return Some(bound);

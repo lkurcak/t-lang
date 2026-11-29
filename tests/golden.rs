@@ -169,7 +169,7 @@ fn mono() {
         let src = fs::read_to_string(&path).unwrap();
         let checked = t_lang::check_files(&path, &src, &t_lang::load::read_file);
         let actual = match checked.result {
-            Ok(program) => without_std(&program.lower()),
+            Ok(program) => closures_in_order(&without_std(&program.lower())),
             Err(e) => {
                 failures.push(format!("{name}: {}", e.render_in(&checked.sources)));
                 continue;
@@ -187,6 +187,34 @@ fn mono() {
     }
     assert!(checked > 0, "no `.mono` files");
     assert!(failures.is_empty(), "{}", failures.join("\n\n"));
+}
+
+/// `text` with each closure numbered by where it's first named, `closure#1`
+/// on, rather than by its node: a node's number is where it is among every
+/// node of the program and the libraries, so each change to the libraries
+/// changed every `.mono` file with a closure in it (retrospective 21).
+fn closures_in_order(text: &str) -> String {
+    const MARK: &str = "closure#";
+    let mut seen: Vec<&str> = Vec::new();
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(at) = rest.find(MARK) {
+        let after = &rest[at + MARK.len()..];
+        let digits = after.len() - after.trim_start_matches(|c: char| c.is_ascii_digit()).len();
+        out.push_str(&rest[..at + MARK.len()]);
+        let id = &after[..digits];
+        let k = match seen.iter().position(|s| *s == id) {
+            Some(k) => k,
+            None => {
+                seen.push(id);
+                seen.len() - 1
+            }
+        };
+        out.push_str(&(k + 1).to_string());
+        rest = &after[digits..];
+    }
+    out.push_str(rest);
+    out
 }
 
 /// What `t mono` prints of `exe` without the std library's functions,
