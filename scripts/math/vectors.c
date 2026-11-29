@@ -260,5 +260,41 @@ int main(int argc, char **argv) {
                 line(to_bits(-HALVES[i]), 0);
             }
     }
+    /* Of step 106's quick paths (docs/106-math-speed.md), an input in each
+     * interval of each table, as `atan`'s above: `exp` of `k` near `64i +
+     * 19` and `320 + j` (of `k · ln 2 / 4096`), for each `i` of `EXP2` and `j`
+     * of `EXP2_FINE`, and `exp2` the same of `k / 4096`; `ln`, `log2` and
+     * `log10` of a significand in each of `LNQ`'s intervals; `sin` and `cos`
+     * of `r` near each `j/64` of `SINCOS`. Of an `f64`. */
+    type = F64;
+    for (int i = 0; i < 64; i++) {
+        double k[2] = {64 * i + 19.3, 320 + i + 0.3};
+        for (int g = 0; g < 2; g++) {
+            f = function_named("exp");
+            line(to_bits(k[g] * 0x1.62e42fefa39efp-13), 0);
+            line(to_bits(-k[g] * 0x1.62e42fefa39efp-13), 0);
+            f = function_named("exp2");
+            line(to_bits(k[g] / 4096), 0);
+            line(to_bits(-k[g] / 4096), 0);
+        }
+    }
+    for (int i = 0; i < 128; i++) {
+        double x = 1 + (i + 0.3) / 128;
+        static const char *LOGS[] = {"ln", "log2", "log10"};
+        for (int g = 0; g < 3; g++) {
+            f = function_named(LOGS[g]);
+            line(to_bits(x), 0);
+            line(to_bits(ldexp(x, -300)), 0);
+        }
+    }
+    for (int j = 0; j <= 51; j++) {
+        double r = (j + 0.3) / 64;
+        for (int g = 0; g < 2; g++) {
+            f = function_named(g == 0 ? "sin" : "cos");
+            line(to_bits(r), 0);
+            line(to_bits(-r), 0);
+            line(to_bits(r + 0x1.921fb54442d18p+2), 0);
+        }
+    }
     return 0;
 }

@@ -1,5 +1,45 @@
 # Changelog
 
+## 0.114.0 (2026-11-29)
+
+Step 106: the math functions, quickly, still correctly rounded, and
+`mul_add`. `exp` takes 4.5 ns, from 19.6 (glibc: 2.9), `ln` 8.7 from 20,
+`sin` and `cos` 13 from 39, and the `f32` ones about glibc's, which aren't
+correctly rounded. Every answer is the same as before. See
+[docs/106-math-speed.md](docs/106-math-speed.md).
+
+### Added
+
+- `x.mul_add(a, b)`, of `Float`: `x · a + b` rounded once, IEEE 754's
+  fused multiply-add, the same on every machine. A compiled program uses
+  the machine's instruction where it has one (every 64-bit ARM and
+  RISC-V machine, and x86-64 ones since about 2013, asked once before
+  `main`), and else works it out exactly, about ten times slower; the
+  interpreter and const eval work it out the same way, so they don't hang
+  on the C library's `fma`.
+- Before each math function's double-double path, a quick one, in `f64`,
+  that decides about 999 calls in a thousand: of `f64`, `exp`, `exp2`,
+  `ln`, `log2`, `log10`, `sin` and `cos`; of `f32`, every function but
+  `asinh`, `acosh` and `atanh`. Checked against MPFR on every `f32` input,
+  and on millions of `f64` ones, with and without a fused multiply-add.
+- `bench/float/` times ten math functions of `f64` and five of `f32`.
+  The C library's `f32` ones aren't correctly rounded (glibc's `sinf`
+  misses on 1.3% of the inputs there), so `run.py` compares those rows
+  within each language.
+- Tests: `mul_add` against the machine's own, of sums that cancel,
+  subnormals and huge products, in the interpreter, compiled and compiled
+  with the shim's software; and a math vector in each interval of each
+  table the quick paths read.
+
+### Changed
+
+- Core's exact products are a fused multiply-add where the machine has
+  one, and Dekker's 17 operations where not, the same value either way:
+  every math function is faster, `asin` 71 ns to 50 before its quick path.
+- `scripts/math/check.sh` passes `$T_LANG_CFLAGS` to the C compiler, so
+  `-DT_FMA_SOFT` checks the way a machine without a fused multiply-add
+  goes.
+
 ## 0.113.0 (2026-11-29)
 
 Step 105: how fast float code runs, measured against Rust and C on six

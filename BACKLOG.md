@@ -2,11 +2,11 @@
 
 ## Now
 
-1. Step 106, the math functions as fast as the C library's, still correctly rounded: today 5 to 7
-   times glibc's (`bench/float/run.py math`). `mul_add` (one rounding) for the exact products,
-   which are Dekker's 17 operations, chosen at run time where x86-64's baseline has no FMA, and
-   `f32` paths of their own, checked on every input (item 3 of
-   [the ML and GPU path](backlog/ml-path.md); "What it doesn't do" in `docs/105-float-speed.md`).
+1. Step 107, quick paths for the rest of the math functions, as step 106's for `exp`, `ln`, `sin`
+   and `cos`: of `f64`, `tan`, `exp_m1`, `ln_1p`, `pow`, `sinh`, `cosh`, `tanh`, the inverses,
+   `cbrt`, `hypot`, `sin_pi` and `cos_pi`, today 3 to 10 times glibc's; of `f32`, `asinh`, `acosh`
+   and `atanh`, which need `ln(1 + w)` of an `f64` `w` with its rounding error carried ("What it
+   doesn't do" in `docs/106-math-speed.md`).
 
 ## Later
 
@@ -51,14 +51,14 @@
   says its effects: the message says where the result's bound can say them, but offers no edit
   (it would add `with ..` to the bound, in the other function); see "What it doesn't do" in
   `docs/104-open-fn-bounds.md`.
-- The math vectors (`scripts/math/vectors.c`) for step 102's functions as step 103's have: an
-  input in each interval of `EXP2`, `LN1`, `LN2` and `SINCOS`, as random ones leave most out
-  and CI misses an entry wrong in its last bit; and a second search for any branch of a slow
-  path that none of the hardest reach.
+- The math vectors (`scripts/math/vectors.c`) for the double-double paths' tables, `LN1`, `LN2`
+  and `SINCOS` as `sincos_core` reads it: since step 106 only an input the quick path can't
+  decide reaches them, so an input per interval needs a search for hard ones in each; and a
+  second search for any branch of a slow path that none of the hardest reach.
 - IEEE 754's other functions in turns, `tan_pi`, `asin_pi`, `acos_pi`, `atan_pi` and
   `atan2_pi`, once a program wants one (D3 of `docs/103-more-math.md`).
 - Floats, what step 101 left out (`docs/101-floats.md`): refinements of floats (measures like
-  `is_finite` first, so `{ x: f64 | x.is_finite() }`), `%` (exact, as C's `fmod`), `mul_add`,
+  `is_finite` first, so `{ x: f64 | x.is_finite() }`), `%` (exact, as C's `fmod`),
   hex float literals, a wrapper that's `Eq` and `Ord` by `total_cmp`, atomics of floats, and
   faster text (Ryu to write, Eisel-Lemire to read past the fast path: today reading 17 digits
   takes the interpreter about 160 ms). A posit type, if machines get them, would be `Eq` and
@@ -70,9 +70,9 @@
   over five minutes before it was stopped, and an array literal's check grows faster than its
   length (2,000 elements 0.4 s, 4,000 1 s, 11,000 16 s). Found writing step 101's generated
   tests, which now make their values in T instead.
-- Fast floats, explicitly and the same everywhere: `mul_add` (one rounding; slow without an
-  FMA unit), and sums and dot products defined in a SIMD-shaped order (eight accumulators
-  joined in a fixed tree), so they vectorise without fast-math. Never "assume no NaN", which
+- Fast floats, explicitly and the same everywhere: sums and dot products defined in a
+  SIMD-shaped order (eight accumulators joined in a fixed tree), so they vectorise without
+  fast-math; `mul_add` is there since step 106. Never "assume no NaN", which
   is UB in C (it can delete the range check of `x as usize`).
 - `chars`, the other iterators of a `str`, and ranges as bounded iterators, so
   `s.chars().enumerate()` can't panic (see "What it doesn't do" in
@@ -155,6 +155,10 @@
 
 ## Done
 
+- Step 106 (0.114.0): `mul_add` on `Float`, one rounding, the machine's instruction where it
+  has one and exact software where not; core's exact products by it, chosen at run time; quick
+  paths before the double-double ones: `exp` 19.6 ns to 4.5, `ln` 20 to 8.7, `sin` 39 to 13,
+  `f32` ones about glibc's (#PR).
 - Step 105 (0.113.0): float speed measured against Rust and C (`bench/float/`), then `-O3`,
   clang when there's one, and `--release` builds that leave out the checks of what the checker
   proved; within 10% of Rust everywhere but the math functions, T's own, 5 to 7 times
@@ -189,6 +193,3 @@
   `t check` of an empty program back to 117 ms from 180, as library functions say their
   effects; `..` in a measure's `match`, and `f32 as F`, accepted; generated tests for floats in
   every place a value can be and for what's learned on one path of the new patterns (#160).
-- Step 101 (0.109.0): floats, `f32` and `f64`: IEEE 754's arithmetic, literals, comparisons
-  (neither `Eq` nor `Ord`), `as` the same number or a panic, a sealed `Float`, and `Display`,
-  `Parse` and `{x:.3}` written in T on exact big numbers, the same in the interpreter and C.

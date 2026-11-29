@@ -15,7 +15,10 @@ opt-level=3`, as `cargo build --release` does; C with the flags `t build`
 gives it, by clang and by gcc. None contracts `a * b + c` to one rounding
 or reorders sums: Rust never does, and C is given `-ffp-contract=off`, as
 `t build` gives it. So each answer must be the same, to the bit, and the
-script stops if one isn't.
+script stops if one isn't; but of the math functions of `f32`, which the C
+library doesn't round correctly (glibc's `sinf` misses on 1.3% of the
+inputs here), only builds of the same language must agree, and the row is
+marked `*`.
 
 Times are wall-clock seconds, the least of the runs, and the table gives
 each beside Rust's.
@@ -35,7 +38,8 @@ HERE = pathlib.Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
 
 # Each benchmark: its file's name, then the runs to time, each a label
-# and the program's arguments.
+# and the program's arguments. A math function of `f32`'s run is
+# compared only within each language (see above).
 BENCHMARKS = [
     ("nbody", [("", ["20000000"])]),
     ("spectral", [("", ["4000"])]),
@@ -48,13 +52,15 @@ BENCHMARKS = [
     (
         "math",
         [
-            ("exp", ["exp", "10000000"]),
-            ("ln", ["ln", "10000000"]),
-            ("sin", ["sin", "10000000"]),
-            ("tanh", ["tanh", "10000000"]),
+            (f, [f, "10000000"])
+            for f in "exp exp2 ln log2 sin cos tan atan pow tanh expf lnf sinf cosf tanhf".split()
         ],
     ),
 ]
+
+# The runs whose answers the C library's functions needn't give: those of
+# `f32`'s math functions.
+WITHIN_LANGUAGE = {f"math {f}" for f in "expf lnf sinf cosf tanhf".split()}
 
 # T's flags for the C compiler, as `cgen::compile` gives them.
 T_CFLAGS = ["-std=c11", "-O3", "-ffp-contract=off", "-fno-math-errno"]
@@ -147,10 +153,16 @@ def main():
                 for name in names:
                     times[name], out = best(exes[name], args, a.runs)
                     answers[name] = answer(out)
-                first = names[0]
+                langs = {name: lang for name, lang, _ in every}
                 for name in names:
+                    if row in WITHIN_LANGUAGE:
+                        first = next(n for n in names if langs[n] == langs[name])
+                    else:
+                        first = names[0]
                     if answers[name] != answers[first]:
                         sys.exit(f"{row}: {name} says {answers[name]}, {first} {answers[first]}")
+                if row in WITHIN_LANGUAGE:
+                    row = row + " *"
                 rust = times.get("rust")
                 cells = []
                 for name in names:
