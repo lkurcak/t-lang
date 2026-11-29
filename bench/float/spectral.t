@@ -5,9 +5,7 @@
 use alloc::list::List;
 
 /// The matrix's element at `i`, `j`.
-fn a(i: usize, j: usize) -> f64 with panic {
-    1.0 / (((i + j) * (i + j + 1) / 2 + i + 1) as f64)
-}
+fn a(i: usize, j: usize) -> f64 with panic { 1.0 / ((i + j) * (i + j + 1) / 2 + i + 1) as f64 }
 
 /// `out` is the matrix times `v`.
 fn mul_av(v: &[f64], out: { o: &mut [f64] | o.len() == v.len() }) with panic {

@@ -25,8 +25,8 @@ fn main(os: std::Os) -> Result<(), std::io::Error> with alloc {
     let mut a = List::filled(n, 0.0);
     let mut b = List::filled(n, 0.0);
     for i in 0..n {
-        a[i] = ((i % 7) as f64) * 0.25;
-        b[i] = ((i % 5) as f64) * 0.5;
+        a[i] = (i % 7) as f64 * 0.25;
+        b[i] = (i % 5) as f64 * 0.5;
     }
     let mut total = 0.0;
     for r in 0..reps {

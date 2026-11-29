@@ -11,9 +11,7 @@ fn at(
     m: { m: &[f64] | m.len() == n * n },
     i: { i: usize | i < n },
     j: { j: usize | j < n },
-) -> f64 with {} {
-    m[i * n + j]
-}
+) -> f64 with {} { m[i * n + j] }
 
 /// Adds `v` to the element in row `i`, column `j` of `m`.
 fn add(
@@ -49,7 +47,9 @@ fn naive(
 const TILE: usize = 64;
 
 /// The lesser of `a` and `b`.
-fn min(a: usize, b: usize) -> { m: usize | m <= a && m <= b } with {} { if a < b { a } else { b } }
+fn min(a: usize, b: usize) -> { m: usize | m <= a && m <= b } with {} {
+    if a < b { a } else { b }
+}
 
 /// `c` is `a` times `b`, a tile at a time: `c` is all zeros, and gets each
 /// `a[i][k] * b[k][j]` added in turn, `k` from 0 up.
@@ -98,8 +98,8 @@ fn main(os: std::Os) -> Result<(), std::io::Error> with {alloc, panic} {
     let mut b = List::filled(n * n, 0.0);
     let mut c = List::filled(n * n, 0.0);
     for i in 0..n * n {
-        a[i] = ((i % 7) as f64) * 0.25;
-        b[i] = ((i % 5) as f64) * 0.5;
+        a[i] = (i % 7) as f64 * 0.25;
+        b[i] = (i % 5) as f64 * 0.5;
     }
     if tile {
         tiled(n, a.as_slice(), b.as_slice(), c.as_mut_slice());

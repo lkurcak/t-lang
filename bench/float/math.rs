@@ -15,7 +15,10 @@ fn sum(f: impl Fn(f64) -> f64, n: usize, x: f64, step: f64) -> f64 {
 fn main() {
     let mut args = std::env::args().skip(1);
     let f = args.next().unwrap_or_else(|| "exp".to_string());
-    let n = args.next().and_then(|s| s.parse::<usize>().ok()).unwrap_or(1000);
+    let n = args
+        .next()
+        .and_then(|s| s.parse::<usize>().ok())
+        .unwrap_or(1000);
     let s = match f.as_str() {
         "exp" => sum(|x: f64| x.exp(), n, -10.0, 2e-6),
         "ln" => sum(|x: f64| x.ln(), n, 0.001, 1e-4),

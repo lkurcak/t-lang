@@ -11,9 +11,9 @@ fn main(os: std::Os) -> Result<(), std::io::Error> with panic {
     let size = n as f64;
     let mut count = 0u64;
     for y in 0..n {
-        let ci = 2.0 * (y as f64) / size - 1.0;
+        let ci = 2.0 * y as f64 / size - 1.0;
         for x in 0..n {
-            let cr = 2.0 * (x as f64) / size - 1.5;
+            let cr = 2.0 * x as f64 / size - 1.5;
             let mut zr = 0.0;
             let mut zi = 0.0;
             let mut tr = 0.0;

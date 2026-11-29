@@ -3,7 +3,10 @@
 //! for 50 steps of z² + c. The same algorithm as `mandelbrot.t`.
 
 fn main() {
-    let n = std::env::args().nth(1).and_then(|s| s.parse::<usize>().ok()).unwrap_or(200);
+    let n = std::env::args()
+        .nth(1)
+        .and_then(|s| s.parse::<usize>().ok())
+        .unwrap_or(200);
     let size = n as f64;
     let mut count = 0u64;
     for y in 0..n {

@@ -11,8 +11,14 @@ fn dot(a: &[f64], b: &[f64]) -> f64 {
 
 fn main() {
     let mut args = std::env::args().skip(1);
-    let n = args.next().and_then(|s| s.parse::<usize>().ok()).unwrap_or(1000);
-    let reps = args.next().and_then(|s| s.parse::<usize>().ok()).unwrap_or(100);
+    let n = args
+        .next()
+        .and_then(|s| s.parse::<usize>().ok())
+        .unwrap_or(1000);
+    let reps = args
+        .next()
+        .and_then(|s| s.parse::<usize>().ok())
+        .unwrap_or(100);
     let mut a = vec![0.0; n];
     let mut b = vec![0.0; n];
     for i in 0..n {

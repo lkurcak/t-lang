@@ -32,7 +32,10 @@ fn mul_atav(v: &[f64], out: &mut [f64], tmp: &mut [f64]) {
 }
 
 fn main() {
-    let n = std::env::args().nth(1).and_then(|s| s.parse::<usize>().ok()).unwrap_or(100);
+    let n = std::env::args()
+        .nth(1)
+        .and_then(|s| s.parse::<usize>().ok())
+        .unwrap_or(100);
     let mut u = vec![1.0; n];
     let mut v = vec![0.0; n];
     let mut tmp = vec![0.0; n];

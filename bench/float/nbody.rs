@@ -127,7 +127,10 @@ fn advance(b: &mut [Body; 5], dt: f64) {
 }
 
 fn main() {
-    let n = std::env::args().nth(1).and_then(|s| s.parse::<usize>().ok()).unwrap_or(1000);
+    let n = std::env::args()
+        .nth(1)
+        .and_then(|s| s.parse::<usize>().ok())
+        .unwrap_or(1000);
     let mut b = bodies();
     offset_momentum(&mut b);
     println!("{:.9}", energy(&b));

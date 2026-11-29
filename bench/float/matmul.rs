@@ -43,7 +43,10 @@ fn tiled(n: usize, a: &[f64], b: &[f64], c: &mut [f64]) {
 
 fn main() {
     let mut args = std::env::args().skip(1);
-    let n = args.next().and_then(|s| s.parse::<usize>().ok()).unwrap_or(64);
+    let n = args
+        .next()
+        .and_then(|s| s.parse::<usize>().ok())
+        .unwrap_or(64);
     let tile = args.next().is_some_and(|s| s == "tiled");
     let mut a = vec![0.0; n * n];
     let mut b = vec![0.0; n * n];
