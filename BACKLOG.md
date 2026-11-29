@@ -153,7 +153,7 @@
 - Step 105 (0.113.0): float speed measured against Rust and C (`bench/float/`), then `-O3`,
   clang when there's one, and `--release` builds that leave out the checks of what the checker
   proved; within 10% of Rust everywhere but the math functions, T's own, 5 to 7 times
-  glibc's.
+  glibc's (#170).
 - Retrospective 21 (0.112.1): copies of functions could run what they said they don't. One
   that said `with F::e` was copied with its closure's effects, not its caller's decision
   (since 0.112.0); an impl's effect parameter decided by an `Fn` bound was, at a type
