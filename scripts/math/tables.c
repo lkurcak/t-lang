@@ -55,6 +55,67 @@ int main(int argc, char **argv) {
             hex(mpfr_get_d(w, MPFR_RNDN));
             printf("\n");
         }
+    } else if (strcmp(t, "exp2_fine") == 0) {
+        /* 2^(j/4096), j from 0 to 63, as hi + lo: with `exp2`'s, 2^(k/4096)
+         * for every k, for `exp`'s quick path. */
+        for (int j = 0; j < 64; j++) {
+            mpfr_set_si(v, j, MPFR_RNDN);
+            mpfr_div_ui(v, v, 4096, MPFR_RNDN);
+            mpfr_exp2(v, v, MPFR_RNDN);
+            double hi = mpfr_get_d(v, MPFR_RNDN);
+            mpfr_sub_d(w, v, hi, MPFR_RNDN);
+            printf("    ");
+            hex(hi);
+            hex(mpfr_get_d(w, MPFR_RNDN));
+            printf("\n");
+        }
+    } else if (strcmp(t, "exp_quick") == 0) {
+        /* ln 2 / 4096 as `C1 + C2`, `C1` of 31 bits, so its product with an
+         * integer of 22 bits is exact; and 4096 / ln 2. */
+        mpfr_const_log2(v, MPFR_RNDN);
+        mpfr_div_ui(v, v, 4096, MPFR_RNDN);
+        mpfr_t c1;
+        mpfr_init2(c1, 31);
+        mpfr_set(c1, v, MPFR_RNDN);
+        mpfr_sub(w, v, c1, MPFR_RNDN);
+        double h = mpfr_get_d(c1, MPFR_RNDN), l = mpfr_get_d(w, MPFR_RNDN);
+        printf("C1: %s (%a)\nC2: %s (%a)\n", lit(h), h, lit(l), l);
+        mpfr_const_log2(v, MPFR_RNDN);
+        mpfr_ui_div(v, 4096, v, MPFR_RNDN);
+        one("4096/ln2");
+        mpfr_clear(c1);
+    } else if (strcmp(t, "ln_quick") == 0) {
+        /* For `ln`'s quick path, by the top 7 bits of the significand, `i`,
+         * as `ln1`: `c`, 1 over the middle of `m`'s interval to 8 bits, so
+         * that `m · c - 1` is a double exactly, or 1 where the interval
+         * holds 1; and -ln(c) as hi + lo. */
+        for (int i = 0; i < 128; i++) {
+            double lo = 1 + i / 128.0, hi = 1 + (i + 1) / 128.0;
+            if (i >= 53) {
+                lo /= 2;
+                hi /= 2;
+            }
+            mpfr_t c;
+            mpfr_init2(c, 8);
+            if (i == 0 || i == 127)
+                mpfr_set_ui(c, 1, MPFR_RNDN);
+            else {
+                mpfr_set_d(v, (lo + hi) / 2, MPFR_RNDN);
+                mpfr_ui_div(c, 1, v, MPFR_RNDN);
+            }
+            mpfr_log(v, c, MPFR_RNDN);
+            mpfr_neg(v, v, MPFR_RNDN);
+            /* 0, not -0, where c is 1. */
+            if (mpfr_zero_p(v)) mpfr_set_ui(v, 0, MPFR_RNDN);
+            double h = mpfr_get_d(v, MPFR_RNDN);
+            mpfr_sub_d(w, v, h, MPFR_RNDN);
+            printf("    ");
+            hex(mpfr_get_d(c, MPFR_RNDN));
+            hex(h);
+            hex(mpfr_get_d(w, MPFR_RNDN));
+            printf("\n");
+            mpfr_clear(c);
+        }
     } else if (strcmp(t, "ln1") == 0) {
         /* ln's first table, by the top 7 bits of the significand, `i`:
          * `m` in [1 + i/128, 1 + (i+1)/128), or half that from i = 53 on,

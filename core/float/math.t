@@ -311,6 +311,189 @@ fn exp_core2(x: f64, xl: f64) -> (f64, f64, { m: i32 | m >= -33554433 && m <= 33
 /// 2^-72: `exp_core`'s error, and its margin (lemma M1).
 const EXP_EPS: f64 = 2.117582368135751e-22;
 
+/// 2^(j/4096), j from 0 to 63, each as `hi + lo`, the bits of each `f64`
+/// (scripts/math/tables.c `exp2_fine`): with `EXP2`'s, 2^(k/4096) for every
+/// `k`, for `exp_quick`.
+const EXP2_FINE: [u64; 128] = [
+    0x3FF0000000000000,
+    0x0000000000000000,
+    0x3FF000B175EFFDC7,
+    0x3C9AE8E38C59C72A,
+    0x3FF00162F3904052,
+    0xBC57B5D0D58EA8F4,
+    0x3FF0021478E11CE6,
+    0x3C94115CB6B16A8E,
+    0x3FF002C605E2E8CF,
+    0xBC8D7C96F201BB2F,
+    0x3FF003779A95F959,
+    0x3C984711D4C35E9F,
+    0x3FF0042936FAA3D8,
+    0xBC80484245243777,
+    0x3FF004DADB113DA0,
+    0xBC94B237DA2025F9,
+    0x3FF0058C86DA1C0A,
+    0xBC75E00E62D6B30D,
+    0x3FF0063E3A559473,
+    0x3C9A1D6CEDBB9481,
+    0x3FF006EFF583FC3D,
+    0xBC94ACF197A00142,
+    0x3FF007A1B865A8CA,
+    0xBC6EAF2EA42391A5,
+    0x3FF0085382FAEF83,
+    0x3C7DA93F90835F75,
+    0x3FF00905554425D4,
+    0xBC86A79084AB093C,
+    0x3FF009B72F41A12B,
+    0x3C986364F8FBE8F8,
+    0x3FF00A6910F3B6FD,
+    0xBC882E8E14E3110E,
+    0x3FF00B1AFA5ABCBF,
+    0xBC84F6B2A7609F71,
+    0x3FF00BCCEB7707EC,
+    0xBC7E1A258EA8F71B,
+    0x3FF00C7EE448EE02,
+    0x3C74362CA5BC26F1,
+    0x3FF00D30E4D0C483,
+    0x3C9095A56C919D02,
+    0x3FF00DE2ED0EE0F5,
+    0xBC6406AC4E81A645,
+    0x3FF00E94FD0398E0,
+    0x3C9B5A6902767E09,
+    0x3FF00F4714AF41D3,
+    0xBC991B2060859321,
+    0x3FF00FF93412315C,
+    0x3C8427068AB22306,
+    0x3FF010AB5B2CBD11,
+    0x3C9C1D0660524E08,
+    0x3FF0115D89FF3A8B,
+    0xBC9E7BDFB3204BE8,
+    0x3FF0120FC089FF63,
+    0x3C8843AA8B9CBBC6,
+    0x3FF012C1FECD613B,
+    0xBC734104EE7EDAE9,
+    0x3FF0137444C9B5B5,
+    0xBC72B6AEB6176892,
+    0x3FF01426927F5278,
+    0x3C7A8CD33B8A1BB3,
+    0x3FF014D8E7EE8D2F,
+    0x3C72EDC08E5DA99A,
+    0x3FF0158B4517BB88,
+    0x3C857BA2DC7E0C73,
+    0x3FF0163DA9FB3335,
+    0x3C9B61299AB8CDB7,
+    0x3FF016F0169949ED,
+    0xBC990565902C5F44,
+    0x3FF017A28AF25567,
+    0x3C870FC41C5C2D53,
+    0x3FF018550706AB62,
+    0x3C94B9A6E145D76C,
+    0x3FF019078AD6A19F,
+    0xBC7008EFF5142BF9,
+    0x3FF019BA16628DE2,
+    0xBC977669F033C7DE,
+    0x3FF01A6CA9AAC5F3,
+    0xBC909BB78EEEAD0A,
+    0x3FF01B1F44AF9F9E,
+    0x3C9371231477ECE5,
+    0x3FF01BD1E77170B4,
+    0x3C75E7626621EB5B,
+    0x3FF01C8491F08F08,
+    0xBC9BC72B100828A5,
+    0x3FF01D37442D5070,
+    0xBC6CE39CBBAB8BBE,
+    0x3FF01DE9FE280AC8,
+    0x3C816996709DA2E2,
+    0x3FF01E9CBFE113EF,
+    0xBC8C11F5239BF535,
+    0x3FF01F4F8958C1C6,
+    0x3C8E1D4EB5EDC6B3,
+    0x3FF020025A8F6A35,
+    0xBC9AFB99946EE3F0,
+    0x3FF020B533856324,
+    0xBC98F06D8A148A32,
+    0x3FF02168143B0281,
+    0xBC82BF310FC54EB6,
+    0x3FF0221AFCB09E3E,
+    0xBC9C95A035EB4175,
+    0x3FF022CDECE68C4F,
+    0xBC9491793E46834D,
+    0x3FF02380E4DD22AD,
+    0xBC73E8D0D9C49091,
+    0x3FF02433E494B755,
+    0xBC9314AA16278AA3,
+    0x3FF024E6EC0DA046,
+    0x3C848DAF888E9651,
+    0x3FF02599FB483385,
+    0x3C856DC8046821F4,
+    0x3FF0264D1244C719,
+    0x3C945B42356B9D47,
+    0x3FF027003103B10E,
+    0xBC7082EF51B61D7E,
+    0x3FF027B357854772,
+    0x3C72106ED0920A34,
+    0x3FF0286685C9E059,
+    0xBC9FD4CF26EA5D0F,
+    0x3FF02919BBD1D1D8,
+    0xBC909F8775E78084,
+    0x3FF029CCF99D720A,
+    0x3C564CBBA902CA27,
+    0x3FF02A803F2D170D,
+    0x3C94383EF231D207,
+    0x3FF02B338C811703,
+    0x3C94A47A505B3A47,
+    0x3FF02BE6E199C811,
+    0x3C9E47120223467F,
+];
+
+/// `ln 2 / 4096` as `EXP_C1 + EXP_C2`, within 2^-100 of it: `EXP_C1` of 29
+/// bits, so its product with an integer of at most 22 bits is exact
+/// (scripts/math/tables.c `exp_quick`).
+const EXP_C1: f64 = 0.00016922538588914904;
+const EXP_C2: f64 = -1.0256140314162804e-14;
+
+/// 1.5 · 2^-63: the bound on `exp_quick`'s error, with its margin, of a
+/// value from 1 to 2.
+const EXP_QUICK_ERR: f64 = 1.6263032587282567e-19;
+
+/// e^x, quickly, of an `|x|` from 2^-54 to below 708, if that's enough to
+/// tell, else `None`, about once in 700 calls (docs/106-math-speed.md).
+/// `x` is `k · ln 2 / 4096 + r`, `k` the integer nearest `4096x / ln 2`,
+/// whose magnitude is below 2^22, so `|r|` is below 2^-13.5; and `e^x =
+/// 2^m · 2^(i/64) · 2^(j/4096) · e^r`, of `k = 4096m + 64i + j`. Taking
+/// `k · EXP_C1` from `x` is exact, the product exact and the two within a
+/// factor of two of each other (Sterbenz), so `r` is rounded once, within
+/// 2^-66.4 of the exact one with `EXP_C2`'s part. The tables' product is
+/// `th + tl`, within 2^-103 of it, `th` from 1 to 2; `e^r - 1` is `p = r +
+/// r^2 (1/2 + r/6 + r^2/24)`, which leaves out less than 2^-74 and is
+/// rounded within 2^-66.3. So `th + (th · p + tl)`, its two roundings
+/// within 2^-66.3 each, is within 2^-64.3 · th, so 2^-63.3, of `e^x / 2^m`
+/// (lemma Q1). The rounding test is in that scale, from 1 to 2, which
+/// scaling by 2^m then keeps exactly: the result is normal.
+fn exp_quick(x: f64) -> Option<f64> with {} {
+    let t = x * 5909.278887481194 + SHIFTER;
+    let kf = t - SHIFTER;
+    let bits = t.to_bits();
+    let k: i32 = wrap(bits);
+    let j = (bits % 64) as usize;
+    let i = ((bits >> 6) % 64) as usize;
+    let r = x - kf * EXP_C1 - kf * EXP_C2;
+    let q = (r * 0.041666666666666664 + 0.16666666666666666) * r + 0.5;
+    let p = r + r * r * q;
+    let ah = f64::from_bits(EXP2[2 * i]);
+    let al = f64::from_bits(EXP2[2 * i + 1]);
+    let bh = f64::from_bits(EXP2_FINE[2 * j]);
+    let bl = f64::from_bits(EXP2_FINE[2 * j + 1]);
+    let (th, te) = two_prod(ah, bh);
+    let lo = th * p + (te + (ah * bl + al * bh));
+    let y = th + (lo + EXP_QUICK_ERR);
+    let m = ((k as i64 - (64 * i + j) as i64) / 4096) as i32;
+    if y == th + (lo - EXP_QUICK_ERR) && m >= -1022 && m <= 1023 {
+        Option::Some(y * two_to(m))
+    } else {
+        Option::None
+    }
+}
+
 /// e^x: 1 of 0, infinity past about 709.78, and 0 below about -745.13.
 pub fn exp_f64(x: f64) -> f64 with {} {
     let a = abs(x);
@@ -327,6 +510,12 @@ pub fn exp_f64(x: f64) -> f64 with {} {
     }
     if a < 5.551115123125783e-17 {
         return 1.0;
+    }
+    if a < 708.0 {
+        match exp_quick(x) {
+            Option::Some(y) => return y,
+            Option::None => {},
+        }
     }
     let (hi, lo, m) = exp_core(x);
     if m > -1022 {
@@ -1166,10 +1355,451 @@ fn ln_core(x: f64) -> (f64, f64) with {} {
 /// 2^-78: `ln_core`'s error, and its margin.
 const LN_EPS: f64 = 3.308722450212111e-24;
 
+/// For `ln_quick`, by the top 7 bits of a significand, `i`, as `LN1`: `c`,
+/// 1 over the middle of `m`'s interval to 8 bits, so that `m · c - 1` is
+/// an `f64` exactly, or 1 where the interval holds 1; and `-ln c`, as `hi +
+/// lo`, as bits (scripts/math/tables.c `ln_quick`).
+const LNQ: [u64; 384] = [
+    0x3FF0000000000000,
+    0x0000000000000000,
+    0x0000000000000000,
+    0x3FEFA00000000000,
+    0x3F882448A388A2AA,
+    0x3C104B16137F09A0,
+    0x3FEF600000000000,
+    0x3F9432A925980CC1,
+    0xBC38CDAF39004192,
+    0x3FEF200000000000,
+    0x3F9C63D2EC14AAF2,
+    0xBC3CE030A686BD86,
+    0x3FEEE00000000000,
+    0x3FA252F32F8D183F,
+    0xBC4947F792615916,
+    0x3FEEA00000000000,
+    0x3FA67C94F2D4BB58,
+    0x3C40413E6505E603,
+    0x3FEE800000000000,
+    0x3FA894AA149FB343,
+    0x3C3A8BE97660A23D,
+    0x3FEE400000000000,
+    0x3FACCB73CDDDB2CC,
+    0xBC4E48FB0500EFD4,
+    0x3FEE000000000000,
+    0x3FB08598B59E3A07,
+    0xBC5DD7009902BF32,
+    0x3FEDC00000000000,
+    0x3FB2AA04A44717A5,
+    0xBC5D15D38D2FA3F7,
+    0x3FEDA00000000000,
+    0x3FB3BDF5A7D1EE64,
+    0x3C47A976D3B5B45F,
+    0x3FED600000000000,
+    0x3FB5E95A4D9791CB,
+    0x3C5F38745C5C450A,
+    0x3FED200000000000,
+    0x3FB8197E2F40E3F0,
+    0x3C3B9F2DFFBEED43,
+    0x3FED000000000000,
+    0x3FB9335E5D594989,
+    0xBC5478A85704CCB7,
+    0x3FECC00000000000,
+    0x3FBB6AC88DAD5B1C,
+    0xBC40057EED1CA59F,
+    0x3FEC800000000000,
+    0x3FBDA727638446A2,
+    0x3C5401FA71733019,
+    0x3FEC600000000000,
+    0x3FBEC739830A1120,
+    0xBC4A2BF991780D3F,
+    0x3FEC200000000000,
+    0x3FC08598B59E3A07,
+    0xBC6DD7009902BF32,
+    0x3FEC000000000000,
+    0x3FC1178E8227E47C,
+    0xBC50E63A5F01C691,
+    0x3FEBC00000000000,
+    0x3FC23D712A49C202,
+    0xBC66E38161051D69,
+    0x3FEBA00000000000,
+    0x3FC2D1610C86813A,
+    0xBC5499A3F25AF95F,
+    0x3FEB600000000000,
+    0x3FC3FB45A59928CC,
+    0xBC6D87E6A354D056,
+    0x3FEB400000000000,
+    0x3FC4913D8333B561,
+    0xBC50D5604930F135,
+    0x3FEB000000000000,
+    0x3FC5BF406B543DB2,
+    0xBC21F5B44C0DF7E7,
+    0x3FEAE00000000000,
+    0x3FC6574EBE8C133A,
+    0xBC3D34F0F4621BED,
+    0x3FEAA00000000000,
+    0x3FC7898D85444C73,
+    0x3C5EF8F6EBCFB201,
+    0x3FEA800000000000,
+    0x3FC823C16551A3C2,
+    0xBC61232CE70BE781,
+    0x3FEA600000000000,
+    0x3FC8BEAFEB38FE8C,
+    0x3C555AA8B6997A40,
+    0x3FEA200000000000,
+    0x3FC9F6C407089664,
+    0x3C435A19605E67EF,
+    0x3FEA000000000000,
+    0x3FCA93ED3C8AD9E3,
+    0x3C6BCAFA9DE97203,
+    0x3FE9E00000000000,
+    0x3FCB31D8575BCE3D,
+    0xBC66353AB386A94D,
+    0x3FE9A00000000000,
+    0x3FCC6FFBC6F00F71,
+    0xBC68E58B2C57A4A5,
+    0x3FE9800000000000,
+    0x3FCD1037F2655E7B,
+    0x3C660629242471A2,
+    0x3FE9600000000000,
+    0x3FCDB13DB0D48940,
+    0x3C5AA11D49F96CB9,
+    0x3FE9400000000000,
+    0x3FCE530EFFE71012,
+    0x3C42276041F43042,
+    0x3FE9000000000000,
+    0x3FCF991C6CB3B379,
+    0x3C6F665066F980A2,
+    0x3FE8E00000000000,
+    0x3FD01EAE5626C691,
+    0xBC418290BD2932E2,
+    0x3FE8C00000000000,
+    0x3FD07138604D5862,
+    0x3C7CDB16ED4E9138,
+    0x3FE8A00000000000,
+    0x3FD0C42D676162E3,
+    0x3C5162C79D5D11EE,
+    0x3FE8800000000000,
+    0x3FD1178E8227E47C,
+    0xBC60E63A5F01C691,
+    0x3FE8400000000000,
+    0x3FD1BF99635A6B95,
+    0xBC612AEB84249223,
+    0x3FE8200000000000,
+    0x3FD214456D0EB8D4,
+    0x3C6F7AE91AEBA60A,
+    0x3FE8000000000000,
+    0x3FD269621134DB92,
+    0x3C7E0EFADD9DB02B,
+    0x3FE7E00000000000,
+    0x3FD2BEF07CDC9354,
+    0xBC782DAD7FD86088,
+    0x3FE7C00000000000,
+    0x3FD314F1E1D35CE4,
+    0xBC73D69909E5C3DC,
+    0x3FE7A00000000000,
+    0x3FD36B6776BE1117,
+    0xBC5324F0E883858E,
+    0x3FE7800000000000,
+    0x3FD3C25277333184,
+    0xBC72AD27E50A8EC6,
+    0x3FE7600000000000,
+    0x3FD419B423D5E8C7,
+    0x3C60DBB243827392,
+    0x3FE7400000000000,
+    0x3FD4718DC271C41B,
+    0x3C38FB4C14C56EEF,
+    0x3FE7200000000000,
+    0x3FD4C9E09E172C3C,
+    0xBC5123615B147A5D,
+    0x3FE7000000000000,
+    0x3FD522AE0738A3D8,
+    0xBC68F7E9B38A6979,
+    0x3FE6E00000000000,
+    0x3FD57BF753C8D1FB,
+    0xBC60908D15F88B63,
+    0x3FE6C00000000000,
+    0x3FD5D5BDDF595F30,
+    0xBC76541148CBB8A2,
+    0x3FF6A00000000000,
+    0xBFD62C82F2B9C795,
+    0xBC67B7AF915300E5,
+    0x3FF6800000000000,
+    0xBFD5D1BDBF5809CA,
+    0xBC74236383DC7FE1,
+    0x3FF6600000000000,
+    0xBFD5767717455A6C,
+    0xBC7526ADB283660C,
+    0x3FF6400000000000,
+    0xBFD51AAD872DF82D,
+    0xBC43927AC19F55E3,
+    0x3FF6200000000000,
+    0xBFD4BE5F957778A1,
+    0x3C6259B35B04813D,
+    0x3FF6000000000000,
+    0xBFD4618BC21C5EC2,
+    0xBC7F42DECDECCF1D,
+    0x3FF5E00000000000,
+    0xBFD404308686A7E4,
+    0x3C70BCFB6082CE6D,
+    0x3FF5C00000000000,
+    0xBFD3A64C556945EA,
+    0x3C6C68651945F97C,
+    0x3FF5A00000000000,
+    0xBFD347DD9A987D55,
+    0x3C64DD4C580919F8,
+    0x3FF5800000000000,
+    0xBFD2E8E2BAE11D31,
+    0x3C78F4CDB95EBDF9,
+    0x3FF5600000000000,
+    0xBFD2895A13DE86A3,
+    0xBC77AD24C13F040E,
+    0x3FF5400000000000,
+    0xBFD22941FBCF7966,
+    0x3C776F5EB09628AF,
+    0x3FF5200000000000,
+    0xBFD1C898C16999FB,
+    0x3C30E5C62AFF1C44,
+    0x3FF5000000000000,
+    0xBFD1675CABABA60E,
+    0xBC2CE63EAB883717,
+    0x3FF5000000000000,
+    0xBFD1675CABABA60E,
+    0xBC2CE63EAB883717,
+    0x3FF4E00000000000,
+    0xBFD1058BF9AE4AD5,
+    0xBC589FA0AB4CB31D,
+    0x3FF4C00000000000,
+    0xBFD0A324E27390E3,
+    0xBC77DCFDE8061C03,
+    0x3FF4A00000000000,
+    0xBFD0402594B4D041,
+    0x3C628EC217A5022D,
+    0x3FF4800000000000,
+    0xBFCFB9186D5E3E2B,
+    0x3C6CAAAE64F21ACB,
+    0x3FF4600000000000,
+    0xBFCEF0ADCBDC5936,
+    0xBC648637950DC20D,
+    0x3FF4600000000000,
+    0xBFCEF0ADCBDC5936,
+    0xBC648637950DC20D,
+    0x3FF4400000000000,
+    0xBFCE27076E2AF2E6,
+    0x3C461578001E0162,
+    0x3FF4200000000000,
+    0xBFCD5C216B4FBB91,
+    0xBC66E443597E4D40,
+    0x3FF4000000000000,
+    0xBFCC8FF7C79A9A22,
+    0x3C64F689F8434012,
+    0x3FF3E00000000000,
+    0xBFCBC286742D8CD6,
+    0xBC54FCE744870F55,
+    0x3FF3E00000000000,
+    0xBFCBC286742D8CD6,
+    0xBC54FCE744870F55,
+    0x3FF3C00000000000,
+    0xBFCAF3C94E80BFF3,
+    0x3C5398CFF3641985,
+    0x3FF3A00000000000,
+    0xBFCA23BC1FE2B563,
+    0xBC493711B07A998C,
+    0x3FF3800000000000,
+    0xBFC9525A9CF456B4,
+    0xBC6D904C1D4E2E26,
+    0x3FF3800000000000,
+    0xBFC9525A9CF456B4,
+    0xBC6D904C1D4E2E26,
+    0x3FF3600000000000,
+    0xBFC87FA06520C911,
+    0x3C6BF7FDBFA08D9A,
+    0x3FF3400000000000,
+    0xBFC7AB890210D909,
+    0xBC4BE36B2D6A0608,
+    0x3FF3200000000000,
+    0xBFC6D60FE719D21D,
+    0x3C6CAAE268ECD179,
+    0x3FF3200000000000,
+    0xBFC6D60FE719D21D,
+    0x3C6CAAE268ECD179,
+    0x3FF3000000000000,
+    0xBFC5FF3070A793D4,
+    0x3C5BC60EFAFC6F6E,
+    0x3FF2E00000000000,
+    0xBFC526E5E3A1B438,
+    0x3C6746FF8A470D3A,
+    0x3FF2E00000000000,
+    0xBFC526E5E3A1B438,
+    0x3C6746FF8A470D3A,
+    0x3FF2C00000000000,
+    0xBFC44D2B6CCB7D1E,
+    0xBC69F4F6543E1F88,
+    0x3FF2A00000000000,
+    0xBFC371FC201E8F74,
+    0xBC5DE6CB62AF18A0,
+    0x3FF2A00000000000,
+    0xBFC371FC201E8F74,
+    0xBC5DE6CB62AF18A0,
+    0x3FF2800000000000,
+    0xBFC29552F81FF523,
+    0xBC6301771C407DBF,
+    0x3FF2600000000000,
+    0xBFC1B72AD52F67A0,
+    0xBC5483023472CD74,
+    0x3FF2600000000000,
+    0xBFC1B72AD52F67A0,
+    0xBC5483023472CD74,
+    0x3FF2400000000000,
+    0xBFC0D77E7CD08E59,
+    0xBC69A5DC5E9030AC,
+    0x3FF2200000000000,
+    0xBFBFEC9131DBEABB,
+    0x3C55746B9981B36C,
+    0x3FF2200000000000,
+    0xBFBFEC9131DBEABB,
+    0x3C55746B9981B36C,
+    0x3FF2000000000000,
+    0xBFBE27076E2AF2E6,
+    0x3C361578001E0162,
+    0x3FF1E00000000000,
+    0xBFBC5E548F5BC743,
+    0xBC35D617EF8161B1,
+    0x3FF1E00000000000,
+    0xBFBC5E548F5BC743,
+    0xBC35D617EF8161B1,
+    0x3FF1C00000000000,
+    0xBFBA926D3A4AD563,
+    0xBC5942F48AA70EA9,
+    0x3FF1C00000000000,
+    0xBFBA926D3A4AD563,
+    0xBC5942F48AA70EA9,
+    0x3FF1A00000000000,
+    0xBFB8C345D6319B21,
+    0x3C24A697AB3424A9,
+    0x3FF1800000000000,
+    0xBFB6F0D28AE56B4C,
+    0x3C5906D99184B992,
+    0x3FF1800000000000,
+    0xBFB6F0D28AE56B4C,
+    0x3C5906D99184B992,
+    0x3FF1600000000000,
+    0xBFB51B073F06183F,
+    0xBC5A49E39A1A8BE4,
+    0x3FF1600000000000,
+    0xBFB51B073F06183F,
+    0xBC5A49E39A1A8BE4,
+    0x3FF1400000000000,
+    0xBFB341D7961BD1D1,
+    0x3C5B599F227BECBB,
+    0x3FF1200000000000,
+    0xBFB16536EEA37AE1,
+    0x3C379DA3E8C22CDA,
+    0x3FF1200000000000,
+    0xBFB16536EEA37AE1,
+    0x3C379DA3E8C22CDA,
+    0x3FF1000000000000,
+    0xBFAF0A30C01162A6,
+    0xBC485F325C5BBACD,
+    0x3FF1000000000000,
+    0xBFAF0A30C01162A6,
+    0xBC485F325C5BBACD,
+    0x3FF0E00000000000,
+    0xBFAB42DD711971BF,
+    0x3C3EB9759C130499,
+    0x3FF0E00000000000,
+    0xBFAB42DD711971BF,
+    0x3C3EB9759C130499,
+    0x3FF0C00000000000,
+    0xBFA77458F632DCFC,
+    0xBC418D3CA87B9296,
+    0x3FF0A00000000000,
+    0xBFA39E87B9FEBD60,
+    0x3C45BFA937F551BB,
+    0x3FF0A00000000000,
+    0xBFA39E87B9FEBD60,
+    0x3C45BFA937F551BB,
+    0x3FF0800000000000,
+    0xBF9F829B0E783300,
+    0xBC333E3F04F1EF23,
+    0x3FF0800000000000,
+    0xBF9F829B0E783300,
+    0xBC333E3F04F1EF23,
+    0x3FF0600000000000,
+    0xBF97B91B07D5B11B,
+    0x3C35B602ACE3A510,
+    0x3FF0600000000000,
+    0xBF97B91B07D5B11B,
+    0x3C35B602ACE3A510,
+    0x3FF0400000000000,
+    0xBF8FC0A8B0FC03E4,
+    0x3C183092C59642A1,
+    0x3FF0400000000000,
+    0xBF8FC0A8B0FC03E4,
+    0x3C183092C59642A1,
+    0x3FF0200000000000,
+    0xBF7FE02A6B106789,
+    0x3BCE44B7E3711EBF,
+    0x3FF0200000000000,
+    0xBF7FE02A6B106789,
+    0x3BCE44B7E3711EBF,
+    0x3FF0000000000000,
+    0x0000000000000000,
+    0x0000000000000000,
+];
+
+/// 2^-64: the bound on `ln_quick`'s error, 2^-66 of the result, with a
+/// margin of four.
+const LN_QUICK_EPS: f64 = 5.421010862427522e-20;
+
+/// ln x, quickly, as `hi + lo`, within 2^-66 · |hi| of it, of a positive
+/// finite `x` (docs/106-math-speed.md). `x` is `2^e · m`, as in `ln_core`,
+/// `m` in `[0.7, 1.42)`, and `ln x = e · ln 2 - ln c + ln(1 + v)`, of `v =
+/// m · c - 1`, which is exact: its last bit is 2^-60 and it's at most
+/// 2^-7, so it has at most 53. `ln(1 + v)` is `v - v^2/2 + v^3 T(v)`, `T`
+/// the series to `-v^7/10`, which leaves out less than 2^-73.5 of `v`;
+/// `v^2` is exact, as `s + se`. Where `c` is 1 and `e` is 0, `x` is within
+/// 2^-7 of 1 and the result is `v - s/2` as `h + l`, exactly, plus the
+/// rest, within 2^-66 of the result, as it's within `5 · 2^-53` of `v^3
+/// T`, at most `v^2/3 · 2^-53 · 5` of `v`. Elsewhere `|ln m|` is at least
+/// 2^-8, and `|v|^3` at most 2^-16 of it, so the rest is within 2^-68; and
+/// the sums of `e · ln 2`, of 42 bits by 11, so exact, `-ln c` and `h` are
+/// exact as `s2 + s1e + s2e`, each at most the one before (lemma Q2).
+fn ln_quick(x: f64) -> (f64, f64) with {} {
+    let (b, scaled) = if x < 2.2250738585072014e-308 {
+        ((x * 18014398509481984.0).to_bits(), 54)
+    } else {
+        (x.to_bits(), 0)
+    };
+    let exp = ((b >> 52) % 2048) as i32;
+    let i = ((b >> 45) % 128) as usize;
+    let m = f64::from_bits((b & 0x000F_FFFF_FFFF_FFFF) | 0x3FF0_0000_0000_0000);
+    let (m1, e) = if i >= 53 { (m * 0.5, exp - 1022 - scaled) } else { (m, exp - 1023 - scaled) };
+    let c = f64::from_bits(LNQ[3 * i]);
+    let ah = f64::from_bits(LNQ[3 * i + 1]);
+    let al = f64::from_bits(LNQ[3 * i + 2]);
+    let (uh, ul) = two_prod(m1, c);
+    let v = uh - 1.0 + ul;
+    let (s, se) = two_prod(v, v);
+    let t0 = v * -0.25 + 0.33333333333333331;
+    let t1 = v * -0.16666666666666666 + 0.20000000000000001;
+    let t2 = v * -0.125 + 0.14285714285714285;
+    let t3 = v * -0.1 + 0.1111111111111111;
+    let t = t0 + s * t1 + s * s * (t2 + s * t3);
+    let (h, l) = fast_two_sum(v, -0.5 * s);
+    let ef = e as f64;
+    let (s1, s1e) = fast_two_sum(ef * LN2_HI, ah);
+    let (s2, s2e) = fast_two_sum(s1, h);
+    (s2, s1e + s2e + l + (ef * LN2_LO + al - 0.5 * se) + v * s * t)
+}
+
 /// ln x: minus infinity of 0, a NaN below 0, 0 of 1.
 pub fn ln_f64(x: f64) -> f64 with {} {
     if !(x > 0.0) || x == f64::infinity() {
         return if x == 0.0 { -f64::infinity() } else if x > 0.0 { x } else { f64::nan() + x };
+    }
+    let (qh, ql) = ln_quick(x);
+    match decide64(qh, ql, LN_QUICK_EPS) {
+        Option::Some(y) => return y,
+        Option::None => {},
     }
     let (hi, lo) = ln_core(x);
     match decide64(hi, lo, LN_EPS) {
@@ -1197,6 +1827,12 @@ pub fn log2_f64(x: f64) -> f64 with {} {
     if !(x > 0.0) || x == f64::infinity() {
         return ln_f64(x);
     }
+    let (qh, ql) = ln_quick(x);
+    let (ph, pl) = dd_mul(qh, ql, 1.4426950408889634, 2.0355273740931033e-17);
+    match decide64(ph, pl, LN_QUICK_EPS) {
+        Option::Some(y) => return y,
+        Option::None => {},
+    }
     let (h, l) = ln_core(x);
     let (hi, lo) = dd_mul(h, l, 1.4426950408889634, 2.0355273740931033e-17);
     match decide64(hi, lo, LN_EPS) {
@@ -1223,6 +1859,12 @@ pub fn log2_f32(x: f32) -> f32 with {} {
 pub fn log10_f64(x: f64) -> f64 with {} {
     if !(x > 0.0) || x == f64::infinity() {
         return ln_f64(x);
+    }
+    let (qh, ql) = ln_quick(x);
+    let (ph, pl) = dd_mul(qh, ql, 0.43429448190325182, 1.0983196502167651e-17);
+    match decide64(ph, pl, LN_QUICK_EPS) {
+        Option::Some(y) => return y,
+        Option::None => {},
     }
     let (h, l) = ln_core(x);
     let (hi, lo) = dd_mul(h, l, 0.43429448190325182, 1.0983196502167651e-17);
@@ -2114,6 +2756,88 @@ fn trig_core(x: f64, which: fix::Trig) -> Option<(f64, f64)> with {} {
     })
 }
 
+/// `x` less the nearest multiple of π/2, `k`, as `rh + rl`, normalized,
+/// within 2^-101 of it, and `k` mod 4, of an `|x|` below 2^20, quickly:
+/// as `trig_reduce`, but the parts past the first two added in `f64`,
+/// where their sum, below 2^-49, is rounded within 2^-102. Normalized as
+/// `fast_two_sum` does where `|rh|` is at least 2^-20, as it must be to
+/// be used.
+fn trig_reduce_quick(x: f64) -> (f64, f64, u32) with {} {
+    let t = x * 0.63661977236758138 + SHIFTER;
+    let k = t - SHIFTER;
+    let q = (t.to_bits() % 4) as u32;
+    let t1 = x - k * PIO2_1;
+    let (s1, e1) = two_sum(t1, -k * PIO2_2);
+    let (rh, rl) = fast_two_sum(s1, e1 - k * PIO2_3 - k * PIO2_4);
+    (rh, rl, q)
+}
+
+/// 2^-63: the bound on the quick path's error, 2^-65.3 of the result, with
+/// a margin of five.
+const TRIG_QUICK_EPS: f64 = 1.0842021724855044e-19;
+
+/// `sin r`, or `cos r` if `cos`, as `hi + lo`, within 2^-65.3 of it, of an
+/// `r = rh + rl` from 2^-20 to a little over π/4, quickly
+/// (docs/106-math-speed.md). As in `sincos_core`, `r = a + b`, `a = j/64`,
+/// `|b|` at most 1/128, `b = bh + bl` exactly; `sin b = b - m`, `m = b^3
+/// (1/6 - b^2/120 + b^4/5040)` of `bh`, which leaves out less than 2^-74
+/// of `b`, and `cos b = 1 + d`, `d = -b^2/2 + b^4 (1/24 - ..)`, to `b^8`,
+/// each in `f64`, `m` within 2^-67.6 of `b`, and `d` within 2^-68. Of `j =
+/// 0`, that's the answer, `cos b` as `1 - s/2` exactly and the rest. Else
+/// `sin r = sin a + cos a · bh + ..`, as `cos a · bh` is exact, and the
+/// rest, each term within 2^-68 of `sin a`, which is at most twice `sin
+/// r`; and `cos r = cos a - sin a · bh + ..` the same, of a `cos a` above
+/// 0.69 (lemma Q3).
+fn sincos_quick(rh: f64, rl: f64, cos: bool) -> (f64, f64) with {} {
+    let jf = rh * 64.0 + SHIFTER;
+    let j = fix::clamp(wrap(jf.to_bits()), 51);
+    let a = (jf - SHIFTER) * 0.015625;
+    let (bh, bl) = fast_two_sum(rh - a, rl);
+    let s = bh * bh;
+    if j == 0 {
+        if cos {
+            let c = (-2.4801587301587302e-05 * s + 0.0013888888888888889) * s;
+            let (h, l) = fast_two_sum(1.0, -0.5 * s);
+            return (h, l + (s * s * (0.041666666666666664 - c) - bh * bl));
+        }
+        let p = (1.9841269841269841e-04 * s - 0.0083333333333333332) * s;
+        return (bh, bl - bh * s * (0.16666666666666666 + p));
+    }
+    let m = bh * s * ((1.9841269841269841e-04 * s - 0.0083333333333333332) * s + 0.16666666666666666);
+    let c = (-2.4801587301587302e-05 * s + 0.0013888888888888889) * s;
+    let d = s * s * (0.041666666666666664 - c) - (0.5 * s + bh * bl);
+    let i = if j < 0 { -j } else { j } as usize;
+    let sah0 = f64::from_bits(SINCOS[4 * i]);
+    let sal0 = f64::from_bits(SINCOS[4 * i + 1]);
+    let cah = f64::from_bits(SINCOS[4 * i + 2]);
+    let cal = f64::from_bits(SINCOS[4 * i + 3]);
+    let (sah, sal) = if j < 0 { (-sah0, -sal0) } else { (sah0, sal0) };
+    if cos {
+        let (p, pe) = two_prod(sah, bh);
+        let (h, he) = fast_two_sum(cah, -p);
+        (h, he - pe + cal - sal * bh + cah * d - sah * (bl - m))
+    } else {
+        let (p, pe) = two_prod(cah, bh);
+        let (h, he) = fast_two_sum(sah, p);
+        (h, he + pe + sal + cal * bh + sah * d + cah * (bl - m))
+    }
+}
+
+/// sin x, or cos x if `cos`, quickly, of a finite `x` below 2^20 either
+/// way, if that's enough to tell; else `None`, about once in 500 calls, and
+/// where `x` is within 2^-20 of a multiple of π/2.
+fn trig_quick(x: f64, cos: bool) -> Option<f64> with {} {
+    let (rh, rl, q) = trig_reduce_quick(x);
+    if abs(rh) < 9.5367431640625e-7 {
+        return Option::None;
+    }
+    // sin x is, by `q`, sin r, cos r, -sin r, -cos r; cos x is cos r, -sin
+    // r, -cos r, sin r.
+    let (h, l) = sincos_quick(rh, rl, cos == (q % 2 == 0));
+    let minus = if cos { q == 1 || q == 2 } else { q >= 2 };
+    if minus { decide64(-h, -l, TRIG_QUICK_EPS) } else { decide64(h, l, TRIG_QUICK_EPS) }
+}
+
 /// The `f64` nearest sin x, cos x or tan x.
 fn trig_f64(x: f64, which: fix::Trig) -> f64 with {} {
     match trig_core(x, which) {
@@ -2148,6 +2872,12 @@ pub fn sin_f64(x: f64) -> f64 with {} {
     if a < 1.4901161193847656e-8 {
         return x;
     }
+    if a < 1048576.0 {
+        match trig_quick(x, false) {
+            Option::Some(y) => return y,
+            Option::None => {},
+        }
+    }
     trig_f64(x, fix::Trig::Sin)
 }
 
@@ -2160,6 +2890,12 @@ pub fn cos_f64(x: f64) -> f64 with {} {
     }
     if a < 7.450580596923828e-9 {
         return 1.0;
+    }
+    if a < 1048576.0 {
+        match trig_quick(x, true) {
+            Option::Some(y) => return y,
+            Option::None => {},
+        }
     }
     trig_f64(x, fix::Trig::Cos)
 }
