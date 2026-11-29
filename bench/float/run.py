@@ -6,16 +6,16 @@ the same answer, and timed (docs/105-float-speed.md).
     bench/float/run.py nbody dot       # only these
     bench/float/run.py --runs 7        # best of 7 runs (default 5)
     bench/float/run.py --t PATH        # a `t` other than target/release/t
-    bench/float/run.py --builds t,rust,c   # only builds whose name starts so
+    bench/float/run.py --builds "t,rust"   # only these builds
 
-Each build is one way of compiling: `t` as `t build` does (the C compiler
-`cc`, at `-O2`), `t clang` with `CC=clang`, `t native` with
-`T_LANG_CFLAGS=-march=native`; Rust at `-C opt-level=3`, as `cargo build
---release` does, and with `-C target-cpu=native`; C with the flags `t build`
-gives it, by gcc and by clang, and at `-O3 -march=native`. None contracts
-`a * b + c` to one rounding or reorders sums: Rust never does, and C is
-given `-ffp-contract=off`, as `t build` gives it. So each answer must be the
-same, to the bit, and the script stops if one isn't.
+Each build is one way of compiling: `t` as `t build` does, a debug build
+(clang if there's one, at `-O3`), and `t release`, as `t build --release`
+does; `t gcc` and `t gcc release` the same with `CC=gcc`; Rust at `-C
+opt-level=3`, as `cargo build --release` does; C with the flags `t build`
+gives it, by clang and by gcc. None contracts `a * b + c` to one rounding
+or reorders sums: Rust never does, and C is given `-ffp-contract=off`, as
+`t build` gives it. So each answer must be the same, to the bit, and the
+script stops if one isn't.
 
 Times are wall-clock seconds, the least of the runs, and the table gives
 each beside Rust's.
@@ -54,16 +54,16 @@ BENCHMARKS = [
 ]
 
 # T's flags for the C compiler, as `cgen::compile` gives them.
-T_CFLAGS = ["-std=c11", "-O2", "-ffp-contract=off", "-fno-math-errno"]
+T_CFLAGS = ["-std=c11", "-O3", "-ffp-contract=off", "-fno-math-errno"]
 
 
 def builds(t):
     """Each build: its name, the language, and how it compiles `src` to
     `out`."""
 
-    def t_build(env):
+    def t_build(env, flags):
         def go(src, out):
-            return [t, "build", "-o", out, src], env
+            return [t, "build", *flags, "-o", out, src], env
 
         return go
 
@@ -80,14 +80,13 @@ def builds(t):
         return go
 
     return [
-        ("t", "t", t_build({})),
-        ("t clang", "t", t_build({"CC": "clang"})),
-        ("t native", "t", t_build({"T_LANG_CFLAGS": "-march=native"})),
+        ("t", "t", t_build({}, [])),
+        ("t release", "t", t_build({}, ["--release"])),
+        ("t gcc", "t", t_build({"CC": "gcc"}, [])),
+        ("t gcc release", "t", t_build({"CC": "gcc"}, ["--release"])),
         ("rust", "rs", rust([])),
-        ("rust native", "rs", rust(["-C", "target-cpu=native"])),
-        ("c", "c", c("gcc", T_CFLAGS)),
         ("c clang", "c", c("clang", T_CFLAGS)),
-        ("c native", "c", c("gcc", ["-std=c11", "-O3", "-march=native", "-ffp-contract=off", "-fno-math-errno"])),
+        ("c gcc", "c", c("gcc", T_CFLAGS)),
     ]
 
 
@@ -114,12 +113,12 @@ def main():
     parser.add_argument("only", nargs="*", help="benchmarks to run (default: all)")
     parser.add_argument("--runs", type=int, default=5)
     parser.add_argument("--t", default=str(ROOT / "target" / "release" / "t"))
-    parser.add_argument("--builds", default="", help="comma-separated build names (prefixes)")
+    parser.add_argument("--builds", default="", help="comma-separated build names")
     a = parser.parse_args()
 
     chosen = [b for b in BENCHMARKS if not a.only or b[0] in a.only]
     wanted = [w for w in a.builds.split(",") if w]
-    every = [b for b in builds(a.t) if not wanted or any(b[0] == w for w in wanted)]
+    every = [b for b in builds(a.t) if not wanted or b[0] in wanted]
     names = [b[0] for b in every]
 
     print(f"# {platform.processor() or platform.machine()}, {cpu()}")

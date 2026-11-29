@@ -1466,7 +1466,7 @@ impl<'e> Gen<'e> {
                 for (pat, target) in pats.iter().zip(targets) {
                     // In parentheses once: clang warns of `if ((a == b))`.
                     let c = match self.pat(pat, &e, &t) {
-                        c if c.starts_with('(') => c,
+                        c if parenthesized(&c) => c,
                         c => format!("({c})"),
                     };
                     let _ = writeln!(out, "    if {c} goto bb{};", target.0);
@@ -1478,12 +1478,12 @@ impl<'e> Gen<'e> {
         }
     }
 
-    /// The C condition that the value `e`, of type `t`, matches `pat`: `1`,
-    /// a call, or in parentheses, which close at its end.
+    /// The C condition that the value `e`, of type `t`, matches `pat`.
     fn pat(&mut self, pat: &Pat, e: &str, t: &Type) -> String {
-        let all = |conds: Vec<String>| match conds.is_empty() {
-            true => "1".to_string(),
-            false => format!("({})", conds.join(" && ")),
+        let all = |conds: Vec<String>| match conds.as_slice() {
+            [] => "1".to_string(),
+            [c] if parenthesized(c) => c.clone(),
+            _ => format!("({})", conds.join(" && ")),
         };
         match pat {
             Pat::Any => "1".to_string(),
@@ -2294,6 +2294,22 @@ pub fn c_compiler() -> String {
         }
     });
     found.clone()
+}
+
+/// Whether C expression `c` is in parentheses that close at its end, as
+/// `(a == b)` is, and neither `(*p).tag == 1` nor `(a) && (b)` is.
+fn parenthesized(c: &str) -> bool {
+    let mut depth = 0usize;
+    for (i, ch) in c.char_indices() {
+        match ch {
+            '(' => depth += 1,
+            ')' if depth == 1 => return i + 1 == c.len(),
+            ')' => depth = depth.saturating_sub(1),
+            _ if depth == 0 => return false,
+            _ => {}
+        }
+    }
+    false
 }
 
 /// The type whose C struct a field or element of type `t` holds by value,
