@@ -27,7 +27,7 @@ fn help_goes_to_stdout_and_succeeds() {
         assert_eq!(out.status.code(), Some(0));
         let stdout = String::from_utf8(out.stdout).unwrap();
         assert!(
-            stdout.contains("usage: t [run] <file.t> [args...]"),
+            stdout.contains("usage: t [run] [--release] <file.t> [args...]"),
             "{stdout}"
         );
         assert!(stdout.contains("t --version"), "{stdout}");
@@ -66,6 +66,9 @@ fn bad_arguments_print_usage() {
         &["build", "--nope", "a.t"],
         &["build", "--target"],
         &["build", "--target", "mars", "a.t"],
+        &["build", "--release"],
+        &["--release"],
+        &["check", "--release", "a.t"],
     ] {
         let out = t(args);
         assert_eq!(out.status.code(), Some(2), "{args:?}");
@@ -314,6 +317,50 @@ fn compiled_by_default_or_interpreted() {
     assert_eq!(out.status.code(), Some(0), "{out:?}");
 }
 
+/// With no `$CC`, `t build` compiles with clang if there's one on the
+/// `PATH`, and with `cc` if not (docs/105-float-speed.md, D1): here a
+/// `clang` that only says it ran, and then none at all.
+#[test]
+#[cfg(unix)]
+fn compiles_with_clang_if_there_is_one() {
+    use std::os::unix::fs::PermissionsExt;
+    let brew = concat!(env!("CARGO_MANIFEST_DIR"), "/examples/brew.t");
+    let dir = std::env::temp_dir().join(format!("t-cli-clang-{}", std::process::id()));
+    let (bin, empty) = (dir.join("bin"), dir.join("empty"));
+    std::fs::create_dir_all(&bin).unwrap();
+    std::fs::create_dir_all(&empty).unwrap();
+    let clang = bin.join("clang");
+    std::fs::write(&clang, "#!/bin/sh\necho this is clang >&2\nexit 1\n").unwrap();
+    std::fs::set_permissions(&clang, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let build = |path: &std::path::Path, cc: Option<&str>| {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_t"));
+        command
+            .args(["build", "-o"])
+            .arg(dir.join("brew"))
+            .arg(brew);
+        command.env("PATH", path).env_remove("CC");
+        if let Some(cc) = cc {
+            command.env("CC", cc);
+        }
+        let out = command.output().unwrap();
+        assert_eq!(out.status.code(), Some(1), "{out:?}");
+        String::from_utf8(out.stderr).unwrap()
+    };
+    let stderr = build(&bin, None);
+    assert!(
+        stderr.contains("the C compiler `clang` failed") && stderr.contains("this is clang"),
+        "{stderr}"
+    );
+    let stderr = build(&bin, Some("t-lang-no-such-cc"));
+    assert!(
+        stderr.contains("there's no C compiler `t-lang-no-such-cc`"),
+        "{stderr}"
+    );
+    let stderr = build(&empty, None);
+    assert!(stderr.contains("there's no C compiler `cc`"), "{stderr}");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 /// On Windows, which the C backend isn't for yet, `t` and `t test` fail,
 /// saying so, and that `--interp` runs the program in the interpreter.
 #[cfg(windows)]
@@ -557,6 +604,82 @@ fn buffered_output_errors_fail_the_command() {
             String::from_utf8_lossy(&compiled.stderr)
         );
     }
+}
+
+/// A release build leaves out the checks of what the checker proved, and
+/// nothing else: its C is a debug build's without them. `--release` is
+/// `t`'s before the file of `t run` or `t`, and after it, before a `--`,
+/// as `--interp` is; but not with `--interp`, which checks everything
+/// (docs/105-float-speed.md, D3).
+#[test]
+#[cfg_attr(windows, ignore = "the C backend is for Linux and macOS, for now")]
+fn release_builds_leave_out_what_was_proved() {
+    let dir = std::env::temp_dir().join(format!("t-cli-release-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("most.t");
+    std::fs::write(
+        &file,
+        "fn most(a: &[u8]) -> u8 with {} {\n    \
+             let mut m = 0;\n    \
+             for i in 0..a.len() {\n        if a[i] > m {\n            m = a[i];\n        }\n    }\n    m\n}\n\
+         fn main(os: std::Os) -> Result<(), std::io::Error> {\n    \
+             let mut out = os.stdout;\n    \
+             out.line(&most(&[3, 1, 4, 1, 5, 9]))?;\n    \
+             for a in os.args.iter() {\n        out.line(&a)?;\n    }\n    \
+             Ok(())\n}\n",
+    )
+    .unwrap();
+    let file = file.to_str().unwrap();
+    let c = |args: &[&str]| {
+        let out = t(args);
+        assert!(out.status.success(), "{args:?}: {out:?}");
+        String::from_utf8(out.stdout).unwrap()
+    };
+    let debug = c(&["build", "--emit-c", file]);
+    let release = c(&["build", "--release", "--emit-c", file]);
+    let proved = |line: &str| {
+        let what = [
+            "index out of range",
+            "split out of range",
+            "copy between slices of different lengths",
+        ];
+        line.starts_with("    if (")
+            && what
+                .iter()
+                .any(|w| line.ends_with(&format!(") t_bug(\"{w}\");")))
+    };
+    assert!(debug.lines().any(proved), "{debug}");
+    assert!(
+        !release.contains("t_bug(\"index out of range\")"),
+        "{release}"
+    );
+    let unchecked: Vec<&str> = debug.lines().filter(|l| !proved(l)).collect();
+    assert_eq!(unchecked, release.lines().collect::<Vec<_>>());
+
+    for args in [
+        vec![file],
+        vec!["--release", file],
+        vec!["run", "--release", file],
+        vec![file, "--release"],
+    ] {
+        assert_eq!(c(&args), "9\n", "{args:?}");
+    }
+    assert_eq!(c(&[file, "--", "--release"]), "9\n--release\n");
+
+    let tests = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/t/test_basic.t");
+    let debug = t(&["test", tests]);
+    let release = t(&["test", "--release", tests]);
+    assert_eq!(release.status.code(), debug.status.code(), "{release:?}");
+    assert_eq!(release.stdout, debug.stdout);
+
+    let out = t(&["--release", "--interp", file]);
+    assert_eq!(out.status.code(), Some(2), "{out:?}");
+    let stderr = String::from_utf8(out.stderr).unwrap();
+    assert!(
+        stderr.contains("`--release` is for a compiled program"),
+        "{stderr}"
+    );
+    std::fs::remove_dir_all(&dir).unwrap();
 }
 
 /// `t build` makes a program, named after the file, or where `-o` says,
