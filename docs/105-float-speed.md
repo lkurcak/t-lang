@@ -15,8 +15,7 @@ rounding, no sums reordered, no fast-math. C is compiled as T compiles
 its C. Then it fixed what the numbers showed. A T program now runs as
 fast as Rust's on each of them, within 10%, but the math functions,
 which are T's own and five to seven times slower than the C library's;
-built `--release`, the multiply in tiles is faster than Rust's, and the
-naive one 20% slower, as C is.
+built `--release`, the multiply in tiles is faster than Rust's.
 
 ```text
 $ t build --release spectral.t   # leaves out the checks of what was proved
@@ -130,10 +129,14 @@ Seconds, and how many times Rust's:
 `t build` is the first column now. Under gcc, n-body is still 1.5 times
 Rust's, as gcc's C is, and the tiled multiply is 2.6 times unless it's
 built `--release`. The naive multiply is 20% slower built `--release`,
-as the same loop in C is: it waits on memory, reading a column a cache
-line at a time, and the check happens to help it along, as it does
-Rust's, which checks its indices too. Leaving clang's unrolling off
-doesn't bring it back.
+as the same loop in C is, but only at this size. It reads a column, a
+cache line at a time, and how long that takes is set by the stride more
+than by anything in the loop: at 800 by 800 it takes half as long as at
+768, and at 1024 seven times as long, and at 640, 700 and 1000 the
+release build is the faster. Its loop is C's: the debug build's does
+more, two compares an element, and its check gives the compiler nothing
+it uses. Telling clang the index is in range (`__builtin_assume`) changes
+nothing either.
 
 ## Debug and release
 
