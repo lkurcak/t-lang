@@ -13,9 +13,10 @@ in C, on one machine. Rust is the fair comparison, as it has T's float
 rules: each operation rounded once, no `a * b + c` fused into one
 rounding, no sums reordered, no fast-math. C is compiled as T compiles
 its C. Then it fixed what the numbers showed. A T program now runs as
-fast as Rust's on all of them but one, matrix multiplication in tiles,
-where it's within 15% unless built `--release`, and the math functions,
-which are T's own and five to seven times slower than the C library's.
+fast as Rust's on each of them, within 10%, but the math functions,
+which are T's own and five to seven times slower than the C library's;
+built `--release`, the multiply in tiles is faster than Rust's, and the
+naive one 20% slower, as C is.
 
 ```text
 $ t build --release spectral.t   # leaves out the checks of what was proved
@@ -115,7 +116,24 @@ Seconds, and how many times Rust's:
 
 | | T | T, `--release` | T, gcc | T, gcc, `--release` | Rust | C, clang | C, gcc |
 |---|---|---|---|---|---|---|---|
-| nbody | | | | | | | |
+| nbody | 0.687 (1.03) | 0.686 (1.03) | 1.012 (1.51) | 1.011 (1.51) | 0.669 | 0.678 (1.01) | 0.942 (1.41) |
+| spectral | 0.681 (0.97) | 0.704 (1.00) | 0.724 (1.03) | 0.723 (1.03) | 0.702 | 0.700 (1.00) | 0.662 (0.94) |
+| mandelbrot | 0.808 (1.00) | 0.809 (1.00) | 0.815 (1.01) | 0.814 (1.01) | 0.806 | 0.804 (1.00) | 0.812 (1.01) |
+| dot | 0.549 (1.00) | 0.549 (1.00) | 0.551 (1.00) | 0.549 (1.00) | 0.549 | 0.549 (1.00) | 0.549 (1.00) |
+| matmul naive | 0.723 (1.01) | 0.861 (1.20) | 0.627 (0.88) | 0.867 (1.21) | 0.715 | 0.867 (1.21) | 0.860 (1.20) |
+| matmul tiled | 0.092 (1.09) | 0.071 (0.84) | 0.220 (2.59) | 0.072 (0.86) | 0.085 | 0.066 (0.78) | 0.060 (0.71) |
+| math exp | 0.197 (6.89) | 0.196 (6.86) | 0.185 (6.49) | 0.181 (6.35) | 0.029 | 0.028 (0.97) | 0.028 (0.97) |
+| math ln | 0.201 (6.82) | 0.199 (6.76) | 0.190 (6.46) | 0.189 (6.42) | 0.029 | 0.029 (1.00) | 0.030 (1.03) |
+| math sin | 0.423 (5.77) | 0.422 (5.75) | 0.414 (5.64) | 0.416 (5.67) | 0.073 | 0.074 (1.00) | 0.074 (1.01) |
+| math tanh | 0.355 (5.09) | 0.354 (5.07) | 0.333 (4.77) | 0.333 (4.78) | 0.070 | 0.070 (1.00) | 0.065 (0.93) |
+
+`t build` is the first column now. Under gcc, n-body is still 1.5 times
+Rust's, as gcc's C is, and the tiled multiply is 2.6 times unless it's
+built `--release`. The naive multiply is 20% slower built `--release`,
+as the same loop in C is: it waits on memory, reading a column a cache
+line at a time, and the check happens to help it along, as it does
+Rust's, which checks its indices too. Leaving clang's unrolling off
+doesn't bring it back.
 
 ## Debug and release
 
@@ -231,7 +249,7 @@ one.
   `t run`, `t build` and `t test`; `--release` leaves out the checks of
   what the checker proved, and nothing else. Safe unless asked: the
   default costs about a third on a loop over computed indices under
-  clang, and nothing elsewhere. Rather than keeping the checks always (C3
+  clang (0.092 seconds to 0.071), and nothing elsewhere. Rather than keeping the checks always (C3
   as it was), or leaving them out always.
 - **D4 (Claude's): left out, not assumed.** A release build drops the
   check rather than telling the C compiler it holds

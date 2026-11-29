@@ -4,8 +4,7 @@
 
 Step 105: how fast float code runs, measured against Rust and C on six
 benchmarks, `bench/float/`, and what the numbers showed fixed. A program
-now runs as fast as Rust's on each but a matrix multiply in tiles, within
-15% of it unless built `--release`, and the math functions, which are
+now runs within 10% of Rust's on each, but the math functions, which are
 T's own and five to seven times the C library's. See
 [docs/105-float-speed.md](docs/105-float-speed.md).
 
