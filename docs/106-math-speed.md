@@ -60,9 +60,9 @@ Where it runs:
   uses), and a compiled program takes the instruction (`vfmadd231sd`) if
   it can.
 - **In software** where it can't: exact, in integers (`t_fma_soft`), and
-  about ten times slower, 18 ns against 1.6 in a chain of them. The C library's `fma` isn't used: the
-  freestanding target has none, and on the others one implementation
-  everywhere is simpler to trust.
+  about ten times slower, 18 ns against 1.6 in a chain of them. The C
+  library's `fma` isn't used: the freestanding target has none, and on
+  the others one implementation everywhere is simpler to trust.
 - **In the interpreter and const eval**, the same algorithm in Rust
   (`floats::fma64`), so it doesn't hang on the C library of the machine
   the compiler runs on either.
@@ -107,7 +107,7 @@ quick one adds no way to be wrong: at worst it gives up.
 
 The quick paths of `f64`:
 
-- **`exp`** (and `exp2`, which shares it): `x = k · ln 2 / 4096 + r`, so
+- **`exp`** (and `exp2`, a copy of it): `x = k · ln 2 / 4096 + r`, so
   `|r|` is below 2^-13.5 and `e^r` is four terms of its series; `2^(k/4096)
   = 2^m · 2^(i/64) · 2^(j/4096)`, by two tables of 64, the step's
   `EXP2_FINE` and step 102's `EXP2`, multiplied with one exact product.
@@ -134,6 +134,13 @@ only once, for its first guess; `hypot` as the square root of a sum of
 exact squares; and `asinh`, `acosh` and `atanh` as `ln(1 + w)` of a `w`
 that doesn't cancel, `1 + w` an exact two-sum `u + c` and `ln u` by `f64`'s
 quick path.
+
+Each series is evaluated in Estrin's order: terms in pairs, then pairs of
+pairs, so that few operations wait for the one before, where Horner's
+rule is a chain as long as the series. As the terms past the first are
+small, their roundings are far below the last one's either way. In the
+benchmark, `f32`'s `sin` took 9.6 ns by Horner's rule, working out both
+series, and takes 6.8 by Estrin's, working out the one it needs.
 
 ## What 0.114.0 does
 
