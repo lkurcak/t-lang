@@ -15,7 +15,7 @@ fn main(os: std::Os) -> Result<(), std::io::Error> {
     // A product past the greatest finite, plus minus infinity: the exact
     // product is finite, so the sum is minus infinity, not a NaN.
     let inf = f64::infinity();
-    out.line(&f"{1e308f64.mul_add(10.0, -inf)} {1e308f64 * 10.0 - inf}")?; // expect: -inf NaN
+    out.line(&f"{1e308f64.mul_add(10.0, -inf)} {1e308f64 * 10.0 - inf}")?;       // expect: -inf NaN
     out.line(&f"{0.0f64.mul_add(inf, 1.0)} {2.0f64.mul_add(3.0, f64::nan())}")?; // expect: NaN NaN
     // Zeros: `-0.0 · 1 + 0` is `0.0`; a product that underflows keeps its sign.
     out.line(&f"{(-0.0f64).mul_add(1.0, 0.0)} {1e-200f64.mul_add(-1e-200, 0.0)}")?; // expect: 0.0 -0.0
@@ -27,6 +27,4 @@ fn main(os: std::Os) -> Result<(), std::io::Error> {
     Ok(())
 }
 
-fn fma<F: Float>(x: F, a: F, b: F) -> F with {} {
-    x.mul_add(a, b)
-}
+fn fma<F: Float>(x: F, a: F, b: F) -> F with {} { x.mul_add(a, b) }
