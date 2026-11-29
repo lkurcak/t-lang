@@ -31,9 +31,26 @@ fn main(os: std::Os) -> Result<(), std::io::Error> {
 ## What 0.113.0 did
 
 Nanoseconds a call, of 10 million calls summed (`bench/float/run.py
-math`), on an AMD Ryzen 9 7950X, and how many times glibc 2.44's:
+math`), on an AMD Ryzen 9 7950X, built as `t build` builds them, with
+clang 23.1, and how many times glibc 2.44's:
 
-TABLE_BEFORE
+| | 0.113.0 | glibc |
+|---|---|---|
+| `exp` | 19.5 (7.0) | 2.8 |
+| `exp2` | 22.6 (7.5) | 3.0 |
+| `ln` | 20.3 (7.0) | 2.9 |
+| `log2` | 24.8 (7.8) | 3.2 |
+| `sin` | 38.9 (5.3) | 7.3 |
+| `cos` | 38.9 (5.3) | 7.4 |
+| `tan` | 47.9 (6.4) | 7.5 |
+| `atan` | 48.1 (7.2) | 6.7 |
+| `pow` | 52.8 (6.8) | 7.8 |
+| `tanh` | 35.1 (5.0) | 7.0 |
+| `exp` of `f32` | 23.4 (8.1) | 2.9 |
+| `ln` of `f32` | 22.8 (7.9) | 2.9 |
+| `sin` of `f32` | 39.5 (13.6) | 2.9 |
+| `cos` of `f32` | 39.5 (13.6) | 2.9 |
+| `tanh` of `f32` | 35.6 (10.5) | 3.4 |
 
 The double-double paths take each exact product as Dekker's, 17
 operations, and add up every term in double-double, about 110 operations
@@ -144,7 +161,31 @@ series, and takes 6.8 by Estrin's, working out the one it needs.
 
 ## What 0.114.0 does
 
-TABLE_AFTER
+Nanoseconds a call, as above, and how many times glibc's: `pow(x, 1.7)`
+of `x` from 0.001 to 1000, and the rest as `bench/float/math.t` says. Every
+answer is the same as 0.113.0's, to the bit.
+
+| | 0.113.0 | 0.114.0 | glibc |
+|---|---|---|---|
+| `exp` | 19.5 (7.0) | 4.4 (1.6) | 2.8 |
+| `exp2` | 22.6 (7.5) | 5.3 (1.8) | 3.0 |
+| `ln` | 20.3 (7.0) | 8.7 (3.0) | 2.9 |
+| `log2` | 24.8 (7.8) | 10.6 (3.3) | 3.2 |
+| `sin` | 38.9 (5.3) | 13.2 (1.8) | 7.3 |
+| `cos` | 38.9 (5.3) | 13.3 (1.8) | 7.4 |
+| `tan` | 47.9 (6.4) | 37.8 (5.0) | 7.5 |
+| `atan` | 48.1 (7.2) | 33.8 (5.0) | 6.7 |
+| `pow` | 52.8 (6.8) | 44.1 (5.7) | 7.8 |
+| `tanh` | 35.1 (5.0) | 27.6 (3.9) | 7.0 |
+| `exp` of `f32` | 23.4 (8.1) | 5.9 (2.0) | 2.9 |
+| `ln` of `f32` | 22.8 (7.9) | 5.5 (1.9) | 2.9 |
+| `sin` of `f32` | 39.5 (13.6) | 7.9 (2.7) | 2.9 |
+| `cos` of `f32` | 39.5 (13.6) | 7.9 (2.7) | 2.9 |
+| `tanh` of `f32` | 35.6 (10.5) | 8.6 (2.5) | 3.4 |
+
+`tan`, `atan`, `pow` and `tanh` of `f64` have no quick path yet, and are
+faster by the fused products alone. Built with gcc, the `f32` ones are
+faster still (`sin` 6.1 ns), and the rest within a few percent.
 
 ## How it's checked
 
@@ -240,10 +281,11 @@ quick paths don't decide.
 - **One copy for each kind of machine.** The choice is made at each
   exact product, a well-predicted branch, rather than once per function
   by compiling it twice, which costs about 10% of `exp` here.
-- **As fast as the C library's.** Correctly rounded, the `f64` functions
-  are 1.4 to 2.5 times glibc's, near what CORE-MATH and LLVM's libc
-  report of theirs, and the `f32` ones about its speed: glibc's aren't
-  correctly rounded, so they can stop sooner.
+- **As fast as the C library's.** With quick paths, the `f64` functions
+  are 1.5 to 3.3 times glibc's, near what CORE-MATH and LLVM's libc
+  report of theirs, and the `f32` ones 2 to 2.7 times. glibc's aren't
+  correctly rounded, so they can stop sooner: one rounding test, and a
+  bound of 2^-50 and up, is the price of the same answer everywhere.
 
 ## Decisions
 

@@ -18,8 +18,8 @@ writes are a typing rule.
    fast as Rust on n-body, spectral-norm, mandelbrot, a dot product and matrix multiplies, once
    built `-O3` with clang and, for loops over computed indices, `--release`. The math functions:
    0.114.0 (`docs/106-math-speed.md`) gave them `mul_add` for exact products and quick paths, so
-   `exp` takes 4.5 ns (glibc 2.9) and the `f32` ones about glibc's; the other `f64` ones are step
-   107. Then sums in a fixed SIMD-shaped order ("Fast floats" in `BACKLOG.md`), as a dot product
+   `exp` takes 4.4 ns (glibc 2.8) and the `f32` ones 2 to 2.7 times glibc's; the other `f64` ones
+   are step 107. Then sums in a fixed SIMD-shaped order ("Fast floats" in `BACKLOG.md`), as a dot product
    in order is latency-bound in every language. Never fast-math.
 4. MNIST: a matrix and neural-network library in t-libs, tested on MNIST, for numbers to
    compare with others: test accuracy and seconds per epoch, beside PyTorch on one CPU

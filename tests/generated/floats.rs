@@ -709,8 +709,11 @@ fn generated_float_conversions() {
 /// kinds, by turns: random bits, infinities and NaNs among them; ordinary
 /// sizes near each other; an addend within four of minus the rounded
 /// product, so the sum cancels to the product's rounding error; products
-/// near and below the least normal; and near the greatest finite, with
-/// huge addends. The oracle is Rust's `mul_add`, the machine's fused
+/// near and below the least normal; near the greatest finite, with huge
+/// addends; and products exactly halfway between two floats, of two odd
+/// integers of 27 bits (13 of an `f32`), scaled, plus or minus an addend
+/// far below their last bit, which only the jammed bit rounds the right
+/// way. The oracle is Rust's `mul_add`, the machine's fused
 /// multiply-add on Linux. The program runs in the interpreter, natively,
 /// where the machine's instruction does it, and natively again with the
 /// shim's own software (`T_FMA_SOFT`), which the machines CI runs on never
@@ -721,7 +724,7 @@ fn generated_float_conversions() {
     ignore = "the same on every platform: run on Linux"
 )]
 fn generated_float_mul_add() {
-    let n = 4000;
+    let n = 6000;
     let src = format!(
         "use core::num::{{wrapping_add, wrapping_mul, wrap}};
 
@@ -755,7 +758,15 @@ fn nudge32(x: u32, k: u64) -> u32 {{
 }}
 
 fn case64(s: &mut u64, i: usize) -> (f64, f64, f64) {{
-    match i % 5 {{
+    match i % 6 {{
+        5 => {{
+            let a = (94371840 + next(s) % 31457280) | 1;
+            let b = (94371840 + next(s) % 31457280) | 1;
+            let e = next(s) % 64;
+            let k = 60 + next(s) % 100;
+            let c = f64::from_bits(((next(s) % 2) << 63) | ((1044 + e - k) << 52));
+            (a as f64 * f64::from_bits((991 + e) << 52), b as f64, c)
+        }}
         0 => (f64::from_bits(next(s)), f64::from_bits(next(s)), f64::from_bits(next(s))),
         1 => (f64_in(s, 1000, 1050), f64_in(s, 1000, 1050), f64_in(s, 1000, 1050)),
         2 => {{
@@ -770,7 +781,16 @@ fn case64(s: &mut u64, i: usize) -> (f64, f64, f64) {{
 }}
 
 fn case32(s: &mut u64, i: usize) -> (f32, f32, f32) {{
-    match i % 5 {{
+    match i % 6 {{
+        5 => {{
+            let a: u32 = wrap((4097 + next(s) % 1695) | 1);
+            let b: u32 = wrap((4097 + next(s) % 1695) | 1);
+            let e: u32 = wrap(next(s) % 32);
+            let k: u32 = wrap(30 + next(s) % 50);
+            let sign: u32 = wrap(next(s) % 2);
+            let c = f32::from_bits((sign << 31) | ((135 + e - k) << 23));
+            (a as f32 * f32::from_bits((111 + e) << 23), b as f32, c)
+        }}
         0 => (f32::from_bits(wrap(next(s))), f32::from_bits(wrap(next(s))), f32::from_bits(wrap(next(s)))),
         1 => (f32_in(s, 120, 135), f32_in(s, 120, 135), f32_in(s, 120, 135)),
         2 => {{
@@ -817,7 +837,15 @@ fn main(os: std::Os) -> Result<(), std::io::Error> {{
         false => writeln!(want, "{bits}").unwrap(),
     };
     for i in 0..n {
-        let (a, b, c) = match i % 5 {
+        let (a, b, c) = match i % 6 {
+            5 => {
+                let a = (94371840 + rng.next() % 31457280) | 1;
+                let b = (94371840 + rng.next() % 31457280) | 1;
+                let e = rng.next() % 64;
+                let k = 60 + rng.next() % 100;
+                let c = f64::from_bits(((rng.next() % 2) << 63) | ((1044 + e - k) << 52));
+                (a as f64 * f64::from_bits((991 + e) << 52), b as f64, c)
+            }
             0 => (
                 f64::from_bits(rng.next()),
                 f64::from_bits(rng.next()),
@@ -850,7 +878,16 @@ fn main(os: std::Os) -> Result<(), std::io::Error> {{
         put(r.is_nan(), r.to_bits());
     }
     for i in 0..n {
-        let (a, b, c) = match i % 5 {
+        let (a, b, c) = match i % 6 {
+            5 => {
+                let a = ((4097 + rng.next() % 1695) | 1) as u32;
+                let b = ((4097 + rng.next() % 1695) | 1) as u32;
+                let e = (rng.next() % 32) as u32;
+                let k = (30 + rng.next() % 50) as u32;
+                let sign = (rng.next() % 2) as u32;
+                let c = f32::from_bits((sign << 31) | ((135 + e - k) << 23));
+                (a as f32 * f32::from_bits((111 + e) << 23), b as f32, c)
+            }
             0 => (
                 f32::from_bits(rng.next() as u32),
                 f32::from_bits(rng.next() as u32),

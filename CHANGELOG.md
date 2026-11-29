@@ -3,9 +3,10 @@
 ## 0.114.0 (2026-11-29)
 
 Step 106: the math functions, quickly, still correctly rounded, and
-`mul_add`. `exp` takes 4.5 ns, from 19.6 (glibc: 2.9), `ln` 8.7 from 20,
-`sin` and `cos` 13 from 39, and the `f32` ones about glibc's, which aren't
-correctly rounded. Every answer is the same as before. See
+`mul_add`. `exp` takes 4.4 ns, from 19.5 (glibc: 2.8), `ln` 8.7 from 20.3,
+`sin` and `cos` 13 from 39, and the `f32` ones 2 to 2.7 times glibc's,
+from 8 to 14 times; glibc's aren't correctly rounded. Every answer is the
+same as before. See
 [docs/106-math-speed.md](docs/106-math-speed.md).
 
 ### Added
@@ -35,7 +36,8 @@ correctly rounded. Every answer is the same as before. See
 
 - Core's exact products are a fused multiply-add where the machine has
   one, and Dekker's 17 operations where not, the same value either way:
-  every math function is faster, `asin` 71 ns to 50 before its quick path.
+  every math function is faster, `asin` of `f64`, which has no quick path
+  yet, 71 ns to 50.
 - `scripts/math/check.sh` passes `$T_LANG_CFLAGS` to the C compiler, so
   `-DT_FMA_SOFT` checks the way a machine without a fused multiply-add
   goes.

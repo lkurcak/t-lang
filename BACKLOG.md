@@ -156,8 +156,8 @@
 
 - Step 106 (0.114.0): `mul_add` on `Float`, one rounding, the machine's instruction where it
   has one and exact software where not; core's exact products by it, chosen at run time; quick
-  paths before the double-double ones: `exp` 19.6 ns to 4.5, `ln` 20 to 8.7, `sin` 39 to 13,
-  `f32` ones about glibc's (#PR).
+  paths before the double-double ones: `exp` 19.5 ns to 4.4, `ln` 20 to 8.7, `sin` 39 to 13,
+  the `f32` ones 2 to 2.7 times glibc's, from 8 to 14 (#PR).
 - Step 105 (0.113.0): float speed measured against Rust and C (`bench/float/`), then `-O3`,
   clang when there's one, and `--release` builds that leave out the checks of what the checker
   proved; within 10% of Rust everywhere but the math functions, T's own, 5 to 7 times
