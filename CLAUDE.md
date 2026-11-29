@@ -48,6 +48,13 @@ input of each `f32` function it touches, `scripts/math/check.sh <fn> f32 all`, a
 of `f64` ones, `... f64 bits N` and `range`. Regenerate `tests/math/vectors.txt` with
 `scripts/math/vectors.c` if a function's inputs or answers change.
 
+## Speed
+
+A change to the C backend (`src/cgen.rs`, `src/cgen/shim.h`), to how programs are compiled, or
+to float code in core is run through `bench/float/run.py` before it merges, beside the last
+release's `t` (`--t`), and the PR says what moved. It checks every build gives the same answer
+to the bit, so a change that alters one fails it (`docs/105-float-speed.md`).
+
 ## Tests
 
 A new generated family is a module of `tests/generated/` (see its `main.rs`), not a test
