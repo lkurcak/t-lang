@@ -162,7 +162,7 @@
   2^-7.5 since 0.110.0, found by counting which branches the checks' inputs go through
   (`scripts/math/coverage.py`) and measuring every path's bound (`error.py`); four other
   paths' comments said less error than they have; `pow`'s exact product only where it's read;
-  math vectors at every magnitude near 0 and 1, subnormal and past 2^500 (#PR).
+  math vectors at every magnitude near 0 and 1, subnormal and past 2^500 (#175).
 - Step 107 (0.115.0): quick paths for the other eighteen math functions of `f64`, so every one
   has one now, 1.1 to 5.9 times glibc's from 2.1 to 13.5 (`asin` 50 ns to 22, `pow` 44 to
   29); and `tan` right within 1/128 of a multiple of π, where its

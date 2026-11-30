@@ -2421,6 +2421,22 @@ fn pow_special(x: f64, y: f64) -> Option<f64> with {} {
     Option::None
 }
 
+/// `y · lh - ph`, `ph` being `y · lh` rounded, of a `ph` below 746 either
+/// way: exactly, by `two_prod`, of a product that neither overflows nor
+/// underflows, where the machine's `mul_add` and Dekker's give the same
+/// (lemma F2 of docs/106-math-speed.md); and 0 below 2^-969, where the
+/// error mightn't be a float, and `x^y` is 1 whatever it is. Taken only
+/// where it's read: before 0.115.1 `pow` took it of every `y`, so from
+/// 2^996 up, or of a tiny product, the two ways gave different ones, which
+/// no answer read.
+fn pow_low(y: f64, lh: f64, ph: f64) -> f64 with {} {
+    if abs(ph) < 2.004168360008973e-292 {
+        return 0.0;
+    }
+    let (_, e) = two_prod(y, lh);
+    e
+}
+
 /// x^y, of IEEE 754's `pow`: `pow_special`'s values; a NaN of a negative
 /// `x` and a `y` not an integer; of a negative `x` and an integer `y`,
 /// `|x|^y`, negative if `y` is odd. Then `pow_exact`, of the values that
@@ -2436,19 +2452,7 @@ pub fn pow_f64(x: f64, y: f64) -> f64 with {} {
     let negative = x < 0.0 && is_odd(y);
     let ax = abs(x);
     let (lh, ll) = ln_core(ax);
-    // `y ln x` exactly, as `ph + pl`, where it's read: from 746 either way
-    // only `ph` is, and below 2^-969, where the product's error mightn't be
-    // a float, `x^y` is 1 whatever `pl` is. So `two_prod` is only asked of a
-    // product that neither overflows nor underflows, where the machine's
-    // `mul_add` and Dekker's give the same `pl` (lemma F2 of
-    // docs/106-math-speed.md); before 0.115.1 a `y` from 2^996 up, or a tiny
-    // product, gave different ones, which no answer read.
-    let p = y * lh;
-    let (ph, pl) = if abs(p) < 746.0 && abs(p) >= 2.004168360008973e-292 {
-        two_prod(y, lh)
-    } else {
-        (p, 0.0)
-    };
+    let ph = y * lh;
     let sign = if negative { -1.0 } else { 1.0 };
     // Quickly: `y ln x` within 2^-80.5 of itself, so within 2^-71 where it's
     // below 708, which `e^` makes 2^-70 of a value from 1 to 2, besides
@@ -2456,7 +2460,7 @@ pub fn pow_f64(x: f64, y: f64) -> f64 with {} {
     // is a float this is that float, and where it's halfway between two it
     // can't tell, so `pow_exact` needn't be asked first.
     if abs(ph) < 708.0 {
-        match exp_quick2(ph, pl + y * ll) {
+        match exp_quick2(ph, pow_low(y, lh, ph) + y * ll) {
             Option::Some(r) => return sign * r,
             Option::None => {},
         }
@@ -2471,7 +2475,7 @@ pub fn pow_f64(x: f64, y: f64) -> f64 with {} {
     if ph < -745.2 {
         return sign * 0.0;
     }
-    let (hi, lo, m) = exp_core2(ph, pl + y * ll);
+    let (hi, lo, m) = exp_core2(ph, pow_low(y, lh, ph) + y * ll);
     if m > -1022 {
         match decide64(hi, lo, POW_EPS) {
             Option::Some(r) => return sign * scale(r, m),
