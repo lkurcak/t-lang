@@ -24,21 +24,14 @@ writes are a typing rule.
    order. A matrix multiply needs none of it: in the order `i, k, j` its inner loop is `c[j] +=
    a * b[j]`, each element's sum in order, and vectorises as written (`bench/float/matmul.t`'s
    tiles).
-4. MNIST: a matrix and neural-network library in t-libs, tested on MNIST, for numbers to
-   compare with others: test accuracy and seconds per epoch, beside PyTorch on one CPU
-   thread (library against library) and the same algorithm in plain Rust (language against
-   language). Each model in turn is a check of what breaks: a linear model (about 92%), an
-   MLP 784–128–10 (about 98%), a LeNet-style CNN (about 99%), a small residual net (skip
-   connections); then Fashion-MNIST, the same format and harder. Supervised and seeded, so
-   a wrong gradient shows as a wrong accuracy, unlike RL's noisy rewards.
-   - Data: a script downloads and unzips it (T has no HTTP or gzip); T reads the IDX files.
-   - Rows padded so none is a multiple of 2048 bytes: a column of 768 or 1024 `f64`s a row
-     falls in one or two of the L1 cache's sets, and the naive multiply ran 3 and 8 times
-     slower for it (`docs/105-float-speed.md`).
-   - Expected friction: backward passes by hand, or a small tape of operations; index
-     proofs in convolutions over shapes known only at run time (`(c * h + y) * w + x` isn't
-     linear) against fixed-size arrays, whose indices prove easily; a normal distribution
-     for initial weights (Box–Muller needs `ln` and `cos`); `f32` throughout.
+4. MNIST: done, 2026-11-30. t-libs' `matrix` (`Matrix<F>`, products in a fixed order, four
+   `k`s at a time, shapes in their types) and `nn` (the `Layer` trait with measures in its
+   contracts, `Seq`/`Residual` as types, Linear, Relu, Conv2d by im2col in PyTorch's layout,
+   MaxPool2d, MeanPool, softmax cross-entropy, gradient checks in `f64`), trained by t-mnist
+   (lkurcak/t-mnist) from a linear model to a residual net; Rust prints the same bits every
+   epoch, PyTorch starts from the same weights. Results in t-mnist's README; what it found in
+   [mnist-findings.md](mnist-findings.md) and t-libs' `FRICTION.md`. Fixed on the way, 0.116.1:
+   equality bounds on a type parameter in impl headers and signatures, `List::filled`.
 5. An RL agent that learns a T game (t-maze, for example), on the same library.
 6. FFI with pointers, plus linking shared libraries (also unlocks graphics, windowing and
    sqlite).

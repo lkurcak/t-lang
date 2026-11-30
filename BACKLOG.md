@@ -2,9 +2,11 @@
 
 ## Now
 
-1. MNIST, the ML path's next step ([its details](backlog/ml-path.md)): a matrix and
-   neural-network library in t-libs, tested on MNIST from a linear model to a small residual
-   net, for accuracy and seconds per epoch beside PyTorch on one thread and plain Rust.
+1. [What MNIST found](backlog/mnist-findings.md), its first three as a step: a struct's invariant
+   kept across lending its generic field to that field's own method, lends framed by the types
+   they write, and products in the logic (equal factors, the order of factors).
+1. An RL agent that learns to play a T game, such as t-maze, on t-libs' `nn` (item 5 of
+   [the ML path](backlog/ml-path.md)).
 
 ## Later
 
@@ -32,9 +34,14 @@
 - Keywords that are ordinary words (`sealed`, `law`, `ensures`, `invariant`, `effect`,
   `with`) as names wherever they can't be read as the keyword. t-fmt's `FRICTION.md` says
   they bite constantly; step 100 only makes the message say it's a keyword.
-- The rest of [the ML and GPU path](backlog/ml-path.md), after MNIST: an agent that learns to
-  play a T game such as t-maze; then FFI with pointers and linking shared libraries; GPU
-  kernels later.
+- The rest of [the ML and GPU path](backlog/ml-path.md), after the RL agent: FFI with pointers
+  and linking shared libraries; GPU kernels later.
+- Builds for the machine they run on: `-march=native` took t-mnist's LeNet from 6.9 s an epoch
+  to 5.6 and its MLP from 0.70 to 0.47, the same bits, as nothing fuses or reorders (step 105's
+  benchmarks, in `f64`, didn't move). A `t build` option for it, or target features by name.
+- What else MNIST found ([details](backlog/mnist-findings.md), 4 and 5): equality bounds between
+  projections (`B: Layer<Num = A::Num>`), `panic` of a formatted message, `for` with an
+  `invariant`, and `String`s beside `&str`s.
 - An index into a slice in three nested `for` loops, `a[i * n + k]`, isn't proved, though in
   two it is ("the proof exceeded the solver's checked integer arithmetic range"); a function
   whose parameters say the bounds is (`at` in `docs/105-float-speed.md`).
@@ -159,6 +166,9 @@
 
 ## Done
 
+- MNIST: t-libs' `matrix` and `nn` (t-libs#102), trained by t-mnist from a linear model to a
+  residual net; Rust prints the same bits every epoch, as fast as T; PyTorch on one thread, from
+  the same weights, 1.6 to 3.3 times as fast on the nets; 0.116.1 fixed what it found (#179).
 - Step 108 (0.116.0): `a.sum()` and `a.dot(b)` of float slices in lanes, one order
   everywhere that a machine adds side by side (64 bytes of lanes, blocks of 128 rows joined
   pairwise): a dot product five times as fast as in order, as fast as Rust and C written the
@@ -198,5 +208,3 @@
 - Step 103 (0.111.0): `asin`, `acos`, `atan`, `atan2`, `asinh`, `acosh`, `atanh`, `cbrt`,
   `hypot`, `sin_pi` and `cos_pi`, correctly rounded; `cbrt` and `hypot` decided exactly by a
   midpoint's cube or square; each slow path checked on its own against MPFR (#166).
-- Owner's decision: an `Fn` bound that says no `with` leaves what its calls do open, named
-  `F::e`, rather than saying they do nothing; step 104 does it (#165).
