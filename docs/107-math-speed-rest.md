@@ -22,7 +22,7 @@ correctly rounded.
 fn main(os: std::Os) -> Result<(), std::io::Error> {
     let mut out = os.stdout;
     // 0.110.0 to 0.114.0 gave 0.007207364224163218, a bit too little.
-    let x = 0.007207239429900758;
+    let x: f64 = 0.007207239429900758;
     out.line(&f"{x.tan()}")?; // expect: 0.007207364224163219
     out.line(&f"{1.0f64.tan()} {0.25f64.sin_pi()} {2.0f64.cbrt()}")?;
     // expect: 1.5574077246549023 0.7071067811865476 1.2599210498948732
@@ -128,12 +128,13 @@ quotient divides what's left over by the denominator's `hi` alone. So
 to have the same flaw where `sincos_core`'s table isn't used, within
 1/128 of a multiple of π: there its `cos b` was `1 - b^2/2` with `b^4/24`
 in the low part, up to 2^-32.6, so `dd_div` was off by that much squared,
-2^-65.2, far past the 2^-74 `tan` decided with. On about one input in
-4,000 in that range, near its outer end, `tan` was a bit off, from 0.110.0
-to 0.114.0, as the example above shows. Random inputs over `[-20, 20]`
-reach it once in about 7 million, and none of the checks' had. Now
-`sincos_core` normalizes its cosine there, and the math vectors search
-`tan`'s hardest inputs within 1/128 of 0.
+2^-65.2, far past the 2^-74 `tan` decided with. So from 0.110.0 to
+0.114.0 `tan` was a bit off on about one input in 45,000 within 1/128 of 0,
+one in 12,000 from 0.006 to 1/128, where `b^4` is greatest, as the example
+above shows; random inputs over `[-20, 20]` reach one once in 8 million,
+and none of the checks' had. Now `sincos_core` normalizes its cosine
+there, and the math vectors search `tan`'s hardest inputs from 0.004 to
+1/128.
 
 ## What 0.115.0 does
 
@@ -170,25 +171,26 @@ differ from T's in the last bits of the sum.
 How often each quick path gives way, of 10 million calls over the
 benchmark's range: `tan` once in 711; `sin_pi`, `cos_pi` once in 640;
 `ln_1p`, `atanh`, `asinh` and `acosh` once in 1,300 to 1,500; `atan`,
-`atan2`, `asin` and `acos` once in 1,450; `cbrt` once in 1,365; `hypot`
+`atan2`, `asin` and `acos` once in 1,430 to 1,530; `cbrt` once in 1,365; `hypot`
 never; and `exp_m1`, `sinh`, `cosh` and `tanh` once in 140 to 200, where
 they take one `exp` that tests with 2^-61, and almost never below 1,
 where `em1_quick` tests with 2^-72.
 
 ## How it's checked
 
-As `CLAUDE.md` asks of every change to the math functions: millions of
-inputs of each function against MPFR (`scripts/math/check.sh`), at random
-bits, over its range, and over each branch's (`tan` within 1/128 of 0 and
-of π, `exp_m1` and `sinh` from -1.5 to 1.5 and from 36 to 38, `cbrt` and
-`hypot` near the edges of their quick paths, and so on), each both ways,
-by the machine's fused multiply-add and by `T_LANG_CFLAGS=-DT_FMA_SOFT`,
-Dekker's products and the software `mul_add`; and every input of `tan` of
-`f32`, whose double-double path the fix changed. The math vectors gain a
-search for the hardest inputs of `tan` within 1/128 of 0, of `exp_m1`,
-`sinh` and `tanh` from -1 to 1 and of `ln_1p` and `atanh` where they take
-their series, and an input in each interval of each table each new quick
-path reads.
+As `CLAUDE.md` asks of every change to the math functions, each function
+against MPFR (`scripts/math/check.sh`), 10 million inputs a run, at random
+bits, over its range and over each branch's (`tan` within 1/128 of 0 and
+of π, `exp_m1`, `sinh` and `cosh` from -1.5 to 1.5, `sinh` and `cosh` from
+36 to 38 and from 700 up, `cbrt` and `hypot` near the edges of their
+quick paths, and so on): 1.66 billion inputs, each both ways, by the
+machine's fused multiply-add and by `T_LANG_CFLAGS=-DT_FMA_SOFT`, Dekker's
+products and the software `mul_add`; and every input of `tan` of `f32`,
+whose double-double path the fix changed. The math vectors gain a search
+for the hardest inputs of `tan` from 0.004 to 1/128, of `exp_m1`, `sinh`
+and `tanh` from -1 to 1, of `sinh` and `cosh` from 1 to 37, and of `ln_1p`
+and `atanh` where they take their series; and an input in each interval
+of each table each new quick path reads.
 
 ## Why it's sound
 
@@ -227,9 +229,9 @@ it are as they were. The bounds:
   it's added to: within 2^-63 of `e^x`. So from 1 on `e^x - 1` is within
   2^-62.4 (as `e / (e - 1) < 1.59`), `tanh`'s `(A - 1)/(A + 1)` within
   2^-61.9 (of `A` at least `e^2`), `sinh` within 2^-62.3 (`coth 1 <
-  1.32`) and `cosh` within 2^-62.7; tested with 2^-61. From 37 on, `e^-a`
-  is below 2^-106 of `e^a`, so all that `e^a`'s test allows rounds as
-  `e^a / 2` does. `pow`'s `y ln x` is within 2^-81 of itself (`ln_core`,
+  1.32`) and `cosh` within 2^-62.7; tested with 2^-61. From 37 on, they
+  leave out `e^-a`, below 2^-106 of `e^a`. `pow`'s `y ln x` is within
+  2^-81 of itself (`ln_core`,
   lemma M1), so 2^-71.5 below 708, which `e^` makes 2^-70.5 of a value
   from 1 to 2, and `exp_quick2` rounds `r` once at its scale, as
   `exp_quick` does: within 2^-63.25, tested with 1.5 · 2^-63. Where `x^y`
@@ -258,10 +260,11 @@ it are as they were. The bounds:
   halfway between two floats, as `hypot` has, can't be decided, and goes
   the old way, whose comparison is exact (lemma R1 of
   docs/103-more-math.md).
-- **B1 (`tan`'s fix).** `dd_div` is within 2^-100 of a normalized
-  denominator's quotient, whose low part is at most half its last bit;
-  `sincos_core` now normalizes each value it gives, by a two-sum of a
-  greater and a lesser, which is exact, so no value changes but `tan`'s.
+- **B1 (`tan`'s fix).** `dd_div` divides what's left over by `bh`, so
+  it's within 2^-100 of the quotient where `bl` is within a few of `bh`'s
+  last bits: of each of `sincos_core`'s values but its cosine where `j =
+  0`, which it now normalizes, by a two-sum of a greater and a lesser,
+  exactly, so no value changes and no answer but `tan`'s.
 
 ## What it doesn't do
 
@@ -271,8 +274,8 @@ it are as they were. The bounds:
   Taylor polynomials around points of a table, as CORE-MATH's, would
   need neither; they're about five times glibc's.
 - **A quicker `ln` for `pow`.** `pow` takes `ln_core`, the double-double
-  `ln`, as `y ln x` must be within 2^-71.5. A `ln` within 2^-76 of a
-  table's worth more would make it about half as long.
+  `ln`, as `y ln x` must be within 2^-71.5; a `ln` within 2^-76 by a
+  bigger table would be quicker.
 - **The `f32` functions** are as step 106 left them, all quick.
 
 ## Decisions
@@ -281,8 +284,9 @@ it are as they were. The bounds:
   double-double paths, which stay as they were checked.
 - **D2 (Claude's): one `exp` where it cancels little.** From 1 on,
   `exp_m1`, `sinh` and `tanh` take `exp_quick`'s value rather than the
-  double-double `e^x - 1`: two to three times quicker, for a test of
-  2^-61, which gives way about once in 180 calls; below 1, where it
+  double-double `e^x - 1`, and `cosh` everywhere: in the benchmark
+  `exp_m1` 10.2 ns to 6.7, `cosh` 20.1 to 13.3, `tanh` 17.5 to 13.8, for a
+  test of 2^-61, which gives way about once in 180 calls; below 1, where it
   cancels more, `em1_quick`.
 - **D3 (Claude's): `pow_exact` after `pow`'s quick path**, as `pow`
   of `f32` already had it: a quick path that decides is right of an exact

@@ -163,7 +163,7 @@
 - Step 107 (0.115.0): quick paths for the other eighteen math functions of `f64`, so every one
   has one now, 1.1 to 5.7 times glibc's from 2.1 to 13.5 (`asin` 50 ns to 21, `pow` 44 to
   29); and `tan` right within 1/128 of a multiple of π, where its
-  double-double path was a bit off once in 4,000 calls since 0.110.0 (#PR).
+  double-double path was a bit off once in 45,000 calls since 0.110.0 (#PR).
 - Step 106 (0.114.0): `mul_add` on `Float`, one rounding, the machine's instruction where it
   has one and exact software where not; core's exact products by it, chosen at run time; quick
   paths before the double-double ones: `exp` 19.5 ns to 4.4, `ln` 20 to 8.7, `sin` 39 to 13,

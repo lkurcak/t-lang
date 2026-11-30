@@ -2489,10 +2489,10 @@ pub fn pow_f32(x: f32, y: f32) -> f32 with {} {
     }
 }
 
-/// `(ah + al) / (bh + bl)`, as `hi + lo`, within 2^-100 of it, of a
-/// normalized `bh + bl`, `bl` at most half `bh`'s last bit: the quotient of
-/// the high parts, then what's left over, exactly, over `bh`, which is
-/// within that of `bh + bl`.
+/// `(ah + al) / (bh + bl)`, as `hi + lo`, within 2^-100 of it, of a `bh +
+/// bl` whose `bl` is within a few of `bh`'s last bits: the quotient of the
+/// high parts, then what's left over, exactly, over `bh`, which is within
+/// that of `bh + bl`.
 fn dd_div(ah: f64, al: f64, bh: f64, bl: f64) -> (f64, f64) with {} {
     let q = ah / bh;
     let (p, pe) = two_prod(q, bh);

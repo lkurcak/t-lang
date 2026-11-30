@@ -18,14 +18,14 @@ wrong. See [docs/107-math-speed-rest.md](docs/107-math-speed-rest.md).
   has one now. Checked against MPFR on millions of inputs of each, with
   and without a fused multiply-add.
 - `bench/float/` times every math function of `f64`.
-- Math vectors: the hardest inputs of `tan` within 1/128 of 0, of
-  `exp_m1`, `sinh` and `tanh` from -1 to 1, and of `ln_1p` and `atanh`
-  where they take their series, and an input in each interval of each
+- Math vectors: the hardest inputs of `tan` from 0.004 to 1/128, of
+  `exp_m1`, `sinh` and `tanh` from -1 to 1, of `sinh` and `cosh` from 1 to
+  37, and of `ln_1p` and `atanh` where they take their series, and an input in each interval of each
   table the new quick paths read.
 
 ### Fixed
 
-- `tan` of `f64` was a bit off on about one input in 4,000 within 1/128
+- `tan` of `f64` was a bit off on about one input in 45,000 within 1/128
   of a multiple of π, as `tan(0.007207239429900758)`, which gave
   0.007207364224163218 (since 0.110.0). Its double-double path divided
   by a cosine whose low part held `b^4/24` there, up to 2^-32.6 of it,

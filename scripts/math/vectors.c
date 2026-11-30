@@ -45,11 +45,13 @@ static const struct {
     {"acosh", 1, 20},    {"atanh", -1, 1},      {"cbrt", -100, 100},  {"hypot", -20, 20, -20, 20},
     {"sin_pi", -20, 20}, {"cos_pi", -20, 20},
     {"atan", -1, 1},     {"asinh", -1, 1},      {"acosh", 1, 2},
-    /* Step 107's (docs/107-math-speed-rest.md): `tan` within 1/128 of 0,
-     * where its double-double path was wrong once in 4,000 calls before
+    /* Step 107's (docs/107-math-speed-rest.md): `tan` from 0.004 to 1/128,
+     * where its double-double path was a bit off on some inputs before
      * 0.115.0, and where each quick path takes another way: `exp_m1`,
-     * `sinh` and `tanh` below 1, `ln_1p` and `atanh` by a series. */
+     * `sinh` and `tanh` below 1, `sinh` and `cosh` from 1 to 37, `ln_1p`
+     * and `atanh` by a series. */
     {"tan", 0.004, 0.0078125}, {"exp_m1", -1, 1}, {"sinh", -1, 1}, {"tanh", -1, 1},
+    {"sinh", 1, 37}, {"cosh", 1, 37},
     {"ln_1p", -0.0078125, 0.0078125}, {"atanh", -0.00390625, 0.00390625},
 };
 enum { N_RANGES = sizeof RANGES / sizeof RANGES[0] };
