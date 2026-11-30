@@ -2349,7 +2349,9 @@ impl Walk<'_> {
     /// Checks what each type parameter's instantiation at a call, of a
     /// function of scheme `s` at type arguments `subst`, needs of what's
     /// behind each `&mut` (lemmas A3, A5 and W5): that every case of what
-    /// the callee may write there has what's declared there. Messages say
+    /// the callee may write there has what's declared there, but of the
+    /// whole value of a place argument `j` lends straight to a call-scoped
+    /// `&mut X`, where `straight[j]` (lemma M1 of docs/109). Messages say
     /// `behind_text` of what's written behind argument `j`, `arg_text` of
     /// an argument's value that doesn't have it.
     #[allow(clippy::too_many_arguments)]
@@ -2371,6 +2373,11 @@ impl Walk<'_> {
                     if want.is_any() {
                         continue;
                     }
+                    // What a place lent straight to a call-scoped `&mut X`
+                    // is declared to be itself is proved again after the
+                    // call (`Walk::post_now`), and nothing reads it in
+                    // between but through that reference, as a value of `X`
+                    // (lemma M1 of docs/109-what-a-lend-keeps.md).
                     if pos.is_empty() && b.rho == [0] && straight.get(b.arg) == Some(&true) {
                         continue;
                     }

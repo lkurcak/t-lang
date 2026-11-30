@@ -2,9 +2,8 @@
 
 ## Now
 
-1. [What MNIST found](backlog/mnist-findings.md), its first three as a step: a struct's invariant
-   kept across lending its generic field to that field's own method, lends framed by the types
-   they write, and products in the logic (equal factors, the order of factors).
+1. Retrospective 23: probe step 109's relaxed rules with fresh eyes (a place lent whole to
+   `&mut X`, lends framed by written types, monomials in the logic), and the process.
 1. An RL agent that learns to play a T game, such as t-maze, on t-libs' `nn` (item 5 of
    [the ML path](backlog/ml-path.md)).
 
@@ -39,9 +38,9 @@
 - Builds for the machine they run on: `-march=native` took t-mnist's LeNet from 6.9 s an epoch
   to 5.6 and its MLP from 0.70 to 0.47, the same bits, as nothing fuses or reorders (step 105's
   benchmarks, in `f64`, didn't move). A `t build` option for it, or target features by name.
-- What else MNIST found ([details](backlog/mnist-findings.md), 4 and 5): equality bounds between
-  projections (`B: Layer<Num = A::Num>`), `panic` of a formatted message, `for` with an
-  `invariant`, and `String`s beside `&str`s.
+- [What else MNIST found](backlog/mnist-findings.md): equality bounds between projections
+  (`B: Layer<Num = A::Num>`), `panic` of a formatted message, `for` with an `invariant`, and
+  `String`s beside `&str`s.
 - An index into a slice in three nested `for` loops, `a[i * n + k]`, isn't proved, though in
   two it is ("the proof exceeded the solver's checked integer arithmetic range"); a function
   whose parameters say the bounds is (`at` in `docs/105-float-speed.md`).
@@ -166,6 +165,10 @@
 
 ## Done
 
+- Step 109 (0.117.0): what a lend keeps, from MNIST: a place lent straight to a call-scoped
+  `&mut X` proved again after the call, so `Seq`'s fit survives `self.b.forward(h)`; lends framed
+  by the types they write (a concrete `Matrix` of `f32`s says its shape stays), which closed a
+  rule that let a lend-framed field of a written type be named; products of equals as monomials.
 - MNIST: t-libs' `matrix` and `nn` (t-libs#102), trained by t-mnist from a linear model to a
   residual net; Rust prints the same bits every epoch, as fast as T; PyTorch on one thread, from
   the same weights, 1.6 to 3.3 times as fast on the nets; 0.116.1 fixed what it found (#179).
@@ -205,6 +208,3 @@
   effect parameter of its own decided where it's called; opaque results' bounds too; core,
   alloc, std, t-libs, t-fmt and t-life name no effect parameter one bound uses; a recursive
   function passing its effect parameter on is no longer polymorphic recursion (#168).
-- Step 103 (0.111.0): `asin`, `acos`, `atan`, `atan2`, `asinh`, `acosh`, `atanh`, `cbrt`,
-  `hypot`, `sin_pi` and `cos_pi`, correctly rounded; `cbrt` and `hypot` decided exactly by a
-  midpoint's cube or square; each slow path checked on its own against MPFR (#166).

@@ -3247,7 +3247,7 @@ impl Checker {
         let mut reads: Vec<Read> = Vec::new();
         match measure {
             Some((m, derefs)) => {
-                if !self.measure_free_in(m, &at.ty, &params) {
+                if !params.is_empty() && !self.measure_free_in(m, &at.ty, &params) {
                     return Err(Unframed::Free);
                 }
                 if others.is_empty() {
