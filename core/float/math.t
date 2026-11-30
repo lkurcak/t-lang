@@ -533,6 +533,37 @@ fn exp2_quick(x: f64) -> Option<f64> with {} {
     }
 }
 
+/// e^(x + xl), quickly, as `exp_quick`, of an `|x|` below 708 and an `xl` at
+/// most 2^-40 of 1: for `pow`. `xl` is taken from `k · EXP_C2`, below
+/// 2^-24.5, rounded once, within 2^-78, so `r` is still rounded once at its
+/// own scale and within 2^-66.4 of the exact one, and the rest is
+/// `exp_quick`'s (lemma Q1). A copy of it rather than a call, as
+/// `exp2_quick` is.
+fn exp_quick2(x: f64, xl: f64) -> Option<f64> with {} {
+    let t = x * 5909.278887481194 + SHIFTER;
+    let kf = t - SHIFTER;
+    let bits = t.to_bits();
+    let k: i32 = wrap(bits);
+    let j = (bits % 64) as usize;
+    let i = ((bits >> 6) % 64) as usize;
+    let r = x - kf * EXP_C1 - (kf * EXP_C2 - xl);
+    let q = (r * 0.041666666666666664 + 0.16666666666666666) * r + 0.5;
+    let p = r + r * r * q;
+    let ah = f64::from_bits(EXP2[2 * i]);
+    let al = f64::from_bits(EXP2[2 * i + 1]);
+    let bh = f64::from_bits(EXP2_FINE[2 * j]);
+    let bl = f64::from_bits(EXP2_FINE[2 * j + 1]);
+    let (th, te) = two_prod(ah, bh);
+    let lo = th * p + (te + (ah * bl + al * bh));
+    let y = th + (lo + EXP_QUICK_ERR);
+    let m = ((k as i64 - (64 * i + j) as i64) / 4096) as i32;
+    if y == th + (lo - EXP_QUICK_ERR) && m >= -1022 && m <= 1023 {
+        Option::Some(y * two_to(m))
+    } else {
+        Option::None
+    }
+}
+
 /// e^x: 1 of 0, infinity past about 709.78, and 0 below about -745.13.
 pub fn exp_f64(x: f64) -> f64 with {} {
     let a = abs(x);
@@ -2114,6 +2145,67 @@ fn power_of_two(x: f64) -> f64 with {} {
     }
 }
 
+/// 2^-72: the bound on `em1_quick`'s error and what's made of it, at most
+/// 2^-74.3, with a margin.
+const EM1_QUICK_EPS: f64 = 2.117582368135751e-22;
+
+/// e^x - 1, quickly, as `hi + lo`, within 2^-75.3 of it, of an `x` from
+/// -38 to below 709, for `exp_m1`, `sinh`, `cosh` and `tanh`
+/// (docs/107-math-speed-rest.md). As in `exp_quick`, `x = k · ln 2 / 4096 +
+/// r`, `|r|` below 2^-13.5, and `e^x = 2^m · T · e^r`, `T = 2^(i/64) ·
+/// 2^(j/4096)` as `th + tl`, within 2^-103 of it. But `r` is `rh + rl`
+/// here, `x - k · EXP_C1` and `k · EXP_C2` exact and their difference too,
+/// so within 2^-90.5 of the exact one, which is `EXP_C1 + EXP_C2`'s error
+/// times `k`; and `p = e^r - 1` is `ph + pl`: `r + r^2/2` exactly, and `r^2
+/// (rl/r + ..)`, the rest of `r^2` exact, and `r^3 (1/6 + r/24 + r^2/120 +
+/// r^3/720)`, below 2^-43.2 and within 2^-51 of itself, which leaves out
+/// less than 2^-93.5 of `r`. Then `e^x - 1 = (2^m · th - 1) + 2^m · T · p`,
+/// the first exact as `d + de`, and `th · ph` exact, so the rest is the
+/// low part. Of `k = 0`, `T` is 1, and that's `p`, within 2^-80 of itself.
+/// Else `|x|` is at least 2^-13.6, so `e^x / |e^x - 1|` at most 2^13.6, and
+/// `p`'s error, 2^-90.2, `T`'s, and the low part's roundings, below 2^-92.9,
+/// are within 2^-88.9 of `e^x`: within 2^-75.3 of the result. `m` is from
+/// -55 to 1022, which `two_to` is told by bounds that never bind.
+fn em1_quick(x: f64) -> (f64, f64) with {} {
+    let t = x * 5909.278887481194 + SHIFTER;
+    let kf = t - SHIFTER;
+    let bits = t.to_bits();
+    let k: i32 = wrap(bits);
+    let j = (bits % 64) as usize;
+    let i = ((bits >> 6) % 64) as usize;
+    let (c, ce) = two_prod(kf, EXP_C2);
+    let (rh, rl0) = two_sum(x - kf * EXP_C1, -c);
+    let rl = rl0 - ce;
+    let (sh, sl) = two_prod(rh, rh);
+    let q = 0.16666666666666666
+        + rh * 0.041666666666666664
+        + sh * (0.0083333333333333332 + rh * 0.0013888888888888889);
+    let (ph, pl0) = fast_two_sum(rh, 0.5 * sh);
+    let pl = pl0 + (rl + 0.5 * sl + rh * rl + rh * sh * q);
+    let ah = f64::from_bits(EXP2[2 * i]);
+    let al = f64::from_bits(EXP2[2 * i + 1]);
+    let bh = f64::from_bits(EXP2_FINE[2 * j]);
+    let bl = f64::from_bits(EXP2_FINE[2 * j + 1]);
+    let (th, te) = two_prod(ah, bh);
+    let tl = te + (ah * bl + al * bh);
+    let (u, ue) = two_prod(th, ph);
+    let m = ((k as i64 - (64 * i + j) as i64) / 4096) as i32;
+    let f = two_to(if m < -1022 { -1022 } else if m > 1023 { 1023 } else { m });
+    let (d, de) = two_sum(f * th, -1.0);
+    let (h, he) = two_sum(d, f * u);
+    (h, he + de + f * (ue + tl + th * pl + tl * ph))
+}
+
+/// `M(a)` and `M(-a)`, of `M(x) = e^x - 1`, each as `hi + lo`, by
+/// `em1_quick`, of an `a` from 0 to below 709: `M(-a)` as -1 from 37 on,
+/// where `e^-a` is below 2^-53 of 1 and 2^-106 of `e^a`. They're of opposite
+/// signs, so `M(a) - M(-a)` is within `em1_quick`'s bound of itself.
+fn em1_pair(a: f64) -> (f64, f64, f64, f64) with {} {
+    let (ph, pl) = em1_quick(a);
+    let (mh, ml) = if a < 37.0 { em1_quick(-a) } else { (-1.0, 0.0) };
+    (ph, pl, mh, ml)
+}
+
 /// e^x - 1, as `hi + lo`, and how far it may be from it, of an `x` from
 /// -38 to 710 of magnitude at least 2^-54. Where `exp_core`'s `64m + j`
 /// is 0, `x` is `r`, and it's `r + r^2/2 + q` without the 1, within 2^-76
@@ -2156,6 +2248,12 @@ pub fn exp_m1_f64(x: f64) -> f64 with {} {
     }
     if abs(x) < 5.551115123125783e-17 {
         return x;
+    }
+    if x < 709.0 {
+        match decide64_pair(em1_quick(x), EM1_QUICK_EPS) {
+            Option::Some(y) => return y,
+            Option::None => {},
+        }
     }
     let (hi, lo, err) = exp_m1_core(x);
     match decide64_abs(hi, lo, err) {
@@ -2248,13 +2346,24 @@ pub fn pow_f64(x: f64, y: f64) -> f64 with {} {
     }
     let negative = x < 0.0 && is_odd(y);
     let ax = abs(x);
+    let (lh, ll) = ln_core(ax);
+    let (ph, pl) = two_prod(y, lh);
+    let sign = if negative { -1.0 } else { 1.0 };
+    // Quickly: `y ln x` within 2^-81 of itself, so within 2^-71.5 where it's
+    // below 708, which `e^` makes 2^-70.5 of a value from 1 to 2, besides
+    // `exp_quick2`'s own 2^-63.3: within its test's 1.5 · 2^-63. Where `x^y`
+    // is a float this is that float, and where it's halfway between two it
+    // can't tell, so `pow_exact` needn't be asked first.
+    if abs(ph) < 708.0 {
+        match exp_quick2(ph, pl + y * ll) {
+            Option::Some(r) => return sign * r,
+            Option::None => {},
+        }
+    }
     match fix::pow_exact(ax, y, negative, f64_format()) {
         Option::Some(b) => return f64::from_bits(b),
         Option::None => {},
     }
-    let (lh, ll) = ln_core(ax);
-    let (ph, pl) = two_prod(y, lh);
-    let sign = if negative { -1.0 } else { 1.0 };
     if ph > 709.8 {
         return sign * f64::infinity();
     }
@@ -2433,8 +2542,17 @@ pub fn sinh_f64(x: f64) -> f64 with {} {
     if a < 1.4901161193847656e-8 {
         return x;
     }
-    let (hi, lo, m) = sinh_core(a);
     let sign = if x < 0.0 { -1.0 } else { 1.0 };
+    if a < 708.0 {
+        // (M(a) - M(-a)) / 2, a sum of two terms of the same sign.
+        let (ph, pl, mh, ml) = em1_pair(a);
+        let (s, se) = two_sum(ph, -mh);
+        match decide64(0.5 * s, 0.5 * (se + (pl - ml)), EM1_QUICK_EPS) {
+            Option::Some(y) => return sign * y,
+            Option::None => {},
+        }
+    }
+    let (hi, lo, m) = sinh_core(a);
     match decide64(hi, lo, HYP_EPS) {
         Option::Some(y) => sign * scale(y, m),
         Option::None => f64::from_bits(fix::sinh(a, x < 0.0, f64_format())),
@@ -2473,6 +2591,18 @@ pub fn cosh_f64(x: f64) -> f64 with {} {
     }
     if a < 1.4901161193847656e-8 {
         return 1.0;
+    }
+    if a < 708.0 {
+        // 1 + (M(a) + M(-a)) / 2: the sum cancels, but each term's error is
+        // within `em1_quick`'s bound of `e^a` or of 1, and the result at
+        // least half of either.
+        let (ph, pl, mh, ml) = em1_pair(a);
+        let (s, se) = two_sum(ph, mh);
+        let (c, ce) = two_sum(1.0, 0.5 * s);
+        match decide64(c, ce + 0.5 * (se + (pl + ml)), EM1_QUICK_EPS) {
+            Option::Some(y) => return y,
+            Option::None => {},
+        }
     }
     let (hi, lo, m) = cosh_core(a);
     match decide64(hi, lo, HYP_EPS) {
@@ -2528,8 +2658,19 @@ pub fn tanh_f64(x: f64) -> f64 with {} {
     if a < 7.450580596923828e-9 {
         return x;
     }
-    let (hi, lo) = tanh_core(a);
     let sign = if x < 0.0 { -1.0 } else { 1.0 };
+    // E / (E + 2), of `E = M(2a)`, normalized, which is no more sensitive
+    // to `E`'s error than `E` is, and `E + 2` within it too: twice
+    // `em1_quick`'s bound, and the quotient's.
+    let (eh0, el0) = em1_quick(2.0 * a);
+    let (eh, el) = fast_two_sum(eh0, el0);
+    let (dh0, dl0) = two_sum(eh, 2.0);
+    let (dh, dl) = fast_two_sum(dh0, dl0 + el);
+    match decide64_pair(dd_div_quick(eh, el, dh, dl), EM1_QUICK_EPS) {
+        Option::Some(y) => return sign * y,
+        Option::None => {},
+    }
+    let (hi, lo) = tanh_core(a);
     match decide64(hi, lo, HYP_EPS) {
         Option::Some(y) => sign * y,
         Option::None => f64::from_bits(fix::tanh(a, x < 0.0, f64_format())),
