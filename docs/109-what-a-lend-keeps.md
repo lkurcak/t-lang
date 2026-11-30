@@ -308,13 +308,15 @@ fn main(os: std::Os) -> Result<(), std::io::Error> {
 - **The interpreter checks.** `t run --interp` checks every refinement
   and every postcondition it can, of every value: the families below run
   each program they don't refuse.
-- **Belt and braces.** Two checks no program needs to be refused: a
+- **Belt and braces.** Three checks no program needs to be refused: a
   lend-framed parameter's place isn't excused (M1), though the proof
   after the call refuses what that would let through, so
-  `err_soundness_lend_whole_kept.t` tells it only by its first error; and
-  a `W` with a reference in it isn't framed, though what's behind the
-  reference is reached only through a place of type `W`. They keep the
-  lemmas short.
+  `err_soundness_lend_whole_kept.t` tells it only by its first error; a
+  `W` with a reference in it isn't framed, though what's behind the
+  reference is reached only through a place of type `W`; and a trait's
+  measure with no body, at a type that isn't a parameter but whose impl
+  isn't found, reads what isn't known, which T's bounds, of type
+  parameters only, can't bring about. They keep the lemmas short.
 
 The adversarial tests are `tests/t/err_soundness_lend_whole_*.t`,
 `err_soundness_framed_*.t` and `err_products_not_equal.t`; the families

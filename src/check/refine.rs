@@ -3195,7 +3195,9 @@ impl Checker {
                         Unframed::In(t) if verb == "is" => {
                             format!("`{subject}` is in a `{t}`{}", may(&t))
                         }
-                        Unframed::In(t) => format!("`{subject}` reads what's in a `{t}`{}", may(&t)),
+                        Unframed::In(t) => {
+                            format!("`{subject}` reads what's in a `{t}`{}", may(&t))
+                        }
                         Unframed::Has(t) => match verb {
                             "is" => format!("`{subject}` has a `{t}` in it"),
                             _ => format!("`{subject}` reads a value with a `{t}` in it"),
