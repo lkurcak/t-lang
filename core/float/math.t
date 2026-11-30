@@ -3642,7 +3642,7 @@ fn asin_quick(a: f64) -> (f64, f64, bool) with {} {
     let half = 0.5 / qh;
     let r = qh.sqrt();
     let (p, pe) = two_prod(r, r);
-    let (sh, sl) = fast_two_sum(r, (qh - p - pe + ql) * r * half);
+    let (sh, sl) = fast_two_sum(r, (qh - p - pe + ql) * half * r);
     if a <= sh {
         let (th, tl) = atan_quick(a * r * (2.0 * half), a, 0.0, sh, sl);
         (th, tl, false)
@@ -4047,12 +4047,334 @@ fn cbrt_reduce(a: f64) -> (f64, i32) with {} {
     (if r == 0 { m } else if r == 1 { 2.0 * m } else { 4.0 * m }, k)
 }
 
+/// For `cbrt_quick`, by `ln_quick`'s `i`: cbrt(1/c), of `LNQ`'s `c`, as `hi
+/// + lo`, as bits (scripts/math/tables.c `cbrt_quick`).
+const CBRTQ: [u64; 256] = [
+    0x3FF0000000000000,
+    0x0000000000000000,
+    0x3FF010204B673FC7,
+    0xBC8EB3E5E2EF3BE4,
+    0x3FF01B04ED9FDB53,
+    0xBC9561420A994285,
+    0x3FF0260758E78308,
+    0x3C7C6E3761D1B555,
+    0x3FF031281CEB8EA2,
+    0x3C87C8FA1B4F274B,
+    0x3FF03C67CD3F7CEA,
+    0x3C6271D48ED5FC56,
+    0x3FF042136D3F23E5,
+    0xBC931B145093B50B,
+    0x3FF04D829D9EAA59,
+    0xBC9DE1B691176795,
+    0x3FF059123D3A9848,
+    0x3C770E4A1DA627B9,
+    0x3FF064C2EE6E07C6,
+    0x3C886990227E1011,
+    0x3FF06AA7E19C01C5,
+    0xBC729B25E5BF0DC9,
+    0x3FF0768B67AA7016,
+    0xBC8C0CC5D50DBBC5,
+    0x3FF08291A9958F03,
+    0xBC84FC0A9100670D,
+    0x3FF088A208C3FE28,
+    0x3C90465384756460,
+    0x3FF094DDB5F15206,
+    0x3C822721C1C67149,
+    0x3FF0A13DE8970DE4,
+    0x3C77CDA80E49C8B8,
+    0x3FF0A77BEFE5F45C,
+    0x3C8F1D36827CB676,
+    0x3FF0B4145573271C,
+    0x3C9D97C09DF3008F,
+    0x3FF0BA6EE5F9AAD4,
+    0x3C8DCC718F7857E5,
+    0x3FF0C741430E2059,
+    0xBC80FDD20194E56C,
+    0x3FF0CDB9442EA813,
+    0xBC84AA15ED32E35D,
+    0x3FF0DAC772091BDE,
+    0xBC8EA8A661307AE7,
+    0x3FF0E15DD5C330AB,
+    0xBC91EEAF582F9E41,
+    0x3FF0EEA9C37E497E,
+    0xBC94E29BBBB8CA06,
+    0x3FF0F55F8712E0A9,
+    0xBC9C0C813E0E6FAF,
+    0x3FF102EB3AF9ED89,
+    0xBC838ADA8877162B,
+    0x3FF109C1679C189F,
+    0x3C791F77A68571F9,
+    0x3FF110A29F080B3D,
+    0xBC8031DA79CAF5C3,
+    0x3FF11E86AC2CD7AB,
+    0x3C80DC17C3731805,
+    0x3FF12589C21FB842,
+    0xBC9E13C8505A4A7A,
+    0x3FF12C986355D0D2,
+    0xBC8C79D43FA05582,
+    0x3FF13AD8CDC48BA3,
+    0xBC99D0230C28C51E,
+    0x3FF1420ADB77C99A,
+    0x3C918D92D001F1E2,
+    0x3FF14948FD696ED4,
+    0x3C9BE220023E7C62,
+    0x3FF15093574284E9,
+    0xBC7386AEAB6737BD,
+    0x3FF15F4D44462724,
+    0x3C9C8A63E1B9ED52,
+    0x3FF166BD21C3A8E2,
+    0x3C963E7DCB89E53C,
+    0x3FF16E39CBD55477,
+    0x3C87A16C6C706D95,
+    0x3FF175C3693980C4,
+    0xBC9D9B7128E00159,
+    0x3FF17D5A2156E97F,
+    0xBC92E32314EF035E,
+    0x3FF18CAF82B8DBA4,
+    0x3C43D7EA7F0B761A,
+    0x3FF1946E7E36F7E5,
+    0xBC7D3DACEF34A365,
+    0x3FF19C3B38E975A8,
+    0xBC76B70B4D3BD257,
+    0x3FF1A415DDBB2C10,
+    0xBC81B39D8F7AD55D,
+    0x3FF1ABFE98575C90,
+    0xBC98FFC87576DA0F,
+    0x3FF1B3F5952E1A51,
+    0xBC9B99039A626BC7,
+    0x3FF1BBFB0178D186,
+    0x3C97F51937330BE8,
+    0x3FF1C40F0B3EEFC4,
+    0x3C7CEEF23B4F1C29,
+    0x3FF1CC31E15AAE72,
+    0x3C93CA85D2EC219B,
+    0x3FF1D463B37E0090,
+    0x3C8C9A77BE446B9E,
+    0x3FF1DCA4B237A4F7,
+    0xBC78862FFAAFA639,
+    0x3FF1E4F50EF85E61,
+    0xBC832AE31D048FA4,
+    0x3FF1ED54FC185286,
+    0x3C801ADD2311408C,
+    0x3FEC82808EA97D11,
+    0x3C80C4724EC6F522,
+    0x3FEC8FFE333E9F67,
+    0xBC83E76ACB94CC7E,
+    0x3FEC9D9585547C66,
+    0x3C7A96694FEC71D6,
+    0x3FECAB46DAED5E5A,
+    0xBC76C744A052E2B6,
+    0x3FECB9128BA97106,
+    0xBC569BE4A9911998,
+    0x3FECC6F8F0D0ED75,
+    0x3C81BCFE413B2229,
+    0x3FECD4FA655E94F9,
+    0xBC83310981CFA370,
+    0x3FECE317460A7E3C,
+    0x3C77A96325139D68,
+    0x3FECF14FF1553770,
+    0x3C6EEDFDB417317D,
+    0x3FECFFA4C79340A8,
+    0xBC7FCB87BB631168,
+    0x3FED0E162AF8E1AF,
+    0x3C870A973FA28075,
+    0x3FED1CA47FA65EC1,
+    0xBC7096756FC4A4BC,
+    0x3FED2B502BB48FA3,
+    0x3C7D8F51F403974F,
+    0x3FED3A199741DCE9,
+    0xBC8F3E722100CAFF,
+    0x3FED3A199741DCE9,
+    0xBC8F3E722100CAFF,
+    0x3FED49012C7FA728,
+    0x3C7972428589F622,
+    0x3FED580757C01C3F,
+    0xBC7B515C9F26C540,
+    0x3FED672C87847ECA,
+    0xBC8991C21A8D0066,
+    0x3FED76712C8BE446,
+    0xBC63C9C36ED988F1,
+    0x3FED85D5B9E26E6D,
+    0x3C6A84831FFFB103,
+    0x3FED85D5B9E26E6D,
+    0x3C6A84831FFFB103,
+    0x3FED955AA4F1049D,
+    0xBC8D6A31155071A3,
+    0x3FEDA500658D9250,
+    0x3C86D007A8F58FAA,
+    0x3FEDB4C7760BCFF2,
+    0x3C8E2D50EE141632,
+    0x3FEDC4B0534E9B7E,
+    0xBC83C39873145C83,
+    0x3FEDC4B0534E9B7E,
+    0xBC83C39873145C83,
+    0x3FEDD4BB7CD9E6B6,
+    0xBC8713E48ED6A7AA,
+    0x3FEDE4E974E540F9,
+    0x3C3101D69E5AAA6A,
+    0x3FEDF53AC06F02FC,
+    0xBC67685E3F2A2A8B,
+    0x3FEDF53AC06F02FC,
+    0xBC67685E3F2A2A8B,
+    0x3FEE05AFE7502304,
+    0x3C82B7FD6C21B8EB,
+    0x3FEE16497450B893,
+    0xBC81A84269DE71A3,
+    0x3FEE2707F53D36B6,
+    0x3C8C093E57044963,
+    0x3FEE2707F53D36B6,
+    0x3C8C093E57044963,
+    0x3FEE37EBFAFC64A5,
+    0xBC62A333318DCB7A,
+    0x3FEE48F619A61C8C,
+    0xBC8F04131BACE726,
+    0x3FEE48F619A61C8C,
+    0xBC8F04131BACE726,
+    0x3FEE5A26E89AD8F5,
+    0xBC783ABE03F1B4DF,
+    0x3FEE6B7F029C1985,
+    0xBC63DDF916BD1951,
+    0x3FEE6B7F029C1985,
+    0xBC63DDF916BD1951,
+    0x3FEE7CFF05E5A83E,
+    0x3C7AFFB80D406927,
+    0x3FEE8EA79447C8F5,
+    0x3C8FFA95D9C0288D,
+    0x3FEE8EA79447C8F5,
+    0x3C8FFA95D9C0288D,
+    0x3FEEA07953425D19,
+    0xBC8F98A1DD4C90B9,
+    0x3FEEB274EC21066C,
+    0x3C7784234B847960,
+    0x3FEEB274EC21066C,
+    0x3C7784234B847960,
+    0x3FEEC49B0C1853F3,
+    0x3C733E9AA0F2E497,
+    0x3FEED6EC646404BF,
+    0xBC6126E2E5101F8F,
+    0x3FEED6EC646404BF,
+    0xBC6126E2E5101F8F,
+    0x3FEEE969AA666D0A,
+    0xBC70F46715E3EF23,
+    0x3FEEE969AA666D0A,
+    0xBC70F46715E3EF23,
+    0x3FEEFC1397C90A9C,
+    0xBC7D25B3DCD4276F,
+    0x3FEF0EEAEA9E562A,
+    0xBC8DE1371CB194AE,
+    0x3FEF0EEAEA9E562A,
+    0xBC8DE1371CB194AE,
+    0x3FEF21F06584E018,
+    0x3C7606A980494123,
+    0x3FEF21F06584E018,
+    0x3C7606A980494123,
+    0x3FEF3524CFCBC7D0,
+    0xBC8F16573A8177CD,
+    0x3FEF4888F5989D98,
+    0xBC46F7D9DD6F9636,
+    0x3FEF4888F5989D98,
+    0xBC46F7D9DD6F9636,
+    0x3FEF5C1DA80EBFDB,
+    0x3C68B37200E34C42,
+    0x3FEF5C1DA80EBFDB,
+    0x3C68B37200E34C42,
+    0x3FEF6FE3BD784588,
+    0x3C501F9EAB0EB2B1,
+    0x3FEF6FE3BD784588,
+    0x3C501F9EAB0EB2B1,
+    0x3FEF83DC11708855,
+    0x3C8CC45FB2E8CF88,
+    0x3FEF9807851062A2,
+    0xBC79229C0D05A760,
+    0x3FEF9807851062A2,
+    0xBC79229C0D05A760,
+    0x3FEFAC66FF1C35CB,
+    0x3C825547D9446F1F,
+    0x3FEFAC66FF1C35CB,
+    0x3C825547D9446F1F,
+    0x3FEFC0FB6C33CF03,
+    0xBC7EEF85EC0E1974,
+    0x3FEFC0FB6C33CF03,
+    0xBC7EEF85EC0E1974,
+    0x3FEFD5C5BF0441DA,
+    0x3C5333601309B626,
+    0x3FEFD5C5BF0441DA,
+    0x3C5333601309B626,
+    0x3FEFEAC6F07BD11F,
+    0x3C8D0AC3909C081C,
+    0x3FEFEAC6F07BD11F,
+    0x3C8D0AC3909C081C,
+    0x3FF0000000000000,
+    0x0000000000000000,
+];
+
+/// cbrt 2 and cbrt 4, as double-doubles.
+const CBRT2_H: f64 = 1.2599210498948732;
+const CBRT2_L: f64 = -2.5899333753005069e-17;
+const CBRT4_H: f64 = 1.5874010519681996;
+const CBRT4_L: f64 = -1.0869008194197823e-16;
+
+/// 2^-64: the bound on `cbrt_quick`'s error, at most 2^-66, with a margin.
+const CBRT_QUICK_EPS: f64 = 5.421010862427522e-20;
+
+/// The cube root of a positive finite `a`, quickly, as `hi + lo` and a
+/// scale `k`: within 2^-66 of `cbrt a / 2^k`, which is from 0.88 to 1.8
+/// (docs/107-math-speed-rest.md). `a = 2^e · m` as in `ln_quick`, `m` in
+/// `[0.7, 1.42)`, `v = m · c - 1` exact and at most 2^-7, and `e = 3k + r`,
+/// so `cbrt a = 2^k · 2^(r/3) · cbrt(1/c) · cbrt(1 + v)`, the first three
+/// from the table and `CBRT2_H` or `CBRT4_H`, as `th + tl`, within 2^-104
+/// of it. `cbrt(1 + v)` is `1 + v/3 + v^2 R(v)`, `R` its series from `-1/9`
+/// to `-935 v^6/59049`, which leaves out less than 2^-69.2: `v/3` exact as
+/// `v · (1/3)`'s high part, an exact product, and the low part's; `v^2 R`,
+/// below 2^-17.1, within `5.5 · 2^-53` of itself, so 2^-67.6; and the sum
+/// of the low part rounded within 2^-68.6: 2^-66.7 all told. Its product
+/// with `th + tl`, at most 1.8, exactly as `th · h` and rounded within
+/// 2^-68 besides: within 2^-66.
+fn cbrt_quick(a: f64) -> (f64, f64, i32) with {} {
+    let (b, scaled) = if a < 2.2250738585072014e-308 {
+        ((a * 18014398509481984.0).to_bits(), 54)
+    } else {
+        (a.to_bits(), 0)
+    };
+    let exp = ((b >> 52) % 2048) as i32;
+    let i = ((b >> 45) % 128) as usize;
+    let m = f64::from_bits((b & 0x000F_FFFF_FFFF_FFFF) | 0x3FF0_0000_0000_0000);
+    let (m1, e) = if i >= 53 { (m * 0.5, exp - 1022 - scaled) } else { (m, exp - 1023 - scaled) };
+    let (uh, ul) = two_prod(m1, f64::from_bits(LNQ[3 * i]));
+    let v = uh - 1.0 + ul;
+    let v2 = v * v;
+    let r0 = v * 0.06172839506172839 - 0.1111111111111111;
+    let r1 = v * 0.03017832647462277 - 0.0411522633744856;
+    let r2 = v * 0.019001168521058782 - 0.023472031702484377;
+    let rv = r0 + v2 * r1 + v2 * v2 * (r2 - v2 * 0.01583430710088232);
+    let (p, pe) = two_prod(v, 0.33333333333333331);
+    let (h, hl) = fast_two_sum(1.0, p);
+    let l = hl + (pe + v * 1.8503717077085941e-17 + v2 * rv);
+    let k = (e + 3075) / 3 - 1025;
+    let r = e - 3 * k;
+    let (gh, gl) = if r == 0 { (1.0, 0.0) } else if r == 1 { (CBRT2_H, CBRT2_L) } else { (CBRT4_H, CBRT4_L) };
+    let ch = f64::from_bits(CBRTQ[2 * i]);
+    let cl = f64::from_bits(CBRTQ[2 * i + 1]);
+    let (th, te) = two_prod(ch, gh);
+    let tl = te + (ch * gl + cl * gh);
+    let (y, ye) = two_prod(th, h);
+    (y, ye + (th * l + tl * h), k)
+}
+
 /// The cube root, of a negative `x` too: exact where it's a float, and `x`
 /// itself of 0 and of the infinities.
 pub fn cbrt_f64(x: f64) -> f64 with {} {
     let a = abs(x);
     if !(a < f64::infinity()) || a == 0.0 {
         return x + x;
+    }
+    let (qh, ql, qk) = cbrt_quick(a);
+    match decide64(qh, ql, CBRT_QUICK_EPS) {
+        Option::Some(y) => {
+            let r = scale(y, qk);
+            return if x < 0.0 { -r } else { r };
+        },
+        Option::None => {},
     }
     let (u, k) = cbrt_reduce(a);
     let (hi, lo) = cbrt_core(u);
@@ -4143,6 +4465,28 @@ fn hypot_subnormal(a: f64, b: f64) -> f64 with {} {
     n * 4.9406564584124654e-324
 }
 
+/// 2^-98: the bound on `hypot_quick`'s error, 2^-101, with a margin.
+const HYPOT_QUICK_EPS: f64 = 3.1554436208840472e-30;
+
+/// sqrt(a^2 + b^2), quickly, of an `a` from 2^-450 to 2^500 and a `b` from
+/// 2^-27 of it to `a`, if that's enough to tell, else `None`, as where it's
+/// halfway between two floats (docs/107-math-speed-rest.md). Of such `a`
+/// and `b`, the squares are exact as two `f64`s, neither part subnormal,
+/// and their sum is `s + l`, within 2^-105 of it, `l` at most one and a
+/// half of `s`'s last bits; its root as in `ln_hyp_quick`, `r + c`, within
+/// 2^-101 of it, `c` worked out by `0.5 / s`, which doesn't wait for the
+/// root.
+fn hypot_quick(a: f64, b: f64) -> Option<f64> with {} {
+    let (p1, e1) = two_prod(a, a);
+    let (p2, e2) = two_prod(b, b);
+    let (s, se) = fast_two_sum(p1, p2);
+    let l = se + (e1 + e2);
+    let half = 0.5 / s;
+    let r = s.sqrt();
+    let (q, qe) = two_prod(r, r);
+    decide64(r, (s - q - qe + l) * half * r, HYPOT_QUICK_EPS)
+}
+
 /// sqrt(x^2 + y^2), without overflowing or underflowing on the way, and
 /// exact where it's a float: +∞ if either is infinite, even where the
 /// other is a NaN (IEEE 754-2019, §9.2.1), and `|x|` where `|y|` is below
@@ -4169,6 +4513,12 @@ pub fn hypot_f64(x: f64, y: f64) -> f64 with {} {
     }
     if b == 0.0 {
         return a;
+    }
+    if a < 3.273390607896142e150 && a > 3.4395525670743494e-136 && b > a * 7.450580596923828e-9 {
+        match hypot_quick(a, b) {
+            Option::Some(r) => return r,
+            Option::None => {},
+        }
     }
     if a < 2.2250738585072014e-308 {
         return hypot_subnormal(a, b);
@@ -4246,8 +4596,9 @@ fn ln1p_dd(uh: f64, ul: f64) -> (f64, f64) with {} {
 /// positive `a` and a `qh + ql` above 0 whose `ql` is at most twice `qh`'s
 /// last bit, and where the result is at least 2^-26.5, for `asinh` and `acosh`
 /// (docs/107-math-speed-rest.md). The root is `r + rl`: `r` the `f64` root,
-/// and `rl = (q - r^2) / 2r`, a step of Newton's, as `(q - r^2) · r · (0.5 /
-/// qh)`, whose division doesn't wait for the root: `qh - r^2`'s high part is
+/// and `rl = (q - r^2) / 2r`, a step of Newton's, as `(q - r^2) · (0.5 / qh)
+/// · r`, whose division doesn't wait for the root, and whose first product
+/// is about 2^-53, so neither overflows nor underflows: `qh - r^2`'s high part is
 /// exact (Sterbenz) and the rest, at most 2^-50.4 of `q`, rounded within
 /// 2^-103 of it, and `r^2 / qh` is within 2^-52 of 1, so `rl`, at most 2^-51.4
 /// of `r`, within 2^-102 of the step, which leaves out less than 2^-102:
@@ -4259,7 +4610,7 @@ fn ln_hyp_quick(a: f64, qh: f64, ql: f64) -> (f64, f64) with {} {
     let half = 0.5 / qh;
     let r = qh.sqrt();
     let (p, pe) = two_prod(r, r);
-    let rl = (qh - p - pe + ql) * r * half;
+    let rl = (qh - p - pe + ql) * half * r;
     let (vh, ve) = two_sum(a, r);
     let vl = ve + rl;
     let (h, l) = ln_quick(vh);

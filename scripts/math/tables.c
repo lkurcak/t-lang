@@ -116,6 +116,39 @@ int main(int argc, char **argv) {
             printf("\n");
             mpfr_clear(c);
         }
+    } else if (strcmp(t, "cbrt_quick") == 0) {
+        /* For `cbrt`'s quick path, by `ln_quick`'s `i` and its `c`:
+         * cbrt(1/c) as hi + lo; then cbrt(2) and cbrt(4). */
+        for (int i = 0; i < 128; i++) {
+            double lo = 1 + i / 128.0, hi = 1 + (i + 1) / 128.0;
+            if (i >= 53) {
+                lo /= 2;
+                hi /= 2;
+            }
+            mpfr_t c;
+            mpfr_init2(c, 8);
+            if (i == 0 || i == 127)
+                mpfr_set_ui(c, 1, MPFR_RNDN);
+            else {
+                mpfr_set_d(v, (lo + hi) / 2, MPFR_RNDN);
+                mpfr_ui_div(c, 1, v, MPFR_RNDN);
+            }
+            mpfr_ui_div(v, 1, c, MPFR_RNDN);
+            mpfr_cbrt(v, v, MPFR_RNDN);
+            double h = mpfr_get_d(v, MPFR_RNDN);
+            mpfr_sub_d(w, v, h, MPFR_RNDN);
+            printf("    ");
+            hex(h);
+            hex(mpfr_get_d(w, MPFR_RNDN));
+            printf("\n");
+            mpfr_clear(c);
+        }
+        mpfr_set_ui(v, 2, MPFR_RNDN);
+        mpfr_cbrt(v, v, MPFR_RNDN);
+        one("cbrt 2");
+        mpfr_set_ui(v, 4, MPFR_RNDN);
+        mpfr_cbrt(v, v, MPFR_RNDN);
+        one("cbrt 4");
     } else if (strcmp(t, "ln1") == 0) {
         /* ln's first table, by the top 7 bits of the significand, `i`:
          * `m` in [1 + i/128, 1 + (i+1)/128), or half that from i = 53 on,
