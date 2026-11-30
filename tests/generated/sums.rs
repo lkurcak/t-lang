@@ -332,7 +332,14 @@ fn want<T: Lane>(
 fn lengths(lanes: usize, full: bool, extra: usize, rng: &mut Rng) -> Vec<usize> {
     let block = lanes * 128;
     let mut out = vec![0, 1, 2, 3, lanes - 1, lanes, lanes + 1];
-    out.extend([block - 1, block, block + 1, 2 * block, 2 * block + 1, 3 * block + 1]);
+    out.extend([
+        block - 1,
+        block,
+        block + 1,
+        2 * block,
+        2 * block + 1,
+        3 * block + 1,
+    ]);
     if full {
         for edge in [2 * lanes, 4 * lanes, 3 * block, 4 * block] {
             out.extend([edge - 1, edge, edge + 1]);
@@ -389,7 +396,11 @@ fn native(name: &str, src: &str, release: bool) -> String {
         .unwrap_or_else(|e| panic!("{name}: didn't compile: {}", String::from(e)));
     let out = std::process::Command::new(&exe).output().unwrap();
     let _ = std::fs::remove_file(&exe);
-    assert!(out.status.success(), "{name}: {}", String::from_utf8_lossy(&out.stderr));
+    assert!(
+        out.status.success(),
+        "{name}: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     String::from_utf8(out.stdout).unwrap()
 }
 
@@ -416,7 +427,11 @@ fn generated_sums() {
     if let Err(e) = t_lang::interp::run(&program.lower(), &mut terminal) {
         panic!("the interpreter stopped: {}", e.message);
     }
-    compare("interpreted", &String::from_utf8(terminal.out).unwrap(), &want);
+    compare(
+        "interpreted",
+        &String::from_utf8(terminal.out).unwrap(),
+        &want,
+    );
     compare("debug", &native("sums", &src, false), &want);
     compare("release", &native("sums", &src, true), &want);
 }

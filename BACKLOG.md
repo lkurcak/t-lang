@@ -2,11 +2,9 @@
 
 ## Now
 
-1. Step 108, fast floats, explicitly and the same everywhere: sums and dot products defined in a
-   SIMD-shaped order (eight accumulators joined in a fixed tree), so they vectorise without
-   fast-math, as a dot product in order is latency-bound in every language; never "assume no
-   NaN", which is UB in C (it can delete the range check of `x as usize`). Then the ML path's
-   MNIST ([its details](backlog/ml-path.md)).
+1. MNIST, the ML path's next step ([its details](backlog/ml-path.md)): a matrix and
+   neural-network library in t-libs, tested on MNIST from a linear model to a small residual
+   net, for accuracy and seconds per epoch beside PyTorch on one thread and plain Rust.
 
 ## Later
 
@@ -34,14 +32,19 @@
 - Keywords that are ordinary words (`sealed`, `law`, `ensures`, `invariant`, `effect`,
   `with`) as names wherever they can't be read as the keyword. t-fmt's `FRICTION.md` says
   they bite constantly; step 100 only makes the message say it's a keyword.
-- [The ML and GPU path](backlog/ml-path.md), after the math functions' speed: a matrix and
-  neural-network library in t-libs, tested on MNIST from a linear model to a small residual
-  net; an agent that learns to play a T game such as t-maze; then FFI with pointers and
-  linking shared libraries; GPU kernels later.
+- The rest of [the ML and GPU path](backlog/ml-path.md), after MNIST: an agent that learns to
+  play a T game such as t-maze; then FFI with pointers and linking shared libraries; GPU
+  kernels later.
 - An index into a slice in three nested `for` loops, `a[i * n + k]`, isn't proved, though in
   two it is ("the proof exceeded the solver's checked integer arithmetic range"); a function
   whose parameters say the bounds is (`at` in `docs/105-float-speed.md`).
 - `step_by` of a range, so loops over tiles needn't be `while`s (`bench/float/matmul.t`).
+- Sums of what isn't a slice, in `sum`'s order: of an iterator of floats (a stack of partial
+  sums, as a binary counter keeps), and of a function's values, `Σ (x_i - m)^2`, without a
+  slice of the terms ("What it doesn't do" in `docs/108-sums.md`).
+- The interpreter checks every slot of a list's buffer each time it's indexed (`RawBuf::slice`
+  looks for one uninitialised), so filling a `List` by `l[i] = v` is quadratic: 4,000 values
+  0.3 s, 16,000 4.3 s, where `push` takes 0.8 s for 16,000. Found writing step 108's family.
 - A release build that tells the C compiler what the borrow checker proved of aliasing: a
   function's `&mut` slice shares no values with its other arguments, as Rust's `noalias` says,
   so a loop over both needn't be versioned for it. Compilers mostly honor `restrict` only on
@@ -156,6 +159,10 @@
 
 ## Done
 
+- Step 108 (0.116.0): `a.sum()` and `a.dot(b)` of float slices in lanes, one order
+  everywhere that a machine adds side by side (64 bytes of lanes, blocks of 128 rows joined
+  pairwise): a dot product five times as fast as in order, as fast as Rust and C written the
+  same way, and ten million `0.1f32`s sum to 1,000,001.0, not 1,087,937.0 (#PR).
 - CI's three long test binaries, `generated`, `golden` and `compiled`, each in a Linux job of
   its own, side by side (`slow-tests`, a new input of forge's rust-ci): Linux's longest job
   about 8 minutes from 22.8 to 27.6, and a round 15 to 17, now waiting for macOS and Windows
@@ -193,6 +200,3 @@
   midpoint's cube or square; each slow path checked on its own against MPFR (#166).
 - Owner's decision: an `Fn` bound that says no `with` leaves what its calls do open, named
   `F::e`, rather than saying they do nothing; step 104 does it (#165).
-- Checking a program copies and walks less of the libraries: an empty one's check is half as
-  long (52 ms to 27 in the test profile), their notes shared, lints and searches for nested
-  items skipping them (#164).

@@ -17,11 +17,13 @@ use crate::num::Float;
 /// an `f32`. Joining blocks costs a few percent at this size.
 pub const ROWS: usize = 128;
 
-/// The greatest `block` times a power of two that's less than `n`. It's
-/// at least half of `n`, as twice it isn't less.
-fn split(n: usize, block: { b: usize | b > 0 && b < n }) -> { m: usize | m >= block && m < n } with {} {
-    let mut m = block;
-    while n - m > m invariant m >= block && m < n {
+/// The greatest `b` times a power of two that's less than `n`. It's at
+/// least half of `n`, as twice it isn't less.
+fn split(n: usize, b: { b: usize | b > 0 && b < n }) -> { m: usize | m >= b && m < n && n - m <= m }
+with {}
+{
+    let mut m = b;
+    while n - m > m invariant m >= b && m < n {
         m = m + m;
     }
     m
@@ -86,9 +88,9 @@ fn block_dot<F: Float, const L: usize>(a: &[F], b: { b: &[F] | b.len() == a.len(
 /// `F::sum(a)`, in `L` lanes, a power of two, and blocks of `block`
 /// values: a slice of at most a block is summed in lanes; a longer one is
 /// cut after the greatest block times a power of two that's less than its
-/// length, and the sums of the two parts are added. So whole blocks are
-/// joined pairwise, as a binary counter would, and the last is joined
-/// last.
+/// length, and the sums of the two parts are added. So the first part's
+/// whole blocks are joined pairwise, a perfect tree of them, as a binary
+/// counter of blocks joins them, and what's left is added to it.
 pub fn sum<F: Float, const L: usize>(a: &[F], block: { b: usize | b > 0 }) -> F with {} {
     let n = a.len();
     if n <= block {

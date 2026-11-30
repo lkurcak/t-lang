@@ -44,7 +44,7 @@ BENCHMARKS = [
     ("nbody", [("", ["20000000"])]),
     ("spectral", [("", ["4000"])]),
     ("mandelbrot", [("", ["4000"])]),
-    ("dot", [("", ["4096", "200000"])]),
+    ("dot", [("", ["4096", "200000"]), ("lanes", ["4096", "200000", "lanes"])]),
     # 800, not 768 or 1024: a row of those is a multiple of 2048 bytes, so a
     # column falls in a few of the cache's sets, and the naive multiply
     # measures the cache, not the code (docs/105-float-speed.md).

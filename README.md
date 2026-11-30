@@ -373,12 +373,15 @@ has to fit that:
   `ln`, `pow`, `sin` and the rest, are correctly rounded: the float nearest
   the exact value, for every input, so the same on every machine and of
   any correct implementation; and `mul_add` is rounded once, one
-  instruction where the machine has one. See
+  instruction where the machine has one. `a.sum()` and `a.dot(b)` of a
+  slice add in lanes, in a fixed order a machine adds side by side, about
+  five times as fast as in order and more precise. See
   [docs/101-floats.md](docs/101-floats.md),
   [docs/102-math.md](docs/102-math.md),
   [docs/103-more-math.md](docs/103-more-math.md),
-  [docs/106-math-speed.md](docs/106-math-speed.md) and
-  [docs/107-math-speed-rest.md](docs/107-math-speed-rest.md).
+  [docs/106-math-speed.md](docs/106-math-speed.md),
+  [docs/107-math-speed-rest.md](docs/107-math-speed-rest.md) and
+  [docs/108-sums.md](docs/108-sums.md).
 - **Unsafe code is marked, and small.** What the checker can't check, like
   which slots of a raw buffer hold values, is `unsafe`, an effect only an
   `unsafe` block takes away, so the trust is exactly those blocks. The
@@ -525,6 +528,7 @@ combine features in ways nobody planned for.
 | 105 | Float speed, measured: n-body, spectral-norm, mandelbrot, a dot product, matrix multiplies naive and in tiles, and the math functions, in T, Rust and C (`bench/float/`), each giving the same answer to the bit; then fixed: programs compiled at `-O3`, with clang when `$CC` doesn't say and there's one, the shim's failures out of the way and its checks cheaper; debug and release builds, `--release` leaving out the checks of what the checker proved, so loops over computed indices vectorise. As fast as Rust but the math functions, T's own | a release build is a debug one without the checks whose conditions negate a proved precondition, so a program the checker is right about does the same either way (R1); the shim's helpers mean what they did (R2); the C has no undefined behaviour and no fused float operations at any level, for any C11 compiler (R3) | [docs/105-float-speed.md](docs/105-float-speed.md) |
 | 106 | The math functions, quickly, still correctly rounded: `mul_add` on `Float`, one rounding, the same everywhere, the machine's fused multiply-add where it has one (asked once, before `main`, on x86-64) and else exact in software, in the interpreter too; core's exact products by it where it's the instruction, else Dekker's, the same value either way; before each function's double-double path, a quick one in `f64` that decides all but about one call in a thousand, for `exp`, `exp2`, `ln`, `log2`, `log10`, `sin` and `cos` of `f64` and every function of `f32`, checked against MPFR on every `f32` input, both ways | the software `mul_add` rounds the exact sum, as jamming keeps it off every point rounding decides at (F1); the machine's choice gives the same values, of exact products, so no answer depends on it (F2); each quick path within its stated bound, below the one it tests with (Q1 to Q4), and only gives up otherwise | [docs/106-math-speed.md](docs/106-math-speed.md) |
 | 107 | The rest of the math functions of `f64`, quickly, still correctly rounded: a quick path before the double-double one for `tan`, `exp_m1`, `ln_1p`, `pow`, `sinh`, `cosh`, `tanh`, `asin`, `acos`, `atan`, `atan2`, `asinh`, `acosh`, `atanh`, `cbrt` (a new table), `hypot`, `sin_pi` and `cos_pi`, built from step 106's reductions and tables; `atan` and its kin by `atan c + atan((n - c d)/(d + c n))`, which needs no quotient in double-double; `pow`'s exact values looked for only where the quick path can't tell; and `tan` right within 1/128 of a multiple of π, where its double-double path divided by an unnormalized cosine (since 0.110.0) | each quick path within its stated bound, below the one it tests with, and only gives up otherwise (Q5 to Q10); a normalized denominator's quotient is within `dd_div`'s bound, and normalizing by an exact two-sum changes no value (B1) | [docs/107-math-speed-rest.md](docs/107-math-speed-rest.md) |
+| 108 | Sums in lanes: `a.sum()` and `a.dot(b)` of a slice of floats, in one order everywhere that a machine adds side by side, without fast-math: 64 bytes of lanes (8 `f64`s, 16 `f32`s), each from `-0.0` and adding every `L`th value in order, joined by halves as a vector register is; blocks of 128 values a lane, a longer slice cut after the greatest block times a power of two below its length and the parts added. In T, in core, vectorised by clang and gcc: a dot product five times as fast, as fast as Rust and C written the same way, debug or release; a value goes through about 150 adds of a billion, not a billion | the same bits in the interpreter and in every build, as it's T over IEEE 754's operators, which a vectoriser that reorders nothing keeps (S1); the cuts end and fall at halves of a block times a power of two, as a binary counter's (S2, S3) | [docs/108-sums.md](docs/108-sums.md) |
 
 ## License
 
