@@ -74,7 +74,7 @@
   over five minutes before it was stopped, and an array literal's check grows faster than its
   length (2,000 elements 0.4 s, 4,000 1 s, 11,000 16 s). Found writing step 101's generated
   tests, which now make their values in T instead.
-- The math functions of `f64`, quicker still: since step 107 they're 1.2 to 5.5 times glibc's.
+- The math functions of `f64`, quicker still: since step 107 they're 1.1 to 5.9 times glibc's.
   `asin` and `acos` take a square root and a division in a row, where Taylor polynomials around
   a table's points, as CORE-MATH's, need neither; `pow` takes `ln_core`, the double-double
   `ln`, where a `ln` within 2^-76 by a bigger table would do; `sinh` and `cosh` read two tables
@@ -161,7 +161,7 @@
 ## Done
 
 - Step 107 (0.115.0): quick paths for the other eighteen math functions of `f64`, so every one
-  has one now, 1.1 to 5.7 times glibc's from 2.1 to 13.5 (`asin` 50 ns to 21, `pow` 44 to
+  has one now, 1.1 to 5.9 times glibc's from 2.1 to 13.5 (`asin` 50 ns to 22, `pow` 44 to
   29); and `tan` right within 1/128 of a multiple of π, where its
   double-double path was a bit off once in 45,000 calls since 0.110.0 (#174).
 - Step 106 (0.114.0): `mul_add` on `Float`, one rounding, the machine's instruction where it

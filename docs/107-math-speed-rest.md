@@ -149,10 +149,10 @@ Nanoseconds a call, as above, and how many times glibc's:
 | `sinh` | 34.4 (5.3) | 14.8 (2.3) | 6.5 |
 | `cosh` | 33.8 (5.2) | 13.3 (2.0) | 6.5 |
 | `tanh` | 27.7 (4.0) | 13.8 (2.0) | 7.0 |
-| `asin` | 49.8 (13.5) | 21.2 (5.7) | 3.7 |
-| `acos` | 50.0 (12.5) | 21.3 (5.3) | 4.0 |
-| `atan` | 33.8 (5.0) | 14.0 (2.1) | 6.8 |
-| `atan2` | 38.3 (4.0) | 16.0 (1.7) | 9.5 |
+| `asin` | 49.8 (13.5) | 21.9 (5.9) | 3.7 |
+| `acos` | 50.0 (12.5) | 21.9 (5.5) | 4.0 |
+| `atan` | 33.8 (5.0) | 14.3 (2.1) | 6.8 |
+| `atan2` | 38.3 (4.0) | 16.3 (1.7) | 9.5 |
 | `asinh` | 55.5 (7.3) | 15.8 (2.1) | 7.6 |
 | `acosh` | 35.2 (4.6) | 14.5 (1.9) | 7.6 |
 | `atanh` | 41.9 (5.7) | 14.7 (2.0) | 7.3 |
@@ -276,7 +276,7 @@ it are as they were. The bounds:
 
 ## What it doesn't do
 
-- **As fast as the C library's.** The `f64` functions are 1.1 to 5.7
+- **As fast as the C library's.** The `f64` functions are 1.1 to 5.9
   times glibc's, which isn't correctly rounded and stops sooner.
 - **`asin` and `acos` without a square root and a division in a row.**
   Taylor polynomials around points of a table, as CORE-MATH's, would

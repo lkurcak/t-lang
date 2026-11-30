@@ -4,7 +4,7 @@
 
 Step 107: the other eighteen math functions of `f64`, quickly, still
 correctly rounded, and `tan` right near multiples of π. Each now takes 1.1
-to 5.7 times glibc's time, from 2.1 to 13.5: `asin` 21 ns from 50 (glibc:
+to 5.9 times glibc's time, from 2.1 to 13.5: `asin` 22 ns from 50 (glibc:
 3.7), `pow` 29 from 44, `tan` 19 from 42, `asinh` 16 from 56, `exp_m1` 6.7
 from 17. Every answer is the same as before, but `tan`'s where it was
 wrong. See [docs/107-math-speed-rest.md](docs/107-math-speed-rest.md).
