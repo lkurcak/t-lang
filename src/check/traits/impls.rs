@@ -102,6 +102,7 @@ impl Checker {
         for (k, d) in prog.impls.iter().enumerate().skip(self.from.impls) {
             let def = self.traits.impls[self.impl_ids[k]].clone();
             self.adts.proj.env = def.preds.clone();
+            self.adts.proj.local = def.eqs.clone();
             self.well_formed_now(&def.self_ty, d.self_ty.span)?;
             let Some(tr) = &def.trait_name else {
                 continue;

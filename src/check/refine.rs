@@ -820,16 +820,15 @@ impl Checker {
                     self.module = f.module;
                     // What its type parameters implement: a `T: Int`'s
                     // values are integers to a predicate, and a trait's
-                    // method's `Self` has the trait's measures.
-                    // A law's, its equalities too, which decide the
-                    // parameters an impl's bounds fix of a type its
-                    // predicates measure: `Map<Self, F>`'s `U`, by `F`'s
-                    // (docs/88-iterator-laws.md). Others' are read without,
-                    // as they were before laws.
-                    let law = owner.0.contains(">::law::");
+                    // method's `Self` has the trait's measures. And its
+                    // equalities, which decide whether an impl whose
+                    // bounds say one holds: `W<F, T>`'s measures, of an
+                    // `impl<F, T: Tr<N = F>> M for W<F, T>`, and the
+                    // parameters an impl's bounds fix of a type a law's
+                    // predicates measure, `Map<Self, F>`'s `U`, by `F`'s
+                    // (docs/88-iterator-laws.md).
                     let (env, eqs) = match self.scheme_of(&owner.0) {
-                        Some(scheme) if law => (scheme.preds.clone(), scheme.eqs.clone()),
-                        Some(scheme) => (scheme.preds.clone(), Vec::new()),
+                        Some(scheme) => (scheme.preds.clone(), scheme.eqs.clone()),
                         None => (Vec::new(), Vec::new()),
                     };
                     self.sig_owner = owner;
@@ -843,15 +842,18 @@ impl Checker {
                 Pending::Fields { s, symbol } => {
                     self.pred_owner = None;
                     self.module = s.module;
-                    // What its type parameters implement, as it says: a
-                    // field of one has the trait's measures.
-                    let env = match self.adts.get(&symbol) {
-                        Some(d) => d.preds.clone(),
-                        None => Vec::new(),
+                    // What its type parameters implement, and its
+                    // equalities, as it says: a field of one has the
+                    // trait's measures.
+                    let (env, eqs) = match self.adts.get(&symbol) {
+                        Some(d) => (d.preds.clone(), d.eqs.clone()),
+                        None => (Vec::new(), Vec::new()),
                     };
                     let outer = std::mem::replace(&mut self.adts.proj.env, env);
+                    let outer_eqs = std::mem::replace(&mut self.adts.proj.local, eqs);
                     let checked = self.fields_now(&s, &symbol);
                     self.adts.proj.env = outer;
+                    self.adts.proj.local = outer_eqs;
                     checked?;
                 }
                 Pending::Variants { e, symbol } => {

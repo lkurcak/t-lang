@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.116.1 (2026-11-30)
+
+What writing a neural-network library in T found (t-libs' `matrix` and
+`nn`, for MNIST): two places where an equality bound that says a
+projection is another type parameter, `T: Tr<N = F>`, wasn't in force,
+and a slow `List::filled`.
+
+### Fixed
+
+- An impl's header was checked with the equality bounds of whatever was
+  checked before it, not its own: `impl<F, T: Tr<N = F>> W<F, T>` of a
+  `struct W<F, T: Tr<N = F>>` said "`W` needs `T::N` to be `F`, and
+  nothing says it is", and a header that didn't say a bound its struct
+  needs could have been let through by another's (since 0.88.0).
+- A refinement in a signature was read without the function's equality
+  bounds, and a struct's fields' with whatever was left from before: so
+  `w.size()`, a measure of an `impl<F, T: Tr<N = F>> Sized2 for W<F, T>`,
+  said "`size` isn't a measure" in the signature of a function that has
+  that bound. Only laws' signatures had them (since 0.102.0).
+- `List::filled` pushed each value, checking the capacity and keeping
+  the length in memory each time: it now writes them straight into the
+  buffer, a loop a C compiler makes a fill. A matrix of zeros a time
+  took a third of an MNIST network's training.
+
 ## 0.116.0 (2026-11-30)
 
 Step 108: sums in lanes. `a.sum()` and `a.dot(b)` of a slice of floats

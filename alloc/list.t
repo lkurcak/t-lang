@@ -305,11 +305,18 @@ impl<T: Copy> List<T> {
     /// A list of `n` copies of `v`.
     #[blame_caller]
     export fn filled(n: usize, v: T) -> { l: List<T> | l.len() == n } with alloc {
-        let mut list = List::with_capacity(n);
-        while list.len() < n invariant list.len() <= n {
-            list.push(v);
+        // Written straight into the buffer, not pushed: a loop of stores,
+        // which a C compiler makes a fill, where a push each checks the
+        // capacity and keeps the length in memory.
+        let mut buf = RawBuf::new(n);
+        let mut i: usize = 0;
+        while i < n invariant buf.cap() == n {
+            // SAFETY: slots below `i` hold values and the rest don't, so
+            // slot `i` is uninitialised.
+            unsafe { buf.write(i, v) };
+            i = i + 1;
         }
-        list
+        List { buf, len: n }
     }
 
     /// A list of copies of the values of `s`.
