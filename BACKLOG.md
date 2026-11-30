@@ -168,7 +168,8 @@
 - Step 109 (0.117.0): what a lend keeps, from MNIST: a place lent straight to a call-scoped
   `&mut X` proved again after the call, so `Seq`'s fit survives `self.b.forward(h)`; lends framed
   by the types they write (a concrete `Matrix` of `f32`s says its shape stays), which closed a
-  rule that let a lend-framed field of a written type be named; products of equals as monomials.
+  rule that let a lend-framed field of a written type be named; products of equals as monomials
+  (#181).
 - MNIST: t-libs' `matrix` and `nn` (t-libs#102), trained by t-mnist from a linear model to a
   residual net; Rust prints the same bits every epoch, as fast as T; PyTorch on one thread, from
   the same weights, 1.6 to 3.3 times as fast on the nets; 0.116.1 fixed what it found (#179).
