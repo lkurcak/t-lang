@@ -1,5 +1,6 @@
 // What's behind a `&mut` the result can hold isn't done changing when the
-// function returns: a postcondition can only say what it was, `old(..)`.
+// function returns: the result writes `usize`s, and `get` reads one, so a
+// postcondition can only say what it was, `old(..)`.
 #[derive(Copy, Discard)]
 struct Counter { n: usize }
 
@@ -11,4 +12,4 @@ impl Counter {
 }
 
 fn main() {}
-// error: `ensures` can't name `self` at return: the borrow it's lent can outlive the call, as the lifetime of `self` is in the signature elsewhere; write `old(..)`
+// error: `ensures` can't name `self.get()` at return: the result can write values of `usize` through what `self` lends it, until that borrow ends, and `self.get()` reads a `usize`; write `old(..)`

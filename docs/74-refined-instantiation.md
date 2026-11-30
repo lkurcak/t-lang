@@ -73,13 +73,16 @@ fn main() {
     let mut b: { v: u32 | v > 1 } = 2;
     swap(&mut a, &mut b);
 }
-// error: can't prove `v > 1` of what `swap` may write behind argument `b`
 // error: can't prove `v > 1` for `b` after the call to `swap`
 ```
 
-The first error is the instantiation's: `a`'s 1 may end up in `b`. The
-second is the refinement of `b` proved again after the call: `swap` says
-it leaves `a`'s value there (docs/85-values-in-predicates.md), which is 1.
+It's the refinement of `b` proved again after the call: `swap` says it
+leaves `a`'s value there (docs/85-values-in-predicates.md), which is 1.
+Until step 109 a second error came first, the instantiation's, at the
+call: `a`'s 1 may end up in `b`. A place lent straight to a call-scoped
+`&mut X` now needs its own refinement only after the call, where it's
+proved again, not of every value the callee may leave there in between
+(docs/109-what-a-lend-keeps.md).
 
 A field's refinement may name the struct's other fields
 (docs/08.1-field-refinements.md): what the call is lent of it is the
@@ -221,7 +224,10 @@ refused as declaring `_` twice.
   parametricity (A2) the callee writes back only values of the
   instantiation; the place's refinement must follow from it (`Behind`),
   and is proved again after the call (`Walk::post_now`), the struct's of
-  its fields' values after (`prove_fields`). A local's refinement names
+  its fields' values after (`prove_fields`). *Since step 109*, of a place
+  lent straight to a call-scoped `&mut X`, only after the call: nothing
+  reads it in between but through that reference, as a value of `X`
+  (lemma M1 of docs/109-what-a-lend-keeps.md). A local's refinement names
   only what can't change (lemma A1); a field's, the struct's fields, whose
   values at the call make it a fixed predicate.
 - **S3, a closure's body sees what it will.** A closure's body is walked

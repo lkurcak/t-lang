@@ -14,4 +14,4 @@ fn stash<'b, 'a: 'b>(c: &'a mut Counter, h: &mut Option<&'b mut Counter>) ensure
 }
 
 fn main() {}
-// error: `ensures` can't name `c` at return: the borrow it's lent can outlive the call, as the lifetime of `c` is in the signature elsewhere; write `old(..)`
+// error: `ensures` can't name `c.get()` at return: the borrow it's lent can outlive the call, as the lifetime of `c` is in the signature elsewhere; write `old(..)`

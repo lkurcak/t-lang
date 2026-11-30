@@ -238,7 +238,9 @@ as `map`.
   proved of it.
 - **Lemma W4 (temporaries).** A field lent straight to a call-scoped
   `&mut` keeps its refinements because they're proved again after the
-  call, at its place (step 30). A temporary's field has none: so it's only
+  call, at its place (step 30); since step 109, also where the callee's
+  parameter is a type parameter's `&mut X` (lemma M1 of
+  docs/109-what-a-lend-keeps.md). A temporary's field has none: so it's only
   lent so if what's said of it is carried in its type arguments and names
   no field, which W2 keeps of every write.
 - **Lemma W5 (given whole).** Where a type parameter's type is invariant

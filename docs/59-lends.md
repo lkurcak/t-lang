@@ -85,7 +85,7 @@ impl<T: Pick> Counter<T> {
 }
 
 fn main() {}
-// error: `ensures` can't name `self` at return
+// error: `ensures` can't name `self.get()` at return
 ```
 
 With `T` a `usize` whose `pick` gives back what it's given, `*c.slot() =
@@ -150,7 +150,7 @@ impl<T> Slot<T> {
 }
 
 fn main() {}
-// error: `ensures` can't name `self` at return
+// error: `ensures` can't name `self.has()` at return
 ```
 
 The caller learns what's ensured when the borrow ends: that's when it
@@ -352,7 +352,11 @@ refinements proved, and then assumed.
   Reynolds' abstraction theorem, with the relation that relates every two
   values of `X`, which markers respect. It can't compare, look into or make
   an `X`. A field the postcondition names is an integer or a `bool`, never
-  of a free type parameter, so it's in no such place either.
+  of a free type parameter, so it's in no such place either. *Wrong as
+  stated since step 85*, whose predicates compare whole values: a field
+  of type `X` could be named. Step 109 holds fields to the measures' rule,
+  and frames lends by the types they write, concrete ones too (lemmas L1′
+  and L2′ of docs/109-what-a-lend-keeps.md).
 - **Lemma L3 (true when the borrow ends).** The function proves its
   postcondition at return, of what's behind the parameter then. From then
   until the borrow ends, the borrow checker lets nothing else read or write
@@ -386,7 +390,8 @@ refinements proved, and then assumed.
 
 - A method that hands out a `&mut` to anything but a free type
   parameter's values still can't say what's left: `&mut self.len`, `&mut
-  Option<T>`, a `&mut List<T>` of `self`.
+  Option<T>`, a `&mut List<T>` of `self`. *Since step 109* it can say what
+  reads no place of the type it hands out (docs/109-what-a-lend-keeps.md).
 - A trait's methods still can't have `ensures`, so an `IndexMut` trait
   would have nothing to say this with: `index_mut` is found by name.
 - Nothing is known of a list's values: `l[0] = 5` doesn't tell the

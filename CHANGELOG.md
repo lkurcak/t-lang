@@ -1,5 +1,49 @@
 # Changelog
 
+## 0.117.0 (2026-11-30)
+
+Step 109: what a lend keeps. What MNIST found a numeric library needs: a
+struct whose field's refinement relates two generic layers keeps it while
+it lends the field to the layer's own method; a lend is framed by the
+types it writes, so a matrix of `f32`s can lend its values and say its
+shape stays; and products of equal factors are equal, however long the
+chain that says so, and of a factor that's itself a product. See
+[docs/109-what-a-lend-keeps.md](docs/109-what-a-lend-keeps.md).
+
+### Changed
+
+- A place lent straight to a call-scoped `&mut X`, `X` a type parameter
+  of the callee, needs its own refinement only after the call, where
+  it's proved again of what the callee ensures, not of every value the
+  callee may leave there: `self.b.forward(h)` of a `Seq { a, b: { b: B |
+  b.inputs() == a.outputs() } }` is accepted, and `swap(&mut a, &mut b)`
+  of a refined `a` and a plain `b` that keeps it. Errors that came in
+  pairs at such a call, "of what `swap` may write behind argument `b`"
+  and "for `b` after the call to `swap`", now come as the second alone.
+- A lend-framed parameter's result can write values of any type with no
+  reference in it whose type parameters are free, not only of a free type
+  parameter: `fn as_mut_slice(&mut self) -> &mut [f32] ensures
+  self.rows() == old(self.rows())` of a concrete `Matrix`. A
+  postcondition names at return what reads no place of a type the result
+  writes, nor what's in one; a measure's reads are followed through its
+  body.
+- "`ensures` can't name `x` at return" names what it can't name, `x.n`
+  or `x.len()`, and, of a lend-framed parameter, which type the result
+  writes and how that's read.
+- The logic makes products equal whose factors its equations make equal,
+  through chains of any length, and of factors that are products
+  themselves: `rows == n * p` and `pc == p * c` prove `rows * c == n *
+  pc`.
+
+### Fixed
+
+- A field of a lend-framed parameter could be named at return whatever
+  its type, though since 0.100.0 (step 85) a predicate compares whole
+  values: `self.t == old(self.t)`, of a field of the type parameter the
+  result writes, was accepted. No body could prove one the result could
+  break, as lending a place forgets it; fields now go by the measures'
+  rule.
+
 ## 0.116.1 (2026-11-30)
 
 What writing a neural-network library in T found (t-libs' `matrix` and

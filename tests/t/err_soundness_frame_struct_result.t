@@ -30,4 +30,4 @@ fn main() {
         let _ = n;
     }
 }
-// error: `ensures` can't name `self` at return
+// error: `ensures` can't name `self.count()` at return: the result can write values of `T`, `usize` through what `self` lends it, until that borrow ends, and `self.count()` reads a `usize`; write `old(..)`

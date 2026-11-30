@@ -1,4 +1,6 @@
-// A trait whose method gives back a `Self` makes values: not a consumer.
+// A trait whose method gives back a `Self` makes values: not a consumer. So
+// nothing's known of what `reset` leaves behind `a`, whose refinement is
+// proved again after the call.
 trait Mk {
     fn mk() -> Self;
 }
@@ -16,5 +18,4 @@ fn main() {
     reset(&mut a);
     let _ = a;
 }
-// error: can't prove `v > 0` of what `reset` may write behind argument `a`: `T: Mk` can make or change a value of it
 // error: can't prove `v > 0` for `a` after the call to `reset`

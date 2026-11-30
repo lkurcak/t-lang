@@ -287,6 +287,8 @@ impl Inst {
 /// position below `at` in the parameter, has what the place must keep.
 struct Behind {
     arg: usize,
+    /// Where the type parameter is in the parameter's type.
+    rho: Pos,
     /// What's declared at each position of what the parameter's type
     /// parameter is there.
     declared: Tree,
@@ -1814,7 +1816,11 @@ impl Walk<'_> {
                             None => widen(&declared),
                         };
                         if !declared.is_empty() {
-                            behind.push(Behind { arg: j, declared });
+                            behind.push(Behind {
+                                arg: j,
+                                rho: rho.clone(),
+                                declared,
+                            });
                         }
                     }
                     Variance::Inv => {
@@ -1854,7 +1860,11 @@ impl Walk<'_> {
                                 declared.push((pos.clone(), d));
                             }
                         }
-                        behind.push(Behind { arg: j, declared });
+                        behind.push(Behind {
+                            arg: j,
+                            rho: rho.clone(),
+                            declared,
+                        });
                     }
                     Variance::Contra => {}
                 }
@@ -2197,12 +2207,32 @@ impl Walk<'_> {
                 pname(j)
             ),
         };
-        self.check_behind(&s, &subst, &insts, spans, at, &behind_text, &arg_text);
+        // The places lent straight to a call-scoped `&mut`, whose own
+        // refinements are proved again after the call (`Walk::post_now`):
+        // not a lend-framed one's, whose borrow outlives it.
+        let scoped = self.cx.scoped_params(symbol);
+        let framed = (self.cx.refined.get(symbol)).map_or(&[][..], |s| s.framed.as_slice());
+        let straight: Vec<bool> = (0..vals.len())
+            .map(|j| {
+                places.get(j).is_some_and(Option::is_some)
+                    && scoped.get(j) == Some(&true)
+                    && framed.get(j).is_none_or(Option::is_none)
+            })
+            .collect();
+        self.check_behind(
+            &s,
+            &subst,
+            &insts,
+            &straight,
+            spans,
+            at,
+            &behind_text,
+            &arg_text,
+        );
         // Where a parameter's type is invariant but not as a type
         // parameter's, what's written there must be exactly what's declared
         // of the argument there: what the callee may write is what its own
         // type says.
-        let scoped = self.cx.scoped_params(symbol);
         for (j, a) in fsig.params.iter().enumerate() {
             let (Some(v), Some(t)) = (vals.get(j).cloned(), ptys.get(j).cloned()) else {
                 continue;
@@ -2319,7 +2349,9 @@ impl Walk<'_> {
     /// Checks what each type parameter's instantiation at a call, of a
     /// function of scheme `s` at type arguments `subst`, needs of what's
     /// behind each `&mut` (lemmas A3, A5 and W5): that every case of what
-    /// the callee may write there has what's declared there. Messages say
+    /// the callee may write there has what's declared there, but of the
+    /// whole value of a place argument `j` lends straight to a call-scoped
+    /// `&mut X`, where `straight[j]` (lemma M1 of docs/109). Messages say
     /// `behind_text` of what's written behind argument `j`, `arg_text` of
     /// an argument's value that doesn't have it.
     #[allow(clippy::too_many_arguments)]
@@ -2328,6 +2360,7 @@ impl Walk<'_> {
         s: &crate::types::Scheme,
         subst: &crate::types::Subst,
         insts: &[(String, Inst, Vec<Behind>)],
+        straight: &[bool],
         spans: &[Span],
         at: Span,
         behind_text: &dyn Fn(&str, usize) -> String,
@@ -2338,6 +2371,14 @@ impl Walk<'_> {
             for b in behind {
                 for (pos, want) in &b.declared {
                     if want.is_any() {
+                        continue;
+                    }
+                    // What a place lent straight to a call-scoped `&mut X`
+                    // is declared to be itself is proved again after the
+                    // call (`Walk::post_now`), and nothing reads it in
+                    // between but through that reference, as a value of `X`
+                    // (lemma M1 of docs/109-what-a-lend-keeps.md).
+                    if pos.is_empty() && b.rho == [0] && straight.get(b.arg) == Some(&true) {
                         continue;
                     }
                     let Some((pt, _)) =
@@ -2481,6 +2522,7 @@ impl Walk<'_> {
             &scheme,
             &subst,
             &insts,
+            &[],
             &[span],
             span,
             &behind_text,

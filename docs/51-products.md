@@ -72,7 +72,10 @@ L * v`, whatever the sign), with `u` and `v` swapped, and for the
 constant bounds of `u`'s type. `L * v` is multiplied out, so a bound
 mentioning other names gives products of those, which get lemmas of
 their own, two levels deep: `v == w` makes `v * u` into `w * u`, and only
-then does `w == 2` make it `2 * u`. A square is never negative.
+then does `w == 2` make it `2 * u`. A square is never negative. *Since
+step 109*, products of factors that equations make equal are equal at any
+depth, and of a factor that's itself a product, as monomials
+(docs/109-what-a-lend-keeps.md).
 
 The grid's index is three of these. `y < height` is `y <= height - 1`,
 and `width >= 0`, so `y * width <= height * width - width`; with `x <

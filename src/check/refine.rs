@@ -159,8 +159,40 @@ pub(super) struct Refinement {
 type Way = Vec<(usize, usize)>;
 
 /// For each parameter of a function, if it's lend-framed (`lend_framed`),
-/// the type parameters its result can write values of.
-pub(super) type Framed = Vec<Option<Vec<String>>>;
+/// what its result can write.
+pub(super) type Framed = Vec<Option<Writes>>;
+
+/// Why a postcondition can't name a place of a lend-framed parameter at
+/// return (`Checker::framed`): its measure isn't free in a type parameter
+/// the result writes; what it reads isn't known; or it reads a place of a
+/// type the result writes, or one that may be (`Is`), what's in one
+/// (`In`), or a value with one in it (`Has`).
+enum Unframed {
+    Free,
+    Unknown,
+    Is(Type),
+    In(Type),
+    Has(Type),
+}
+
+/// A place a measure, or a postcondition, reads (`Checker::framed`): the
+/// types of the places it's in, it last; and whether it reads the value
+/// there, rather than which variant it is.
+struct Read {
+    path: Vec<Type>,
+    whole: bool,
+}
+
+/// What the result of a function can write through what a lend-framed
+/// parameter lent it (`lend_framed`): values of `types`, each a type
+/// parameter or a type with no reference in it, in places of those types.
+#[derive(Debug, Clone, PartialEq)]
+pub(super) struct Writes {
+    types: Vec<Type>,
+    /// The function's type parameters a bound can make or change a value
+    /// of: a place of one may be anything, a place of any of `types` too.
+    bound: Vec<String>,
+}
 
 /// What a change to a place keeps: of each place in it, the measures it
 /// leaves as they were (`Walk::frames_of`).
@@ -319,8 +351,8 @@ pub(super) struct RefinedSig {
     /// count, once the signature's checked: what they ensure is true when
     /// the borrow ends.
     scoped: Vec<bool>,
-    /// The lend-framed parameters (`lend_framed`), each with the type
-    /// parameters its result can write values of.
+    /// The lend-framed parameters (`lend_framed`), each with what its
+    /// result can write.
     framed: Framed,
     /// Of an impl's method that refines a parameter itself, so asks less
     /// than its trait's: the trait, what its method asks of each parameter,
@@ -690,6 +722,10 @@ struct PredPlace {
     named: PredName,
     name: String,
     through_mut: bool,
+    /// The types of the places it's in, from what the name points to, or
+    /// its field, down to it, itself last: what a lend-framed parameter's
+    /// result can't write, for it to be named at return (`Checker::framed`).
+    path: Vec<Type>,
 }
 
 impl Checker {
@@ -2712,7 +2748,8 @@ impl Checker {
                 let (symbol, derefs, through_mut, of) = self.find_measure(&at.ty, m)?;
                 self.info.measures.recv.insert(e.id, of);
                 at.through_mut |= through_mut;
-                self.pred_mutable(x.span, &at, "a measure", Some(&symbol))?;
+                let text = format!("{}.{}()", crate::pretty::expr_text(x), m.name);
+                self.pred_mutable(x.span, &at, &text, Some((&symbol, derefs)))?;
                 if at.through_mut {
                     self.info.measures.behind_mut.insert(e.id);
                 }
@@ -2858,11 +2895,7 @@ impl Checker {
             None if whole => Operand::Value(t),
             None => return Err(self.not_scalar(e, &crate::pretty::expr_text(e), &t)),
         };
-        let noun = match e.kind {
-            ExprKind::Field(..) => "a field",
-            _ => "what a reference points to",
-        };
-        self.pred_mutable(e.span, &at, noun, None)?;
+        self.pred_mutable(e.span, &at, &crate::pretty::expr_text(e), None)?;
         if at.through_mut {
             self.info.measures.behind_mut.insert(e.id);
         }
@@ -2959,6 +2992,7 @@ impl Checker {
                             named: what,
                             name: name.clone(),
                             through_mut: false,
+                            path: Vec::new(),
                         })
                     }
                     // A name that isn't a value: the error it is alone; or a
@@ -2991,6 +3025,7 @@ impl Checker {
                         Type::Box(inner) => self.solved(&inner),
                         _ => break,
                     };
+                    at.path.push(t.clone());
                     derefs += 1;
                 }
                 let fields = struct_fields(&self.adts, &t).unwrap_or_default();
@@ -3010,6 +3045,7 @@ impl Checker {
                     self.note_field(&symbol.clone(), field, &ft);
                 }
                 self.pred_fields.insert(e.id, (derefs, i));
+                at.path.push(self.solved(&ft));
                 at.ty = ft;
                 Ok(at)
             }
@@ -3046,6 +3082,7 @@ impl Checker {
                         ),
                     ));
                 }
+                at.path.push(inner.clone());
                 at.ty = inner;
                 Ok(at)
             }
@@ -3090,26 +3127,30 @@ impl Checker {
         ))
     }
 
-    /// Fails if what `at`, a path of a predicate at `span` that `noun`
-    /// ("a field", "a measure") is of, is behind a `&mut`, where what's
+    /// Fails if what `at`, a path of a predicate at `span` that `text`
+    /// (a field, a `*`, a measure's call) is of, is behind a `&mut`, where what's
     /// there may have changed by when the predicate is about: when it's
     /// checked again (`pred_again`), or at return in a postcondition, but
     /// of the binder or a call-scoped parameter, or a lend-framed one if
-    /// it's a field (a scalar, which can't be of a free type parameter) or
-    /// `measure` is free in what the result can write
-    /// (`Checker::measure_free_in`).
+    /// it, or `measure` of it through `derefs` `*`s, reads nothing the
+    /// result can write (`Checker::framed`).
     fn pred_mutable(
         &self,
         span: Span,
         at: &PredPlace,
-        noun: &str,
-        measure: Option<&str>,
+        text: &str,
+        measure: Option<(&str, usize)>,
     ) -> Result<(), Error> {
         if !at.through_mut {
             return Ok(());
         }
         let name = &at.name;
         if let Some(what) = self.pred_again {
+            let noun = match measure {
+                Some(_) => "a measure",
+                None if text.starts_with('*') => "what a reference points to",
+                None => "a field",
+            };
             return Err(Error::ty(
                 span,
                 format!(
@@ -3118,29 +3159,336 @@ impl Checker {
                 ),
             ));
         }
-        let framed = |j: usize| match (self.pred_post.as_ref(), measure) {
-            (Some((_, _, framed)), m) => match (framed.get(j), m) {
-                (Some(Some(_)), None) => true,
-                (Some(Some(w)), Some(m)) => self.measure_free_in(m, &at.ty, w),
-                _ => false,
-            },
-            _ => false,
+        if self.pred_in_old || matches!(at.named, PredName::Binder) {
+            return Ok(());
+        }
+        let Some((what, scoped, framed)) = &self.pred_post else {
+            return Ok(());
         };
-        if !self.pred_in_old
-            && let Some((what, scoped, _)) = &self.pred_post
-            && !matches!(at.named, PredName::Param(j) if scoped[j] || framed(j))
-            && !matches!(at.named, PredName::Binder)
+        let PredName::Param(j) = at.named else {
+            return Ok(());
+        };
+        if scoped[j] {
+            return Ok(());
+        }
+        let why = match framed.get(j) {
+            Some(Some(w)) => match self.framed(at, measure, w) {
+                Ok(()) => return Ok(()),
+                Err(why) => {
+                    let written: Vec<String> = w.types.iter().map(|t| format!("`{t}`")).collect();
+                    let (subject, verb) = match measure {
+                        Some(_) => (text, "reads"),
+                        None => (text, "is"),
+                    };
+                    // A type parameter with a bound may be any of them.
+                    let may = |t: &Type| match w.types.contains(&t.erased()) {
+                        true => String::new(),
+                        false => ", which may be one of them".to_string(),
+                    };
+                    let why = match why {
+                        Unframed::Free => format!("`{subject}` can look at them"),
+                        Unframed::Unknown => format!("what `{subject}` reads isn't known"),
+                        Unframed::Is(t) if verb == "is" => {
+                            format!("`{subject}` is a `{t}`{}", may(&t))
+                        }
+                        Unframed::Is(t) => format!("`{subject}` reads a `{t}`{}", may(&t)),
+                        Unframed::In(t) if verb == "is" => {
+                            format!("`{subject}` is in a `{t}`{}", may(&t))
+                        }
+                        Unframed::In(t) => {
+                            format!("`{subject}` reads what's in a `{t}`{}", may(&t))
+                        }
+                        Unframed::Has(t) => match verb {
+                            "is" => format!("`{subject}` has a `{t}` in it"),
+                            _ => format!("`{subject}` reads a value with a `{t}` in it"),
+                        },
+                    };
+                    format!(
+                        "the result can write values of {} through what `{name}` lends it, \
+                         until that borrow ends, and {why}",
+                        written.join(", ")
+                    )
+                }
+            },
+            _ => format!(
+                "the borrow it's lent can outlive the call, as the lifetime of `{name}` is in \
+                 the signature elsewhere"
+            ),
+        };
+        Err(Error::ty(
+            span,
+            format!("{what} can't name `{text}` at return: {why}; write `old(..)`"),
+        ))
+    }
+
+    /// Can a postcondition name `at` at return, a field or `*` of a
+    /// lend-framed parameter, or `measure` of it through its `derefs`
+    /// `*`s, though the function's result can write `w` until its borrow
+    /// ends (docs/59-lends.md, docs/109-what-a-lend-keeps.md)? Of each type
+    /// parameter in `w`, it must be free (`measure_free_in`, lemma L2), and
+    /// what's read whole must have no value of it in it. Of each other type
+    /// in `w`, which the result writes only in places of that type (lemma
+    /// L1′), no place it reads may be one, or in one, nor of a type a bound
+    /// can make anything of; and what it reads whole must have none in it.
+    fn framed(
+        &self,
+        at: &PredPlace,
+        measure: Option<(&str, usize)>,
+        w: &Writes,
+    ) -> Result<(), Unframed> {
+        let params: Vec<String> = (w.types.iter())
+            .filter_map(|t| match t {
+                Type::Param(x, _) => Some(x.clone()),
+                _ => None,
+            })
+            .collect();
+        let others: Vec<Type> = (w.types.iter())
+            .filter(|t| !matches!(t, Type::Param(..)))
+            .map(Type::erased)
+            .collect();
+        let mut reads: Vec<Read> = Vec::new();
+        match measure {
+            Some((m, derefs)) => {
+                if !params.is_empty() && !self.measure_free_in(m, &at.ty, &params) {
+                    return Err(Unframed::Free);
+                }
+                if others.is_empty() {
+                    return Ok(());
+                }
+                let mut path = at.path.clone();
+                let mut t = self.solved(&at.ty);
+                for _ in 0..derefs {
+                    t = match t {
+                        Type::Ref(_, _, inner) | Type::Box(inner) => self.solved(&inner),
+                        _ => return Err(Unframed::Unknown),
+                    };
+                    path.push(t.clone());
+                }
+                if !self.measure_reads(m, &t, &path, 0, &mut reads) {
+                    return Err(Unframed::Unknown);
+                }
+            }
+            None => {
+                let t = self.solved(&at.ty);
+                if let Some(x) = params.iter().find(|x| free::mentions(&t, x)) {
+                    return Err(match t {
+                        Type::Param(..) => Unframed::Is(t),
+                        _ => Unframed::Has(Type::Param(x.clone(), false)),
+                    });
+                }
+                reads.push(Read {
+                    path: at.path.clone(),
+                    whole: true,
+                });
+            }
+        }
+        reads
+            .iter()
+            .try_for_each(|r| self.read_framed(r, &others, &w.bound))
+    }
+
+    /// Does read `r` see nothing of the places of types `others` (region
+    /// erased), nor of a type parameter in `bound`, which may be one? If it
+    /// may, how.
+    fn read_framed(&self, r: &Read, others: &[Type], bound: &[String]) -> Result<(), Unframed> {
+        let last = r.path.len().saturating_sub(1);
+        for (k, t) in r.path.iter().enumerate() {
+            let t = self.solved(t).erased();
+            let unknown = match &t {
+                Type::Param(x, _) => bound.contains(x),
+                Type::Proj(..) | Type::Opaque(..) | Type::Var(_) => true,
+                _ => false,
+            };
+            if unknown || others.contains(&t) {
+                return Err(match k == last {
+                    true => Unframed::Is(t),
+                    false => Unframed::In(t),
+                });
+            }
+        }
+        if r.whole
+            && let Some(t) = r.path.last()
+            && let Some(w) = (others.iter()).find(|w| self.holds_type(t, w, bound, &mut Vec::new()))
         {
-            return Err(Error::ty(
-                span,
-                format!(
-                    "{what} can't name `{name}` at return: the borrow it's lent can outlive the \
-                     call, as the lifetime of `{name}` is in the signature elsewhere; write \
-                     `old(..)`"
-                ),
-            ));
+            return Err(Unframed::Has(w.clone()));
         }
         Ok(())
+    }
+
+    /// Can a value of type `t` have a place of type `w` in it, or itself be
+    /// one: through fields, variants, elements, boxes, references and an
+    /// intrinsic type's type arguments, or as a type parameter in `bound`,
+    /// a projection or an opaque type, which may be anything? Region
+    /// erased.
+    fn holds_type(&self, t: &Type, w: &Type, bound: &[String], seen: &mut Vec<Type>) -> bool {
+        let t = self.solved(t).erased();
+        if t == *w {
+            return true;
+        }
+        if seen.contains(&t) {
+            return false;
+        }
+        seen.push(t.clone());
+        match &t {
+            Type::Param(x, _) => bound.contains(x),
+            Type::Proj(..) | Type::Opaque(..) | Type::Var(_) => true,
+            Type::Adt(symbol, _, args) if crate::intrinsic::is_intrinsic_type(symbol) => {
+                args.iter().any(|a| self.holds_type(a, w, bound, seen))
+            }
+            Type::Adt(..) | Type::Tuple(_) => (crate::types::all_fields(&self.adts, &t).iter())
+                .any(|f| self.holds_type(f, w, bound, seen)),
+            Type::Ref(_, _, inner)
+            | Type::Box(inner)
+            | Type::Slice(inner)
+            | Type::Array(inner, _) => self.holds_type(inner, w, bound, seen),
+            _ => false,
+        }
+    }
+
+    /// What measure `symbol` reads of a value of type `recv`, the place
+    /// at the end of `path` (the types of the places it's in, it last),
+    /// into `out`: each place its body reads, with the places it's in, and
+    /// through the measures it calls, theirs. `false` if that isn't known:
+    /// a trait's measure whose impl isn't, a body it can't follow, or
+    /// measures deeper than 8. An intrinsic reads nothing a reference
+    /// reaches: a slice's length is the reference's, an array's its
+    /// type's, a buffer's capacity no place's.
+    fn measure_reads(
+        &self,
+        symbol: &str,
+        recv: &Type,
+        path: &[Type],
+        depth: usize,
+        out: &mut Vec<Read>,
+    ) -> bool {
+        if depth > 8 {
+            return false;
+        }
+        let symbol = self.measure_at(symbol, recv);
+        let Some(m) = self.measures.get(&symbol) else {
+            return false;
+        };
+        if m.of_trait.is_some()
+            && matches!(recv, Type::Param(..) | Type::Proj(..) | Type::Opaque(..))
+        {
+            return false;
+        }
+        match &m.body {
+            Some(body) => self.body_reads(body, recv, path, depth, out),
+            None => m.of_trait.is_none(),
+        }
+    }
+
+    /// `measure_reads`, of `e`, a measure's body or a part of it, of a
+    /// receiver of type `recv` at the end of `path`.
+    fn body_reads(
+        &self,
+        e: &Expr,
+        recv: &Type,
+        path: &[Type],
+        depth: usize,
+        out: &mut Vec<Read>,
+    ) -> bool {
+        match &e.kind {
+            ExprKind::Int(..) | ExprKind::Bool(_) | ExprKind::Char(_) => true,
+            // `least::<T>()`, `greatest::<T>()`: no place.
+            ExprKind::Call(_, args) if args.is_empty() => true,
+            // A const's name: no place.
+            ExprKind::Var(name, _) if name != "self" => true,
+            ExprKind::Block(stmts, Some(tail)) if stmts.is_empty() => {
+                self.body_reads(tail, recv, path, depth, out)
+            }
+            ExprKind::Unary(UnOp::Not | UnOp::Neg, x) => self.body_reads(x, recv, path, depth, out),
+            ExprKind::Binary(_, l, r) => {
+                self.body_reads(l, recv, path, depth, out)
+                    && self.body_reads(r, recv, path, depth, out)
+            }
+            ExprKind::Var(..) | ExprKind::Field(..) | ExprKind::Unary(UnOp::Deref, _) => {
+                match self.body_path(e, recv, path) {
+                    Some((p, _)) => {
+                        out.push(Read {
+                            path: p,
+                            whole: true,
+                        });
+                        true
+                    }
+                    None => false,
+                }
+            }
+            ExprKind::MethodCall(x, m, targs, args) if targs.is_empty() && args.is_empty() => {
+                let Some((mut p, mut t)) = self.body_path(x, recv, path) else {
+                    return false;
+                };
+                loop {
+                    let found = match self.inherent_named(&t, &m.name) {
+                        Some(symbol) => Some(symbol),
+                        None => self.trait_measure(&t, m).ok().flatten(),
+                    };
+                    if let Some(symbol) = found.filter(|s| self.measures.contains_key(s)) {
+                        return self.measure_reads(&symbol, &t, &p, depth + 1, out);
+                    }
+                    t = match t {
+                        Type::Ref(_, _, inner) | Type::Box(inner) => self.solved(&inner),
+                        _ => return false,
+                    };
+                    p.push(t.clone());
+                }
+            }
+            // Which variant: of the place, not what's in it.
+            ExprKind::Match(x, arms) => {
+                let Some((mut p, mut t)) = self.body_path(x, recv, path) else {
+                    return false;
+                };
+                while let Type::Ref(_, _, inner) | Type::Box(inner) = t {
+                    t = self.solved(&inner);
+                    p.push(t.clone());
+                }
+                out.push(Read {
+                    path: p,
+                    whole: false,
+                });
+                (arms.iter()).all(|a| self.body_reads(&a.body, recv, path, depth, out))
+            }
+            _ => false,
+        }
+    }
+
+    /// The place `e` is, a path in a measure's body from `self`, a value of
+    /// type `recv` at the end of `path`: the types of the places it's in
+    /// and it, and its type. `self` is the receiver, whose place is `path`'s
+    /// last.
+    fn body_path(&self, e: &Expr, recv: &Type, path: &[Type]) -> Option<(Vec<Type>, Type)> {
+        match &e.kind {
+            // `self` is a `&` to the receiver, whose place is `path`'s
+            // last: what it points to is that place.
+            ExprKind::Var(name, _) if name == "self" => Some((path.to_vec(), recv.clone())),
+            ExprKind::Field(x, field) => {
+                let (mut p, mut t) = self.body_path(x, recv, path)?;
+                while let Type::Ref(_, _, inner) | Type::Box(inner) = t {
+                    t = self.solved(&inner);
+                    p.push(t.clone());
+                }
+                let fields = struct_fields(&self.adts, &t)?;
+                let (_, ft) = fields.into_iter().find(|(f, _)| *f == field.name)?;
+                let ft = self.solved(&ft);
+                p.push(ft.clone());
+                Some((p, ft))
+            }
+            // `*self` is the receiver.
+            ExprKind::Unary(UnOp::Deref, x) if matches!(&x.kind, ExprKind::Var(n, _) if n == "self") => {
+                Some((path.to_vec(), recv.clone()))
+            }
+            ExprKind::Unary(UnOp::Deref, x) => {
+                let (mut p, t) = self.body_path(x, recv, path)?;
+                let (Type::Ref(_, _, inner) | Type::Box(inner)) = t else {
+                    return None;
+                };
+                let inner = self.solved(&inner);
+                p.push(inner.clone());
+                Some((p, inner))
+            }
+            _ => None,
+        }
     }
 
     /// Is measure `symbol`, of a value of type `ty` (or what it points
@@ -3941,19 +4289,20 @@ fn call_scoped(params: &[Type], ret: &Type, bounds: &[crate::types::Bound]) -> V
 
 /// Which of the parameters `params` that aren't call-scoped are
 /// *lend-framed* `&mut`s, of a function of scheme `s` with result `ret`
-/// (`own` as in `free::free_params`), and the type parameters `W` its
-/// result can write values of (see docs/59-lends.md). Parameter `i` is one
+/// (`own` as in `free::free_params`), and what its result can write (see
+/// docs/59-lends.md, docs/109-what-a-lend-keeps.md). Parameter `i` is one
 /// if it's `&'a mut U`, with `'a` in no other parameter, not in `U` nor in
 /// a bound, the result has no `impl` type, and every way the result can
-/// write is to values of a type parameter, each free (`free::is_free`):
-/// its parts that hold `'a` are `&'a mut X` and `&'a mut [X]`, or `&'a V`
-/// with no `Unsafe` in `V` but in its type parameters, through enums,
-/// tuples, structs, boxes, arrays and slices. Then by parametricity
-/// (lemma L1) what's written through the result, until its borrow ends,
-/// is values of `W` in places of those types, which a measure free in
-/// `W` can't see (lemma L2): so what the function ensures of such a
-/// measure at return is still true when the borrow ends, which is when the
-/// caller next reads the place (lemma L3).
+/// write is to values of types it names (`writes`): its parts that hold
+/// `'a` are `&'a mut W` and `&'a mut [W]`, for a `W` with no reference in
+/// it, or `&'a V` with no `Unsafe` in `V` but in its type parameters,
+/// through enums, tuples, structs, boxes, arrays and slices; and each
+/// type parameter in a `W`, and in a `V`, is free (`free::is_free`). Then
+/// what's written through the result, until its borrow ends, is values of
+/// the `W`s in places of those types (lemma L1′), which what reads no such
+/// place can't see (lemma L2′): so what the function ensures of that at
+/// return is still true when the borrow ends, which is when the caller
+/// next reads the place (lemma L3).
 pub(super) fn lend_framed(
     adts: &crate::types::Adts,
     s: &crate::types::Scheme,
@@ -3973,6 +4322,10 @@ pub(super) fn lend_framed(
             crate::types::Bound::Param(_, a) | crate::types::Bound::Proj(_, a) => a == r,
         })
     };
+    let bound: Vec<String> = (s.params.as_slice().iter())
+        .filter(|x| s.params.is_type(x) && !free::is_free(s, x, own))
+        .cloned()
+        .collect();
     (0..params.len())
         .map(|i| {
             if scoped.get(i).copied().unwrap_or(false) || has_opaque(ret) {
@@ -3987,53 +4340,65 @@ pub(super) fn lend_framed(
             if elsewhere || in_bounds(r) {
                 return None;
             }
-            let mut w = Vec::new();
-            if !writes(adts, ret, r, &mut w, &mut Vec::new()) {
+            let mut types = Vec::new();
+            if !writes(adts, ret, r, &mut types, &mut Vec::new()) {
                 return None;
             }
-            w.sort();
-            w.dedup();
-            w.iter().all(|x| free::is_free(s, x, own)).then_some(w)
+            let mut names = Vec::new();
+            for t in &types {
+                params_in(t, &mut names);
+            }
+            if names.iter().any(|x| bound.contains(x)) {
+                return None;
+            }
+            Some(Writes {
+                types,
+                bound: bound.clone(),
+            })
         })
         .collect()
 }
 
 /// Does what a value of type `t` can write through its references of
-/// region `r` go only to values of type parameters, which it adds to `w`?
-/// (See `lend_framed`.)
+/// region `r` go only to values of types it names, which it adds to `w`:
+/// each `W` of a `&'r mut W` or `&'r mut [W]` with no reference in it
+/// (`owned`), and each type parameter in a `V` of a `&'r V`? (See
+/// `lend_framed`.)
 fn writes(
     adts: &crate::types::Adts,
     t: &Type,
     r: &crate::types::Region,
-    w: &mut Vec<String>,
+    w: &mut Vec<Type>,
     seen: &mut Vec<Type>,
 ) -> bool {
     if !t.regions().contains(&r) {
         return true;
     }
-    let param = |t: &Type| match t {
-        Type::Param(x, _) => Some(x.clone()),
-        Type::Slice(inner) => match &**inner {
-            Type::Param(x, _) => Some(x.clone()),
-            _ => None,
-        },
-        _ => None,
+    let add = |w: &mut Vec<Type>, t: Type| {
+        let t = t.erased();
+        if !w.contains(&t) {
+            w.push(t);
+        }
     };
     match t {
-        Type::Ref(q, true, inner) if q == r => match param(inner) {
-            Some(x) => {
-                w.push(x);
-                true
+        Type::Ref(q, true, inner) if q == r => {
+            let x = match &**inner {
+                Type::Slice(e) => &**e,
+                x => x,
+            };
+            if !owned(adts, x, &mut Vec::new()) {
+                return false;
             }
-            None => false,
-        },
+            add(w, x.clone());
+            true
+        }
         Type::Ref(q, false, inner) if q == r => {
             // Nothing's written through a `&` but what's in an `Unsafe`,
             // or might be, in a type parameter.
             if !frozen_but_params(adts, inner) {
                 return false;
             }
-            params_in(inner, w);
+            each_param(inner, &mut |p| add(w, p.clone()));
             writes(adts, inner, r, w, seen)
         }
         Type::Ref(_, _, inner) | Type::Box(inner) | Type::Array(inner, _) | Type::Slice(inner) => {
@@ -4056,6 +4421,47 @@ fn writes(
         // A function value can't hold a reference.
         Type::Fn(_) => true,
         _ => false,
+    }
+}
+
+/// Is `t` a type whose values hold no reference, nor anything that may be
+/// one (a projection, an opaque type), so that what's written in a place
+/// of it is in that place: through fields, variants, elements, boxes and
+/// an intrinsic type's type arguments? A type parameter's places are its
+/// own, which `lend_framed` asks to be free.
+fn owned(adts: &crate::types::Adts, t: &Type, seen: &mut Vec<Type>) -> bool {
+    match t {
+        Type::Int(_)
+        | Type::Float(_)
+        | Type::Bool
+        | Type::Char
+        | Type::Unit
+        | Type::Never
+        | Type::Param(..)
+        | Type::Fn(_) => true,
+        Type::Box(inner) | Type::Array(inner, _) => owned(adts, inner, seen),
+        Type::Tuple(ts) => ts.iter().all(|u| owned(adts, u, seen)),
+        Type::Adt(symbol, _, args) if crate::intrinsic::is_intrinsic_type(symbol) => {
+            args.iter().all(|a| owned(adts, a, seen))
+        }
+        Type::Adt(..) => {
+            if seen.contains(t) {
+                return true;
+            }
+            seen.push(t.clone());
+            all_fields(adts, t).iter().all(|f| owned(adts, f, seen))
+        }
+        _ => false,
+    }
+}
+
+/// Calls `f` with each type parameter in `t`.
+fn each_param(t: &Type, f: &mut impl FnMut(&Type)) {
+    if let Type::Param(..) = t {
+        f(t);
+    }
+    for p in t.parts() {
+        each_param(p, f);
     }
 }
 
