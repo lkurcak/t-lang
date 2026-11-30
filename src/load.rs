@@ -50,6 +50,7 @@ pub const CORE_FILES: &[(&str, &str)] = &[
     ("float/dec.t", include_str!("../core/float/dec.t")),
     ("float/fix.t", include_str!("../core/float/fix.t")),
     ("float/math.t", include_str!("../core/float/math.t")),
+    ("float/sum.t", include_str!("../core/float/sum.t")),
     ("num.t", include_str!("../core/num.t")),
     ("ops.t", include_str!("../core/ops.t")),
     ("option.t", include_str!("../core/option.t")),

@@ -19,8 +19,11 @@ writes are a typing rule.
    built `-O3` with clang and, for loops over computed indices, `--release`. The math functions:
    0.114.0 (`docs/106-math-speed.md`) gave them `mul_add` for exact products and quick paths, so
    `exp` takes 4.4 ns (glibc 2.8) and the `f32` ones 2 to 2.7 times glibc's; the other `f64` ones
-   are step 107. Then sums in a fixed SIMD-shaped order ("Fast floats" in `BACKLOG.md`), as a dot product
-   in order is latency-bound in every language. Never fast-math.
+   0.115.0 (`docs/107-math-speed-rest.md`). Sums and dot products in a fixed order a machine
+   adds side by side, never fast-math: 0.116.0 (`docs/108-sums.md`), five times as fast as in
+   order. A matrix multiply needs none of it: in the order `i, k, j` its inner loop is `c[j] +=
+   a * b[j]`, each element's sum in order, and vectorises as written (`bench/float/matmul.t`'s
+   tiles).
 4. MNIST: a matrix and neural-network library in t-libs, tested on MNIST, for numbers to
    compare with others: test accuracy and seconds per epoch, beside PyTorch on one CPU
    thread (library against library) and the same algorithm in plain Rust (language against

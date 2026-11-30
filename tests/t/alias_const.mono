@@ -510,9 +510,10 @@ fn <core::slice::Iter::<u8> as core::iter::Iterator>::next<'a>(
 }
 
 /// The values before index `mid`, which is at most `len()`, and those
-/// from it on: `split_at` and `slice` are safe code over it.
+/// from it on: `split_at` and `slice` are safe code over it, and
+/// `Float::sum`.
 #[intrinsic]
-fn <[u8]>::cut<'a>(
+pub fn <[u8]>::cut<'a>(
     &'a self,
     mid: { m: usize | m <= self.len() },
 ) -> { s: (&'a [u8], &'a [u8]) | s.0.len() == mid && s.1.len() + mid == self.len() };

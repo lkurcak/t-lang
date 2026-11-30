@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.116.0 (2026-11-30)
+
+Step 108: sums in lanes. `a.sum()` and `a.dot(b)` of a slice of floats
+add in one fixed order, the same on every machine and in every build,
+that a machine adds side by side without fast-math: a dot product of
+4,096 `f64`s takes 0.105 seconds 200,000 times, from 0.549 in order, as
+fast as Rust and C written the same way. And they're more precise: ten
+million `0.1f32`s sum to 1,000,001.0, where in order they give
+1,087,937.0. See [docs/108-sums.md](docs/108-sums.md).
+
+### Added
+
+- `sum` and `dot` of `[F]`, for any `F: Float`, and `Float::sum` and
+  `Float::dot`, which they call. 64 bytes of lanes, 8 of an `f64` and 16
+  of an `f32`, each from `-0.0` and adding every `L`th value in order,
+  joined by halves; blocks of 128 values a lane, and a longer slice cut
+  after the greatest block times a power of two below its length, the
+  parts' sums added. Written in T, in core.
+- `bench/float/dot`'s `lanes` run: `a.dot(b)`, and the same order written
+  out in Rust and C, which give the same bits. Its values now sum
+  differently in another order, so the benchmark checks the order too.
+
 ## 0.115.1 (2026-11-30)
 
 Retrospective 22's fixes, of the math functions: `exp_m1` of `f64` was a

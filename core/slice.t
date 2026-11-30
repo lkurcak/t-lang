@@ -4,6 +4,7 @@ use crate::cmp::{Ord, Ordering};
 use crate::iter::{BoundedIterator, DoubleEndedIterator, ExactSizeIterator, IntoIterator, Iterator};
 use crate::mem;
 use crate::mem::Copy;
+use crate::num::Float;
 use crate::ops::Range;
 use crate::option::Option;
 
@@ -56,9 +57,10 @@ impl<T> [T] {
     }
 
     /// The values before index `mid`, which is at most `len()`, and those
-    /// from it on: `split_at` and `slice` are safe code over it.
+    /// from it on: `split_at` and `slice` are safe code over it, and
+    /// `Float::sum`.
     #[intrinsic]
-    fn cut<'a>(
+    pub fn cut<'a>(
         &'a self,
         mid: { m: usize | m <= self.len() },
     ) -> { s: (&'a [T], &'a [T]) | s.0.len() == mid && s.1.len() + mid == self.len() };
@@ -142,6 +144,16 @@ impl<T: Copy> [T] {
     /// slice's values, as they're lent `&mut` while it's read.
     #[intrinsic]
     export fn copy_from_slice(&mut self, src: { s: &[T] | s.len() == self.len() });
+}
+
+impl<F: Float> [F] {
+    /// The sum of its values, in lanes that a machine adds side by side:
+    /// `F::sum`, which says the order. The same bits on every machine.
+    export fn sum(&self) -> F { F::sum(self) }
+
+    /// The sum of the products of its values and `other`'s, which is as
+    /// long, each product rounded: `F::dot`, in `F::sum`'s order.
+    export fn dot(&self, other: { o: &[F] | o.len() == self.len() }) -> F { F::dot(self, other) }
 }
 
 impl<T: Eq> [T] {
