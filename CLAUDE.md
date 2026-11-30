@@ -45,12 +45,17 @@ A change to `core/float/math.t` or `core/float/fix.t` is checked against MPFR be
 merges, as CI can't tell a fast path that's a little off (its vectors are the hardest of
 random inputs, which a fast path rounds right even with its rounding test turned off): every
 input of each `f32` function it touches, `scripts/math/check.sh <fn> f32 all`, and millions
-of `f64` ones, `... f64 bits N` and `range`. A new or changed path's error bound is measured
-too, as a bound that misses a term gives right answers until a margin runs out: export its
-`hi + lo` from `core::float` for the while, as `m_core_hi` and `m_core_lo` of a `$T_FILE`, and
-run `... f64 error range ...`; the greatest error must be below what its comment says (step 107
-found `atan_quick`'s 2^-65.8 reached 2^-65.65). Regenerate `tests/math/vectors.txt` with
-`scripts/math/vectors.c` if a function's inputs or answers change.
+of `f64` ones, `... f64 bits N`, `range` and, of a series of a small argument, `log` (every
+magnitude alike, which a uniform range leaves out). The bound of each path it adds or changes
+is measured, as a bound that misses a term gives right answers until a margin runs out:
+`scripts/math/error.py <fn> <lo> <hi> '<C of x>'`, which can call what core doesn't export;
+the greatest error must be below what its comment says (step 107 found `atan_quick`'s 2^-65.8
+reached 2^-65.65; retrospective 22, `exp_m1`'s series at 2^-68.9 where it said 2^-76 and
+tested with 2^-72, which gave wrong answers since 0.110.0). And `scripts/math/coverage.py
+<fn>...` lists the branches of what it touches that random inputs reach and two vectors or
+fewer do: each gets a search in `scripts/math/vectors.c`, or the PR says why it needn't.
+Regenerate `tests/math/vectors.txt` with `vectors.c` if a function's inputs or answers change,
+or a search is added.
 
 ## Speed
 

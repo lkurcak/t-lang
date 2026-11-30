@@ -179,6 +179,90 @@ does; of an `f64`, only the hardest inputs known would, which searches
 built for it find. So a change to the functions is checked against MPFR
 before it merges (`CLAUDE.md`).
 
+## What the checks didn't reach
+
+Step 107 found `tan` a bit off near multiples of π, from 0.110.0 on,
+where none of the checks' inputs had gone. Retrospective 22 asked which
+other branches they reach too rarely, and `scripts/math/coverage.py`
+answers it: it counts how often each line of `core/float/math.t` and
+`fix.t` runs, of CI's vectors and of random inputs drawn as the searches
+for those are, and lists the lines random inputs reach that two vectors
+or fewer do. The vectors are what see a path that's a bit off, as the
+hardest inputs, nearest halfway between two floats; a random input sees
+an error only if it's large. It found:
+
+- Near 0, almost no vector from 2^-40 to 2^-8 of any function: none of
+  `exp_m1`, `sinh`, `atan` or `asinh`, one of `sin`. Half of a search's
+  inputs are uniform bits, under 2% of which are there, and half uniform
+  over a range, which leaves all but its top octaves out. Every series of
+  a small argument is there.
+- `exp_m1`'s double-double series, below 2^-7.5, which since step 107 only
+  an input `em1_quick` can't decide reaches: one random input in 30
+  million did, and no vector.
+- `cosh_small`, under `cosh_core`; `cbrt`'s scaling of a subnormal; and
+  `hypot` of subnormals, and past its quick path's 2^500.
+
+Then each path's bound was measured, as MPFR finds it
+(`scripts/math/error.py`), where step 107 had measured only its own:
+
+| Path | Says | MPFR finds | Tested with |
+|---|---|---|---|
+| `exp_m1_core`'s series | 2^-76 | 2^-68.9 | 2^-72 |
+| `sincos_core` | 2^-90 | 2^-82.65 | 2^-74 |
+| `ln1p_small` | 2^-84 | 2^-80.8 | 2^-78 |
+| `sinh_small` | 2^-80 | 2^-75.2 | 2^-69 |
+| `cosh_small` | 2^-74 | 2^-73.45 | 2^-69 |
+
+The rest are within what they say: `exp_core` 2^-75.75, `ln_quick`
+2^-66.9, `sincos_quick` 2^-65.9, `atan_pos` 2^-96, `asin_pos` 2^-95.2,
+`acos_core` 2^-96.4, `cbrt_core` 2^-103.6, the inverse hyperbolic ones
+2^-81.1 at most. Each comment that said too little missed a term: a
+series' rest in `f64` up to 2^-17.7 of its sum, where it said 2^-21;
+three roundings where it counted one; `cos b`'s `b^4` term, in `f64`,
+where only `sin b`'s was counted. Four still decide right, as their tests
+leave room, and now say what they have.
+
+`exp_m1` didn't. Its series took `Q = 1/6 + x/24 + ..` in `f64`, so `x^3
+Q`, up to 2^-17.6 of the result, was within a few of 2^-53 of itself,
+2^-68.9 all told, where it tested with 2^-72; so `exp_m1` of an `f64` was
+a bit off on about one input in three million below 2^-7.5, from 0.110.0
+to 0.115.0, as this one:
+
+```rust
+fn main(os: std::Os) -> Result<(), std::io::Error> {
+    let mut out = os.stdout;
+    // 0.110.0 to 0.115.0 gave 0.005160660436836805, a bit too much.
+    let x: f64 = 0.00514738986579096;
+    out.line(&f"{x.exp_m1()}")?; // expect: 0.005160660436836804
+    Ok(())
+}
+```
+
+Now `Q`'s first term is in double-double, as `sinh_small`'s is, and the
+series is within 2^-79.35, tested with 2^-76. Of a billion random inputs
+there, 205 were wrong before, and none are.
+
+And a probe of the exact products' preconditions, at every call, over
+the same inputs, found one broken: `pow` took `two_prod(y, ln x)` before
+it knew `y ln x` was in range, so of a `y` from 2^996 up Dekker's product
+overflowed, and below 2^-969 the product's error wasn't a float, and the
+machine's `mul_add` and Dekker's gave different low parts. No answer read
+them, but lemma F2 of docs/106 says no value differs; now `pow` takes the
+exact product only where it's read.
+
+So the vectors have a search for each of these (`vectors.c`): `exp_m1`
+below 2^-7.5; each function near 0, every magnitude from 2^-40 to 2^-7
+alike, by inputs `at ± 2^u` (and `check.sh`'s `log` draws them too);
+`ln`, `log2`, `log10` and `acosh` near 1; subnormal `cbrt` and `hypot`,
+and `hypot` past 2^500; and `exp_m1` from 2^-13.6 to 2^-11, where
+`em1_quick`'s `rh · rl` is most of its last bits. Their hardest inputs
+find 0.115.0's `exp_m1` wrong, and catch the two changes to the quick
+paths that step 107's vectors missed and its random inputs didn't
+(`em1_quick` without `rh · rl`, `ln_1p`'s quick path without its series);
+its other three were within their margins anyway. And a change to the
+math functions runs `coverage.py` of what it touches, and `error.py` of
+each path whose bound it states (`CLAUDE.md`).
+
 ## Speed
 
 A few times slower than the C library's, which use FMA: `exp` 18 ns to
@@ -188,12 +272,17 @@ with the CPU's speed measured first (`BACKLOG.md`).
 
 ## Why it's right
 
-- **M1 (fast paths).** Each fast path's error is below its stated bound
-  with a margin of at least 8: the terms of each series it leaves out,
-  bounded by the next term, and each operation's rounding, at most half
-  an ulp of its result, added up where it's worked out (each function's
-  doc comment says how). Checked by MPFR: `exp`'s greatest error over 8
-  million inputs was 2^-75.7, of a bound 2^-72; `ln`'s 2^-82.5, of 2^-78.
+- **M1 (fast paths).** Each fast path's error is below the bound it
+  tests with, by a factor of at least 5: the terms of each series it
+  leaves out, bounded by the next term, and each operation's rounding, at
+  most half an ulp of its result, added up where it's worked out (each
+  function's doc comment says how). Checked by MPFR: `exp`'s greatest
+  error over 8 million inputs was 2^-75.7, of a bound 2^-72; `ln`'s
+  2^-80.8, of 2^-78, near `1 ± 2^-14`. This said a factor of 8 until
+  retrospective 22 measured each path (see "What the checks didn't
+  reach"): `ln1p_small`'s rounding was more than its comment said, and
+  `exp_m1`'s series below 2^-7.5, 2^-68.9, was past its test of 2^-72, so
+  this lemma didn't hold of it until 0.115.1.
 - **M2 (the rounding test).** Rounding to nearest is monotone: if the
   exact value is within `[v - e, v + e]` and both ends round to the same
   float, so does it. `decide64` works out the ends as `hi + (lo ± e)`,

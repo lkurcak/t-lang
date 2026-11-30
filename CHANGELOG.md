@@ -1,5 +1,44 @@
 # Changelog
 
+## 0.115.1 (2026-11-30)
+
+Retrospective 22's fixes, of the math functions: `exp_m1` of `f64` was a
+bit off on about one input in three million below 2^-7.5, since 0.110.0,
+and four other paths said less error than they have, though they decided
+right. Found by counting which branches the checks' inputs go through,
+and measuring every path's bound against MPFR. See "What the checks
+didn't reach" in [docs/102-math.md](docs/102-math.md).
+
+### Fixed
+
+- `exp_m1` of `f64` was a bit off on about one input in three million
+  of magnitude below 2^-7.5, as `exp_m1(0.00514738986579096)`, which gave
+  0.005160660436836805 (since 0.110.0): its double-double series took
+  `x^3/6` in `f64`, 2^-68.9 off, where it tested with 2^-72.
+- `pow` of `f64` took the exact product of `y` and `ln x` of every `y`,
+  though from 2^996 up, and of a product below 2^-969, the machine's
+  fused multiply-add and Dekker's products give different low parts. No
+  answer read them, but no value on the way may differ (docs/106).
+- What `sincos_core`, `ln1p_small`, `sinh_small`, `cosh_small` and
+  `ln_core` say of their error, less than MPFR finds; and lemma M1 of
+  docs/102, which says a factor of 5 now, not 8, between a path's error
+  and its test.
+
+### Added
+
+- Math vectors: the hardest inputs of `exp_m1` below 2^-7.5, of every
+  function near 0 at each magnitude from 2^-40 to 2^-7, of `ln`, `log2`,
+  `log10` and `acosh` near 1, of `cbrt` and `hypot` of subnormals, of
+  `hypot` past 2^500, and of `exp_m1` from 2^-13.6 to 2^-11; they catch
+  `em1_quick` and `ln_1p`'s quick path each missing a term, which step
+  107's didn't.
+- `scripts/math/coverage.py`, which lists the branches of the math
+  functions that random inputs reach and few vectors do;
+  `scripts/math/error.py`, a path's greatest error as MPFR finds it, of
+  any of core's functions, exported or not; and `check.sh`'s `log`, inputs
+  at every magnitude alike. `check.sh` compiles with the C compiler `t
+  build` takes, clang if there's one.
+
 ## 0.115.0 (2026-11-30)
 
 Step 107: the other eighteen math functions of `f64`, quickly, still

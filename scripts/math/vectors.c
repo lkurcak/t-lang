@@ -1,7 +1,7 @@
 /* Writes the inputs tests/generated/math.rs checks, with MPFR's answers
  * (docs/102-math.md):
  *
- *     cc -O2 -pthread -Iscripts/math -o vectors scripts/math/vectors.c -lmpfr -lgmp
+ *     cc -O2 -pthread -Iscripts/math -o vectors scripts/math/vectors.c -lmpfr -lgmp -lm
  *     ./vectors > tests/math/vectors.txt
  *
  * For each function and type: the inputs, among 300 million drawn at
@@ -32,10 +32,16 @@ static double uniform(uint64_t *s, double lo, double hi) {
  * half are uniform bit patterns, every exponent alike. A function named
  * again is searched again, every input in its second range, for its
  * hardest alone: where a range wide enough for the rest leaves a branch of
- * a slow path that few of the hardest reach. */
+ * a slow path that few of the hardest reach. Of a `log` one, `lo` and `hi`
+ * are exponents, and an input is `at ± 2^u`, `u` uniform from `lo` to `hi`,
+ * so each magnitude alike (`at + 2^u` alone if `log` is 2); of an `only64`
+ * one, only `f64` inputs are searched for. */
 static const struct {
     const char *name;
     double lo, hi, lo2, hi2;
+    int log;
+    double at;
+    int only64;
 } RANGES[] = {
     {"exp", -745, 710},  {"exp2", -1075, 1024}, {"exp_m1", -40, 710}, {"ln", 0, 4},
     {"log2", 0, 4},      {"log10", 0, 4},       {"ln_1p", -1, 3},     {"sin", -20, 20},
@@ -53,6 +59,34 @@ static const struct {
     {"tan", 0.004, 0.0078125}, {"exp_m1", -1, 1}, {"sinh", -1, 1}, {"tanh", -1, 1},
     {"sinh", 1, 37}, {"cosh", 1, 37},
     {"ln_1p", -0.0078125, 0.0078125}, {"atanh", -0.00390625, 0.00390625},
+    /* Retrospective 22's, where none of the hardest went, so that no test
+     * saw a branch's error unless it was large: `exp_m1` below 2^-7.5,
+     * where `exp_m1_core` takes its series, a bit off before 0.115.1; each
+     * function near 0 at every magnitude from 2^-40 to 2^-7 alike, and
+     * `ln`, `log2`, `log10` and `acosh` near 1, as a uniform range leaves
+     * all but its top octaves out and uniform bits leave them all but out;
+     * subnormal `cbrt` and `hypot`, which are scaled first, and `hypot` past
+     * its quick path's 2^500; and `exp_m1` from 2^-13.6 to 2^-11, where
+     * `em1_quick`'s `rh · rl` matters, as no other search caught it left
+     * out. Of `f64`s only: every `f32` input is checked against MPFR before
+     * a change. */
+    {"exp_m1", -0.0054, 0.0054, .only64 = 1},
+    {"exp", -40, -7, .log = 1, .only64 = 1}, {"exp2", -40, -7, .log = 1, .only64 = 1},
+    {"exp_m1", -40, -7, .log = 1, .only64 = 1}, {"ln_1p", -40, -7, .log = 1, .only64 = 1},
+    {"sin", -40, -7, .log = 1, .only64 = 1}, {"cos", -40, -7, .log = 1, .only64 = 1},
+    {"tan", -40, -7, .log = 1, .only64 = 1}, {"sinh", -40, -7, .log = 1, .only64 = 1},
+    {"cosh", -40, -7, .log = 1, .only64 = 1}, {"tanh", -40, -7, .log = 1, .only64 = 1},
+    {"asin", -40, -7, .log = 1, .only64 = 1}, {"acos", -40, -7, .log = 1, .only64 = 1},
+    {"atan", -40, -7, .log = 1, .only64 = 1}, {"asinh", -40, -7, .log = 1, .only64 = 1},
+    {"atanh", -40, -7, .log = 1, .only64 = 1}, {"sin_pi", -40, -7, .log = 1, .only64 = 1},
+    {"cos_pi", -40, -7, .log = 1, .only64 = 1},
+    {"ln", -40, -7, .log = 1, .at = 1, .only64 = 1}, {"log2", -40, -7, .log = 1, .at = 1, .only64 = 1},
+    {"log10", -40, -7, .log = 1, .at = 1, .only64 = 1},
+    {"acosh", -40, -1, .log = 2, .at = 1, .only64 = 1},
+    {"cbrt", -0x1p-1022, 0x1p-1022, .only64 = 1},
+    {"hypot", -0x1p-1022, 0x1p-1022, -0x1p-1022, 0x1p-1022, .only64 = 1},
+    {"hypot", 0x1p900, 0x1p1000, -0x1p1000, 0x1p1000, .only64 = 1},
+    {"exp_m1", -13.6, -11, .log = 1, .only64 = 1},
 };
 enum { N_RANGES = sizeof RANGES / sizeof RANGES[0] };
 
@@ -76,6 +110,10 @@ static uint64_t draw(uint64_t *s, int second) {
     }
     double lo = second ? RANGES[range].lo2 : RANGES[range].lo;
     double hi = second ? RANGES[range].hi2 : RANGES[range].hi;
+    if (RANGES[range].log) {
+        double d = exp2(uniform(s, lo, hi));
+        return to_bits(RANGES[range].at + (RANGES[range].log == 2 || next(s) & 1 ? d : -d));
+    }
     return to_bits(uniform(s, lo, hi));
 }
 
@@ -119,7 +157,7 @@ int main(int argc, char **argv) {
         f = function_named(RANGES[range].name);
         again = 0;
         for (int r = 0; r < range; r++) again |= function_named(RANGES[r].name) == f;
-        for (type = F32; type <= F64; type++) {
+        for (type = RANGES[range].only64 ? F64 : F32; type <= F64; type++) {
             pthread_t ts[THREADS];
             for (int i = 0; i < THREADS; i++)
                 pthread_create(&ts[i], 0, search, (void *)(uintptr_t)i);

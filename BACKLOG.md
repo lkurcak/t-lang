@@ -2,10 +2,12 @@
 
 ## Now
 
-1. Retrospective 22, of steps 105 to 107 (0.113.0 to 0.115.0): soundness and meaning probes as
-   ever, and step 107's lesson, that a bug of 2^-65 in `tan` near multiples of π lived from
-   0.110.0 because no check's inputs reached it: which other branches of the math functions
-   do random inputs reach too rarely? And the process: CI times, waits, rounds.
+1. CI's Linux-only test binaries in jobs of their own, a forge input: Ubuntu's job is the one
+   every pull request waits for, 22.8 to 27.6 minutes over steps 105 to 107 (macOS 5.9 to 14.1,
+   Windows 9.4 to 13.5), as `generated` (506 s at step 107's merge), `golden` (366 s) and
+   `compiled` (274 s) run there one after another. Side by side, a round would take about 12
+   minutes. `generated`'s slowest test is the math vectors' (`math_f64_as_mpfr`, 102 s of its
+   619 on four cores), whose hardest inputs the interpreter takes to the fixed-point tier.
 1. Step 108, fast floats, explicitly and the same everywhere: sums and dot products defined in a
    SIMD-shaped order (eight accumulators joined in a fixed tree), so they vectorise without
    fast-math, as a dot product in order is latency-bound in every language; never "assume no
@@ -144,10 +146,6 @@
   tests spend (888 s of CPU on 4 cores) and the unit tests (3 minutes on Ubuntu, 6 on
   Windows); then maybe tests split into those for every platform and those for the home
   server only (a forge decision first). `scripts/ci_times.py` shows where a run's time goes.
-  Retrospective 21: Ubuntu's job is the one CI waits for, 14.7 to 21.6 minutes over the last
-  six merges (macOS 5 to 17.7, Windows 10 to 14.8), as the Linux-only binaries run there one
-  after another: golden 221 to 312 s, generated 220 to 313 s, compiled 145 to 202 s. A job of
-  their own, a forge input, would bring a round to about 13 minutes.
 - Homebrew: `brew upgrade t` says there's no formula named `t`; check the tap's formula name.
 - A look at the process for every project, in the owner's `CLAUDE.md`, with forge reporting
   CI times across repos, if t-lang's (each retrospective, in its `CLAUDE.md`) pays.
@@ -160,6 +158,11 @@
 
 ## Done
 
+- Retrospective 22 (0.115.1): `exp_m1` of `f64` a bit off on one input in three million below
+  2^-7.5 since 0.110.0, found by counting which branches the checks' inputs go through
+  (`scripts/math/coverage.py`) and measuring every path's bound (`error.py`); four other
+  paths' comments said less error than they have; `pow`'s exact product only where it's read;
+  math vectors at every magnitude near 0 and 1, subnormal and past 2^500 (#PR).
 - Step 107 (0.115.0): quick paths for the other eighteen math functions of `f64`, so every one
   has one now, 1.1 to 5.9 times glibc's from 2.1 to 13.5 (`asin` 50 ns to 22, `pow` 44 to
   29); and `tan` right within 1/128 of a multiple of π, where its
@@ -194,7 +197,3 @@
 - A first look at the process: the 32 generated families in one test binary, so they run
   side by side (575 s to 247 s on four cores), sanitizer runs that cancel older ones,
   `scripts/ci_times.py`, and a look at the process at each retrospective (#163).
-- Step 102 (0.110.0): math functions of `f32` and `f64`, correctly rounded and written in T:
-  `exp`, `exp2`, `exp_m1`, `ln`, `log2`, `log10`, `ln_1p`, `pow`, `sin`, `cos`, `tan`, `sinh`,
-  `cosh`, `tanh`, checked against MPFR on every `f32` input; consts read in place; a refined
-  `let` kept after a loop's `break`; `t check` types less of the libraries (#161).
