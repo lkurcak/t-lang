@@ -13,4 +13,4 @@ fn later(c: &mut Counter) -> impl FnMut() ensures c.get() == 0 {
 }
 
 fn main() {}
-// error: `ensures` can't name `c` at return: the borrow it's lent can outlive the call, as the lifetime of `c` is in the signature elsewhere; write `old(..)`
+// error: `ensures` can't name `c.get()` at return: the borrow it's lent can outlive the call, as the lifetime of `c` is in the signature elsewhere; write `old(..)`

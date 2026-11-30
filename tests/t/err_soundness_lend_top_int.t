@@ -1,5 +1,6 @@
 // `T: Int` makes values of `T` (its least, its greatest): so a call can't
-// count on writing back only values it was given.
+// count on writing back only values it was given, and nothing's known of
+// what it leaves behind `a`, whose refinement is proved again after it.
 use core::num::{Int, least};
 
 fn zero<T: Int>(a: &mut T) {
@@ -11,5 +12,4 @@ fn main() {
     zero(&mut a);
     let _ = a;
 }
-// error: can't prove `v > 0` of what `zero` may write behind argument `a`: `T: Int` can make or change a value of it
 // error: can't prove `v > 0` for `a` after the call to `zero`

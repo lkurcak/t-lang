@@ -20,4 +20,4 @@ fn main() {
         let _ = h;
     }
 }
-// error: `ensures` can't name `self` at return
+// error: `ensures` can't name `self.has()` at return: the result can write values of `Option<T>` through what `self` lends it, until that borrow ends, and `self.has()` reads a `Option<T>`; write `old(..)`

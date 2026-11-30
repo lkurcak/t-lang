@@ -906,6 +906,7 @@ fn lemmas(atoms: &[Formula], kinds: &mut Vec<Kind>) -> Vec<Formula> {
     for f in atoms {
         f.vars(&mut vars);
     }
+    let congruent = congruences(atoms, kinds);
     // Each product, its factors, and how many lemmas deep it was made:
     // 0 for those in the atoms.
     let mut products: Vec<(Var, Var, Var, usize)> = Vec::new();
@@ -917,7 +918,7 @@ fn lemmas(atoms: &[Formula], kinds: &mut Vec<Kind>) -> Vec<Formula> {
         }
     }
     if products.is_empty() {
-        return Vec::new();
+        return congruent;
     }
     // The bounds the atoms state of each factor: (`L`, which way), with
     // `Ordering::Less` for `u <= L`.
@@ -978,8 +979,8 @@ fn lemmas(atoms: &[Formula], kinds: &mut Vec<Kind>) -> Vec<Formula> {
     };
     // By the factor `b` they're about: the lemmas that hold if `b >= 0`,
     // and those that hold if `b <= 0`. Those that hold either way are
-    // `out`.
-    let mut out = Vec::new();
+    // `out`, with the products the atoms' equations make equal.
+    let mut out = congruent;
     let mut by_sign: BTreeMap<Var, (Vec<Formula>, Vec<Formula>)> = BTreeMap::new();
     let mut count = 0;
     let mut next = 0;
@@ -1052,6 +1053,131 @@ fn lemmas(atoms: &[Formula], kinds: &mut Vec<Kind>) -> Vec<Formula> {
                 ]));
             }
             None => {}
+        }
+    }
+    out
+}
+
+/// The most factors `congruences` writes a value as: past this many, what
+/// a factor is defined as isn't looked into.
+const MAX_DEGREE: usize = 8;
+
+/// Equalities between the variables of a case, a conjunction of `atoms`,
+/// that its equations say by multiplication's being a function (docs/109):
+/// each variable is a *monomial*, a product of variables none of which is a
+/// product, with each replaced by the least of those an equation chain says
+/// it equals (`x == y`, as an `==` or two `<=`s) and each that equals a
+/// product (`x == u · v`) by that product's factors' monomials, in turn.
+/// Two variables of the same monomial are equal: in every assignment of
+/// integers satisfying the atoms, each is that product of the values of
+/// what's in it. So `rows == n · p` and `pc == p · c` make `rows · c` and
+/// `n · pc` both `c · n · p`, and `a == b` and `b == c` make `a · d` and `c
+/// · d` one. Only variables the atoms name are compared, so no product of
+/// more than two is made. A chain that comes back to a variable being
+/// expanded, or a monomial past `MAX_DEGREE` factors, stops at that
+/// variable, which is still what it equals.
+fn congruences(atoms: &[Formula], kinds: &[Kind]) -> Vec<Formula> {
+    let mut vars = Vec::new();
+    for f in atoms {
+        f.vars(&mut vars);
+    }
+    with_factors(&mut vars, kinds);
+    vars.sort_unstable();
+    vars.dedup();
+    if !vars
+        .iter()
+        .any(|&v| matches!(kinds[v as usize], Kind::Product(..)))
+    {
+        return Vec::new();
+    }
+    // Union–find over the variables, by the atoms' equations of two.
+    let mut parent: HashMap<Var, Var> = vars.iter().map(|&v| (v, v)).collect();
+    fn root(parent: &mut HashMap<Var, Var>, v: Var) -> Var {
+        let mut r = v;
+        while parent[&r] != r {
+            r = parent[&r];
+        }
+        let mut w = v;
+        while parent[&w] != r {
+            let next = parent[&w];
+            parent.insert(w, r);
+            w = next;
+        }
+        r
+    }
+    let pair = |l: &Lin| match l.terms.as_slice() {
+        [(x, c), (y, d)] if l.k == 0 && *c == -*d && c.abs() == 1 => Some((*x, *y, *c)),
+        _ => None,
+    };
+    let mut halves: Vec<(Var, Var, i128)> = Vec::new();
+    for a in atoms {
+        let (x, y) = match a {
+            Formula::Eq(l) => match pair(l) {
+                Some((x, y, _)) => (x, y),
+                None => continue,
+            },
+            // `x - y <= 0` and `y - x <= 0` both: `x == y`.
+            Formula::Le(l) => match pair(l) {
+                Some((x, y, c)) if halves.contains(&(x, y, -c)) => (x, y),
+                Some(h) => {
+                    halves.push(h);
+                    continue;
+                }
+                None => continue,
+            },
+            _ => continue,
+        };
+        let (rx, ry) = (root(&mut parent, x), root(&mut parent, y));
+        parent.insert(rx.max(ry), rx.min(ry));
+    }
+    // Each class's product, if it has one: the least.
+    let mut defined: HashMap<Var, (Var, Var)> = HashMap::new();
+    for &v in &vars {
+        if let Kind::Product(u, w) = kinds[v as usize] {
+            let r = root(&mut parent, v);
+            defined.entry(r).or_insert((u, w));
+        }
+    }
+    // Each class's monomial, its roots sorted.
+    fn monomial(
+        r: Var,
+        parent: &mut HashMap<Var, Var>,
+        defined: &HashMap<Var, (Var, Var)>,
+        open: &mut Vec<Var>,
+        out: &mut Vec<Var>,
+    ) {
+        let Some(&(u, w)) = defined.get(&r) else {
+            out.push(r);
+            return;
+        };
+        if open.contains(&r) || out.len() + open.len() >= MAX_DEGREE {
+            out.push(r);
+            return;
+        }
+        open.push(r);
+        for f in [u, w] {
+            let rf = root(parent, f);
+            monomial(rf, parent, defined, open, out);
+        }
+        open.pop();
+    }
+    let mut roots: Vec<Var> = vars.iter().map(|&v| root(&mut parent, v)).collect();
+    roots.sort_unstable();
+    roots.dedup();
+    let mut by_monomial: BTreeMap<Vec<Var>, Var> = BTreeMap::new();
+    let mut out = Vec::new();
+    for r in roots {
+        if !defined.contains_key(&r) {
+            continue;
+        }
+        let mut m = Vec::new();
+        monomial(r, &mut parent, &defined, &mut Vec::new(), &mut m);
+        m.sort_unstable();
+        match by_monomial.get(&m) {
+            Some(&s) => out.extend(Formula::eq(&Lin::var(s), &Lin::var(r))),
+            None => {
+                by_monomial.insert(m, r);
+            }
         }
     }
     out

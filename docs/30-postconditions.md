@@ -132,7 +132,7 @@ impl Counter {
 }
 
 fn main() {}
-// error: `ensures` can't name `self` at return: the borrow it's lent can outlive the call, as the lifetime of `self` is in the signature elsewhere; write `old(..)`
+// error: `ensures` can't name `self.get()` at return: the result can write values of `usize` through what `self` lends it, until that borrow ends, and `self.get()` reads a `usize`; write `old(..)`
 ```
 
 `slot`'s result borrows `self`, so the caller can write through it

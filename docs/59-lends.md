@@ -85,7 +85,7 @@ impl<T: Pick> Counter<T> {
 }
 
 fn main() {}
-// error: `ensures` can't name `self` at return
+// error: `ensures` can't name `self.get()` at return
 ```
 
 With `T` a `usize` whose `pick` gives back what it's given, `*c.slot() =
@@ -150,7 +150,7 @@ impl<T> Slot<T> {
 }
 
 fn main() {}
-// error: `ensures` can't name `self` at return
+// error: `ensures` can't name `self.has()` at return
 ```
 
 The caller learns what's ensured when the borrow ends: that's when it

@@ -1,5 +1,6 @@
-// A generic function writes through the reference what it's given: of the
-// type the reference says, refinement and all.
+// A generic function writes through the reference what it's given: the
+// place's refinement is proved again after the call, of what it may have
+// left there.
 #[derive(Copy, Discard)]
 enum Key { Digit({ d: u8 | d < 10 }), Other }
 
@@ -14,5 +15,4 @@ fn main() {
         Key::Other => {},
     }
 }
-// error: can't prove `d < 10` for argument `v` of `put`
 // error: can't prove `d < 10` for `*d` after the call to `put`

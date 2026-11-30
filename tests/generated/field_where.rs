@@ -8,8 +8,10 @@
 //! written at a place, through a reference, in another struct, in an
 //! array, in a variant, lent to a call, by a closure, by `swap`, in a
 //! loop. Each keeps the refinement or breaks it. (`swap` with a variable
-//! that has no refinement is refused of any refined field, kept or not: a
-//! function generic in what it writes may write any value it's given.)
+//! that has no refinement was refused of any refined field, kept or not,
+//! until step 109: a function generic in what it writes may write any
+//! value it's given. A field lent straight to it is proved again after
+//! the call, of what `swap` says it left, which keeps it or doesn't.)
 //!
 //! Each is refused, or accepted and run by the interpreter, of a type that
 //! meets the bound and of one that doesn't, where the type is the
@@ -283,10 +285,6 @@ fn a_refinement_where_a_bound_holds_is_kept() {
                 // One that keeps it is accepted, wherever it is; one that
                 // breaks it only where the bound can't hold.
                 match (honest, i.never()) {
-                    (true, false) if name == "swap" => {
-                        let e = got.expect_err(&format!("{what}: accepted\n{src}"));
-                        assert!(e.contains("of what `swap` may write"), "{what}: {e}\n{src}");
-                    }
                     (true, _) | (false, true) => {
                         assert!(got.is_ok(), "{what}: refused: {got:?}\n{src}")
                     }

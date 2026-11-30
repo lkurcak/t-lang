@@ -25,4 +25,4 @@ fn main() with alloc {
         let _ = n;
     }
 }
-// error: `ensures` can't name `self` at return
+// error: `ensures` can't name `self.size()` at return: the borrow it's lent can outlive the call, as the lifetime of `self` is in the signature elsewhere; write `old(..)`
