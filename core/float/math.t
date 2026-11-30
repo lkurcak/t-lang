@@ -93,6 +93,12 @@ fn decide64(hi: f64, lo: f64, eps: f64) -> Option<f64> with {} {
     if a == b { Option::Some(a) } else { Option::None }
 }
 
+/// As `decide64`, of `hi + lo` as a pair.
+fn decide64_pair(v: (f64, f64), eps: f64) -> Option<f64> with {} {
+    let (hi, lo) = v;
+    decide64(hi, lo, eps)
+}
+
 /// As `decide64`, of a value that `hi + lo` is within `err` of.
 fn decide64_abs(hi: f64, lo: f64, err: f64) -> Option<f64> with {} {
     let a = hi + (lo - err);
@@ -510,6 +516,37 @@ fn exp2_quick(x: f64) -> Option<f64> with {} {
     let j = (bits % 64) as usize;
     let i = ((bits >> 6) % 64) as usize;
     let r = (x - kf * 0.000244140625) * LN2_H;
+    let q = (r * 0.041666666666666664 + 0.16666666666666666) * r + 0.5;
+    let p = r + r * r * q;
+    let ah = f64::from_bits(EXP2[2 * i]);
+    let al = f64::from_bits(EXP2[2 * i + 1]);
+    let bh = f64::from_bits(EXP2_FINE[2 * j]);
+    let bl = f64::from_bits(EXP2_FINE[2 * j + 1]);
+    let (th, te) = two_prod(ah, bh);
+    let lo = th * p + (te + (ah * bl + al * bh));
+    let y = th + (lo + EXP_QUICK_ERR);
+    let m = ((k as i64 - (64 * i + j) as i64) / 4096) as i32;
+    if y == th + (lo - EXP_QUICK_ERR) && m >= -1022 && m <= 1023 {
+        Option::Some(y * two_to(m))
+    } else {
+        Option::None
+    }
+}
+
+/// e^(x + xl), quickly, as `exp_quick`, of an `|x|` below 708 and an `xl` at
+/// most 2^-40 of 1: for `pow`. `xl` is taken from `k · EXP_C2`, below
+/// 2^-24.5, rounded once, within 2^-78, so `r` is still rounded once at its
+/// own scale and within 2^-66.4 of the exact one, and the rest is
+/// `exp_quick`'s (lemma Q1). A copy of it rather than a call, as
+/// `exp2_quick` is.
+fn exp_quick2(x: f64, xl: f64) -> Option<f64> with {} {
+    let t = x * 5909.278887481194 + SHIFTER;
+    let kf = t - SHIFTER;
+    let bits = t.to_bits();
+    let k: i32 = wrap(bits);
+    let j = (bits % 64) as usize;
+    let i = ((bits >> 6) % 64) as usize;
+    let r = x - kf * EXP_C1 - (kf * EXP_C2 - xl);
     let q = (r * 0.041666666666666664 + 0.16666666666666666) * r + 0.5;
     let p = r + r * r * q;
     let ah = f64::from_bits(EXP2[2 * i]);
@@ -1951,6 +1988,31 @@ fn ln1p_core(x: f64) -> (f64, f64) with {} {
     fast_two_sum(h, l + se / s)
 }
 
+/// ln(1 + x), quickly, as `hi + lo`, within 2^-66 · |hi| of it, of an `x`
+/// above -1 and of magnitude at least 2^-53 (docs/107-math-speed-rest.md).
+/// Below 2^-7 it's the series of `ln_quick` where `c` is 1 and `e` 0, of
+/// `v = x`, exact. Else `1 + x` is `u + c`, exactly, and `ln(u + c) = ln u
+/// + c/u`, to less than `(c/u)^2 / 2`, below 2^-107, as `|c|` is at most
+/// half `u`'s last bit: `ln u` by `ln_quick`, within 2^-66 of itself, and
+/// `|ln(1 + x)|` at least 2^-7.1, so `c/u`'s rounding is below 2^-99 of it.
+/// Below 2^-7 that rounding could be half of the result's last bit, so
+/// the series is needed there, not only quicker.
+fn ln1p_quick2(x: f64) -> (f64, f64) with {} {
+    if abs(x) < 0.0078125 {
+        let (s, se) = two_prod(x, x);
+        let t0 = x * -0.25 + 0.33333333333333331;
+        let t1 = x * -0.16666666666666666 + 0.20000000000000001;
+        let t2 = x * -0.125 + 0.14285714285714285;
+        let t3 = x * -0.1 + 0.1111111111111111;
+        let t = t0 + s * t1 + s * s * (t2 + s * t3);
+        let (h, l) = fast_two_sum(x, -0.5 * s);
+        return (h, l + (x * s * t - 0.5 * se));
+    }
+    let (u, c) = two_sum(1.0, x);
+    let (h, l) = ln_quick(u);
+    (h, l + c / u)
+}
+
 /// ln(1 + x): minus infinity of -1, a NaN below it, and `x` itself where
 /// it's below 2^-53, as the rest is below half its last bit.
 pub fn ln_1p_f64(x: f64) -> f64 with {} {
@@ -1959,6 +2021,11 @@ pub fn ln_1p_f64(x: f64) -> f64 with {} {
     }
     if abs(x) < 1.1102230246251565e-16 {
         return x;
+    }
+    let (qh, ql) = ln1p_quick2(x);
+    match decide64(qh, ql, LN_QUICK_EPS) {
+        Option::Some(y) => return y,
+        Option::None => {},
     }
     let (hi, lo) = ln1p_core(x);
     match decide64(hi, lo, LN_EPS) {
@@ -2078,6 +2145,122 @@ fn power_of_two(x: f64) -> f64 with {} {
     }
 }
 
+/// 2^-72: the bound on `em1_quick`'s error and what's made of it, at most
+/// 2^-74.3, with a margin.
+const EM1_QUICK_EPS: f64 = 2.117582368135751e-22;
+
+/// e^x - 1, quickly, as `hi + lo`, within 2^-75.3 of it, of an `x` from
+/// -38 to below 709, for `exp_m1`, `sinh` and `tanh` below 1, where it
+/// cancels most (docs/107-math-speed-rest.md). As in `exp_quick`, `x = k · ln 2 / 4096 +
+/// r`, `|r|` below 2^-13.5, and `e^x = 2^m · T · e^r`, `T = 2^(i/64) ·
+/// 2^(j/4096)` as `th + tl`, within 2^-103 of it. But `r` is `rh + rl`
+/// here, `x - k · EXP_C1` and `k · EXP_C2` exact and their difference too,
+/// so within 2^-90.5 of the exact one, which is `EXP_C1 + EXP_C2`'s error
+/// times `k`; and `p = e^r - 1` is `ph + pl`: `r + r^2/2` exactly, and `r^2
+/// (rl/r + ..)`, the rest of `r^2` exact, and `r^3 (1/6 + r/24 + r^2/120 +
+/// r^3/720)`, below 2^-43.2 and within 2^-51 of itself, which leaves out
+/// less than 2^-93.5 of `r`. Then `e^x - 1 = (2^m · th - 1) + 2^m · T · p`,
+/// the first exact as `d + de`, and `th · ph` exact, so the rest is the
+/// low part. Of `k = 0`, `T` is 1, and that's `p`, within 2^-80 of itself.
+/// Else `|x|` is at least 2^-13.6, so `e^x / |e^x - 1|` at most 2^13.6, and
+/// `p`'s error, 2^-90.2, `T`'s, and the low part's roundings, below 2^-92.9,
+/// are within 2^-88.9 of `e^x`: within 2^-75.3 of the result. `m` is from
+/// -55 to 1022, which `two_to` is told by bounds that never bind.
+fn em1_quick(x: f64) -> (f64, f64) with {} {
+    let t = x * 5909.278887481194 + SHIFTER;
+    let kf = t - SHIFTER;
+    let bits = t.to_bits();
+    let k: i32 = wrap(bits);
+    let j = (bits % 64) as usize;
+    let i = ((bits >> 6) % 64) as usize;
+    let (c, ce) = two_prod(kf, EXP_C2);
+    let (rh, rl0) = two_sum(x - kf * EXP_C1, -c);
+    let rl = rl0 - ce;
+    let (sh, sl) = two_prod(rh, rh);
+    let q = 0.16666666666666666
+        + rh * 0.041666666666666664
+        + sh * (0.0083333333333333332 + rh * 0.0013888888888888889);
+    let (ph, pl0) = fast_two_sum(rh, 0.5 * sh);
+    let pl = pl0 + (rl + 0.5 * sl + rh * rl + rh * sh * q);
+    let ah = f64::from_bits(EXP2[2 * i]);
+    let al = f64::from_bits(EXP2[2 * i + 1]);
+    let bh = f64::from_bits(EXP2_FINE[2 * j]);
+    let bl = f64::from_bits(EXP2_FINE[2 * j + 1]);
+    let (th, te) = two_prod(ah, bh);
+    let tl = te + (ah * bl + al * bh);
+    let (u, ue) = two_prod(th, ph);
+    let m = ((k as i64 - (64 * i + j) as i64) / 4096) as i32;
+    let f = two_to(if m < -1022 { -1022 } else if m > 1023 { 1023 } else { m });
+    let (d, de) = two_sum(f * th, -1.0);
+    let (h, he) = two_sum(d, f * u);
+    (h, he + de + f * (ue + tl + th * pl + tl * ph))
+}
+
+/// 2^-61: the bound on what's made of `exp_pm_quick`, at most 2^-62.3, with a
+/// margin.
+const EXP_PM_EPS: f64 = 4.336808689942018e-19;
+
+/// e^a and e^-a, quickly, each as `hi + lo`, within `1.5 · 2^-63 · 2^m` of
+/// it, `2^m` at most it, of an `a` from 0 to below 708, for `sinh` and `cosh`
+/// (docs/107-math-speed-rest.md): `exp_quick`'s way twice (lemma Q1), not
+/// yet decided but scaled, exactly, but `e^-a`'s low part from 37 on, where
+/// it may be subnormal, and where they leave out `e^-a`. The reduction of
+/// `-a` is that of `a`, negated, exactly, as each rounding is to nearest,
+/// so it's done once: `r`, `r^2`, and `k` and `-k`, whose tables differ.
+/// Neither calls `exp_quick`, which a C compiler then wouldn't put inside
+/// `exp`, which costs it a fifth.
+fn exp_pm_quick(a: f64) -> (f64, f64, f64, f64) with {} {
+    let t = a * 5909.278887481194 + SHIFTER;
+    let kf = t - SHIFTER;
+    let r = a - kf * EXP_C1 - kf * EXP_C2;
+    let s = r * r;
+    let p = r + s * ((r * 0.041666666666666664 + 0.16666666666666666) * r + 0.5);
+    let pm = -r + s * ((r * 0.041666666666666664 - 0.16666666666666666) * r + 0.5);
+    let (ah, al) = exp_quick_scaled(t.to_bits(), p);
+    let (bh, bl) = exp_quick_scaled((SHIFTER - kf).to_bits(), pm);
+    (ah, al, bh, bl)
+}
+
+/// e^x, quickly, as `hi + lo`, within `1.5 · 2^-63 · 2^m` of it, `2^m` at
+/// most it, of an `x` from -38 to below 708, not yet decided: `exp_quick`'s
+/// value (lemma Q1), scaled, for `exp_m1` and `tanh` from 1 on.
+fn exp_scaled_quick(x: f64) -> (f64, f64) with {} {
+    let t = x * 5909.278887481194 + SHIFTER;
+    let kf = t - SHIFTER;
+    let r = x - kf * EXP_C1 - kf * EXP_C2;
+    let p = r + r * r * ((r * 0.041666666666666664 + 0.16666666666666666) * r + 0.5);
+    exp_quick_scaled(t.to_bits(), p)
+}
+
+/// `2^m · (th + (th · p + tl))`, as `hi + lo`, of `exp_quick`'s `k`, as the
+/// bits of `k + SHIFTER`, from `-2^22` to `2^22`, and `p = e^r - 1`:
+/// `exp_quick`'s value, scaled, exactly where `m` is from -55 up, the only
+/// values its callers use.
+fn exp_quick_scaled(bits: u64, p: f64) -> (f64, f64) with {} {
+    let k: i32 = wrap(bits);
+    let j = (bits % 64) as usize;
+    let i = ((bits >> 6) % 64) as usize;
+    let ah = f64::from_bits(EXP2[2 * i]);
+    let al = f64::from_bits(EXP2[2 * i + 1]);
+    let bh = f64::from_bits(EXP2_FINE[2 * j]);
+    let bl = f64::from_bits(EXP2_FINE[2 * j + 1]);
+    let (th, te) = two_prod(ah, bh);
+    let lo = th * p + (te + (ah * bl + al * bh));
+    let m = ((k as i64 - (64 * i + j) as i64) / 4096) as i32;
+    let f = two_to(if m < -1022 { -1022 } else if m > 1023 { 1023 } else { m });
+    (f * th, f * lo)
+}
+
+/// `M(a)` and `M(-a)`, of `M(x) = e^x - 1`, each as `hi + lo`, by
+/// `em1_quick`, of an `a` from 0 to below 1, for `sinh`. They're of
+/// opposite signs, so `M(a) - M(-a)` is within `em1_quick`'s bound of
+/// itself.
+fn em1_pair(a: f64) -> (f64, f64, f64, f64) with {} {
+    let (ph, pl) = em1_quick(a);
+    let (mh, ml) = em1_quick(-a);
+    (ph, pl, mh, ml)
+}
+
 /// e^x - 1, as `hi + lo`, and how far it may be from it, of an `x` from
 /// -38 to 710 of magnitude at least 2^-54. Where `exp_core`'s `64m + j`
 /// is 0, `x` is `r`, and it's `r + r^2/2 + q` without the 1, within 2^-76
@@ -2120,6 +2303,23 @@ pub fn exp_m1_f64(x: f64) -> f64 with {} {
     }
     if abs(x) < 5.551115123125783e-17 {
         return x;
+    }
+    // From 1 on either way, `e^x` less 1, exactly as `d + de`: `e^x`
+    // within 2^-63.3 of itself and its low part rounded within 2^-65.5, so
+    // within 2^-63 of `e^x`, which is at most `e / (e - 1) < 1.59` times
+    // `|e^x - 1|`: 2^-62.4. Nearer 0, where it cancels more, `em1_quick`.
+    let quick = if abs(x) < 1.0 {
+        decide64_pair(em1_quick(x), EM1_QUICK_EPS)
+    } else if x < 708.0 {
+        let (eh, el) = exp_scaled_quick(x);
+        let (d, de) = two_sum(eh, -1.0);
+        decide64(d, de + el, EXP_PM_EPS)
+    } else {
+        Option::None
+    };
+    match quick {
+        Option::Some(y) => return y,
+        Option::None => {},
     }
     let (hi, lo, err) = exp_m1_core(x);
     match decide64_abs(hi, lo, err) {
@@ -2212,13 +2412,24 @@ pub fn pow_f64(x: f64, y: f64) -> f64 with {} {
     }
     let negative = x < 0.0 && is_odd(y);
     let ax = abs(x);
+    let (lh, ll) = ln_core(ax);
+    let (ph, pl) = two_prod(y, lh);
+    let sign = if negative { -1.0 } else { 1.0 };
+    // Quickly: `y ln x` within 2^-81 of itself, so within 2^-71.5 where it's
+    // below 708, which `e^` makes 2^-70.5 of a value from 1 to 2, besides
+    // `exp_quick2`'s own 2^-63.3: within its test's 1.5 · 2^-63. Where `x^y`
+    // is a float this is that float, and where it's halfway between two it
+    // can't tell, so `pow_exact` needn't be asked first.
+    if abs(ph) < 708.0 {
+        match exp_quick2(ph, pl + y * ll) {
+            Option::Some(r) => return sign * r,
+            Option::None => {},
+        }
+    }
     match fix::pow_exact(ax, y, negative, f64_format()) {
         Option::Some(b) => return f64::from_bits(b),
         Option::None => {},
     }
-    let (lh, ll) = ln_core(ax);
-    let (ph, pl) = two_prod(y, lh);
-    let sign = if negative { -1.0 } else { 1.0 };
     if ph > 709.8 {
         return sign * f64::infinity();
     }
@@ -2278,8 +2489,10 @@ pub fn pow_f32(x: f32, y: f32) -> f32 with {} {
     }
 }
 
-/// `(ah + al) / (bh + bl)`, as `hi + lo`, within 2^-100 of it: the
-/// quotient of the high parts, then what's left over, exactly, over `bh`.
+/// `(ah + al) / (bh + bl)`, as `hi + lo`, within 2^-100 of it, of a `bh +
+/// bl` whose `bl` is within a few of `bh`'s last bits: the quotient of the
+/// high parts, then what's left over, exactly, over `bh`, which is within
+/// that of `bh + bl`.
 fn dd_div(ah: f64, al: f64, bh: f64, bl: f64) -> (f64, f64) with {} {
     let q = ah / bh;
     let (p, pe) = two_prod(q, bh);
@@ -2395,8 +2608,29 @@ pub fn sinh_f64(x: f64) -> f64 with {} {
     if a < 1.4901161193847656e-8 {
         return x;
     }
-    let (hi, lo, m) = sinh_core(a);
     let sign = if x < 0.0 { -1.0 } else { 1.0 };
+    let quick = if a < 1.0 {
+        // (M(a) - M(-a)) / 2, a sum of two terms of the same sign.
+        let (ph, pl, mh, ml) = em1_pair(a);
+        let (s, se) = two_sum(ph, -mh);
+        decide64(0.5 * s, 0.5 * (se + (pl - ml)), EM1_QUICK_EPS)
+    } else if a < 708.0 {
+        // (e^a - e^-a) / 2, each within 2^-63.3 of itself, and the low
+        // parts, below 2^-12.5 of each, rounded within 2^-64.5 of their sum:
+        // all within 2^-62.7 of `e^a + e^-a`, which is at most `coth 1 <
+        // 1.32` times `e^a - e^-a`, so 2^-62.3 of the result. From 37 on,
+        // `e^a / 2`, as `e^-a` is below 2^-106 of it.
+        let (ph, pl, mh, ml) = exp_pm_quick(a);
+        let (s, se) = if a < 37.0 { fast_two_sum(ph, -mh) } else { (ph, 0.0) };
+        decide64(0.5 * s, 0.5 * (se + if a < 37.0 { pl - ml } else { pl }), EXP_PM_EPS)
+    } else {
+        Option::None
+    };
+    match quick {
+        Option::Some(y) => return sign * y,
+        Option::None => {},
+    }
+    let (hi, lo, m) = sinh_core(a);
     match decide64(hi, lo, HYP_EPS) {
         Option::Some(y) => sign * scale(y, m),
         Option::None => f64::from_bits(fix::sinh(a, x < 0.0, f64_format())),
@@ -2435,6 +2669,17 @@ pub fn cosh_f64(x: f64) -> f64 with {} {
     }
     if a < 1.4901161193847656e-8 {
         return 1.0;
+    }
+    // (e^a + e^-a) / 2, each within 2^-63.3 of itself, as in `sinh_f64`:
+    // within 2^-62.7; from 37 on, e^a / 2.
+    if a < 708.0 {
+        let (ph, pl, mh, ml) = exp_pm_quick(a);
+        let (s, se) = if a < 37.0 { fast_two_sum(ph, mh) } else { (ph, 0.0) };
+        let l = se + if a < 37.0 { pl + ml } else { pl };
+        match decide64(0.5 * s, 0.5 * l, EXP_PM_EPS) {
+            Option::Some(y) => return y,
+            Option::None => {},
+        }
     }
     let (hi, lo, m) = cosh_core(a);
     match decide64(hi, lo, HYP_EPS) {
@@ -2490,8 +2735,31 @@ pub fn tanh_f64(x: f64) -> f64 with {} {
     if a < 7.450580596923828e-9 {
         return x;
     }
-    let (hi, lo) = tanh_core(a);
     let sign = if x < 0.0 { -1.0 } else { 1.0 };
+    // Below 1, `E / (E + 2)`, of `E = M(2a)`, normalized, which is no more
+    // sensitive to `E`'s error than `E` is, and `E + 2` within it too: twice
+    // `em1_quick`'s bound, and the quotient's. From 1 on, `(A - 1) / (A +
+    // 1)`, of `A = e^2a`, within 2^-63 of itself as in `exp_m1_f64`, and
+    // `A` at least `e^2`, so `A - 1` within 2^-62.8 of itself and `A + 1`
+    // within 2^-63: 2^-61.9.
+    let (nh0, nl0, dh0, dl0, eps) = if a < 1.0 {
+        let (eh0, el0) = em1_quick(2.0 * a);
+        let (eh, el) = fast_two_sum(eh0, el0);
+        let (dh, dl) = two_sum(eh, 2.0);
+        (eh, el, dh, dl + el, EM1_QUICK_EPS)
+    } else {
+        let (eh, el) = exp_scaled_quick(2.0 * a);
+        let (nh, nl) = two_sum(eh, -1.0);
+        let (dh, dl) = two_sum(eh, 1.0);
+        (nh, nl + el, dh, dl + el, EXP_PM_EPS)
+    };
+    let (nh, nl) = fast_two_sum(nh0, nl0);
+    let (dh, dl) = fast_two_sum(dh0, dl0);
+    match decide64_pair(dd_div_quick(nh, nl, dh, dl), eps) {
+        Option::Some(y) => return sign * y,
+        Option::None => {},
+    }
+    let (hi, lo) = tanh_core(a);
     match decide64(hi, lo, HYP_EPS) {
         Option::Some(y) => sign * y,
         Option::None => f64::from_bits(fix::tanh(a, x < 0.0, f64_format())),
@@ -2805,7 +3073,11 @@ fn sincos_core(rh: f64, rl: f64) -> (f64, f64, f64, f64) with {} {
     let (cbh, cbl0) = fast_two_sum(1.0, -0.5 * s2h);
     let cbl = cbl0 + (c4 - 0.5 * s2l);
     if j == 0 {
-        return (sbh, sbl, cbh, cbl);
+        // Normalized, as `tan` divides by it: `cbl` holds `b^4/24`, up to
+        // 2^-32.6 of it, and `dd_div` divides what's left over by `cbh`
+        // alone, so it would be off by that much squared, 2^-65.2.
+        let (ch, cl) = fast_two_sum(cbh, cbl);
+        return (sbh, sbl, ch, cl);
     }
     let i = if j < 0 { -j } else { j } as usize;
     let sah0 = f64::from_bits(SINCOS[4 * i]);
@@ -2938,6 +3210,72 @@ fn trig_quick(x: f64, cos: bool) -> Option<f64> with {} {
     if minus { decide64(-h, -l, TRIG_QUICK_EPS) } else { decide64(h, l, TRIG_QUICK_EPS) }
 }
 
+/// `sin r` and `cos r`, each as `hi + lo`, at once, as `sincos_quick` works
+/// out either, within 2^-65.3 of each (lemma Q3): for `tan`.
+fn sincos_quick2(rh: f64, rl: f64) -> (f64, f64, f64, f64) with {} {
+    let jf = rh * 64.0 + SHIFTER;
+    let j = fix::clamp(wrap(jf.to_bits()), 51);
+    let a = (jf - SHIFTER) * 0.015625;
+    let (bh, bl) = fast_two_sum(rh - a, rl);
+    let s = bh * bh;
+    let p = (1.9841269841269841e-04 * s - 0.0083333333333333332) * s;
+    let m = bh * s * (0.16666666666666666 + p);
+    let c = (-2.4801587301587302e-05 * s + 0.0013888888888888889) * s;
+    let d4 = s * s * (0.041666666666666664 - c);
+    if j == 0 {
+        let (h, l) = fast_two_sum(1.0, -0.5 * s);
+        return (bh, bl - m, h, l + (d4 - bh * bl));
+    }
+    let d = d4 - (0.5 * s + bh * bl);
+    let i = if j < 0 { -j } else { j } as usize;
+    let sah0 = f64::from_bits(SINCOS[4 * i]);
+    let sal0 = f64::from_bits(SINCOS[4 * i + 1]);
+    let cah = f64::from_bits(SINCOS[4 * i + 2]);
+    let cal = f64::from_bits(SINCOS[4 * i + 3]);
+    let (sah, sal) = if j < 0 { (-sah0, -sal0) } else { (sah0, sal0) };
+    let (ps, pse) = two_prod(cah, bh);
+    let (sh, she) = fast_two_sum(sah, ps);
+    let (pc, pce) = two_prod(sah, bh);
+    let (ch, che) = fast_two_sum(cah, -pc);
+    let sl = she + pse + sal + cal * bh + sah * d + cah * (bl - m);
+    (sh, sl, ch, che - pce + cal - sal * bh + cah * d - sah * (bl - m))
+}
+
+/// `(nh + nl) / (dh + dl)`, as `hi + lo`, within 2^-100 of it, of both
+/// normalized: by one division, for `1 / dh`, which `nh` is then
+/// multiplied by, within a little over 2^-52 of the quotient; then what
+/// that leaves over, `nh - q · dh` exactly (Sterbenz, and the product's
+/// error exact), with the low parts', times `1 / dh` too, which is then
+/// only a correction of 2^-51 of the quotient, so within 2^-103 of it.
+fn dd_div_quick(nh: f64, nl: f64, dh: f64, dl: f64) -> (f64, f64) with {} {
+    let inv = 1.0 / dh;
+    let q = nh * inv;
+    let (p, pe) = two_prod(q, dh);
+    (q, (nh - p - pe + nl - q * dl) * inv)
+}
+
+/// tan x, quickly, of a finite `x` below 2^20 either way, if that's enough
+/// to tell, else `None`, as of `trig_quick`: `sin r / cos r` of an even
+/// `q`, else `-cos r / sin r`, each of them within 2^-65.3, normalized, as
+/// their low parts hold the series past `b` and may be 2^-15 of them, and
+/// the quotient within 2^-100, so within 2^-64.2 of it all told, tested with
+/// 2^-63.
+fn tan_quick(x: f64) -> Option<f64> with {} {
+    let (rh, rl, q) = trig_reduce_quick(x);
+    if abs(rh) < 9.5367431640625e-7 {
+        return Option::None;
+    }
+    let (sh0, sl0, ch0, cl0) = sincos_quick2(rh, rl);
+    let (sh, sl) = fast_two_sum(sh0, sl0);
+    let (ch, cl) = fast_two_sum(ch0, cl0);
+    let (h, l) = if q % 2 == 0 {
+        dd_div_quick(sh, sl, ch, cl)
+    } else {
+        dd_div_quick(-ch, -cl, sh, sl)
+    };
+    decide64(h, l, TRIG_QUICK_EPS)
+}
+
 /// The `f64` nearest sin x, cos x or tan x.
 fn trig_f64(x: f64, which: fix::Trig) -> f64 with {} {
     match trig_core(x, which) {
@@ -3009,6 +3347,12 @@ pub fn tan_f64(x: f64) -> f64 with {} {
     }
     if a < 7.450580596923828e-9 {
         return x;
+    }
+    if a < 1048576.0 {
+        match tan_quick(x) {
+            Option::Some(y) => return y,
+            Option::None => {},
+        }
     }
     trig_f64(x, fix::Trig::Tan)
 }
@@ -3331,6 +3675,102 @@ fn atan_pos(a: f64) -> (f64, f64) with {} {
     pio2_less(th, tl)
 }
 
+/// 2^-64: the bound on `atan_quick`'s error and what's made of it, at most
+/// 2^-65.8, with a margin.
+const ATAN_QUICK_EPS: f64 = 5.421010862427522e-20;
+
+/// atan(n / d), as `hi + lo`, quickly, within 2^-65.8 of it, of normalized
+/// `n = nh + nl` and `d = dh + dl`, `0 < n ≤ d`, neither below 2^-120, and a
+/// `t` within 2^-50 of `n / d`, to choose by (docs/107-math-speed-rest.md).
+/// As in `atan_core`, `atan(n / d) = atan c + atan u`, `c = j/64` nearest
+/// `t`, but `u = (n - c d) / (d + c n)`, which needs no quotient `n / d`:
+/// `c` has 7 bits, so `c · dh` and `c · nh` are exact as two `f64`s, `nh -
+/// c · dh` too, and the rest of `n - c d` is rounded within 2^-103 of `d`;
+/// `d + c n` within 2^-104 of itself; so `u` within 2^-102 of itself and
+/// 2^-103 besides, by `dd_div_quick`'s way, of magnitude at most 2^-7 and a
+/// little. `atan u = u - v - uh^2 · ul`, `v = u^3 (1/3 - u^2/5 + u^4/7 -
+/// u^6/9)` of `uh`, which leaves out less than 2^-73.5 of `u` and is at most
+/// 2^-15.6 of it, within `4.5 · 2^-53` of itself, so 2^-66.4 of `u`; and
+/// `uh^2 · ul` is what `v` of `uh` lacks of `v` of `u`, to 2^-80, as `ul` may
+/// be 2^-52 of `u`, from a rounded reciprocal and product: with the low
+/// part's roundings, 2^-65.8 of `u`. Where `j ≥ 1`, `|u|` is at most the
+/// result, so that's of the result, as it is where `j = 0`, `c = 0`.
+fn atan_quick(t: f64, nh: f64, nl: f64, dh: f64, dl: f64) -> (f64, f64) with {} {
+    let jf = t * 64.0 + SHIFTER;
+    let j0 = fix::clamp(wrap(jf.to_bits()), 64);
+    let j = if j0 < 0 { 0 } else { j0 } as usize;
+    let c = (jf - SHIFTER) * 0.015625;
+    let (p, pe) = two_prod(c, dh);
+    let (s1, s1e) = two_sum(nh, -p);
+    let (uh0, ul0) = two_sum(s1, s1e - pe + (nl - c * dl));
+    let (q, qe) = two_prod(c, nh);
+    let (d0, d0e) = fast_two_sum(dh, q);
+    let d1 = d0e + qe + (dl + c * nl);
+    let inv = 1.0 / d0;
+    let uh = uh0 * inv;
+    let (w, we) = two_prod(uh, d0);
+    let ul = (uh0 - w - we + ul0 - uh * d1) * inv;
+    let z = uh * uh;
+    let v = uh
+        * z
+        * (0.33333333333333331 - z * (0.2 - z * (0.14285714285714285 - z * 0.1111111111111111)));
+    let bh = f64::from_bits(ATAN[2 * j]);
+    let bl = f64::from_bits(ATAN[2 * j + 1]);
+    let (h, he) = fast_two_sum(bh, uh);
+    (h, he + bl + (ul - z * ul - v))
+}
+
+/// For `asin` and `acos` of an `a` from 2^-60 to below 1: `atan(a / s)`, of
+/// `s = sqrt(1 - a^2)`, if `a ≤ s`, else `atan(s / a)` and `true`, as
+/// `hi + lo`, quickly, within 2^-65.8 of it. `1 - a^2` as `qh + ql`, within
+/// 2^-104 of it, as `sqrt_one_less_square` makes it; its root as in
+/// `ln_hyp_quick`, within 2^-101, normalized, which `atan(a / s)` is no
+/// more sensitive to; and `t`, to choose `atan_quick`'s `j` by, `a · r /
+/// q` or `r / a`, within a few of their last bits.
+fn asin_quick(a: f64) -> (f64, f64, bool) with {} {
+    let (qh, ql) = if a >= 0.5 {
+        let (eh, el) = fast_two_sum(1.0, a);
+        dd_mul(eh, el, 1.0 - a, 0.0)
+    } else {
+        let (p, pe) = two_prod(a, a);
+        let (h, e) = fast_two_sum(1.0, -p);
+        fast_two_sum(h, e - pe)
+    };
+    let half = 0.5 / qh;
+    let r = qh.sqrt();
+    let (p, pe) = two_prod(r, r);
+    let (sh, sl) = fast_two_sum(r, (qh - p - pe + ql) * half * r);
+    if a <= sh {
+        let (th, tl) = atan_quick(a * r * (2.0 * half), a, 0.0, sh, sl);
+        (th, tl, false)
+    } else {
+        let (th, tl) = atan_quick(r / a, sh, sl, a, 0.0);
+        (th, tl, true)
+    }
+}
+
+/// The angle of `(b, a)`, or of `(-b, a)` if `left`, quickly, of finite `a`
+/// and `b` above 0 whose exponents are within 60 of each other, if that's
+/// enough to tell, else `None`: as `atan2_core`, `atan(a2 / mb)` or `π/2 -
+/// atan(mb / a2)`, each exact, and `π` less that if `left`, at least `π/2`.
+fn atan2_quick(a: f64, b: f64, left: bool) -> Option<f64> with {} {
+    let (ma, ea) = parts(a);
+    let (mb, eb) = parts(b);
+    let d = ea - eb;
+    if d > 60 || d < -60 {
+        return Option::None;
+    }
+    let a2 = ma * two_to(d);
+    let (th, tl) = if a2 <= mb {
+        atan_quick(a2 / mb, a2, 0.0, mb, 0.0)
+    } else {
+        let (uh, ul) = atan_quick(mb / a2, mb, 0.0, a2, 0.0);
+        pio2_less(uh, ul)
+    };
+    let (h, l) = if left { pi_less(th, tl) } else { (th, tl) };
+    decide64(h, l, ATAN_QUICK_EPS)
+}
+
 /// atan x, from -π/2 to π/2: `x` itself below 2^-27, where `x^3/3` is
 /// below half its last bit, and ±π/2 of ±∞.
 pub fn atan_f64(x: f64) -> f64 with {} {
@@ -3340,6 +3780,20 @@ pub fn atan_f64(x: f64) -> f64 with {} {
     let a = abs(x);
     if a < 7.450580596923828e-9 {
         return x;
+    }
+    // atan a to 1, else `π/2 - atan(1/a)`, at least π/4; past 2^100, as
+    // `atan_pos` does.
+    if a < 1.2676506002282294e30 {
+        let (qh, ql) = if a <= 1.0 {
+            atan_quick(a, a, 0.0, 1.0, 0.0)
+        } else {
+            let (th, tl) = atan_quick(1.0 / a, 1.0, 0.0, a, 0.0);
+            pio2_less(th, tl)
+        };
+        match decide64(qh, ql, ATAN_QUICK_EPS) {
+            Option::Some(y) => return if x < 0.0 { -y } else { y },
+            Option::None => {},
+        }
     }
     let (hi, lo) = atan_pos(a);
     match decide64(hi, lo, ARC_EPS) {
@@ -3414,6 +3868,12 @@ pub fn asin_f64(x: f64) -> f64 with {} {
     if a < 1.4901161193847656e-8 {
         return x;
     }
+    let (th, tl, flip) = asin_quick(a);
+    let (qh, ql) = if flip { pio2_less(th, tl) } else { (th, tl) };
+    match decide64(qh, ql, ATAN_QUICK_EPS) {
+        Option::Some(y) => return if x < 0.0 { -y } else { y },
+        Option::None => {},
+    }
     let (hi, lo) = asin_pos(a);
     match decide64(hi, lo, ARC_EPS) {
         Option::Some(y) => if x < 0.0 { -y } else { y },
@@ -3475,6 +3935,19 @@ pub fn acos_f64(x: f64) -> f64 with {} {
     }
     if a < 8.673617379884035e-19 {
         return PIO2_H;
+    }
+    // As `acos_core`, of `asin_quick`'s parts.
+    let (th, tl, flip) = asin_quick(a);
+    let (qh, ql) = if flip {
+        if x < 0.0 { pi_less(th, tl) } else { (th, tl) }
+    } else if x < 0.0 {
+        pio2_more(th, tl)
+    } else {
+        pio2_less(th, tl)
+    };
+    match decide64(qh, ql, ATAN_QUICK_EPS) {
+        Option::Some(y) => return y,
+        Option::None => {},
     }
     let (hi, lo) = acos_core(x);
     match decide64(hi, lo, ARC_EPS) {
@@ -3577,6 +4050,8 @@ pub fn atan2_f64(y: f64, x: f64) -> f64 with {} {
         PIO2_H
     } else if b == infinity {
         if left { PI_H } else { 0.0 }
+    } else if let Option::Some(r) = atan2_quick(a, b, left) {
+        r
     } else {
         let (hi, lo, m) = atan2_core(a, b, left);
         let fast = if m > -1022 {
@@ -3669,12 +4144,340 @@ fn cbrt_reduce(a: f64) -> (f64, i32) with {} {
     (if r == 0 { m } else if r == 1 { 2.0 * m } else { 4.0 * m }, k)
 }
 
+/// For `cbrt_quick`, by `ln_quick`'s `i`: cbrt(1/c), of `LNQ`'s `c`, as `hi
+/// + lo`, as bits (scripts/math/tables.c `cbrt_quick`).
+const CBRTQ: [u64; 256] = [
+    0x3FF0000000000000,
+    0x0000000000000000,
+    0x3FF010204B673FC7,
+    0xBC8EB3E5E2EF3BE4,
+    0x3FF01B04ED9FDB53,
+    0xBC9561420A994285,
+    0x3FF0260758E78308,
+    0x3C7C6E3761D1B555,
+    0x3FF031281CEB8EA2,
+    0x3C87C8FA1B4F274B,
+    0x3FF03C67CD3F7CEA,
+    0x3C6271D48ED5FC56,
+    0x3FF042136D3F23E5,
+    0xBC931B145093B50B,
+    0x3FF04D829D9EAA59,
+    0xBC9DE1B691176795,
+    0x3FF059123D3A9848,
+    0x3C770E4A1DA627B9,
+    0x3FF064C2EE6E07C6,
+    0x3C886990227E1011,
+    0x3FF06AA7E19C01C5,
+    0xBC729B25E5BF0DC9,
+    0x3FF0768B67AA7016,
+    0xBC8C0CC5D50DBBC5,
+    0x3FF08291A9958F03,
+    0xBC84FC0A9100670D,
+    0x3FF088A208C3FE28,
+    0x3C90465384756460,
+    0x3FF094DDB5F15206,
+    0x3C822721C1C67149,
+    0x3FF0A13DE8970DE4,
+    0x3C77CDA80E49C8B8,
+    0x3FF0A77BEFE5F45C,
+    0x3C8F1D36827CB676,
+    0x3FF0B4145573271C,
+    0x3C9D97C09DF3008F,
+    0x3FF0BA6EE5F9AAD4,
+    0x3C8DCC718F7857E5,
+    0x3FF0C741430E2059,
+    0xBC80FDD20194E56C,
+    0x3FF0CDB9442EA813,
+    0xBC84AA15ED32E35D,
+    0x3FF0DAC772091BDE,
+    0xBC8EA8A661307AE7,
+    0x3FF0E15DD5C330AB,
+    0xBC91EEAF582F9E41,
+    0x3FF0EEA9C37E497E,
+    0xBC94E29BBBB8CA06,
+    0x3FF0F55F8712E0A9,
+    0xBC9C0C813E0E6FAF,
+    0x3FF102EB3AF9ED89,
+    0xBC838ADA8877162B,
+    0x3FF109C1679C189F,
+    0x3C791F77A68571F9,
+    0x3FF110A29F080B3D,
+    0xBC8031DA79CAF5C3,
+    0x3FF11E86AC2CD7AB,
+    0x3C80DC17C3731805,
+    0x3FF12589C21FB842,
+    0xBC9E13C8505A4A7A,
+    0x3FF12C986355D0D2,
+    0xBC8C79D43FA05582,
+    0x3FF13AD8CDC48BA3,
+    0xBC99D0230C28C51E,
+    0x3FF1420ADB77C99A,
+    0x3C918D92D001F1E2,
+    0x3FF14948FD696ED4,
+    0x3C9BE220023E7C62,
+    0x3FF15093574284E9,
+    0xBC7386AEAB6737BD,
+    0x3FF15F4D44462724,
+    0x3C9C8A63E1B9ED52,
+    0x3FF166BD21C3A8E2,
+    0x3C963E7DCB89E53C,
+    0x3FF16E39CBD55477,
+    0x3C87A16C6C706D95,
+    0x3FF175C3693980C4,
+    0xBC9D9B7128E00159,
+    0x3FF17D5A2156E97F,
+    0xBC92E32314EF035E,
+    0x3FF18CAF82B8DBA4,
+    0x3C43D7EA7F0B761A,
+    0x3FF1946E7E36F7E5,
+    0xBC7D3DACEF34A365,
+    0x3FF19C3B38E975A8,
+    0xBC76B70B4D3BD257,
+    0x3FF1A415DDBB2C10,
+    0xBC81B39D8F7AD55D,
+    0x3FF1ABFE98575C90,
+    0xBC98FFC87576DA0F,
+    0x3FF1B3F5952E1A51,
+    0xBC9B99039A626BC7,
+    0x3FF1BBFB0178D186,
+    0x3C97F51937330BE8,
+    0x3FF1C40F0B3EEFC4,
+    0x3C7CEEF23B4F1C29,
+    0x3FF1CC31E15AAE72,
+    0x3C93CA85D2EC219B,
+    0x3FF1D463B37E0090,
+    0x3C8C9A77BE446B9E,
+    0x3FF1DCA4B237A4F7,
+    0xBC78862FFAAFA639,
+    0x3FF1E4F50EF85E61,
+    0xBC832AE31D048FA4,
+    0x3FF1ED54FC185286,
+    0x3C801ADD2311408C,
+    0x3FEC82808EA97D11,
+    0x3C80C4724EC6F522,
+    0x3FEC8FFE333E9F67,
+    0xBC83E76ACB94CC7E,
+    0x3FEC9D9585547C66,
+    0x3C7A96694FEC71D6,
+    0x3FECAB46DAED5E5A,
+    0xBC76C744A052E2B6,
+    0x3FECB9128BA97106,
+    0xBC569BE4A9911998,
+    0x3FECC6F8F0D0ED75,
+    0x3C81BCFE413B2229,
+    0x3FECD4FA655E94F9,
+    0xBC83310981CFA370,
+    0x3FECE317460A7E3C,
+    0x3C77A96325139D68,
+    0x3FECF14FF1553770,
+    0x3C6EEDFDB417317D,
+    0x3FECFFA4C79340A8,
+    0xBC7FCB87BB631168,
+    0x3FED0E162AF8E1AF,
+    0x3C870A973FA28075,
+    0x3FED1CA47FA65EC1,
+    0xBC7096756FC4A4BC,
+    0x3FED2B502BB48FA3,
+    0x3C7D8F51F403974F,
+    0x3FED3A199741DCE9,
+    0xBC8F3E722100CAFF,
+    0x3FED3A199741DCE9,
+    0xBC8F3E722100CAFF,
+    0x3FED49012C7FA728,
+    0x3C7972428589F622,
+    0x3FED580757C01C3F,
+    0xBC7B515C9F26C540,
+    0x3FED672C87847ECA,
+    0xBC8991C21A8D0066,
+    0x3FED76712C8BE446,
+    0xBC63C9C36ED988F1,
+    0x3FED85D5B9E26E6D,
+    0x3C6A84831FFFB103,
+    0x3FED85D5B9E26E6D,
+    0x3C6A84831FFFB103,
+    0x3FED955AA4F1049D,
+    0xBC8D6A31155071A3,
+    0x3FEDA500658D9250,
+    0x3C86D007A8F58FAA,
+    0x3FEDB4C7760BCFF2,
+    0x3C8E2D50EE141632,
+    0x3FEDC4B0534E9B7E,
+    0xBC83C39873145C83,
+    0x3FEDC4B0534E9B7E,
+    0xBC83C39873145C83,
+    0x3FEDD4BB7CD9E6B6,
+    0xBC8713E48ED6A7AA,
+    0x3FEDE4E974E540F9,
+    0x3C3101D69E5AAA6A,
+    0x3FEDF53AC06F02FC,
+    0xBC67685E3F2A2A8B,
+    0x3FEDF53AC06F02FC,
+    0xBC67685E3F2A2A8B,
+    0x3FEE05AFE7502304,
+    0x3C82B7FD6C21B8EB,
+    0x3FEE16497450B893,
+    0xBC81A84269DE71A3,
+    0x3FEE2707F53D36B6,
+    0x3C8C093E57044963,
+    0x3FEE2707F53D36B6,
+    0x3C8C093E57044963,
+    0x3FEE37EBFAFC64A5,
+    0xBC62A333318DCB7A,
+    0x3FEE48F619A61C8C,
+    0xBC8F04131BACE726,
+    0x3FEE48F619A61C8C,
+    0xBC8F04131BACE726,
+    0x3FEE5A26E89AD8F5,
+    0xBC783ABE03F1B4DF,
+    0x3FEE6B7F029C1985,
+    0xBC63DDF916BD1951,
+    0x3FEE6B7F029C1985,
+    0xBC63DDF916BD1951,
+    0x3FEE7CFF05E5A83E,
+    0x3C7AFFB80D406927,
+    0x3FEE8EA79447C8F5,
+    0x3C8FFA95D9C0288D,
+    0x3FEE8EA79447C8F5,
+    0x3C8FFA95D9C0288D,
+    0x3FEEA07953425D19,
+    0xBC8F98A1DD4C90B9,
+    0x3FEEB274EC21066C,
+    0x3C7784234B847960,
+    0x3FEEB274EC21066C,
+    0x3C7784234B847960,
+    0x3FEEC49B0C1853F3,
+    0x3C733E9AA0F2E497,
+    0x3FEED6EC646404BF,
+    0xBC6126E2E5101F8F,
+    0x3FEED6EC646404BF,
+    0xBC6126E2E5101F8F,
+    0x3FEEE969AA666D0A,
+    0xBC70F46715E3EF23,
+    0x3FEEE969AA666D0A,
+    0xBC70F46715E3EF23,
+    0x3FEEFC1397C90A9C,
+    0xBC7D25B3DCD4276F,
+    0x3FEF0EEAEA9E562A,
+    0xBC8DE1371CB194AE,
+    0x3FEF0EEAEA9E562A,
+    0xBC8DE1371CB194AE,
+    0x3FEF21F06584E018,
+    0x3C7606A980494123,
+    0x3FEF21F06584E018,
+    0x3C7606A980494123,
+    0x3FEF3524CFCBC7D0,
+    0xBC8F16573A8177CD,
+    0x3FEF4888F5989D98,
+    0xBC46F7D9DD6F9636,
+    0x3FEF4888F5989D98,
+    0xBC46F7D9DD6F9636,
+    0x3FEF5C1DA80EBFDB,
+    0x3C68B37200E34C42,
+    0x3FEF5C1DA80EBFDB,
+    0x3C68B37200E34C42,
+    0x3FEF6FE3BD784588,
+    0x3C501F9EAB0EB2B1,
+    0x3FEF6FE3BD784588,
+    0x3C501F9EAB0EB2B1,
+    0x3FEF83DC11708855,
+    0x3C8CC45FB2E8CF88,
+    0x3FEF9807851062A2,
+    0xBC79229C0D05A760,
+    0x3FEF9807851062A2,
+    0xBC79229C0D05A760,
+    0x3FEFAC66FF1C35CB,
+    0x3C825547D9446F1F,
+    0x3FEFAC66FF1C35CB,
+    0x3C825547D9446F1F,
+    0x3FEFC0FB6C33CF03,
+    0xBC7EEF85EC0E1974,
+    0x3FEFC0FB6C33CF03,
+    0xBC7EEF85EC0E1974,
+    0x3FEFD5C5BF0441DA,
+    0x3C5333601309B626,
+    0x3FEFD5C5BF0441DA,
+    0x3C5333601309B626,
+    0x3FEFEAC6F07BD11F,
+    0x3C8D0AC3909C081C,
+    0x3FEFEAC6F07BD11F,
+    0x3C8D0AC3909C081C,
+    0x3FF0000000000000,
+    0x0000000000000000,
+];
+
+/// cbrt 2 and cbrt 4, as double-doubles.
+const CBRT2_H: f64 = 1.2599210498948732;
+const CBRT2_L: f64 = -2.5899333753005069e-17;
+const CBRT4_H: f64 = 1.5874010519681996;
+const CBRT4_L: f64 = -1.0869008194197823e-16;
+
+/// 2^-64: the bound on `cbrt_quick`'s error, at most 2^-66, with a margin.
+const CBRT_QUICK_EPS: f64 = 5.421010862427522e-20;
+
+/// The cube root of a positive finite `a`, quickly, as `hi + lo` and a
+/// scale `k`: within 2^-66 of `cbrt a / 2^k`, which is from 0.88 to 1.8
+/// (docs/107-math-speed-rest.md). `a = 2^e · m` as in `ln_quick`, `m` in
+/// `[0.7, 1.42)`, `v = m · c - 1` exact and at most 2^-7, and `e = 3k + r`,
+/// so `cbrt a = 2^k · 2^(r/3) · cbrt(1/c) · cbrt(1 + v)`, the first three
+/// from the table and `CBRT2_H` or `CBRT4_H`, as `th + tl`, within 2^-104
+/// of it. `cbrt(1 + v)` is `1 + v/3 + v^2 R(v)`, `R` its series from `-1/9`
+/// to `-935 v^6/59049`, which leaves out less than 2^-69.2: `v/3` exact as
+/// `v · (1/3)`'s high part, an exact product, and the low part's; `v^2 R`,
+/// below 2^-17.1, within `5.5 · 2^-53` of itself, so 2^-67.6; and the sum
+/// of the low part rounded within 2^-68.6: 2^-66.7 all told. Its product
+/// with `th + tl`, at most 1.8, exactly as `th · h` and rounded within
+/// 2^-68 besides: within 2^-66.
+fn cbrt_quick(a: f64) -> (f64, f64, i32) with {} {
+    let (b, scaled) = if a < 2.2250738585072014e-308 {
+        ((a * 18014398509481984.0).to_bits(), 54)
+    } else {
+        (a.to_bits(), 0)
+    };
+    let exp = ((b >> 52) % 2048) as i32;
+    let i = ((b >> 45) % 128) as usize;
+    let m = f64::from_bits((b & 0x000F_FFFF_FFFF_FFFF) | 0x3FF0_0000_0000_0000);
+    let (m1, e) = if i >= 53 { (m * 0.5, exp - 1022 - scaled) } else { (m, exp - 1023 - scaled) };
+    let (uh, ul) = two_prod(m1, f64::from_bits(LNQ[3 * i]));
+    let v = uh - 1.0 + ul;
+    let v2 = v * v;
+    let r0 = v * 0.06172839506172839 - 0.1111111111111111;
+    let r1 = v * 0.03017832647462277 - 0.0411522633744856;
+    let r2 = v * 0.019001168521058782 - 0.023472031702484377;
+    let rv = r0 + v2 * r1 + v2 * v2 * (r2 - v2 * 0.01583430710088232);
+    let (p, pe) = two_prod(v, 0.33333333333333331);
+    let (h, hl) = fast_two_sum(1.0, p);
+    let l = hl + (pe + v * 1.8503717077085941e-17 + v2 * rv);
+    let k = (e + 3075) / 3 - 1025;
+    let r = e - 3 * k;
+    let (gh, gl) = if r == 0 {
+        (1.0, 0.0)
+    } else if r == 1 {
+        (CBRT2_H, CBRT2_L)
+    } else {
+        (CBRT4_H, CBRT4_L)
+    };
+    let ch = f64::from_bits(CBRTQ[2 * i]);
+    let cl = f64::from_bits(CBRTQ[2 * i + 1]);
+    let (th, te) = two_prod(ch, gh);
+    let tl = te + (ch * gl + cl * gh);
+    let (y, ye) = two_prod(th, h);
+    (y, ye + (th * l + tl * h), k)
+}
+
 /// The cube root, of a negative `x` too: exact where it's a float, and `x`
 /// itself of 0 and of the infinities.
 pub fn cbrt_f64(x: f64) -> f64 with {} {
     let a = abs(x);
     if !(a < f64::infinity()) || a == 0.0 {
         return x + x;
+    }
+    let (qh, ql, qk) = cbrt_quick(a);
+    match decide64(qh, ql, CBRT_QUICK_EPS) {
+        Option::Some(y) => {
+            let r = scale(y, qk);
+            return if x < 0.0 { -r } else { r };
+        },
+        Option::None => {},
     }
     let (u, k) = cbrt_reduce(a);
     let (hi, lo) = cbrt_core(u);
@@ -3765,6 +4568,28 @@ fn hypot_subnormal(a: f64, b: f64) -> f64 with {} {
     n * 4.9406564584124654e-324
 }
 
+/// 2^-98: the bound on `hypot_quick`'s error, 2^-101, with a margin.
+const HYPOT_QUICK_EPS: f64 = 3.1554436208840472e-30;
+
+/// sqrt(a^2 + b^2), quickly, of an `a` from 2^-450 to 2^500 and a `b` from
+/// 2^-27 of it to `a`, if that's enough to tell, else `None`, as where it's
+/// halfway between two floats (docs/107-math-speed-rest.md). Of such `a`
+/// and `b`, the squares are exact as two `f64`s, neither part subnormal,
+/// and their sum is `s + l`, within 2^-105 of it, `l` at most one and a
+/// half of `s`'s last bits; its root as in `ln_hyp_quick`, `r + c`, within
+/// 2^-101 of it, `c` worked out by `0.5 / s`, which doesn't wait for the
+/// root.
+fn hypot_quick(a: f64, b: f64) -> Option<f64> with {} {
+    let (p1, e1) = two_prod(a, a);
+    let (p2, e2) = two_prod(b, b);
+    let (s, se) = fast_two_sum(p1, p2);
+    let l = se + (e1 + e2);
+    let half = 0.5 / s;
+    let r = s.sqrt();
+    let (q, qe) = two_prod(r, r);
+    decide64(r, (s - q - qe + l) * half * r, HYPOT_QUICK_EPS)
+}
+
 /// sqrt(x^2 + y^2), without overflowing or underflowing on the way, and
 /// exact where it's a float: +∞ if either is infinite, even where the
 /// other is a NaN (IEEE 754-2019, §9.2.1), and `|x|` where `|y|` is below
@@ -3791,6 +4616,12 @@ pub fn hypot_f64(x: f64, y: f64) -> f64 with {} {
     }
     if b == 0.0 {
         return a;
+    }
+    if a < 3.273390607896142e150 && a > 3.4395525670743494e-136 && b > a * 7.450580596923828e-9 {
+        match hypot_quick(a, b) {
+            Option::Some(r) => return r,
+            Option::None => {},
+        }
     }
     if a < 2.2250738585072014e-308 {
         return hypot_subnormal(a, b);
@@ -3864,6 +4695,41 @@ fn ln1p_dd(uh: f64, ul: f64) -> (f64, f64) with {} {
     fast_two_sum(h, l + (e + ul) / s)
 }
 
+/// ln(a + sqrt(qh + ql)), as `hi + lo`, quickly, within 2^-65.9 of it, of a
+/// positive `a` and a `qh + ql` above 0 whose `ql` is at most twice `qh`'s
+/// last bit, and where the result is at least 2^-26.5, for `asinh` and `acosh`
+/// (docs/107-math-speed-rest.md). The root is `r + rl`: `r` the `f64` root,
+/// and `rl = (q - r^2) / 2r`, a step of Newton's, as `(q - r^2) · (0.5 / qh)
+/// · r`, whose division doesn't wait for the root, and whose first product
+/// is about 2^-53, so neither overflows nor underflows: `qh - r^2`'s high part is
+/// exact (Sterbenz) and the rest, at most 2^-50.4 of `q`, rounded within
+/// 2^-103 of it, and `r^2 / qh` is within 2^-52 of 1, so `rl`, at most 2^-51.4
+/// of `r`, within 2^-102 of the step, which leaves out less than 2^-102:
+/// within 2^-101 of the root. Then `v = a + r + rl`, `a + r` exact as `vh +
+/// ve`, and `ln v = ln vh + vl / vh`, of `vl = ve + rl`, at most 2^-51 of
+/// `vh`, to less than 2^-103: within 2^-100 of `ln v` all told, less than
+/// 2^-73.5 of the result, besides `ln_quick`'s 2^-66 of `ln vh`.
+fn ln_hyp_quick(a: f64, qh: f64, ql: f64) -> (f64, f64) with {} {
+    let half = 0.5 / qh;
+    let r = qh.sqrt();
+    let (p, pe) = two_prod(r, r);
+    let rl = (qh - p - pe + ql) * half * r;
+    let (vh, ve) = two_sum(a, r);
+    let vl = ve + rl;
+    let (h, l) = ln_quick(vh);
+    (h, l + vl / vh)
+}
+
+/// ln a + ln 2 ± 1/4a^2, as `hi + lo`, quickly, of an `a` above 2^28, for
+/// `asinh` (`+`) and `acosh` (`-`): what that leaves out is below 2^-114 of
+/// it; `ln_quick` within 2^-66 of `ln a`, which is at least 28 times `ln 2`,
+/// so `ln a + ln 2` within that too, its sum exact as `s + se`.
+fn ln_big_quick(a: f64, inv: f64) -> (f64, f64) with {} {
+    let (h, l) = ln_quick(a);
+    let (s, se) = fast_two_sum(h, LN2_H);
+    (s, se + (l + LN2_L + inv))
+}
+
 /// asinh a, as `hi + lo`, of an `a` from 2^-26 up, within `LN_EPS · |hi|`:
 /// to 2^28, `ln(1 + u)`, `u = a + a^2 / (1 + sqrt(1 + a^2))`, which is `a +
 /// sqrt(1 + a^2) - 1` without its cancelling, its terms all positive, so
@@ -3896,6 +4762,19 @@ pub fn asinh_f64(x: f64) -> f64 with {} {
     }
     if a < 1.4901161193847656e-8 {
         return x;
+    }
+    // ln(a + sqrt(1 + a^2)), `1 + a^2` exact as `qh + ql`, `ql` at most
+    // `qh`'s last bit.
+    let (qh, ql) = if a > 268435456.0 {
+        ln_big_quick(a, 0.25 / a / a)
+    } else {
+        let (p, pe) = two_prod(a, a);
+        let (qh, qe) = two_sum(1.0, p);
+        ln_hyp_quick(a, qh, qe + pe)
+    };
+    match decide64(qh, ql, LN_QUICK_EPS) {
+        Option::Some(y) => return if x < 0.0 { -y } else { y },
+        Option::None => {},
     }
     let (hi, lo) = asinh_core(a);
     match decide64(hi, lo, LN_EPS) {
@@ -3963,6 +4842,23 @@ pub fn acosh_f64(x: f64) -> f64 with {} {
     if !(x > 1.0) || x == f64::infinity() {
         return if x == 1.0 { 0.0 } else if x > 1.0 { x } else { f64::nan() + x };
     }
+    // ln(x + sqrt(x^2 - 1)), `x^2 - 1 = (x - 1)(x + 1)`, `x - 1` exact
+    // (Sterbenz below 2, and of a multiple of `x`'s last bit, less than `x`,
+    // above), `x + 1` exact as `gh + gl`, and their product as `qh + ql`,
+    // `ql` at most one and a half of `qh`'s last bit. Of an `x` above 1,
+    // `x - 1` is at least 2^-52, and the result at least 2^-25.5.
+    let (qh, ql) = if x > 268435456.0 {
+        ln_big_quick(x, -0.25 / x / x)
+    } else {
+        let t = x - 1.0;
+        let (gh, gl) = fast_two_sum(x, 1.0);
+        let (p, pe) = two_prod(gh, t);
+        ln_hyp_quick(x, p, pe + gl * t)
+    };
+    match decide64(qh, ql, LN_QUICK_EPS) {
+        Option::Some(y) => return y,
+        Option::None => {},
+    }
     let (hi, lo) = acosh_core(x);
     match decide64(hi, lo, LN_EPS) {
         Option::Some(y) => y,
@@ -4001,6 +4897,30 @@ fn atanh_core(a: f64) -> (f64, f64) with {} {
     (0.5 * h, 0.5 * l)
 }
 
+/// atanh a, as `hi + lo`, quickly, within 2^-66 · |hi| of it, of an `a`
+/// from 2^-27 to below 1 (docs/107-math-speed-rest.md). Below 2^-8, its
+/// series, `a + a^3 (1/3 + a^2/5 + a^4/7 + a^6/9)`, which leaves out less
+/// than 2^-83 of it, the rest below 2^-17.6 of `a` and within `4.5 · 2^-53`
+/// of itself, so within 2^-68.4. Else `ln(1 + w) / 2`, `w = 2a / (1 - a)`,
+/// at least 2^-7: `1 - a` exact as `dh + dl`, `w` within 2^-103 of itself
+/// (`dd_div_quick`), which `ln(1 + w)` is no more sensitive to, and `1 + w`
+/// as `u + c + wl`, `u + c` exactly `1 + wh`, and `ln u` and the rest as in
+/// `ln1p_quick2`, `(c + wl) / u` at most 2^-50 of `u`.
+fn atanh_quick(a: f64) -> (f64, f64) with {} {
+    if a < 0.00390625 {
+        let s = a * a;
+        let q = 0.33333333333333331
+            + s * (0.20000000000000001 + s * 0.14285714285714285)
+            + s * s * s * 0.1111111111111111;
+        return (a, a * s * q);
+    }
+    let (dh, dl) = fast_two_sum(1.0, -a);
+    let (wh, wl) = dd_div_quick(2.0 * a, 0.0, dh, dl);
+    let (u, c) = two_sum(1.0, wh);
+    let (h, l) = ln_quick(u);
+    (0.5 * h, 0.5 * (l + (c + wl) / u))
+}
+
 /// atanh x: ±∞ of ±1, a NaN past them, and `x` itself below 2^-27, where
 /// `x^3/3` is below half its last bit.
 pub fn atanh_f64(x: f64) -> f64 with {} {
@@ -4010,6 +4930,10 @@ pub fn atanh_f64(x: f64) -> f64 with {} {
     }
     if a < 7.450580596923828e-9 {
         return x;
+    }
+    match decide64_pair(atanh_quick(a), LN_QUICK_EPS) {
+        Option::Some(y) => return if x < 0.0 { -y } else { y },
+        Option::None => {},
     }
     let (hi, lo) = atanh_core(a);
     match decide64(hi, lo, LN_EPS) {
@@ -4064,6 +4988,21 @@ fn sincos_pi(r: f64) -> (f64, f64, f64, f64) with {} {
     sincos_core(ph, pl + PI_L * r)
 }
 
+/// sin(π(r + q/2)), quickly, of a nonzero `r` from -1/4 to 1/4, of
+/// magnitude at least 2^-54, if that's enough to tell, else `None`: `πr`
+/// as `ph + pl`, within 2^-105 of itself, as `PI_H · r` is exact and `PI_L ·
+/// r`, 2^-54.5 of it, rounded once; then `sin` or `cos` of it by
+/// `sincos_quick`, `-` of either from `q = 2` on. That's within 2^-65.3 of
+/// it (lemma Q3), whose floor of 2^-20 on `r` is only of `x`'s
+/// reduction, which is within 2^-101 of `r`, where this one is within
+/// 2^-105 of `πr` relatively; tested with 2^-63.
+fn pi_quick(r: f64, q: u32) -> Option<f64> with {} {
+    let (p, pe) = two_prod(PI_H, r);
+    let (ph, pl) = fast_two_sum(p, pe + PI_L * r);
+    let (h, l) = sincos_quick(ph, pl, q % 2 == 1);
+    if q >= 2 { decide64(-h, -l, TRIG_QUICK_EPS) } else { decide64(h, l, TRIG_QUICK_EPS) }
+}
+
 /// sin πx, worked out from `x` exactly, so precise where `x` is big, where
 /// `(π * x).sin()` isn't: 0 of an integer, with `x`'s sign (IEEE 754-2019,
 /// §9.2.1), ±1 halfway between two, and a NaN of an infinity. Below 2^-52
@@ -4092,19 +5031,28 @@ pub fn sin_pi_f64(x: f64) -> f64 with {} {
     let y = if r == 0.0 {
         if q == 1 { 1.0 } else if q == 3 { -1.0 } else { 0.0 }
     } else {
-        let (sh, sl, ch, cl) = sincos_pi(r);
-        let (hi, lo) = match q {
-            0 => (sh, sl),
-            1 => (ch, cl),
-            2 => (-sh, -sl),
-            _ => (-ch, -cl),
-        };
-        match decide64(hi, lo, TRIG_EPS) {
+        match pi_quick(r, q) {
             Option::Some(y) => y,
-            Option::None => f64::from_bits(fix::sin_cos_pi(r, q, false, f64_format())),
+            Option::None => sin_pi_slow(r, q),
         }
     };
     if x < 0.0 { -y } else { y }
+}
+
+/// sin(π(r + q/2)), of a nonzero `r` from -1/4 to 1/4, where `pi_quick`
+/// can't tell.
+fn sin_pi_slow(r: f64, q: { q: u32 | q < 4 }) -> f64 with {} {
+    let (sh, sl, ch, cl) = sincos_pi(r);
+    let (hi, lo) = match q {
+        0 => (sh, sl),
+        1 => (ch, cl),
+        2 => (-sh, -sl),
+        _ => (-ch, -cl),
+    };
+    match decide64(hi, lo, TRIG_EPS) {
+        Option::Some(y) => y,
+        Option::None => f64::from_bits(fix::sin_cos_pi(r, q, false, f64_format())),
+    }
 }
 
 /// cos πx: 1 of an even integer, -1 of an odd one, and +0 halfway between
@@ -4125,6 +5073,11 @@ pub fn cos_pi_f64(x: f64) -> f64 with {} {
     let (r, q) = pi_reduce(a);
     if r == 0.0 {
         return if q == 0 { 1.0 } else if q == 2 { -1.0 } else { 0.0 };
+    }
+    // cos(π(r + q/2)) is sin(π(r + (q + 1)/2)).
+    match pi_quick(r, (q + 1) % 4) {
+        Option::Some(y) => return y,
+        Option::None => {},
     }
     let (sh, sl, ch, cl) = sincos_pi(r);
     let (hi, lo) = match q {

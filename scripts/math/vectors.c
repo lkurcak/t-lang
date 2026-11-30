@@ -9,7 +9,7 @@
  * are those the fast paths can't decide and the slow paths do; some at
  * random; the edges; and `pow`'s exact and halfway values. A line is `name
  * type x [y] want`, in hex bits. The same seeds give the same file, in
- * about 25 minutes on 32 threads. */
+ * about 40 minutes on 32 threads. */
 #include <math.h>
 #include <pthread.h>
 #include <stdio.h>
@@ -45,6 +45,14 @@ static const struct {
     {"acosh", 1, 20},    {"atanh", -1, 1},      {"cbrt", -100, 100},  {"hypot", -20, 20, -20, 20},
     {"sin_pi", -20, 20}, {"cos_pi", -20, 20},
     {"atan", -1, 1},     {"asinh", -1, 1},      {"acosh", 1, 2},
+    /* Step 107's (docs/107-math-speed-rest.md): `tan` from 0.004 to 1/128,
+     * where its double-double path was a bit off on some inputs before
+     * 0.115.0, and where each quick path takes another way: `exp_m1`,
+     * `sinh` and `tanh` below 1, `sinh` and `cosh` from 1 to 37, `ln_1p`
+     * and `atanh` by a series. */
+    {"tan", 0.004, 0.0078125}, {"exp_m1", -1, 1}, {"sinh", -1, 1}, {"tanh", -1, 1},
+    {"sinh", 1, 37}, {"cosh", 1, 37},
+    {"ln_1p", -0.0078125, 0.0078125}, {"atanh", -0.00390625, 0.00390625},
 };
 enum { N_RANGES = sizeof RANGES / sizeof RANGES[0] };
 
@@ -294,6 +302,63 @@ int main(int argc, char **argv) {
             line(to_bits(r), 0);
             line(to_bits(-r), 0);
             line(to_bits(r + 0x1.921fb54442d18p+2), 0);
+        }
+    }
+    /* Of step 107's (docs/107-math-speed-rest.md), the same: `tan` of `r`
+     * near each `j/64` of `SINCOS`, and past π/2, where it's `-cos / sin`;
+     * `sin_pi` and `cos_pi` of the `r` whose `πr` is; `exp_m1`, `sinh`,
+     * `cosh` and `tanh` of `k` near `64i + 19` and `320 + j`, as `exp`, and
+     * `pow` of 2 to `k / 4096`; `ln_1p`, `asinh`, `acosh` and `atanh` of
+     * the `x` whose `1 + x`, `x + sqrt(x^2 ± 1)` or `(1 + x) / (1 - x)` is
+     * in each of `LNQ`'s intervals; and `cbrt` of each of `CBRTQ`'s, times
+     * 1, 2 and 4. Of an `f64`. */
+    type = F64;
+    for (int j = 0; j <= 51; j++) {
+        double r = (j + 0.3) / 64;
+        f = function_named("tan");
+        line(to_bits(r), 0);
+        line(to_bits(-r), 0);
+        line(to_bits(r + 0x1.921fb54442d18p+0), 0);
+        line(to_bits(r + 0x1.921fb54442d18p+1), 0);
+        for (int g = 0; g < 2; g++) {
+            f = function_named(g == 0 ? "sin_pi" : "cos_pi");
+            line(to_bits(r / 0x1.921fb54442d18p+1), 0);
+            line(to_bits(-r / 0x1.921fb54442d18p+1 + 3.5), 0);
+        }
+    }
+    for (int i = 0; i < 64; i++) {
+        double k[2] = {64 * i + 19.3, 320 + i + 0.3};
+        static const char *EXPS[] = {"exp_m1", "sinh", "cosh"};
+        for (int g = 0; g < 2; g++) {
+            double x = k[g] * 0x1.62e42fefa39efp-13;
+            for (int e = 0; e < 3; e++) {
+                f = function_named(EXPS[e]);
+                line(to_bits(x), 0);
+                line(to_bits(-x), 0);
+            }
+            f = function_named("tanh");
+            line(to_bits(x / 2), 0);
+            f = function_named("pow");
+            line(to_bits(2.0), to_bits(k[g] / 4096));
+            line(to_bits(2.0), to_bits(-k[g] / 4096));
+        }
+    }
+    for (int i = 0; i < 128; i++) {
+        double y = 1 + (i + 0.3) / 128;
+        f = function_named("ln_1p");
+        line(to_bits(y - 1), 0);
+        line(to_bits(y / 2 - 1), 0);
+        f = function_named("asinh");
+        line(to_bits((y - 1 / y) / 2), 0);
+        f = function_named("acosh");
+        line(to_bits((y + 1 / y) / 2), 0);
+        line(to_bits((4 * y + 1 / (4 * y)) / 2), 0);
+        f = function_named("atanh");
+        line(to_bits((y - 1) / (y + 1)), 0);
+        f = function_named("cbrt");
+        for (int r = 0; r < 3; r++) {
+            line(to_bits(ldexp(y, r)), 0);
+            line(to_bits(-ldexp(y, r - 3)), 0);
         }
     }
     return 0;

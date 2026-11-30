@@ -2,10 +2,15 @@
 
 ## Now
 
-1. Step 107, quick paths for the rest of the math functions, as step 106's for `exp`, `ln`, `sin`
-   and `cos`: of `f64`, `tan`, `exp_m1`, `ln_1p`, `pow`, `sinh`, `cosh`, `tanh`, the inverses,
-   `cbrt`, `hypot`, `sin_pi` and `cos_pi`, today 3 to 10 times glibc's ("What it doesn't do" in
-   `docs/106-math-speed.md`).
+1. Retrospective 22, of steps 105 to 107 (0.113.0 to 0.115.0): soundness and meaning probes as
+   ever, and step 107's lesson, that a bug of 2^-65 in `tan` near multiples of π lived from
+   0.110.0 because no check's inputs reached it: which other branches of the math functions
+   do random inputs reach too rarely? And the process: CI times, waits, rounds.
+1. Step 108, fast floats, explicitly and the same everywhere: sums and dot products defined in a
+   SIMD-shaped order (eight accumulators joined in a fixed tree), so they vectorise without
+   fast-math, as a dot product in order is latency-bound in every language; never "assume no
+   NaN", which is UB in C (it can delete the range check of `x as usize`). Then the ML path's
+   MNIST ([its details](backlog/ml-path.md)).
 
 ## Later
 
@@ -69,10 +74,11 @@
   over five minutes before it was stopped, and an array literal's check grows faster than its
   length (2,000 elements 0.4 s, 4,000 1 s, 11,000 16 s). Found writing step 101's generated
   tests, which now make their values in T instead.
-- Fast floats, explicitly and the same everywhere: sums and dot products defined in a
-  SIMD-shaped order (eight accumulators joined in a fixed tree), so they vectorise without
-  fast-math; `mul_add` is there since step 106. Never "assume no NaN", which
-  is UB in C (it can delete the range check of `x as usize`).
+- The math functions of `f64`, quicker still: since step 107 they're 1.1 to 5.9 times glibc's.
+  `asin` and `acos` take a square root and a division in a row, where Taylor polynomials around
+  a table's points, as CORE-MATH's, need neither; `pow` takes `ln_core`, the double-double
+  `ln`, where a `ln` within 2^-76 by a bigger table would do; `sinh` and `cosh` read two tables
+  ("What it doesn't do" in `docs/107-math-speed-rest.md`).
 - `chars`, the other iterators of a `str`, and ranges as bounded iterators, so
   `s.chars().enumerate()` can't panic (see "What it doesn't do" in
   `docs/92-where-a-bound-holds.md`).
@@ -154,6 +160,10 @@
 
 ## Done
 
+- Step 107 (0.115.0): quick paths for the other eighteen math functions of `f64`, so every one
+  has one now, 1.1 to 5.9 times glibc's from 2.1 to 13.5 (`asin` 50 ns to 22, `pow` 44 to
+  29); and `tan` right within 1/128 of a multiple of π, where its
+  double-double path was a bit off once in 45,000 calls since 0.110.0 (#174).
 - Step 106 (0.114.0): `mul_add` on `Float`, one rounding, the machine's instruction where it
   has one and exact software where not; core's exact products by it, chosen at run time; quick
   paths before the double-double ones: `exp` 19.5 ns to 4.4, `ln` 20 to 8.7, `sin` 39 to 13,
@@ -188,7 +198,3 @@
   `exp`, `exp2`, `exp_m1`, `ln`, `log2`, `log10`, `ln_1p`, `pow`, `sin`, `cos`, `tan`, `sinh`,
   `cosh`, `tanh`, checked against MPFR on every `f32` input; consts read in place; a refined
   `let` kept after a loop's `break`; `t check` types less of the libraries (#161).
-- Retrospective 20 (0.109.1): no soundness hole in 0.108.0's patterns or 0.109.0's floats;
-  `t check` of an empty program back to 117 ms from 180, as library functions say their
-  effects; `..` in a measure's `match`, and `f32 as F`, accepted; generated tests for floats in
-  every place a value can be and for what's learned on one path of the new patterns (#160).

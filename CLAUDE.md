@@ -45,7 +45,11 @@ A change to `core/float/math.t` or `core/float/fix.t` is checked against MPFR be
 merges, as CI can't tell a fast path that's a little off (its vectors are the hardest of
 random inputs, which a fast path rounds right even with its rounding test turned off): every
 input of each `f32` function it touches, `scripts/math/check.sh <fn> f32 all`, and millions
-of `f64` ones, `... f64 bits N` and `range`. Regenerate `tests/math/vectors.txt` with
+of `f64` ones, `... f64 bits N` and `range`. A new or changed path's error bound is measured
+too, as a bound that misses a term gives right answers until a margin runs out: export its
+`hi + lo` from `core::float` for the while, as `m_core_hi` and `m_core_lo` of a `$T_FILE`, and
+run `... f64 error range ...`; the greatest error must be below what its comment says (step 107
+found `atan_quick`'s 2^-65.8 reached 2^-65.65). Regenerate `tests/math/vectors.txt` with
 `scripts/math/vectors.c` if a function's inputs or answers change.
 
 ## Speed
