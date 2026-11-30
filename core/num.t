@@ -264,6 +264,27 @@ export sealed trait Float: Copy {
     /// NaNs, minus infinity, the negative numbers, `-0.0`, `0.0`, the
     /// positive numbers, infinity, positive NaNs; NaNs by their bits.
     fn total_cmp(&self, other: &Self) -> Ordering;
+
+    /// The sum of `values`, what `values.sum()` gives, in an order a
+    /// machine adds side by side: about five times as fast as a sum in
+    /// order, and the same bits on every machine and in every build
+    /// (docs/108-sums.md). The values go to *lanes*, 64 bytes of them: 8
+    /// of an `f64`, 16 of an `f32`. In a *block*, of 128 values a lane,
+    /// lane `k` adds, in order, the values at `k`, `k + L`, `k + 2L` and so
+    /// on, from `-0.0`; then the lanes' second half is added to their
+    /// first, lane by lane, and so on to one lane, its sum the block's.
+    /// More than a block is cut after the greatest block times a power of
+    /// two that's less than its length, and the two parts' sums are added.
+    ///
+    /// So an empty slice's sum is `-0.0`, and one value's is that value.
+    /// Each value goes through at most 128 adds of its lane, 3 or 4 of the
+    /// lanes' and one for each time the slice is halved, where in order
+    /// it'd go through as many as there are values.
+    fn sum(values: &[Self]) -> Self;
+
+    /// The sum of the products `a[i] * b[i]`, what `a.dot(b)` gives: each
+    /// product rounded, and added as `sum` adds values.
+    fn dot(a: &[Self], b: { b: &[Self] | b.len() == a.len() }) -> Self;
 }
 
 /// The least value of integer type `T`: `least::<i8>()` is -128, and

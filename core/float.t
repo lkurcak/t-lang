@@ -17,6 +17,7 @@ use crate::str::Parse;
 mod dec;
 mod fix;
 mod math;
+mod sum;
 
 export use self::dec::ParseFloatError;
 
@@ -168,6 +169,12 @@ impl Float for f64 {
 
     fn cos_pi(self) -> f64 { math::cos_pi_f64(self) }
 
+    fn sum(values: &[f64]) -> f64 { sum::sum::<f64, 8>(values, 8 * sum::ROWS) }
+
+    fn dot(a: &[f64], b: { b: &[f64] | b.len() == a.len() }) -> f64 {
+        sum::dot::<f64, 8>(a, b, 8 * sum::ROWS)
+    }
+
     fn total_cmp(&self, other: &f64) -> Ordering {
         let sign = 0x8000_0000_0000_0000;
         by_keys(order_key(self.to_bits(), sign), order_key(other.to_bits(), sign))
@@ -246,6 +253,12 @@ impl Float for f32 {
     fn sin_pi(self) -> f32 { math::sin_pi_f32(self) }
 
     fn cos_pi(self) -> f32 { math::cos_pi_f32(self) }
+
+    fn sum(values: &[f32]) -> f32 { sum::sum::<f32, 16>(values, 16 * sum::ROWS) }
+
+    fn dot(a: &[f32], b: { b: &[f32] | b.len() == a.len() }) -> f32 {
+        sum::dot::<f32, 16>(a, b, 16 * sum::ROWS)
+    }
 
     fn total_cmp(&self, other: &f32) -> Ordering {
         let sign = 0x8000_0000;
