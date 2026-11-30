@@ -136,14 +136,14 @@
 - `IntoIterator` for t-libs' `Grid` and `HashMap` and std's `Args`, so `for` takes them.
 - Doctests: the code in doc comments checked and run (`README.md`, Tests, calls them the
   natural next step).
-- The test suite's speed. A pull request now waits about 14.5 minutes, for macOS (14.4: 4 to
-  build, then `compiled` 3.7 and the unit tests 2.3), Windows (13.4: 4.6 to build, the unit
-  tests 3.5) and `generated`'s job (13.2: its slowest test is the math vectors',
-  `math_f64_as_mpfr`, 102 s on four cores, whose hardest inputs the interpreter takes to the
-  fixed-point tier). Profile what the compiled and golden tests spend (888 s of CPU on 4
-  cores) and the unit tests; then maybe tests split into those for every platform and those
-  for the home server only (a forge decision first). `scripts/ci_times.py` shows where a
-  run's time goes.
+- The test suite's speed. A pull request now waits 15 to 17 minutes, for macOS (14.4 to 16.6:
+  4 to build, then `compiled` 3.7 and the unit tests 2.3) and Windows (13.4 to 13.9: 4.6 to
+  build, the unit tests 3.5). Linux's longest job, `generated`'s, takes about 8 (its slowest
+  test is the math vectors', `math_f64_as_mpfr`, 102 s on four cores, whose hardest inputs
+  the interpreter takes to the fixed-point tier). Profile what the compiled and golden tests
+  spend (888 s of CPU on 4 cores) and the unit tests; then maybe tests split into those for
+  every platform and those for the home server only (a forge decision first).
+  `scripts/ci_times.py` shows where a run's time goes.
 - Homebrew: `brew upgrade t` says there's no formula named `t`; check the tap's formula name.
 - A look at the process for every project, in the owner's `CLAUDE.md`, with forge reporting
   CI times across repos, if t-lang's (each retrospective, in its `CLAUDE.md`) pays.
@@ -158,8 +158,8 @@
 
 - CI's three long test binaries, `generated`, `golden` and `compiled`, each in a Linux job of
   its own, side by side (`slow-tests`, a new input of forge's rust-ci): Linux's longest job
-  13.2 minutes from 22.8 to 27.6, and a round 14.6, now waiting for macOS and Windows as
-  much (forge#56, #176).
+  about 8 minutes from 22.8 to 27.6, and a round 15 to 17, now waiting for macOS and Windows
+  (forge#56, #176).
 - Retrospective 22 (0.115.1): `exp_m1` of `f64` a bit off on one input in three million below
   2^-7.5 since 0.110.0, found by counting which branches the checks' inputs go through
   (`scripts/math/coverage.py`) and measuring every path's bound (`error.py`); four other
