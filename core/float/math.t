@@ -3582,6 +3582,98 @@ fn atan_pos(a: f64) -> (f64, f64) with {} {
     pio2_less(th, tl)
 }
 
+/// 2^-64: the bound on `atan_quick`'s error and what's made of it, at most
+/// 2^-65.8, with a margin.
+const ATAN_QUICK_EPS: f64 = 5.421010862427522e-20;
+
+/// atan(n / d), as `hi + lo`, quickly, within 2^-65.8 of it, of normalized
+/// `n = nh + nl` and `d = dh + dl`, `0 < n ≤ d`, neither below 2^-120, and a
+/// `t` within 2^-50 of `n / d`, to choose by (docs/107-math-speed-rest.md).
+/// As in `atan_core`, `atan(n / d) = atan c + atan u`, `c = j/64` nearest
+/// `t`, but `u = (n - c d) / (d + c n)`, which needs no quotient `n / d`:
+/// `c` has 7 bits, so `c · dh` and `c · nh` are exact as two `f64`s, `nh -
+/// c · dh` too, and the rest of `n - c d` is rounded within 2^-103 of `d`;
+/// `d + c n` within 2^-104 of itself; so `u` within 2^-102 of itself and
+/// 2^-103 besides, by `dd_div_quick`'s way, of magnitude at most 2^-7 and a
+/// little. `atan u = u - v`, `v = u^3 (1/3 - u^2/5 + u^4/7 - u^6/9)` of
+/// `uh`, which leaves out less than 2^-73.5 of `u` and is at most 2^-15.6
+/// of it, within `4.4 · 2^-53` of itself, so 2^-66.5 of `u`; with the low
+/// part's roundings, 2^-65.8 of `u`. Where `j ≥ 1`, `|u|` is at most the
+/// result, so that's of the result, as it is where `j = 0`, `c = 0`.
+fn atan_quick(t: f64, nh: f64, nl: f64, dh: f64, dl: f64) -> (f64, f64) with {} {
+    let jf = t * 64.0 + SHIFTER;
+    let j0 = fix::clamp(wrap(jf.to_bits()), 64);
+    let j = if j0 < 0 { 0 } else { j0 } as usize;
+    let c = (jf - SHIFTER) * 0.015625;
+    let (p, pe) = two_prod(c, dh);
+    let (s1, s1e) = two_sum(nh, -p);
+    let (uh0, ul0) = two_sum(s1, s1e - pe + (nl - c * dl));
+    let (q, qe) = two_prod(c, nh);
+    let (d0, d0e) = fast_two_sum(dh, q);
+    let d1 = d0e + qe + (dl + c * nl);
+    let inv = 1.0 / d0;
+    let uh = uh0 * inv;
+    let (w, we) = two_prod(uh, d0);
+    let ul = (uh0 - w - we + ul0 - uh * d1) * inv;
+    let z = uh * uh;
+    let v = uh * z * (0.33333333333333331 - z * (0.2 - z * (0.14285714285714285 - z * 0.1111111111111111)));
+    let bh = f64::from_bits(ATAN[2 * j]);
+    let bl = f64::from_bits(ATAN[2 * j + 1]);
+    let (h, he) = fast_two_sum(bh, uh);
+    (h, he + bl + (ul - v))
+}
+
+/// For `asin` and `acos` of an `a` from 2^-60 to below 1: `atan(a / s)`, of
+/// `s = sqrt(1 - a^2)`, if `a ≤ s`, else `atan(s / a)` and `true`, as
+/// `hi + lo`, quickly, within 2^-65.8 of it. `1 - a^2` as `qh + ql`, within
+/// 2^-104 of it, as `sqrt_one_less_square` makes it; its root as in
+/// `ln_hyp_quick`, within 2^-101, normalized, which `atan(a / s)` is no
+/// more sensitive to; and `t`, to choose `atan_quick`'s `j` by, `a · r /
+/// q` or `r / a`, within a few of their last bits.
+fn asin_quick(a: f64) -> (f64, f64, bool) with {} {
+    let (qh, ql) = if a >= 0.5 {
+        let (eh, el) = fast_two_sum(1.0, a);
+        dd_mul(eh, el, 1.0 - a, 0.0)
+    } else {
+        let (p, pe) = two_prod(a, a);
+        let (h, e) = fast_two_sum(1.0, -p);
+        fast_two_sum(h, e - pe)
+    };
+    let half = 0.5 / qh;
+    let r = qh.sqrt();
+    let (p, pe) = two_prod(r, r);
+    let (sh, sl) = fast_two_sum(r, (qh - p - pe + ql) * r * half);
+    if a <= sh {
+        let (th, tl) = atan_quick(a * r * (2.0 * half), a, 0.0, sh, sl);
+        (th, tl, false)
+    } else {
+        let (th, tl) = atan_quick(r / a, sh, sl, a, 0.0);
+        (th, tl, true)
+    }
+}
+
+/// The angle of `(b, a)`, or of `(-b, a)` if `left`, quickly, of finite `a`
+/// and `b` above 0 whose exponents are within 60 of each other, if that's
+/// enough to tell, else `None`: as `atan2_core`, `atan(a2 / mb)` or `π/2 -
+/// atan(mb / a2)`, each exact, and `π` less that if `left`, at least `π/2`.
+fn atan2_quick(a: f64, b: f64, left: bool) -> Option<f64> with {} {
+    let (ma, ea) = parts(a);
+    let (mb, eb) = parts(b);
+    let d = ea - eb;
+    if d > 60 || d < -60 {
+        return Option::None;
+    }
+    let a2 = ma * two_to(d);
+    let (th, tl) = if a2 <= mb {
+        atan_quick(a2 / mb, a2, 0.0, mb, 0.0)
+    } else {
+        let (uh, ul) = atan_quick(mb / a2, mb, 0.0, a2, 0.0);
+        pio2_less(uh, ul)
+    };
+    let (h, l) = if left { pi_less(th, tl) } else { (th, tl) };
+    decide64(h, l, ATAN_QUICK_EPS)
+}
+
 /// atan x, from -π/2 to π/2: `x` itself below 2^-27, where `x^3/3` is
 /// below half its last bit, and ±π/2 of ±∞.
 pub fn atan_f64(x: f64) -> f64 with {} {
@@ -3591,6 +3683,20 @@ pub fn atan_f64(x: f64) -> f64 with {} {
     let a = abs(x);
     if a < 7.450580596923828e-9 {
         return x;
+    }
+    // atan a to 1, else `π/2 - atan(1/a)`, at least π/4; past 2^100, as
+    // `atan_pos` does.
+    if a < 1.2676506002282294e30 {
+        let (qh, ql) = if a <= 1.0 {
+            atan_quick(a, a, 0.0, 1.0, 0.0)
+        } else {
+            let (th, tl) = atan_quick(1.0 / a, 1.0, 0.0, a, 0.0);
+            pio2_less(th, tl)
+        };
+        match decide64(qh, ql, ATAN_QUICK_EPS) {
+            Option::Some(y) => return if x < 0.0 { -y } else { y },
+            Option::None => {},
+        }
     }
     let (hi, lo) = atan_pos(a);
     match decide64(hi, lo, ARC_EPS) {
@@ -3665,6 +3771,12 @@ pub fn asin_f64(x: f64) -> f64 with {} {
     if a < 1.4901161193847656e-8 {
         return x;
     }
+    let (th, tl, flip) = asin_quick(a);
+    let (qh, ql) = if flip { pio2_less(th, tl) } else { (th, tl) };
+    match decide64(qh, ql, ATAN_QUICK_EPS) {
+        Option::Some(y) => return if x < 0.0 { -y } else { y },
+        Option::None => {},
+    }
     let (hi, lo) = asin_pos(a);
     match decide64(hi, lo, ARC_EPS) {
         Option::Some(y) => if x < 0.0 { -y } else { y },
@@ -3726,6 +3838,19 @@ pub fn acos_f64(x: f64) -> f64 with {} {
     }
     if a < 8.673617379884035e-19 {
         return PIO2_H;
+    }
+    // As `acos_core`, of `asin_quick`'s parts.
+    let (th, tl, flip) = asin_quick(a);
+    let (qh, ql) = if flip {
+        if x < 0.0 { pi_less(th, tl) } else { (th, tl) }
+    } else if x < 0.0 {
+        pio2_more(th, tl)
+    } else {
+        pio2_less(th, tl)
+    };
+    match decide64(qh, ql, ATAN_QUICK_EPS) {
+        Option::Some(y) => return y,
+        Option::None => {},
     }
     let (hi, lo) = acos_core(x);
     match decide64(hi, lo, ARC_EPS) {
@@ -3828,6 +3953,8 @@ pub fn atan2_f64(y: f64, x: f64) -> f64 with {} {
         PIO2_H
     } else if b == infinity {
         if left { PI_H } else { 0.0 }
+    } else if let Option::Some(r) = atan2_quick(a, b, left) {
+        r
     } else {
         let (hi, lo, m) = atan2_core(a, b, left);
         let fast = if m > -1022 {
