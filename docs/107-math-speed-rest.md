@@ -238,8 +238,8 @@ it are as they were. The bounds:
   2^-61.9 (of `A` at least `e^2`), `sinh` within 2^-62.3 (`coth 1 <
   1.32`) and `cosh` within 2^-62.7; tested with 2^-61. From 37 on, they
   leave out `e^-a`, below 2^-106 of `e^a`. `pow`'s `y ln x` is within
-  2^-81 of itself (`ln_core`,
-  lemma M1), so 2^-71.5 below 708, which `e^` makes 2^-70.5 of a value
+  2^-80.5 of itself (`ln_core`, lemma M1; 2^-81 until retrospective 22
+  measured it), so 2^-71 below 708, which `e^` makes 2^-70 of a value
   from 1 to 2, and `exp_quick2` rounds `r` once at its scale, as
   `exp_quick` does: within 2^-63.25, tested with 1.5 · 2^-63. Where `x^y`
   is a float, its quick path decides that float; where it's halfway

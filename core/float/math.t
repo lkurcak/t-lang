@@ -106,7 +106,10 @@ fn decide64_abs(hi: f64, lo: f64, err: f64) -> Option<f64> with {} {
     if a == b { Option::Some(a) } else { Option::None }
 }
 
-/// `(ah + al) · (bh + bl)`, as `hi + lo`, within 2^-102 of it.
+/// `(ah + al) · (bh + bl)`, as `hi + lo`, within 2^-102 of it, of two
+/// normalized ones; a low part `k` times its high part's last bit adds `k ·
+/// 2^-105`, as `ah · bl` and `al · bh` are rounded once, which callers that
+/// pass a series' tail as one count themselves.
 fn dd_mul(ah: f64, al: f64, bh: f64, bl: f64) -> (f64, f64) with {} {
     let (p, e) = two_prod(ah, bh);
     fast_two_sum(p, e + (ah * bl + al * bh))
@@ -1364,11 +1367,13 @@ const LN2: [u64; 339] = [
 ];
 
 /// `ln(1 + t)` of a `t = th + tl` below about 2^-14, as `hi + lo`,
-/// normalized, within 2^-84 · |t|: `t - t^2/2` in double-double, `t^2` exactly, and the rest
-/// in `f64`, `th^3 (1/3 - th/4 + th^2/5 - th^3/6)`, whose error is below
-/// 2^-52 of it, which is below 2^-29 of `t`, and of the terms left out,
-/// below 2^-90 of `t`; `tl`'s part, `tl / (1 + th)`, to its first two
-/// terms.
+/// normalized, within 2^-80.5 · |t|: `t - t^2/2` in double-double, `t^2`
+/// exactly, and the rest in `f64`, `th^3 (1/3 - th/4 + th^2/5 - th^3/6)`,
+/// below 2^-29.6 of `t`, which three roundings leave within 2^-51.4 of
+/// itself and its sum with the low parts within 2^-53 more, and of the
+/// terms left out, below 2^-90 of `t`; `tl`'s part, `tl / (1 + th)`, to
+/// its first two terms. (MPFR finds 2^-80.77; this said 2^-84, of the
+/// rest's one rounding, before retrospective 22.)
 fn ln1p_small(th: f64, tl: f64) -> (f64, f64) with {} {
     let (s, se) = two_prod(th, th);
     let mut r = -0.16666666666666666;
@@ -1392,10 +1397,12 @@ const LN2_LO: f64 = 5.4979230187083712e-14;
 /// 2^-7 of 1, and `t = u · c2 - 1` within 2^-14 of 0, and `ln x = e · ln 2
 /// - ln c1 - ln c2 + ln(1 + t)`. Where `x` is near 1, `c1` is 1, and near
 /// it `c2` too, so `ln x` is `ln(1 + t)` alone, and nothing cancels; and
-/// elsewhere the sum is at least a quarter of its largest term. So within
-/// 2^-84 of `ln(1 + t)`, plus the tables', 2^-106, of a sum no more than
-/// four times its value: 2^-81 all told (lemma M1); `LN_EPS` is 8 times
-/// that.
+/// elsewhere the sum is at least a quarter of its largest term, which is
+/// then at least 2^-8, so `ln(1 + t)`'s error, within 2^-80.5 of `t`
+/// (`ln1p_small`), is within 2^-80.5 of the result where it's all of it and
+/// 2^-84 elsewhere; plus the tables', 2^-106, of a sum no more than four
+/// times its value: 2^-80.5 all told (lemma M1; MPFR finds 2^-80.77 near `1
+/// ± 2^-14`), and `LN_EPS` 5.6 times that.
 fn ln_core(x: f64) -> (f64, f64) with {} {
     let (b, scaled) = if x < 2.2250738585072014e-308 {
         ((x * 18014398509481984.0).to_bits(), 54)
@@ -2261,24 +2268,40 @@ fn em1_pair(a: f64) -> (f64, f64, f64, f64) with {} {
     (ph, pl, mh, ml)
 }
 
+/// 2^-76: `exp_m1_core`'s error below 2^-7.5, where it's its series, within
+/// 2^-78.7 of it: `Q`'s rest within 2^-61.2 of `Q`, at most 2^-17.6 of the
+/// result, so 2^-78.8, and the double-double products' and sums' 2^-100.
+/// Before 0.115.1 its `Q` was all in `f64`, within 2^-68.9 of it, but tested
+/// with `EXP_EPS`, so about one input in three million there was rounded
+/// the wrong way (retrospective 22).
+const EM1_SERIES_EPS: f64 = 1.3234889800848443e-23;
+
 /// e^x - 1, as `hi + lo`, and how far it may be from it, of an `x` from
 /// -38 to 710 of magnitude at least 2^-54. Where `exp_core`'s `64m + j`
-/// is 0, `x` is `r`, and it's `r + r^2/2 + q` without the 1, within 2^-76
-/// of it; else `e^x`, scaled, less 1, exactly, within `EXP_EPS · e^x`.
+/// is 0, `|x|` is below 2^-7.5, and it's `x + x^2/2 + x^3 Q(x)`, `Q = 1/6
+/// + x/24 + .. + x^6/9!`, which leaves out less than 2^-89 of it; `x^2`
+/// and `x^3` exactly, `Q`'s first term in double-double, as `x^3 Q` is up
+/// to 2^-17.6 of the result, and the rest of `Q`, below 2^-9.5 of it, in
+/// `f64`, within 2^-61 of `Q`: so within `EM1_SERIES_EPS` of it. Else `e^x`,
+/// scaled, less 1, exactly, within `EXP_EPS · e^x`.
 fn exp_m1_core(x: f64) -> (f64, f64, f64) with {} {
     let t = x * 92.332482616893657 + SHIFTER;
     if t == SHIFTER {
         let (sh, sl) = two_prod(x, x);
-        let mut q = 2.4801587301587302e-5;
-        q = q * x + 0.00019841269841269841;
-        q = q * x + 0.0013888888888888889;
-        q = q * x + 0.0083333333333333332;
-        q = q * x + 0.041666666666666664;
-        q = q * x + 0.16666666666666666;
-        q = x * sh * q;
+        let mut r = 2.7557319223985893e-6;
+        r = r * x + 2.4801587301587302e-5;
+        r = r * x + 0.00019841269841269841;
+        r = r * x + 0.0013888888888888889;
+        r = r * x + 0.0083333333333333332;
+        r = r * x + 0.041666666666666664;
+        r = r * x;
+        let (q, qe) = fast_two_sum(0.16666666666666666, r);
+        let (ch, cl) = dd_mul(x, 0.0, sh, sl);
+        let (uh, ul) = dd_mul(ch, cl, q, qe + 9.2518585385429707e-18);
         let (h, l) = fast_two_sum(x, 0.5 * sh);
-        let (hi, lo) = fast_two_sum(h, l + (0.5 * sl + q));
-        return (hi, lo, abs(hi) * EXP_EPS);
+        let (h2, l2) = fast_two_sum(h, uh);
+        let (hi, lo) = fast_two_sum(h2, l + l2 + (0.5 * sl + ul));
+        return (hi, lo, abs(hi) * EM1_SERIES_EPS);
     }
     let (eh, el, m) = exp_core(x);
     let big = scale(eh, m);
@@ -2398,6 +2421,22 @@ fn pow_special(x: f64, y: f64) -> Option<f64> with {} {
     Option::None
 }
 
+/// `y · lh - ph`, `ph` being `y · lh` rounded, of a `ph` below 746 either
+/// way: exactly, by `two_prod`, of a product that neither overflows nor
+/// underflows, where the machine's `mul_add` and Dekker's give the same
+/// (lemma F2 of docs/106-math-speed.md); and 0 below 2^-969, where the
+/// error mightn't be a float, and `x^y` is 1 whatever it is. Taken only
+/// where it's read: before 0.115.1 `pow` took it of every `y`, so from
+/// 2^996 up, or of a tiny product, the two ways gave different ones, which
+/// no answer read.
+fn pow_low(y: f64, lh: f64, ph: f64) -> f64 with {} {
+    if abs(ph) < 2.004168360008973e-292 {
+        return 0.0;
+    }
+    let (_, e) = two_prod(y, lh);
+    e
+}
+
 /// x^y, of IEEE 754's `pow`: `pow_special`'s values; a NaN of a negative
 /// `x` and a `y` not an integer; of a negative `x` and an integer `y`,
 /// `|x|^y`, negative if `y` is odd. Then `pow_exact`, of the values that
@@ -2413,15 +2452,15 @@ pub fn pow_f64(x: f64, y: f64) -> f64 with {} {
     let negative = x < 0.0 && is_odd(y);
     let ax = abs(x);
     let (lh, ll) = ln_core(ax);
-    let (ph, pl) = two_prod(y, lh);
+    let ph = y * lh;
     let sign = if negative { -1.0 } else { 1.0 };
-    // Quickly: `y ln x` within 2^-81 of itself, so within 2^-71.5 where it's
-    // below 708, which `e^` makes 2^-70.5 of a value from 1 to 2, besides
+    // Quickly: `y ln x` within 2^-80.5 of itself, so within 2^-71 where it's
+    // below 708, which `e^` makes 2^-70 of a value from 1 to 2, besides
     // `exp_quick2`'s own 2^-63.3: within its test's 1.5 · 2^-63. Where `x^y`
     // is a float this is that float, and where it's halfway between two it
     // can't tell, so `pow_exact` needn't be asked first.
     if abs(ph) < 708.0 {
-        match exp_quick2(ph, pl + y * ll) {
+        match exp_quick2(ph, pow_low(y, lh, ph) + y * ll) {
             Option::Some(r) => return sign * r,
             Option::None => {},
         }
@@ -2436,7 +2475,7 @@ pub fn pow_f64(x: f64, y: f64) -> f64 with {} {
     if ph < -745.2 {
         return sign * 0.0;
     }
-    let (hi, lo, m) = exp_core2(ph, pl + y * ll);
+    let (hi, lo, m) = exp_core2(ph, pow_low(y, lh, ph) + y * ll);
     if m > -1022 {
         match decide64(hi, lo, POW_EPS) {
             Option::Some(r) => return sign * scale(r, m),
@@ -2499,10 +2538,13 @@ fn dd_div(ah: f64, al: f64, bh: f64, bl: f64) -> (f64, f64) with {} {
     fast_two_sum(q, (ah - p - pe + al - q * bl) / bh)
 }
 
-/// sinh x of an `|x|` below 1/4, within 2^-80 of it: `x + x^3 Q(x^2)`,
+/// sinh x of an `|x|` below 1/4, within 2^-74.5 of it: `x + x^3 Q(x^2)`,
 /// `Q = 1/6 + x^2/120 + ..` to `x^16/19!`, which leaves out less than 2^-92
-/// of it; `Q`'s first two terms in double-double, as they're what `x^3 Q`
-/// needs to 2^-66 of `Q`, and the rest, below 2^-21 of it, in `f64`.
+/// of it; `Q`'s first two terms in double-double, and the rest, up to
+/// 2^-17.7 of `Q`, in `f64`, within `5 · 2^-53` of itself, so `Q` within
+/// 2^-68 of itself, which `x^3 Q`, at most 2^-6.6 of the result, makes
+/// 2^-74.6 (MPFR finds 2^-75.2; retrospective 22 found this said 2^-80, of a
+/// rest said to be below 2^-21 of `Q`).
 fn sinh_small(x: f64) -> (f64, f64) with {} {
     let (s, se) = two_prod(x, x);
     let mut tail = 8.2206352466243295e-18;
@@ -2527,10 +2569,13 @@ fn sinh_small(x: f64) -> (f64, f64) with {} {
     (h, l + ul)
 }
 
-/// cosh x of an `|x|` below 1/4, within 2^-74 of it: `1 + x^2/2 + x^4 R`,
+/// cosh x of an `|x|` below 1/4, within 2^-72.5 of it: `1 + x^2/2 + x^4 R`,
 /// `R = 1/24 + x^2/720 + .. + x^14/18!`, the first term of `R` and its
 /// product with `x^4`, up to 2^-12.5, in double-double, the rest of `R`,
-/// below 2^-13 of it, in `f64`; normalized, as `dd_div` needs.
+/// below 2^-13.5, in `f64`, within `4 · 2^-53` of itself, as its last
+/// product and sum are most of its error, so 2^-72.5 of the result once
+/// times `x^4` (MPFR finds 2^-73.45; this said 2^-74 before retrospective
+/// 22); normalized, as `dd_div` needs.
 fn cosh_small(x: f64) -> (f64, f64) with {} {
     let (s, se) = two_prod(x, x);
     let mut t = 1.5619206968586225e-16;
@@ -3041,14 +3086,18 @@ fn trig_reduce(x: f64) -> Option<(f64, f64, u32)> with {} {
     Option::Some((rh, rl, q))
 }
 
-/// `sin r` and `cos r`, each as `hi + lo`, within 2^-90 of them, of an
-/// `r = rh + rl` at most π/4 and a little: `r = a + b`, `a = j/64` from the
-/// table, so `|b| ≤ 1/128`, and `sin r = sin a cos b + cos a sin b`, `cos r =
-/// cos a cos b - sin a sin b`, which don't cancel, as `|a| ≥ 2|b|` or `a =
-/// 0`. `sin b = b - b^3 Q`, `Q = 1/6 - b^2/120 + ..`, its first term in
-/// double-double, as `b^3 Q` must be known to 2^-74 of itself, and the rest,
-/// below 2^-18 of it, in `f64`; and `cos b = 1 - b^2/2 + b^4 (1/24 - ..)`,
-/// the last below 2^-32.
+/// `sin r` and `cos r`, each as `hi + lo`, within 2^-82 of each,
+/// relatively, of an `r = rh + rl` at most π/4 and a little: `r = a + b`,
+/// `a = j/64` from the table, so `|b| ≤ 1/128`, and `sin r = sin a cos b +
+/// cos a sin b`, `cos r = cos a cos b - sin a sin b`, which don't cancel,
+/// as `|a| ≥ 2|b|` or `a = 0`, so each is at least half its first term.
+/// `sin b = b - b^3 Q`, `Q = 1/6 - b^2/120 + ..`, its first term in
+/// double-double, and the rest, below 2^-18 of it, in `f64`, so within
+/// 2^-86 of itself; and `cos b = 1 - b^2/2 + b^4 (1/24 - ..)`, the last
+/// below 2^-32.6, in `f64`, within 2^-51.4 of itself, so `cos b` within
+/// 2^-84, and its products with the table's values, where its low part is
+/// that term, unnormalized, 2^-85.6 more. (MPFR finds 2^-82.65 of `sin`
+/// and 2^-83.15 of `cos`; this said 2^-90 before retrospective 22.)
 fn sincos_core(rh: f64, rl: f64) -> (f64, f64, f64, f64) with {} {
     let jf = rh * 64.0 + SHIFTER;
     let j = fix::clamp(wrap(jf.to_bits()), 51);
@@ -4980,9 +5029,8 @@ fn pi_reduce(a: f64) -> (f64, { q: u32 | q < 4 }) with {} {
 
 /// `sin πr` and `cos πr`, each as `hi + lo`, of a nonzero `r` from -1/4
 /// to 1/4 and of magnitude at least 2^-200: `πr` in double-double, within
-/// 2^-104 of it, then `sincos_core`, within 2^-90 of each, and below 1/128,
-/// where its table isn't used, within that of each relatively: so at most
-/// 2^-82 of each (MPFR finds 2^-82.3), well within `TRIG_EPS`.
+/// 2^-104 of it, then `sincos_core`, within 2^-82 of each, relatively (MPFR
+/// finds 2^-82.3), well within `TRIG_EPS`.
 fn sincos_pi(r: f64) -> (f64, f64, f64, f64) with {} {
     let (ph, pl) = two_prod(PI_H, r);
     sincos_core(ph, pl + PI_L * r)

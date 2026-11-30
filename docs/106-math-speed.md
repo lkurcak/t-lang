@@ -233,7 +233,10 @@ and compiled with the shim's software (`T_FMA_SOFT`).
   exactly where its callers call it, of products that neither overflow
   nor underflow (each says so), so no value differs. Dekker's product is
   exact there (Dekker, 1971); `a.mul_add(b, -p)` is the exact difference
-  rounded once, and the difference is an `f64`.
+  rounded once, and the difference is an `f64`. Until 0.115.1 one caller
+  didn't keep to it: `pow`'s `y ln x`, of any `y`, where an answer only
+  read the low part in range; retrospective 22's probe of every call found
+  it, and the different low parts were never read.
 - **Q1 (`exp`).** The quick path is within 2^-63.3 of `e^x / 2^m`, a value
   from 1 to 2, below the 1.5 · 2^-63 it tests with: `r` is within 2^-66.4
   of `x - k · ln 2 / 4096` (2^-65.9 of `exp2`'s), as taking `k · C1` from

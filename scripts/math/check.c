@@ -5,11 +5,14 @@
  *     scripts/math/check.sh exp f64 bits 1000000 [seed]
  *     scripts/math/check.sh exp f64 range -745 710 1000000 [seed]
  *     scripts/math/check.sh pow f64 range2 0 4 -60 60 1000000 [seed]
+ *     scripts/math/check.sh sin f64 log 0 -40 -7 1000000 [seed]
  *     scripts/math/check.sh exp f64 list < inputs   (hex bits, a line each)
  *
  * `bits` draws uniform bit patterns, so every exponent equally; `range`
  * values uniform in [lo, hi]; `range2` the two arguments of a binary one,
- * each in its own range. It prints each input whose result differs from
+ * each in its own range; `log at lo hi` values `at ± 2^u`, `u` uniform in
+ * [lo, hi], so every magnitude alike, which a uniform range all but leaves
+ * out below its top few octaves (retrospective 22). It prints each input whose result differs from
  * MPFR's, at most 20, then how many there were. NaNs agree whatever their
  * bits, as which NaN isn't said. */
 #include <math.h>
@@ -99,10 +102,12 @@ static int measuring;
 static double worst = -1000; /* log2 of the greatest relative error seen */
 static uint64_t worst_x;
 
-/* How far the fast path's `hi + lo` is from `f(x)`, relatively, as log2. */
+/* How far the fast path's `hi + lo` is from `f(x)`, relatively, as log2;
+ * nothing of a NaN `hi`, a path that gave up (scripts/math/error.py). */
 static void measure(uint64_t xb) {
     double x = of_bits64(xb);
     double hi = m_core_hi(x), lo = m_core_lo(x);
+    if (hi != hi) return;
     mpfr_set_emin(mpfr_get_emin_min());
     mpfr_set_emax(mpfr_get_emax_max());
     mpfr_t mx, exact, got;
@@ -160,10 +165,10 @@ static double uniform(uint64_t *s, double lo, double hi) {
 
 static uint64_t of_double(double d) { return type == F64 ? bits64(d) : bits32((float)d); }
 
-enum { ALL, BITS, RANGE, RANGE2 };
+enum { ALL, BITS, RANGE, RANGE2, LOG };
 static int mode;
 static uint64_t count, seed;
-static double lo, hi, lo2, hi2;
+static double lo, hi, lo2, hi2, at;
 static int threads;
 
 static void *work(void *arg) {
@@ -184,6 +189,10 @@ static void *work(void *arg) {
         } else {
             x = of_double(uniform(&s, lo, hi));
             if (mode == RANGE2) y = of_double(uniform(&s, lo2, hi2));
+            if (mode == LOG) {
+                double d = exp2(uniform(&s, lo, hi));
+                x = of_double(next(&s) & 1 ? at + d : at - d);
+            }
         }
         compare(x, y);
     }
@@ -192,7 +201,7 @@ static void *work(void *arg) {
 
 int main(int argc, char **argv) {
     if (argc < 4) {
-        fprintf(stderr, "usage: check <fn> f32|f64 all|bits|range|range2|list ...\n");
+        fprintf(stderr, "usage: check <fn> f32|f64 all|bits|range|range2|log|list ...\n");
         return 2;
     }
     f = function_named(argv[1]);
@@ -292,6 +301,12 @@ int main(int argc, char **argv) {
         count = strtoull(argv[a++], 0, 10);
     } else if (strcmp(m, "range") == 0) {
         mode = RANGE;
+        lo = atof(argv[a++]);
+        hi = atof(argv[a++]);
+        count = strtoull(argv[a++], 0, 10);
+    } else if (strcmp(m, "log") == 0 && arity(f) == 1) {
+        mode = LOG;
+        at = atof(argv[a++]);
         lo = atof(argv[a++]);
         hi = atof(argv[a++]);
         count = strtoull(argv[a++], 0, 10);
