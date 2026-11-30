@@ -3180,13 +3180,22 @@ impl Checker {
                         Some(_) => (text, "reads"),
                         None => (text, "is"),
                     };
+                    // A type parameter with a bound may be any of them.
+                    let may = |t: &Type| match w.types.contains(&t.erased()) {
+                        true => String::new(),
+                        false => ", which may be one of them".to_string(),
+                    };
                     let why = match why {
                         Unframed::Free => format!("`{subject}` can look at them"),
                         Unframed::Unknown => format!("what `{subject}` reads isn't known"),
-                        Unframed::Is(t) if verb == "is" => format!("`{subject}` is a `{t}`"),
-                        Unframed::Is(t) => format!("`{subject}` reads a `{t}`"),
-                        Unframed::In(t) if verb == "is" => format!("`{subject}` is in a `{t}`"),
-                        Unframed::In(t) => format!("`{subject}` reads what's in a `{t}`"),
+                        Unframed::Is(t) if verb == "is" => {
+                            format!("`{subject}` is a `{t}`{}", may(&t))
+                        }
+                        Unframed::Is(t) => format!("`{subject}` reads a `{t}`{}", may(&t)),
+                        Unframed::In(t) if verb == "is" => {
+                            format!("`{subject}` is in a `{t}`{}", may(&t))
+                        }
+                        Unframed::In(t) => format!("`{subject}` reads what's in a `{t}`{}", may(&t)),
                         Unframed::Has(t) => match verb {
                             "is" => format!("`{subject}` has a `{t}` in it"),
                             _ => format!("`{subject}` reads a value with a `{t}` in it"),
