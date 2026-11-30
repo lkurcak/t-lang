@@ -53,14 +53,18 @@ BENCHMARKS = [
         "math",
         [
             (f, [f, "10000000"])
-            for f in "exp exp2 ln log2 sin cos tan atan pow tanh expf lnf sinf cosf tanhf".split()
+            for f in (
+                "exp exp2 ln log2 sin cos tan atan pow tanh exp_m1 ln_1p sinh cosh asin acos"
+                " atan2 asinh acosh atanh cbrt hypot sin_pi cos_pi expf lnf sinf cosf tanhf"
+            ).split()
         ],
     ),
 ]
 
 # The runs whose answers the C library's functions needn't give: those of
-# `f32`'s math functions.
-WITHIN_LANGUAGE = {f"math {f}" for f in "expf lnf sinf cosf tanhf".split()}
+# `f32`'s math functions, and of `f64`'s `cbrt`, `sin_pi` and `cos_pi`, which
+# glibc's miss on some of the inputs here.
+WITHIN_LANGUAGE = {f"math {f}" for f in "expf lnf sinf cosf tanhf cbrt sin_pi cos_pi".split()}
 
 # T's flags for the C compiler, as `cgen::compile` gives them.
 T_CFLAGS = ["-std=c11", "-O3", "-ffp-contract=off", "-fno-math-errno"]

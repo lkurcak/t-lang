@@ -1,5 +1,36 @@
 # Changelog
 
+## 0.115.0 (2026-11-30)
+
+Step 107: the other eighteen math functions of `f64`, quickly, still
+correctly rounded, and `tan` right near multiples of π. Each now takes 1.1
+to 5.7 times glibc's time, from 2.1 to 13.5: `asin` 21 ns from 50 (glibc:
+3.7), `pow` 29 from 44, `tan` 19 from 42, `asinh` 16 from 56, `exp_m1` 6.7
+from 17. Every answer is the same as before, but `tan`'s where it was
+wrong. See [docs/107-math-speed-rest.md](docs/107-math-speed-rest.md).
+
+### Added
+
+- A quick path before the double-double one, deciding all but about one
+  call in a thousand, for `tan`, `exp_m1`, `ln_1p`, `pow`, `sinh`, `cosh`,
+  `tanh`, `asin`, `acos`, `atan`, `atan2`, `asinh`, `acosh`, `atanh`,
+  `cbrt`, `hypot`, `sin_pi` and `cos_pi` of `f64`, so every math function
+  has one now. Checked against MPFR on millions of inputs of each, with
+  and without a fused multiply-add.
+- `bench/float/` times every math function of `f64`.
+- Math vectors: the hardest inputs of `tan` within 1/128 of 0, of
+  `exp_m1`, `sinh` and `tanh` from -1 to 1, and of `ln_1p` and `atanh`
+  where they take their series, and an input in each interval of each
+  table the new quick paths read.
+
+### Fixed
+
+- `tan` of `f64` was a bit off on about one input in 4,000 within 1/128
+  of a multiple of π, as `tan(0.007207239429900758)`, which gave
+  0.007207364224163218 (since 0.110.0). Its double-double path divided
+  by a cosine whose low part held `b^4/24` there, up to 2^-32.6 of it,
+  where the division wants a normalized one.
+
 ## 0.114.0 (2026-11-29)
 
 Step 106: the math functions, quickly, still correctly rounded, and
