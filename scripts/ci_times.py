@@ -5,9 +5,11 @@
     python3 scripts/ci_times.py RUN_ID   each test binary in that run's test jobs
 
 The first is the trend: each successful push to main whose tests ran, newest
-first, with each platform's test job in minutes. The second is where one
-run's time went: cargo runs the test binaries one after another, so their
-times add up to the job's, less the build.
+first, with each test job in minutes: one for each platform, and on Linux one
+more for each slow test binary (`slow-tests` in `.github/workflows/ci.yml`),
+which `ubuntu` leaves out. The second is where one run's time went: cargo
+runs a job's test binaries one after another, so their times add up to the
+job's, less the build.
 """
 
 import json
@@ -57,7 +59,8 @@ def binaries(run):
     for job in sorted(jobs(run), key=platform):
         log = gh('run', 'view', '--repo', REPO, '--job', str(job['id']), '--log')
         # The k-th result is the k-th binary's: cargo's lines (stderr) and the
-        # tests' (stdout) can come out of order, but each in its own order.
+        # tests' (stdout) can come out of order, but each in its own order. A
+        # slow test's binary, where it has a job of its own, has no result.
         names, results, build = [], [], '?'
         for line in log.splitlines():
             line = re.sub(r'(\x1b|\^\[)\[[0-9;]*m', '', line)
@@ -69,7 +72,9 @@ def binaries(run):
                 build = m.group(1).strip()
             elif m := re.search(r'test result: \S+ (\d+) passed.* finished in ([\d.]+)s', line):
                 results.append((float(m.group(2)), int(m.group(1))))
-        rows = [(seconds, tests, name) for (seconds, tests), name in zip(results, names)]
+            elif re.search(r'Z A slow test: it runs in a job of its own$', line):
+                results.append(None)  # the line alone: the log shows the script too
+        rows = [(*result, name) for result, name in zip(results, names) if result]
         total = sum(r[0] for r in rows) / 60
         print(f'{platform(job)}: job {minutes(job):.1f} min, build {build}, '
               f'{len(rows)} test binaries {total:.1f} min')
