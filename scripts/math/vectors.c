@@ -9,7 +9,7 @@
  * are those the fast paths can't decide and the slow paths do; some at
  * random; the edges; and `pow`'s exact and halfway values. A line is `name
  * type x [y] want`, in hex bits. The same seeds give the same file, in
- * about 25 minutes on 32 threads. */
+ * about 40 minutes on 32 threads. */
 #include <math.h>
 #include <pthread.h>
 #include <stdio.h>

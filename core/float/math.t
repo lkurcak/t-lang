@@ -3688,9 +3688,11 @@ const ATAN_QUICK_EPS: f64 = 5.421010862427522e-20;
 /// c · dh` too, and the rest of `n - c d` is rounded within 2^-103 of `d`;
 /// `d + c n` within 2^-104 of itself; so `u` within 2^-102 of itself and
 /// 2^-103 besides, by `dd_div_quick`'s way, of magnitude at most 2^-7 and a
-/// little. `atan u = u - v`, `v = u^3 (1/3 - u^2/5 + u^4/7 - u^6/9)` of
-/// `uh`, which leaves out less than 2^-73.5 of `u` and is at most 2^-15.6
-/// of it, within `4.4 · 2^-53` of itself, so 2^-66.5 of `u`; with the low
+/// little. `atan u = u - v - uh^2 · ul`, `v = u^3 (1/3 - u^2/5 + u^4/7 -
+/// u^6/9)` of `uh`, which leaves out less than 2^-73.5 of `u` and is at most
+/// 2^-15.6 of it, within `4.5 · 2^-53` of itself, so 2^-66.4 of `u`; and
+/// `uh^2 · ul` is what `v` of `uh` lacks of `v` of `u`, to 2^-80, as `ul` may
+/// be 2^-52 of `u`, from a rounded reciprocal and product: with the low
 /// part's roundings, 2^-65.8 of `u`. Where `j ≥ 1`, `|u|` is at most the
 /// result, so that's of the result, as it is where `j = 0`, `c = 0`.
 fn atan_quick(t: f64, nh: f64, nl: f64, dh: f64, dl: f64) -> (f64, f64) with {} {
@@ -3715,7 +3717,7 @@ fn atan_quick(t: f64, nh: f64, nl: f64, dh: f64, dl: f64) -> (f64, f64) with {} 
     let bh = f64::from_bits(ATAN[2 * j]);
     let bl = f64::from_bits(ATAN[2 * j + 1]);
     let (h, he) = fast_two_sum(bh, uh);
-    (h, he + bl + (ul - v))
+    (h, he + bl + (ul - z * ul - v))
 }
 
 /// For `asin` and `acos` of an `a` from 2^-60 to below 1: `atan(a / s)`, of

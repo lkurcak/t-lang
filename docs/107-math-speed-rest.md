@@ -186,7 +186,14 @@ of π, `exp_m1`, `sinh` and `cosh` from -1.5 to 1.5, `sinh` and `cosh` from
 quick paths, and so on): 1.66 billion inputs, each both ways, by the
 machine's fused multiply-add and by `T_LANG_CFLAGS=-DT_FMA_SOFT`, Dekker's
 products and the software `mul_add`; and every input of `tan` of `f32`,
-whose double-double path the fix changed. The math vectors gain a search
+whose double-double path the fix changed. And the greatest error of each
+new quick path's value, before its test, over millions of inputs, as MPFR
+measures it (`check.sh <fn> f64 error`, of a probe exporting it): each is
+within its bound, at most 2^-65.6 (`tan`), and the probe found one
+bound that missed a term, `atan_quick`'s, whose series of `uh` lacked
+`uh^2 · ul`: up to 2^-66 of `u`, so `asin` reached 2^-65.65 against a
+stated 2^-65.8, still well within its test of 2^-64; with the term, 2^-66.7.
+The math vectors gain a search
 for the hardest inputs of `tan` from 0.004 to 1/128, of `exp_m1`, `sinh`
 and `tanh` from -1 to 1, of `sinh` and `cosh` from 1 to 37, and of `ln_1p`
 and `atanh` where they take their series; and an input in each interval
@@ -242,9 +249,10 @@ it are as they were. The bounds:
   and `c · nh` are exact as two `f64`s, and `nh - c · dh` as a two-sum;
   `n - c d` within 2^-103 of `d`, `d + c n` within 2^-104 of itself, so `u`
   within 2^-102 of itself and 2^-103 besides, and at most 2^-7 and a
-  little; `atan u - u` of `uh`, at most 2^-15.6 of `u`, within `4.4 ·
-  2^-53` of itself and leaving out 2^-73.5, and the low part's roundings:
-  within 2^-65.8 of `u`, which is at most the result. Of `asin` and
+  little; `atan u - u` of `uh`, at most 2^-15.6 of `u`, within `4.5 ·
+  2^-53` of itself and leaving out 2^-73.5; `uh^2 · ul`, what that lacks
+  of `atan u - u` of `u`, as `ul` may be 2^-52 of `u`; and the low part's
+  roundings: within 2^-65.8 of `u`, which is at most the result. Of `asin` and
   `acos`, `1 - a^2` within 2^-104 and its root within 2^-101, to which
   `atan(a / s)` is no more sensitive. Tested with 2^-64.
 - **Q9 (`cbrt`).** `v` exact, as `ln_quick`'s; `v/3` exact as `v · (1/3)`'s
