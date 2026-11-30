@@ -162,7 +162,7 @@
 - Step 108 (0.116.0): `a.sum()` and `a.dot(b)` of float slices in lanes, one order
   everywhere that a machine adds side by side (64 bytes of lanes, blocks of 128 rows joined
   pairwise): a dot product five times as fast as in order, as fast as Rust and C written the
-  same way, and ten million `0.1f32`s sum to 1,000,001.0, not 1,087,937.0 (#PR).
+  same way, and ten million `0.1f32`s sum to 1,000,001.0, not 1,087,937.0 (#178).
 - CI's three long test binaries, `generated`, `golden` and `compiled`, each in a Linux job of
   its own, side by side (`slow-tests`, a new input of forge's rust-ci): Linux's longest job
   about 8 minutes from 22.8 to 27.6, and a round 15 to 17, now waiting for macOS and Windows
