@@ -2,12 +2,6 @@
 
 ## Now
 
-1. CI's Linux-only test binaries in jobs of their own, a forge input: Ubuntu's job is the one
-   every pull request waits for, 22.8 to 27.6 minutes over steps 105 to 107 (macOS 5.9 to 14.1,
-   Windows 9.4 to 13.5), as `generated` (506 s at step 107's merge), `golden` (366 s) and
-   `compiled` (274 s) run there one after another. Side by side, a round would take about 12
-   minutes. `generated`'s slowest test is the math vectors' (`math_f64_as_mpfr`, 102 s of its
-   619 on four cores), whose hardest inputs the interpreter takes to the fixed-point tier.
 1. Step 108, fast floats, explicitly and the same everywhere: sums and dot products defined in a
    SIMD-shaped order (eight accumulators joined in a fixed tree), so they vectorise without
    fast-math, as a dot product in order is latency-bound in every language; never "assume no
@@ -142,10 +136,14 @@
 - `IntoIterator` for t-libs' `Grid` and `HashMap` and std's `Args`, so `for` takes them.
 - Doctests: the code in doc comments checked and run (`README.md`, Tests, calls them the
   natural next step).
-- The test suite's speed, once the libraries are shared: profile what the compiled and golden
-  tests spend (888 s of CPU on 4 cores) and the unit tests (3 minutes on Ubuntu, 6 on
-  Windows); then maybe tests split into those for every platform and those for the home
-  server only (a forge decision first). `scripts/ci_times.py` shows where a run's time goes.
+- The test suite's speed. A pull request now waits about 14.5 minutes, for macOS (14.4: 4 to
+  build, then `compiled` 3.7 and the unit tests 2.3), Windows (13.4: 4.6 to build, the unit
+  tests 3.5) and `generated`'s job (13.2: its slowest test is the math vectors',
+  `math_f64_as_mpfr`, 102 s on four cores, whose hardest inputs the interpreter takes to the
+  fixed-point tier). Profile what the compiled and golden tests spend (888 s of CPU on 4
+  cores) and the unit tests; then maybe tests split into those for every platform and those
+  for the home server only (a forge decision first). `scripts/ci_times.py` shows where a
+  run's time goes.
 - Homebrew: `brew upgrade t` says there's no formula named `t`; check the tap's formula name.
 - A look at the process for every project, in the owner's `CLAUDE.md`, with forge reporting
   CI times across repos, if t-lang's (each retrospective, in its `CLAUDE.md`) pays.
@@ -158,6 +156,10 @@
 
 ## Done
 
+- CI's three long test binaries, `generated`, `golden` and `compiled`, each in a Linux job of
+  its own, side by side (`slow-tests`, a new input of forge's rust-ci): Linux's longest job
+  13.2 minutes from 22.8 to 27.6, and a round 14.6, now waiting for macOS and Windows as
+  much (forge#56, #176).
 - Retrospective 22 (0.115.1): `exp_m1` of `f64` a bit off on one input in three million below
   2^-7.5 since 0.110.0, found by counting which branches the checks' inputs go through
   (`scripts/math/coverage.py`) and measuring every path's bound (`error.py`); four other
@@ -194,6 +196,3 @@
 - Checking a program copies and walks less of the libraries: an empty one's check is half as
   long (52 ms to 27 in the test profile), their notes shared, lints and searches for nested
   items skipping them (#164).
-- A first look at the process: the 32 generated families in one test binary, so they run
-  side by side (575 s to 247 s on four cores), sanitizer runs that cancel older ones,
-  `scripts/ci_times.py`, and a look at the process at each retrospective (#163).

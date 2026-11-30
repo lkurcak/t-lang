@@ -72,8 +72,8 @@ def binaries(run):
                 build = m.group(1).strip()
             elif m := re.search(r'test result: \S+ (\d+) passed.* finished in ([\d.]+)s', line):
                 results.append((float(m.group(2)), int(m.group(1))))
-            elif 'A slow test: it runs in a job of its own' in line:
-                results.append(None)
+            elif re.search(r'Z A slow test: it runs in a job of its own$', line):
+                results.append(None)  # the line alone: the log shows the script too
         rows = [(*result, name) for result, name in zip(results, names) if result]
         total = sum(r[0] for r in rows) / 60
         print(f'{platform(job)}: job {minutes(job):.1f} min, build {build}, '

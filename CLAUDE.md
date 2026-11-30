@@ -70,6 +70,11 @@ A new generated family is a module of `tests/generated/` (see its `main.rs`), no
 binary of its own: cargo runs test binaries one after another, and a family alone in one
 leaves all but a core or two idle while it runs.
 
+A test binary that takes minutes on Linux is named in `slow-tests` in
+`.github/workflows/ci.yml`: there each has a job of its own, side by side, and the test job runs
+the rest one after another. A pull request waits for the longest job, so a new long binary
+belongs on that list, and one that outgrows the others is split.
+
 ## The process, at each retrospective
 
 Each retrospective looks at how the work goes as well as at the design: CI's times
