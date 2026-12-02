@@ -353,7 +353,7 @@ fn oracle(c: &Case) -> String {
                 }
             }
             7 => {
-                let v = if r % 2 == 0 {
+                let v = if r.is_multiple_of(2) {
                     m.pop_first()
                 } else {
                     m.pop_last()
@@ -371,30 +371,30 @@ fn oracle(c: &Case) -> String {
                 writeln!(out, "f {f:?} {l:?} {:?}", m.get(&k)).unwrap();
             }
         }
-        if i % 100 == 0 {
+        if i.is_multiple_of(100) {
             report(&mut out, &m);
         }
     }
     report(&mut out, &m);
     for j in 0..c.keys {
         let k = j * c.stride % c.keys;
-        if k % 2 == 0 {
+        if k.is_multiple_of(2) {
             let v = m.remove(&k);
-            if j % every(c) == 0 {
+            if j.is_multiple_of(every(c)) {
                 writeln!(out, "r {k} {v:?}").unwrap();
                 report(&mut out, &m);
             }
         }
     }
     report(&mut out, &m);
-    let mut j = 0;
+    let mut j: u64 = 0;
     while !m.is_empty() {
-        let v = if j % 3 == 0 {
+        let v = if j.is_multiple_of(3) {
             m.pop_last()
         } else {
             m.pop_first()
         };
-        if j % 50 == 0 {
+        if j.is_multiple_of(50) {
             writeln!(out, "d {v:?}").unwrap();
             report(&mut out, &m);
         }
