@@ -294,6 +294,7 @@ impl Describe for Program {
             next_id: _,
             proved: _,
             measures: _,
+            flat: _,
         } = self;
         // A parsed program has no analysis results, nor packages, which
         // loading finds. The next node number

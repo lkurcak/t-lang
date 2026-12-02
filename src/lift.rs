@@ -119,6 +119,8 @@ pub(crate) fn lift_program(prog: &Program, info: &Info) -> Program {
         next_id: cx.next_id.get(),
         proved: info.proved.clone(),
         measures: info.measures.clone(),
+        // It has no libraries, which are all it's asked of.
+        flat: Default::default(),
     }
 }
 

@@ -24,6 +24,11 @@ do without. See [docs/111-maps.md](docs/111-maps.md).
 
 ### Changed
 
+- `t check` of a small program is faster: checking the libraries, which
+  every run does, looked through every library function's body for the
+  functions and types declared in it, at each of the many times it lists
+  them. It now knows, as soon as each library is read, which functions
+  declare none.
 - `List`'s methods that change a list without growing it, `pop`,
   `truncate`, `clear`, `swap`, `set`, `replace` and its slices and
   `get_mut`, say its capacity stays.
