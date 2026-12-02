@@ -52,3 +52,10 @@ counts as a use, so `put` drops it before the borrow.
 The interpreter's oracle was wrong too, fixed in step 111: it measured a postcondition's
 field of a `&mut` parameter's field at the call. Look for other places the oracle measures
 a path whose root changes.
+
+## What CI caught that a local run didn't (step 111)
+
+`clippy::manual_is_multiple_of` in a test's Rust code: CI runs stable clippy (1.100) with
+`--all-features -D warnings`, and the local toolchain is nightly, whose clippy didn't flag
+it. `rustup run stable cargo clippy --workspace --all-targets --all-features --locked -- -D
+warnings` is what CI runs.
