@@ -101,6 +101,7 @@ impl Checker {
         };
         self.typed.exprs.insert(e.id, got.clone());
         self.note_never(e, &got);
+        let got = self.variant_value(e, got)?;
         let got = self.reify(e, got, want)?;
         if let Some(target) = self.coerce(e, &got, want) {
             return match self.unify(&target, want) {
@@ -424,6 +425,49 @@ impl Checker {
         Ok(Type::Array(Box::new(elem), Box::new(n)))
     }
 
+    /// `got`, the type of `e`, or if `e` is a variant used as a value, the
+    /// closure `Checker::variant_values` made of it, the function it is,
+    /// whatever's wanted: as a function's name is a function, not a
+    /// closure, two of them join (`reify`, lemma K1 of
+    /// docs/110-variant-values.md). Not of a variant with a refined field:
+    /// a call through the function wouldn't check it, as of a function
+    /// with a refined parameter (`Walk::as_value`).
+    fn variant_value(&mut self, e: &Expr, got: Type) -> Result<Type, Error> {
+        let Some(v) = self.variant_values.get(&e.id) else {
+            return Ok(got);
+        };
+        let refined =
+            (self.variant_refined.get(&v.symbol)).and_then(|r| r.refined_field(v.variant));
+        if let Some(j) = refined {
+            let ExprKind::Lambda(l) = &e.kind else {
+                unreachable!("a variant used as a value is a closure")
+            };
+            let fields: Vec<String> = (0..l.params.len()).map(|i| format!("x{i}")).collect();
+            let fields = fields.join(", ");
+            return Err(Error::ty(
+                e.span,
+                format!(
+                    "`{}` can't be used as a value: its field {j} has a refinement, which a \
+                     call through a value wouldn't check",
+                    v.shown
+                ),
+            )
+            .with_note(
+                e.span,
+                format!(
+                    "a closure is checked where it's made: `|{fields}| {}({fields})`",
+                    v.shown
+                ),
+            ));
+        }
+        let Type::Adt(symbol, ..) = self.shallow(&got) else {
+            unreachable!("a variant used as a value is a closure")
+        };
+        let sig = self.traits.closures[&symbol].sig.clone();
+        self.typed.reified.insert(e.id, symbol);
+        Ok(Type::Fn(sig))
+    }
+
     /// `got`, the type of `e`, or if it's a closure's and a function type
     /// is `want`ed, the function the closure is (*reified*): its body,
     /// called with nothing captured. Only a closure that captures nothing
@@ -539,7 +583,7 @@ impl Checker {
         self.settle_goals()?;
         self.typed.exprs.insert(e.id, t.clone());
         self.note_never(e, &t);
-        Ok(t)
+        self.variant_value(e, t)
     }
 
     /// The type of `e`, a place borrowed or a method's receiver, which

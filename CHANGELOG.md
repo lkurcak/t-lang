@@ -1,5 +1,30 @@
 # Changelog
 
+## 0.118.0 (2026-12-02)
+
+Step 110: what Advent of Code's first day found. A variant with fields,
+written without them, is the function that makes it, and a string's lines,
+characters and words can be numbered without a `panic`. See
+[docs/110-variant-values.md](docs/110-variant-values.md).
+
+### Added
+
+- `E::V`, a variant with fields written without them, is a value of a
+  function type, `fn(T1, .., Tn) -> E`, as a function's name is:
+  `result.map_err(SolveError::Io)`, `opt.map(Some)`, `let make = if c {
+  Op::Add } else { Op::Mul };`. It means the closure `|x| E::V(x)`, made a
+  function. A variant whose field has a refinement can't be one, as a
+  function with a refined parameter can't, and the message offers the
+  closure.
+- `Lines`, `Chars` and `SplitWhitespace` are `BoundedIterator`s, so
+  `s.lines().enumerate()`, `line.chars().enumerate()` and
+  `s.split_whitespace().enumerate()` can't panic.
+
+### Changed
+
+- The docs name the hash map's repository as it is now, t-libs, rather
+  than t-hashmap.
+
 ## 0.117.0 (2026-11-30)
 
 Step 109: what a lend keeps. What MNIST found a numeric library needs: a

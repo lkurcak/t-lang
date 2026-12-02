@@ -1,7 +1,7 @@
 //! Strings: text in UTF-8, seen through a reference.
 
 use crate::cmp::{Ord, Ordering};
-use crate::iter::Iterator;
+use crate::iter::{BoundedIterator, Iterator};
 use crate::option::Option;
 use crate::fmt::{Display, Write};
 use crate::result::Result;
@@ -342,28 +342,57 @@ impl<'a, P: Pattern> Iterator for Split<'a, P> {
 #[derive(Copy, Discard, Send, Sync)]
 export struct SplitWhitespace<'a> { rest: &'a str }
 
+/// How many words it has yet to give, at most: one a byte, as each takes
+/// at least one off what's left.
+impl<'a> BoundedIterator for SplitWhitespace<'a> {
+    #[measure]
+    fn most(&self) -> usize { self.rest.len() }
+}
+
+/// Each word starts at the first character that isn't whitespace, and
+/// ends before the next that is, or at the end.
 impl<'a> Iterator for SplitWhitespace<'a> {
     type Item = &'a str;
     effect e = {};
 
     fn next(&mut self) -> Option<&'a str> {
-        let rest = self.rest.trim_start();
-        if rest.is_empty() {
-            return None;
-        }
+        let rest = self.rest;
         let b = rest.as_bytes();
+        // Where the word starts, `at`, and where the character after its
+        // first does, `end`.
         let mut at = 0usize;
-        loop {
+        let mut end = loop invariant at <= b.len() {
             match decode(b, at) {
                 Some(d) => match d.c.is_whitespace() {
-                    false => at = d.next,
+                    true => at = d.next,
+                    false => break d.next,
+                },
+                None => {
+                    self.rest = "";
+                    return None;
+                },
+            }
+        };
+        loop invariant at < end && end <= b.len() {
+            match decode(b, end) {
+                Some(d) => match d.c.is_whitespace() {
+                    false => end = d.next,
                     true => break,
                 },
                 None => break,
             }
         }
-        self.rest = after(rest, at);
-        Some(before(rest, at))
+        // Characters start at both, so `split_at` finds them.
+        match rest.split_at(end) {
+            Some((word, tail)) => {
+                self.rest = tail;
+                Some(after(word, at))
+            },
+            None => {
+                self.rest = "";
+                None
+            },
+        }
     }
 }
 
@@ -371,26 +400,45 @@ impl<'a> Iterator for SplitWhitespace<'a> {
 #[derive(Copy, Discard, Send, Sync)]
 export struct Lines<'a> { rest: &'a str }
 
+/// How many lines it has yet to give, at most: one a byte, as each takes
+/// at least one off what's left, its `\n` or what's after it.
+impl<'a> BoundedIterator for Lines<'a> {
+    #[measure]
+    fn most(&self) -> usize { self.rest.len() }
+}
+
+/// Each line is what's before the first `\n`, which goes with it, or all
+/// that's left if there's none.
 impl<'a> Iterator for Lines<'a> {
     type Item = &'a str;
     effect e = {};
 
     fn next(&mut self) -> Option<&'a str> {
         let rest = self.rest;
-        if rest.is_empty() {
+        let b = rest.as_bytes();
+        let n = b.len();
+        if n == 0 {
             return None;
         }
-        let line = match '\n'.find_in(rest, 0) {
-            Some(f) => {
-                self.rest = after(rest, f.end);
-                before(rest, f.start)
+        let mut i = 0usize;
+        while i < n && b[i] != 10 invariant i <= n {
+            i = i + 1;
+        }
+        // `\n` is a character of its own, so characters start on either
+        // side of it, and `split_at` finds them.
+        match rest.split_at(i) {
+            Some((line, from)) => {
+                match from.split_at(1) {
+                    Some((_, tail)) => self.rest = tail,
+                    None => self.rest = "",
+                }
+                Some(line.strip_suffix('\r').unwrap_or(line))
             },
             None => {
                 self.rest = "";
-                rest
+                None
             },
-        };
-        Some(line.strip_suffix('\r').unwrap_or(line))
+        }
     }
 }
 
@@ -487,7 +535,14 @@ export fn from_utf8_unchecked(b: &[u8]) -> { s: &str | s.len() == b.len() } with
 
 /// What `chars` gives: each character of `bytes` from `at` on.
 #[derive(Discard, Send, Sync)]
-export struct Chars<'a> { bytes: &'a [u8], at: usize }
+export struct Chars<'a> { bytes: &'a [u8], at: { a: usize | a <= bytes.len() } }
+
+/// How many characters it has yet to give, at most: one a byte, as each
+/// takes at least one.
+impl<'a> BoundedIterator for Chars<'a> {
+    #[measure]
+    fn most(&self) -> usize { self.bytes.len() - self.at }
+}
 
 /// Safe code over `decode`. A `str`'s bytes are UTF-8, so it stops only
 /// at their end; were they not, it would stop at the first that isn't.
@@ -544,7 +599,9 @@ struct Decoded { c: char, next: usize }
 /// Each byte's bits are found by subtracting what's above them, and put
 /// together with `+`, as they don't overlap: arithmetic the checker proves
 /// can't overflow without splitting into cases, as `&` and `|` would.
-fn decode(b: &[u8], at: usize) -> Option<Decoded> with {} {
+fn decode(b: &[u8], at: usize) -> Option<{ d: Decoded | at < d.next && d.next <= b.len() }>
+with {}
+{
     let n = b.len();
     if at >= n {
         return None;

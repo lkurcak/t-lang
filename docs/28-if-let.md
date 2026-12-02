@@ -6,7 +6,7 @@ Code: `parser.rs` (`if_expr`, `let_stmt`, `let_cond`, `no_chain`),
 `check/patterns.rs`, `check/expr.rs` and `borrowck/moves.rs`.
 
 The first library written in T outside this repository, a hash map
-(<https://github.com/lkurcak/t-hashmap>), had four places that do
+(now `hashmap/` in <https://github.com/lkurcak/t-libs>), had four places that do
 something only if a value is there, each a `match` with an arm that does
 nothing:
 

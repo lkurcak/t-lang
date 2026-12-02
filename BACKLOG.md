@@ -2,9 +2,6 @@
 
 ## Now
 
-1. [Step 110: what Advent of Code's first day found](backlog/aoc-findings.md): a variant
-   written without its fields as the function that makes it (`map_err(E::Io)`), and `str`'s
-   iterators bounded, so `lines().enumerate()` can't panic.
 1. Step 111: an ordered `Map` and `Set` in alloc, B-trees with `entry` (owner's decision of
    2026-12-02, in [the findings](backlog/aoc-findings.md)).
 1. Retrospective 23: probe step 109's relaxed rules with fresh eyes (a place lent whole to
@@ -93,6 +90,14 @@
 - Ranges as bounded iterators, so `(a..b).enumerate()` can't panic: `Range<usize>` needs an
   impl for one type of a generic one (see "What it doesn't do" in
   `docs/92-where-a-bound-holds.md`).
+- `split` as a bounded iterator: it gives one piece more than it finds separators, two more of
+  an empty one, so its bound is what's left plus two, which could pass the greatest `usize` for
+  all the checker knows. Owner: a string's length at most the greatest `isize`, Rust's rule
+  for every value, as an axiom of `str::len`? (`docs/110-variant-values.md`.)
+- `Self::V` in an impl of an enum, called or not, says "`E` has no method `V`": write the
+  enum's name. Found in step 110.
+- A lint for a closure that only makes a variant, `|e| E::Io(e)`, now that `E::Io` is the
+  function (step 110); t-libs, t-fmt and the libraries have some.
 - Several programs sharing modules: `t check part2.t` with a `mod inventory;` says a program
   with files of modules starts in `main.t`. A library package shares them today, by a path
   dependency and a `t.toml` for each program; a manifest naming several programs of one
@@ -177,6 +182,10 @@
 
 ## Done
 
+- Step 110 (0.118.0): what Advent of Code's first day found: a variant with fields, written
+  without them, is the function that makes it, a `fn` type as a function's name is
+  (`map_err(E::Io)`, `.map(Some)`); `lines`, `chars` and `split_whitespace` are bounded
+  iterators, so numbering them can't panic (#183).
 - Step 109 (0.117.0): what a lend keeps, from MNIST: a place lent straight to a call-scoped
   `&mut X` proved again after the call, so `Seq`'s fit survives `self.b.forward(h)`; lends framed
   by the types they write (a concrete `Matrix` of `f32`s says its shape stays), which closed a
@@ -217,7 +226,3 @@
   0.14.0). An impl's open bound is now a type's, rigid at a type parameter, and such
   parameters are refused; `.mono` files number closures in order; math, downstream, timings
   clean.
-- Step 104 (0.112.0): an `Fn` bound with no `with` leaves what its calls do open, `F::e`, an
-  effect parameter of its own decided where it's called; opaque results' bounds too; core,
-  alloc, std, t-libs, t-fmt and t-life name no effect parameter one bound uses; a recursive
-  function passing its effect parameter on is no longer polymorphic recursion (#168).

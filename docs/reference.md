@@ -80,7 +80,10 @@ fn main(os: std::Os) -> Result<(), std::io::Error> {
 | `fn(T) -> U` | A function pointer, with any effects written after `U` |
 
 Structs have named fields; enums have named variants that may carry
-values. A tuple is a struct no one declared, with exported fields `0`,
+values. A variant with fields, written without them, is the function that
+makes it, of a function type: `map_err(E::Io)`, `.map(Some)`; not where a
+field is refined. See [variants as values](110-variant-values.md). A tuple
+is a struct no one declared, with exported fields `0`,
 `1`, ..: `(a, b)` makes one, `t.0` reads a field, and `(x, y)` matches
 one, in any pattern and as a closure's parameter, `|(i, x)| ..`. Two
 tuple types are equal when their types are, in order. A tuple is
@@ -476,14 +479,17 @@ can't panic. See [conditional effects](90-conditional-effects.md) and
 
 An impl's associated effect can hang on a bound of the impl's type
 parameters too: `Enumerate`'s is `effect e = {I::e, panic unless I:
-BoundedIterator}`, so `enumerate` of a bounded iterator can't panic.
-Where the bound is decided, the projection is worked out with or without
-the effect; where it isn't, in code generic in an `I` that may or may not
-be bounded, `<Enumerate<I> as Iterator>::e` stays itself: within a set it
-is at most its binding with every effect, and a set must be within it as
-written. The impl's own method says `with Self::e`, or spells it out with
-`unless`. A function that says such a projection is checked as if it said
-the binding. See [associated effects that hang on a
+BoundedIterator}`, so `enumerate` of a bounded iterator can't panic: a
+slice's or an array's, the adapters of one, and a string's `lines`,
+`chars` and `split_whitespace` (see [a string's iterators,
+counted](110-variant-values.md)). Where the bound is decided, the
+projection is worked out with or without the effect; where it isn't, in
+code generic in an `I` that may or may not be bounded, `<Enumerate<I> as
+Iterator>::e` stays itself: within a set it is at most its binding with
+every effect, and a set must be within it as written. The impl's own
+method says `with Self::e`, or spells it out with `unless`. A function
+that says such a projection is checked as if it said the binding. See
+[associated effects that hang on a
 bound](96-associated-effects-unless.md).
 
 `panic` covers invalid arithmetic, explicit panics, and operations such as

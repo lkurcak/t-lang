@@ -1721,6 +1721,95 @@ impl Expr {
         }
     }
 
+    /// `f` of each of `children`, in order, each to change if `f` likes:
+    /// `each_child`, of what can be changed. With the bodies of functions
+    /// declared in it too, unlike `each_child`, so a walk of a function's
+    /// body with it reaches every expression the function has.
+    pub fn each_child_mut(&mut self, f: &mut impl FnMut(&mut Expr)) {
+        match &mut self.kind {
+            ExprKind::Int(..)
+            | ExprKind::Float(..)
+            | ExprKind::Bool(_)
+            | ExprKind::Char(_)
+            | ExprKind::Str(_)
+            | ExprKind::ByteStr(_)
+            | ExprKind::Unit
+            | ExprKind::Var(..)
+            | ExprKind::Continue(_) => {}
+            ExprKind::Format(pieces) => {
+                for p in pieces {
+                    if let FmtPiece::Hole { value, width, .. } = p {
+                        f(value);
+                        width.iter_mut().for_each(|w| f(w));
+                    }
+                }
+            }
+            ExprKind::Unary(_, x)
+            | ExprKind::As(x, _)
+            | ExprKind::Where(x, _)
+            | ExprKind::Field(x, _)
+            | ExprKind::Loop(_, _, x)
+            | ExprKind::Unsafe(x)
+            | ExprKind::Try(x, _) => f(x),
+            ExprKind::Return(x) | ExprKind::Break(_, x) => x.iter_mut().for_each(|x| f(x)),
+            ExprKind::Binary(_, l, r)
+            | ExprKind::Assign(_, l, r)
+            | ExprKind::While(_, l, _, r)
+            | ExprKind::Range(l, r)
+            | ExprKind::Index(l, r, ..)
+            | ExprKind::Repeat(l, r) => {
+                f(l);
+                f(r);
+            }
+            ExprKind::Call(callee, args) | ExprKind::MethodCall(callee, _, _, args) => {
+                f(callee);
+                args.iter_mut().for_each(f);
+            }
+            ExprKind::If(c, then, els) => {
+                f(c);
+                f(then);
+                els.iter_mut().for_each(|e| f(e));
+            }
+            ExprKind::IfLet(c, then, els) => {
+                c.exprs_mut(f);
+                f(then);
+                els.iter_mut().for_each(|e| f(e));
+            }
+            ExprKind::WhileLet(_, c, _, body) => {
+                c.exprs_mut(f);
+                f(body);
+            }
+            ExprKind::Block(stmts, tail) => {
+                for s in stmts {
+                    match s {
+                        Stmt::Let { init, els, .. } => {
+                            init.iter_mut().for_each(|e| f(e));
+                            els.iter_mut().for_each(|e| f(e));
+                        }
+                        Stmt::Expr(e) | Stmt::BlockLike(e) => f(e),
+                        Stmt::Fn(d) => f(&mut d.body),
+                        Stmt::Type(_) => {}
+                    }
+                }
+                tail.iter_mut().for_each(|e| f(e));
+            }
+            ExprKind::StructLit(_, _, inits) => inits.iter_mut().for_each(|i| f(&mut i.value)),
+            ExprKind::Variant(_, _, _, args, ..)
+            | ExprKind::Array(args)
+            | ExprKind::Clauses(args)
+            | ExprKind::Tuple(args) => args.iter_mut().for_each(f),
+            ExprKind::Match(scrutinee, arms) => {
+                f(scrutinee);
+                arms.iter_mut().for_each(|a| f(&mut a.body));
+            }
+            ExprKind::Lambda(l) => f(&mut Arc::make_mut(l).body),
+            ExprKind::For(each) => {
+                f(&mut each.iter);
+                f(&mut each.body);
+            }
+        }
+    }
+
     /// Does `name` appear anywhere in this, in the bodies of functions
     /// declared in it too? Whatever it refers to there.
     pub fn mentions(&self, name: &str) -> bool {
@@ -2153,6 +2242,16 @@ impl Chain {
     pub fn one(c: LetCond) -> Chain {
         Chain {
             conds: vec![Cond::Let(c)],
+        }
+    }
+
+    /// `f` of each of `exprs`, to change if it likes.
+    pub fn exprs_mut(&mut self, f: &mut impl FnMut(&mut Expr)) {
+        for c in &mut self.conds {
+            match c {
+                Cond::Let(l) => f(&mut l.expr),
+                Cond::Bool(e) => f(e),
+            }
         }
     }
 

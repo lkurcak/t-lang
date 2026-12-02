@@ -16,6 +16,10 @@ repository instead:
 hashmap = { git = "https://github.com/lkurcak/t-hashmap", rev = "5f0c..." }
 ```
 
+(The hash map is in <https://github.com/lkurcak/t-libs> now, with other
+libraries, each in a directory a `subdirectory` names: see
+docs/50-git-subdirectories.md.)
+
 The `rev` is the commit's full hash, 40 hex digits (or 64, for a SHA-256
 repository), in lower case. The repository's root is the package: its
 first file is `lib.t` there, and everything step 26 says about a package
