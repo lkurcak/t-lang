@@ -573,6 +573,14 @@ pub(super) struct RefinedVariants {
     variants: Vec<RefinedVariant>,
 }
 
+impl RefinedVariants {
+    /// The first field of variant `v` with a refinement, if it has one.
+    pub(super) fn refined_field(&self, v: usize) -> Option<usize> {
+        let refs = &self.variants.get(v)?.refs;
+        refs.iter().position(Option::is_some)
+    }
+}
+
 /// One variant's, of `RefinedVariants`.
 #[derive(Debug, Clone)]
 struct RefinedVariant {

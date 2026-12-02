@@ -71,6 +71,7 @@ mod scope;
 mod traits;
 pub(crate) mod typed;
 mod unify;
+mod variants;
 mod written;
 
 pub(crate) use closures::is_result_lifetime;
@@ -859,6 +860,10 @@ pub(crate) struct Checker {
     /// The refinements of each enum's variants' fields that has any, by
     /// symbol.
     variant_refined: HashMap<String, refine::RefinedVariants>,
+    /// The variants used as values, by the node of the closure each was
+    /// made (`Checker::variant_values`), which the checker makes a function
+    /// (`Checker::variant_value`).
+    variant_values: HashMap<NodeId, variants::VariantValue>,
     /// The refinement of each refined `let`'s variable, by id.
     refined_lets: HashMap<NodeId, refine::Refinement>,
     /// The parameters, of functions and closures, declared with
@@ -1301,6 +1306,7 @@ impl Checker {
             lambda_params: HashSet::new(),
             field_refined: HashMap::new(),
             variant_refined: HashMap::new(),
+            variant_values: HashMap::new(),
             pred_names: HashMap::new(),
             alias_preds: HashMap::new(),
             pred_fixed: HashMap::new(),
@@ -1412,6 +1418,8 @@ impl Checker {
         self.defs.add(prog, &types, from);
         self.types.extend(types);
         self.type_names.extend(type_names);
+        self.variant_values(prog, from);
+        self.next_id = prog.next_id;
         let result = self.program(prog, root);
         self.type_notes(prog);
         result

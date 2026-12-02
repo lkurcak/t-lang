@@ -365,8 +365,9 @@ worked out at the call, and an intrinsic's too.
    Which of them can `ensures` name? Why not the other?
 3. Remove `ensures` from `RawBuf::write`. Which method of `List` fails,
    and at what?
-4. In the hash map (<https://github.com/lkurcak/t-hashmap>), `put` says it
-   keeps `len()`. Take that out: what does `insert` stop proving?
+4. In the hash map (`hashmap/` in <https://github.com/lkurcak/t-libs>),
+   `put` says it keeps `len()`. Take that out: what does `insert` stop
+   proving?
 5. Lemma P4 needs that nothing unwinds. What would go wrong if a panic in
    `grow` could be caught by the caller of `push`?
 
