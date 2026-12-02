@@ -2,8 +2,14 @@
 
 ## Now
 
+1. [Step 110: what Advent of Code's first day found](backlog/aoc-findings.md): a variant
+   written without its fields as the function that makes it (`map_err(E::Io)`), and `str`'s
+   iterators bounded, so `lines().enumerate()` can't panic.
+1. Step 111: an ordered `Map` and `Set` in alloc, B-trees with `entry` (owner's decision of
+   2026-12-02, in [the findings](backlog/aoc-findings.md)).
 1. Retrospective 23: probe step 109's relaxed rules with fresh eyes (a place lent whole to
-   `&mut X`, lends framed by written types, monomials in the logic), and the process.
+   `&mut X`, lends framed by written types, monomials in the logic), steps 110 and 111, and the
+   process.
 1. An RL agent that learns to play a T game, such as t-maze, on t-libs' `nn` (item 5 of
    [the ML path](backlog/ml-path.md)).
 
@@ -84,9 +90,15 @@
   a table's points, as CORE-MATH's, need neither; `pow` takes `ln_core`, the double-double
   `ln`, where a `ln` within 2^-76 by a bigger table would do; `sinh` and `cosh` read two tables
   ("What it doesn't do" in `docs/107-math-speed-rest.md`).
-- `chars`, the other iterators of a `str`, and ranges as bounded iterators, so
-  `s.chars().enumerate()` can't panic (see "What it doesn't do" in
+- Ranges as bounded iterators, so `(a..b).enumerate()` can't panic: `Range<usize>` needs an
+  impl for one type of a generic one (see "What it doesn't do" in
   `docs/92-where-a-bound-holds.md`).
+- Several programs sharing modules: `t check part2.t` with a `mod inventory;` says a program
+  with files of modules starts in `main.t`. A library package shares them today, by a path
+  dependency and a `t.toml` for each program; a manifest naming several programs of one
+  package, as Cargo's `[[bin]]`, wouldn't need one each (t-aoc26's `FRICTION.md`).
+- `t test` of a program: run `main` with arguments and a file as its stdin, and compare what
+  it prints, as t-aoc26's `tests/run.sh` does in bash.
 - Laws for `count`: at most what a bounded iterator has left, and the `len` of an exact one
   (the same section).
 - An effect a function has unless a bound holds, `with panic unless T: Small`: a closure in

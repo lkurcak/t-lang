@@ -26,7 +26,9 @@ default branch, so it has to be true there.
   are waiting.
 
 T is a project that spans several repos (t-lang, t-libs, tcalc, t-nonograms, t-maze,
-t-metal, t-life, t-fmt, t-mnist); this is its main repo and holds the one backlog.
+t-metal, t-life, t-fmt, t-mnist, t-aoc26); this is its main repo and holds the one backlog.
+t-aoc26 is Codex's Advent of Code, private and not managed by forge: its pin is in its
+`ci.yml`, and its `FRICTION.md` grows each day.
 
 ## Decisions
 
