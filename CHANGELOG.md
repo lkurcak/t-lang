@@ -1,5 +1,44 @@
 # Changelog
 
+## 0.119.0 (2026-12-02)
+
+Step 111: ordered maps and sets, which Advent of Code's first day had to
+do without. See [docs/111-maps.md](docs/111-maps.md).
+
+### Added
+
+- `alloc::map::Map<K, V>`, an ordered map, a B-tree: `new`, `len`,
+  `is_empty`, `get`, `get_key_value`, `get_mut`, `contains_key`, `insert`,
+  `entry(k).or_insert(v)` and `or_insert_with`, `remove`, `remove_entry`,
+  `pop_first`, `pop_last`, `first_key_value`, `last_key_value`, `iter`,
+  `keys` and `values` (bounded iterators, in order), `free_with`, `==` and
+  `Debug` (`{1: 2, 3: 4}`). A key is looked up by `&k`, or, of a map of
+  `String`s, by a `&str`. Looking up and taking out neither allocate nor
+  panic, and say no effects; `insert` and `entry` say `with alloc`.
+- `alloc::set::Set<K>`, an ordered set: `insert` and `remove` say if they
+  changed it, with `contains`, `get`, `take`, `first`, `last`,
+  `pop_first`, `pop_last`, `iter`, `free_with`, `==` and `Debug`.
+- `List::insert(i, v)` and `List::remove(i)`, which shift what's after
+  `i`. What `remove` takes out leaves room, so a `push` after it doesn't
+  allocate.
+
+### Changed
+
+- `t check` of a small program is faster: checking the libraries, which
+  every run does, looked through every library function's body for the
+  functions and types declared in it, at each of the many times it lists
+  them. It now knows, as soon as each library is read, which functions
+  declare none.
+- `List`'s methods that change a list without growing it, `pop`,
+  `truncate`, `clear`, `swap`, `set`, `replace` and its slices and
+  `get_mut`, say its capacity stays.
+
+### Fixed
+
+- The interpreter checked a postcondition's measure of a field of a
+  `&mut` parameter's field, as `x.items.len()` of `x: &mut Node`, against
+  the field as it was at the call, and stopped programs that were right.
+
 ## 0.118.0 (2026-12-02)
 
 Step 110: what Advent of Code's first day found. A variant with fields,

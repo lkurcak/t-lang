@@ -50,6 +50,17 @@ pub struct Program {
     /// The measures, kept the same way, for the interpreter to check
     /// refinements that use them.
     pub measures: Measures,
+    /// The functions of the libraries that declare no function or type in
+    /// their bodies, by their names' and bodies' nodes: `all_fns` and
+    /// `all_types` needn't look in those for any, which most of the time
+    /// they'd spend on a small program goes to. Each library's are added
+    /// once it's read, before it's checked (`check::check_libraries`), and
+    /// a program starts from the libraries' `Program`, so it has them, by
+    /// the same nodes. Only the parser declares anything in a body, so each
+    /// stays as it was read. Asked only of the libraries' functions, so a
+    /// program read without them, whose nodes start where theirs do, never
+    /// has one of its own taken for one of theirs.
+    pub flat: Arc<std::collections::HashSet<(NodeId, NodeId)>>,
 }
 
 /// What the checker found of measures (see docs/21-measures.md), for the
@@ -1414,6 +1425,11 @@ pub enum MethodOf {
 }
 
 impl Program {
+    /// Whether `f`, of a library's package, is one of `flat`'s.
+    fn is_flat(&self, f: &FnDecl) -> bool {
+        self.flat.contains(&(f.name.id, f.body.id))
+    }
+
     /// The root module of the package module `m` is in: the crate root,
     /// or a library's (see `load.rs`).
     pub fn package_of(&self, mut m: usize) -> usize {
@@ -1530,7 +1546,7 @@ impl Program {
             let methods = self.methods_of(p).into_iter();
             out.extend(methods.map(|(f, m)| (f, None, Some(m))));
             while i < out.len() {
-                if !(library && flat(out[i].0)) {
+                if !(library && self.is_flat(out[i].0)) {
                     let mut fns = Vec::new();
                     nested(&out[i].0.body, Stmt::as_fn, &mut fns);
                     out.extend(fns.into_iter().map(|f| (f, Some(i), None)));
@@ -1564,7 +1580,7 @@ impl Program {
                 .filter(|d| self.package_of(d.module()) == p);
             out.extend(types.map(|d| (d, None)));
             for (i, (f, ..)) in fns.iter().enumerate() {
-                if self.package_of(f.module) != p || (library && flat(f)) {
+                if self.package_of(f.module) != p || (library && self.is_flat(f)) {
                     continue;
                 }
                 let mut local = Vec::new();
@@ -1576,26 +1592,8 @@ impl Program {
     }
 }
 
-/// The functions of the libraries built into the compiler that declare no
-/// function or type in their bodies, by their names' and bodies' nodes:
-/// `all_fns` and `all_types` needn't look in those for any, which most
-/// of the time they'd spend on a small program goes to. Set once the
-/// libraries are read (`check::Libraries`), from what they are then. Every
-/// program has their functions as they are there, by the same nodes, and
-/// only the parser declares anything in a body, so each stays as it was.
-pub(crate) static FLAT: std::sync::OnceLock<std::collections::HashSet<(NodeId, NodeId)>> =
-    std::sync::OnceLock::new();
-
-/// Whether `f`, of a library's package, is one of `FLAT`'s. Asked only of
-/// those, so a program read without the libraries, whose nodes start
-/// where theirs do, never has one of its own taken for one of theirs.
-fn flat(f: &FnDecl) -> bool {
-    FLAT.get()
-        .is_some_and(|s| s.contains(&(f.name.id, f.body.id)))
-}
-
-/// What goes in `FLAT`, of `prog`, the libraries read: each function that
-/// declares nothing in its body.
+/// What goes in `Program::flat`, of `prog`, the libraries read so far:
+/// each function that declares nothing in its body.
 pub(crate) fn flat_fns(prog: &Program) -> std::collections::HashSet<(NodeId, NodeId)> {
     let declares = |f: &FnDecl| {
         let (mut fns, mut types) = (Vec::new(), Vec::new());

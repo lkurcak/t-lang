@@ -93,8 +93,9 @@ there are no tuples of one, and `(e)` only groups. See
 [tuples](58-tuples.md). Declare type parameters with `<T>`, effect parameters with
 `<effect e>`, and array lengths with `<const N: usize>`. Slices and `str`
 are used behind references. Owned containers such as
-`alloc::boxed::Box<T>`, `alloc::list::List<T>`, and
-`alloc::string::String` come from libraries and need an import or a full
+`alloc::boxed::Box<T>`, `alloc::list::List<T>`, `alloc::string::String`,
+and the ordered `alloc::map::Map<K, V>` and `alloc::set::Set<K>` (see
+[maps](111-maps.md)) come from libraries and need an import or a full
 path.
 
 Arithmetic operands have the same integer type; T does not widen them

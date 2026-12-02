@@ -172,7 +172,6 @@ impl Libraries {
     /// The libraries, read and checked, `typed` (see `Libraries`) or not.
     fn read(typing: bool) -> Libraries {
         let (sources, prog, cx) = check_libraries(typing);
-        let _ = crate::ast::FLAT.set(crate::ast::flat_fns(&prog));
         let (typed, full) = (std::sync::OnceLock::new(), std::sync::OnceLock::new());
         let _ = match typing {
             true => typed.set(std::sync::Mutex::new(cx)),
@@ -232,8 +231,12 @@ fn check_libraries(typing: bool) -> (crate::source::Sources, Program, Checker) {
     cx.typing_libraries = typing;
     for library in crate::load::LIBRARIES {
         let from = prog.counts();
-        let checked = crate::load::library(&mut prog, &mut sources, library)
-            .and_then(|root| cx.package(&mut prog, root, from));
+        let checked = crate::load::library(&mut prog, &mut sources, library).and_then(|root| {
+            // Before it's checked, so that its checking needn't look in
+            // every body for functions and types declared there.
+            prog.flat = std::sync::Arc::new(crate::ast::flat_fns(&prog));
+            cx.package(&mut prog, root, from)
+        });
         if let Err(e) = checked {
             panic!(
                 "the {} library doesn't check: {}",
@@ -2677,6 +2680,20 @@ fn replace(t: &Type, from: &Type, to: &Type) -> Type {
 mod tests {
     use super::*;
     use std::path::Path;
+
+    /// The libraries' functions that declare nothing in their bodies, found
+    /// as each library is read, before it's checked, are those that do
+    /// once they're checked: checking declares nothing in a body.
+    #[test]
+    fn flat_functions_stay_flat() {
+        let mut prog = libraries().prog.clone();
+        let flat = std::mem::take(&mut prog.flat);
+        assert!(flat.len() > 1000, "{} flat functions", flat.len());
+        assert!(
+            *flat == crate::ast::flat_fns(&prog),
+            "a function declares something once checked"
+        );
+    }
 
     impl Checker {
         /// What checking the libraries left, as `base` has it, which a

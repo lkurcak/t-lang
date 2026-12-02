@@ -725,6 +725,8 @@ impl<'p> Mono<'p> {
             next_id: self.next_id,
             proved: prog.proved.clone(),
             measures: self.measures(),
+            // It has no libraries, which are all it's asked of.
+            flat: Default::default(),
         };
         for d in &prog.types {
             let name = &d.name().name;
