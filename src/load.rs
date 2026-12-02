@@ -74,6 +74,8 @@ pub const ALLOC_FILES: &[(&str, &str)] = &[
     ("boxed.t", include_str!("../alloc/boxed.t")),
     ("io.t", include_str!("../alloc/io.t")),
     ("list.t", include_str!("../alloc/list.t")),
+    ("map.t", include_str!("../alloc/map.t")),
+    ("set.t", include_str!("../alloc/set.t")),
     ("raw.t", include_str!("../alloc/raw.t")),
     ("string.t", include_str!("../alloc/string.t")),
 ];

@@ -2,11 +2,8 @@
 
 ## Now
 
-1. Step 111: an ordered `Map` and `Set` in alloc, B-trees with `entry` (owner's decision of
-   2026-12-02, in [the findings](backlog/aoc-findings.md)).
-1. Retrospective 23: probe step 109's relaxed rules with fresh eyes (a place lent whole to
-   `&mut X`, lends framed by written types, monomials in the logic), steps 110 and 111, and the
-   process.
+1. [Retrospective 23](backlog/retro-23.md): step 109's relaxed rules with fresh eyes, steps
+   110 and 111, and what writing the map was refused, and the process.
 1. An RL agent that learns to play a T game, such as t-maze, on t-libs' `nn` (item 5 of
    [the ML path](backlog/ml-path.md)).
 
@@ -160,6 +157,9 @@
   `Fn()`: `S { f: || panic("x") }` then `s.go()` says "`S<{closure}>` doesn't implement `Go`"
   (0.111.0 too). Its result could be `()` where a bound wants one, and the message could say.
 - `IntoIterator` for t-libs' `Grid` and `HashMap` and std's `Args`, so `for` takes them.
+- `Map` and `Set`, once a program needs them: `range`, `retain`, iterators from both ends,
+  and `iter_mut`, whose stack of `&mut`s into the tree T's loans can't say without `unsafe`
+  ("What it doesn't do" in `docs/111-maps.md`).
 - Doctests: the code in doc comments checked and run (`README.md`, Tests, calls them the
   natural next step).
 - The test suite's speed. A pull request now waits 15 to 17 minutes, for macOS (14.4 to 16.6:
@@ -182,6 +182,9 @@
 
 ## Done
 
+- Step 111 (0.119.0): ordered `Map` and `Set` in alloc, B-trees with no `unsafe`, whose
+  lookups and removals say no effects; `List::insert` and `remove`; the interpreter checked a
+  postcondition's field of a `&mut`'s field against the call (#184).
 - Step 110 (0.118.0): what Advent of Code's first day found: a variant with fields, written
   without them, is the function that makes it, a `fn` type as a function's name is
   (`map_err(E::Io)`, `.map(Some)`); `lines`, `chars` and `split_whitespace` are bounded

@@ -1309,9 +1309,16 @@ fn each_measure_call<'e>(
     out: &mut Vec<(&'e Expr, &'e str)>,
 ) {
     match &e.kind {
+        // Found at return, and so is the path it's of: `x.items` of
+        // `x.items.len()` isn't measured at the call, where it would be
+        // what `x.items` was then (until 0.119.0 it was, so an `ensures`
+        // of a field of a `&mut` was checked against the call).
         ExprKind::MethodCall(..) | ExprKind::Field(..) | ExprKind::Unary(UnOp::Deref, _)
-            if !post || !at_return.contains(&e.id) =>
+            if post && at_return.contains(&e.id) =>
         {
+            return;
+        }
+        ExprKind::MethodCall(..) | ExprKind::Field(..) | ExprKind::Unary(UnOp::Deref, _) => {
             if let Some(root) = path_root(e) {
                 out.push((e, root));
             }

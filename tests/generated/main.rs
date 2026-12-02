@@ -31,6 +31,7 @@ mod laws;
 mod learned;
 mod lent_whole;
 mod loans;
+mod maps;
 mod math;
 mod open_bounds;
 mod order;

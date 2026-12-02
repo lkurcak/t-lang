@@ -17,5 +17,7 @@ export mod arena;
 export mod boxed;
 export mod io;
 export mod list;
+export mod map;
+export mod set;
 export mod raw;
 export mod string;
