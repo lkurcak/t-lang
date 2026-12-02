@@ -171,7 +171,8 @@ bytes, and `lines` looks for its `\n` byte by byte rather than through
   can, of every value, and the laws are checked where they're relied on.
 
 The tests are `tests/t/variant_values.t`, `err_variant_value_*.t` and
-`str_iterators_bounded.t`.
+`str_iterators_bounded.t`; `err_soundness_enumerate_split.t`, which was of
+`chars` until now, keeps `enumerate` of an unbounded iterator a `panic`.
 
 ## What it doesn't do
 
