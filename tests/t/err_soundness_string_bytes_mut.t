@@ -11,4 +11,4 @@ fn main() with alloc {
     let _v = s.as_str();
     s.discard();
 }
-// error: cannot borrow `*a temporary` as mutable: it's behind a `&` reference, `a temporary`, and only what's behind a `&mut` can be changed
+// error: cannot borrow `*s.as_bytes()` as mutable: it's behind a `&` reference, `s.as_bytes()`, and only what's behind a `&mut` can be changed
