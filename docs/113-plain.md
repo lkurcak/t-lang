@@ -190,13 +190,18 @@ fn main() {
 
 t-libs' `cuda` package wraps CUDA's driver API with these: a `Buffer<T>`
 of the GPU's memory, for any `Plain` `T`, copied to and from with
-`cuMemcpyHtoD` and `cuMemcpyDtoH`, each imported once, generic. Nothing
-in it is `unsafe` to use. A kernel, PTX the driver compiles, reads and
-writes only the GPU's memory, which reaches a program only through
-`copy_to`, into `Plain` values; and `launch` asks CUDA how many
-parameters the kernel takes, and how big each is (`cuFuncGetParamInfo`),
-and refuses arguments that aren't those, so CUDA reads nothing of the
-host's but them.
+`cuMemcpyHtoD` and `cuMemcpyDtoH`, each imported once, generic. What
+the GPU's memory holds reaches a program only through `copy_to`, into
+`Plain` values; and `launch` asks CUDA how many parameters the kernel
+takes, and how big each is (`cuFuncGetParamInfo`), and refuses arguments
+that aren't those, so CUDA reads nothing of the host's but them.
+
+Loading a kernel of PTX's is `unsafe` (`Module::load_ptx`): its code can
+write anywhere the GPU reaches, and a GPU reaches the host's memory where
+the driver lets it, as NVIDIA's does on Linux with HMM. This step said it
+was safe, that a kernel reads and writes only the GPU's memory, and
+retrospective 24 wrote a refined value of the program's with one, on this
+machine. A kernel in T is safe to launch (docs/114-kernels.md, lemma K6).
 
 Its tests, on an RTX 5070, add vectors; refuse launches with too few
 arguments, or a `u64` where the kernel takes a `u32`; and multiply

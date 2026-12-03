@@ -292,6 +292,15 @@ fn kernels_compile_to_ptx() {
         }
         let out = std::process::Command::new(&exe).output().unwrap();
         let text = String::from_utf8_lossy(&out.stdout).to_string();
+        // What the program printed of `Ptx::params`, before its modules.
+        let head = text.split("== ").next().unwrap_or("");
+        let got: Vec<&str> = (head.lines())
+            .filter_map(|l| l.strip_prefix("params "))
+            .collect();
+        let want = directives(&src, "// params ");
+        if got != want {
+            failures.push(format!("{name}: params {got:?}, not {want:?}"));
+        }
         let modules: Vec<(&str, &str)> = (text.split("== ").skip(1))
             .map(|m| m.split_once('\n').unwrap_or((m, "")))
             .collect();

@@ -407,8 +407,9 @@ impl<'a> BoundedIterator for Lines<'a> {
     fn most(&self) -> usize { self.rest.len() }
 }
 
-/// Each line is what's before the first `\n`, which goes with it, or all
-/// that's left if there's none.
+/// Each line is what's before the first `\n`, which goes with it, and with
+/// a `\r` before it, or all that's left if there's none. A `\r` with no
+/// `\n` after it is the line's, as Rust's `lines` has it.
 impl<'a> Iterator for Lines<'a> {
     type Item = &'a str;
     effect e = {};
@@ -432,7 +433,10 @@ impl<'a> Iterator for Lines<'a> {
                     Some((_, tail)) => self.rest = tail,
                     None => self.rest = "",
                 }
-                Some(line.strip_suffix('\r').unwrap_or(line))
+                match i < n {
+                    true => Some(line.strip_suffix('\r').unwrap_or(line)),
+                    false => Some(line),
+                }
             },
             None => {
                 self.rest = "";

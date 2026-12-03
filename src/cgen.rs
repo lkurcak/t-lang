@@ -269,7 +269,7 @@ fn c_arg(t: &Type, a: &str) -> String {
 /// it's declared, as a C name is one for the whole program (lemma E4 of
 /// docs/40-extern.md). A copy of a generic import, `put::<f32>`, is of the
 /// one C function its every copy calls (G1 of docs/113-plain.md).
-fn c_name(item: &str) -> &str {
+pub(crate) fn c_name(item: &str) -> &str {
     let item = item.split_once("::<").map_or(item, |(path, _)| path);
     item.rsplit("::").next().unwrap_or(item)
 }

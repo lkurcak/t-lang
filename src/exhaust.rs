@@ -605,6 +605,12 @@ impl Cx<'_> {
         building: &mut Vec<Type>,
         endless: bool,
     ) -> bool {
+        // An array has a value if it holds none or its element type has
+        // one: asked of its type once, not of each of its `n` fields, which
+        // could be more than memory holds (`[0u8; 18446744073709551615]`).
+        if let (Ctor::Struct, Type::Array(elem, n)) = (c, peel(ty)) {
+            return **n == Type::Nat(0) || self.inhabited_in(elem, building, endless);
+        }
         self.fields(c, ty)
             .iter()
             .all(|t| self.inhabited_in(t, building, endless))

@@ -6,19 +6,24 @@
 //! their own (`mono::kernels`), written as C for the GPU by the C backend
 //! (`cgen::emit_kernels`), and compiled to PTX by clang (`cgen::compile_ptx`):
 //! the same C a CPU runs, so the same operations, each float operation
-//! rounded once.
+//! rounded once. After the PTX and its 0 comes a line for each kernel, of
+//! what it takes (`params`), which a launch checks its arguments against
+//! (lemma K6).
 
 use crate::cgen::{self, CompileError, Ptx};
 use crate::error::{Error, Span};
 use crate::mir::{Const, Operand, Rvalue, StmtKind};
 use crate::mono::Executable;
 use crate::source::Sources;
+use crate::types::Type;
 use crate::{CheckedProgram, lift};
 use std::collections::BTreeMap;
+use std::fmt::Write;
 
 /// The PTX of each package whose `core::gpu::ptx()` `exe`, which is
-/// `program` monomorphised, calls, by its root module, with a 0 after it;
-/// or why clang couldn't make one, at the first such call.
+/// `program` monomorphised, calls, by its root module, with a 0 after it
+/// and then its kernels' parameters (`params`); or why clang couldn't make
+/// one, at the first such call.
 pub(crate) fn ptx(
     program: &CheckedProgram,
     exe: &Executable,
@@ -27,8 +32,8 @@ pub(crate) fn ptx(
 ) -> Result<Ptx, Error> {
     let mut out = Ptx::new();
     for (package, at) in wanted(exe) {
-        let mut text = match package_ptx(program, package, sources, options) {
-            Ok(text) => text.into_bytes(),
+        let (mut text, params) = match package_ptx(program, package, sources, options) {
+            Ok((text, params)) => (text.into_bytes(), params),
             Err(Inside(at)) => {
                 return Err(Error::ty(
                     at,
@@ -39,6 +44,7 @@ pub(crate) fn ptx(
             Err(Failed(e)) => return Err(Error::ty(at, e.to_string())),
         };
         text.push(0);
+        text.extend(params.into_bytes());
         out.insert(package, text);
     }
     Ok(out)
@@ -71,13 +77,14 @@ enum Why {
 }
 use Why::*;
 
-/// The PTX of the kernels of the package whose root module is `package`.
+/// The PTX of the kernels of the package whose root module is `package`,
+/// and what they take (`params`).
 fn package_ptx(
     program: &CheckedProgram,
     package: usize,
     sources: &Sources,
     options: cgen::Options,
-) -> Result<String, Why> {
+) -> Result<(String, String), Why> {
     let lifted = lift::lift(program);
     let kernels = kernels_of(program.program(), &lifted.program, package);
     let exe = crate::mono::kernels(&lifted, kernels.clone());
@@ -90,7 +97,40 @@ fn package_ptx(
         target: crate::Target::Freestanding,
         release: options.release,
     };
-    cgen::compile_ptx(&cgen::emit_kernels(&exe, sources, options, &kernels)).map_err(Failed)
+    let text = cgen::compile_ptx(&cgen::emit_kernels(&exe, sources, options, &kernels));
+    Ok((text.map_err(Failed)?, params(&exe, &kernels)))
+}
+
+/// A line for each of `kernels`, of `exe`: its PTX's name, then a word
+/// for each parameter after its index, of how the launch passes it, as
+/// the entry `cgen::emit_kernels` writes takes it, and how many bytes its
+/// `T` takes, as `core::gpu::Param` reads it: `w` for an `&mut T`, its
+/// thread's own element to write, `r` for an `&T`, `a` for an `&[T]`, the
+/// whole buffer, and `v` for a value. Each `T` is `Plain`, of a byte at
+/// least (K2), so its size is C's, and the entry's elements are that far
+/// apart.
+fn params(exe: &Executable, kernels: &[String]) -> String {
+    let mut out = String::new();
+    for k in kernels {
+        let body = exe.body(k).expect("a kernel's body");
+        out.push_str(cgen::c_name(k));
+        // Local 0 is the result, 1 the index, and the parameters after it
+        // the rest.
+        for local in body.locals.iter().take(body.params + 1).skip(2) {
+            let (kind, t) = match local.ty.erased() {
+                Type::Ref(_, mutable, inner) => match *inner {
+                    Type::Slice(e) => ('a', *e),
+                    inner if mutable => ('w', inner),
+                    inner => ('r', inner),
+                },
+                t => ('v', t),
+            };
+            let size = t.plain_size(8).expect("a kernel's `Plain` type");
+            let _ = write!(out, " {kind}{size}");
+        }
+        out.push('\n');
+    }
+    out
 }
 
 /// Each package whose `core::gpu::ptx()` a body of `exe` calls, by its root

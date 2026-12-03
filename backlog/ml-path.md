@@ -45,8 +45,10 @@ writes are a typing rule.
    API ran on the RTX 5070.
 7. A `cuda` library over the CUDA driver API: done, 0.121.0 (`docs/113-plain.md`). t-libs'
    `cuda` holds a `Buffer<T>` of any `Plain` type, copied by imports generic in it, and
-   launches kernels safely, checking their arguments against what they take; its PTX matrix
-   product gives `matrix::mul`'s bits.
+   launches kernels, checking their arguments against what they take; its PTX matrix product
+   gives `matrix::mul`'s bits. Retrospective 24 (0.122.1) found the GPU reaches the host's
+   memory, so PTX written by hand is `unsafe` to load, and a kernel of T's is launched given
+   what `ptx()` says each of its parameters is.
 8. Kernels in T on the GPU: done, 0.122.0 (`docs/114-kernels.md`). A `#[kernel]` is an
    ordinary function `with {}` that takes its thread's own element of each buffer, so threads'
    writes are disjoint by their types; clang compiles the C backend's C to PTX (no CUDA toolkit
