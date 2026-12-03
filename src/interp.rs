@@ -2344,6 +2344,7 @@ impl<'p> Interp<'p, '_> {
                 Const::Param(_) => unsound("a const parameter left after monomorphising"),
                 Const::Static(symbol) => Value::Ref(self.static_place(symbol)),
                 Const::Receiver(_) => unsound("a call's receiver as a value"),
+                Const::Ptx(_) => unsound("a kernel's PTX, outside a `CStr`"),
             },
         }
     }
@@ -2452,6 +2453,17 @@ impl<'p> Interp<'p, '_> {
                     }
                     t => unsound(&format!("`as` to `{t}`")),
                 }
+            }
+            // What `core::gpu::ptx()` gives is made by the build, by a C
+            // compiler, which the interpreter doesn't run (docs/114-kernels.md).
+            Rvalue::Aggregate(_, _, os)
+                if os
+                    .iter()
+                    .any(|o| matches!(o, Operand::Const(Const::Ptx(_)))) =>
+            {
+                let message = "`core::gpu::ptx` is the GPU's code, which the interpreter can't \
+                               make: build the program, with `t build`, to run it";
+                return Err(self.panic(span, message.to_string()));
             }
             Rvalue::Aggregate(k, t, os) => {
                 let values: Vec<Value> = (os.iter())
@@ -2783,6 +2795,7 @@ impl<'p> Interp<'p, '_> {
                 unsound("a volatile value the interpreter never made")
             }
             Intrinsic::Ptr(op) => self.address_op(op, copy, args, span),
+            Intrinsic::GpuPtx => unsound("`core::gpu::ptx` called, not lowered to its PTX"),
             Intrinsic::SizeOf => {
                 let t = (self.exe.intrinsic_targs(copy).first())
                     .unwrap_or_else(|| unsound("`size_of` of no type"));

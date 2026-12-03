@@ -18,6 +18,7 @@ mod doc;
 pub mod error;
 pub mod exhaust;
 pub mod fmt;
+mod gpu;
 pub mod interp;
 pub mod intrinsic;
 pub mod lexer;
@@ -387,7 +388,9 @@ pub fn build_c(path: &Path, src: &str, read: load::Read, options: cgen::Options)
                 if options.target == Target::Hosted {
                     hosted(&program)?;
                 }
-                Ok(cgen::emit(&program.lower(), &sources, options))
+                let exe = program.lower();
+                let ptx = gpu::ptx(&program, &exe, &sources, options)?;
+                Ok(cgen::emit(&exe, &sources, options, &ptx))
             }
         });
         Built {
@@ -551,8 +554,25 @@ pub fn test_native(
         info,
         result,
     } = check_files(path, src, read);
-    let (program, linked) = match result {
-        Ok(program) => (program.lower(), links(&program)),
+    let (program, linked, ptx) = match result {
+        Ok(program) => {
+            let exe = program.lower();
+            let options = cgen::Options {
+                lines: true,
+                target: Target::Hosted,
+                release,
+            };
+            match gpu::ptx(&program, &exe, &sources, options) {
+                Ok(ptx) => (exe, links(&program), ptx),
+                Err(e) => {
+                    return Ok(TestRun {
+                        sources,
+                        warnings,
+                        result: Err(e),
+                    });
+                }
+            }
+        }
         Err(e) => {
             return Ok(TestRun {
                 sources,
@@ -577,7 +597,7 @@ pub fn test_native(
         target: Target::Hosted,
         release,
     };
-    let c = cgen::emit_tests(&program, &sources, options, &symbols);
+    let c = cgen::emit_tests(&program, &sources, options, &symbols, &ptx);
     let dir = scratch_dir("test");
     let exe = dir.join("tests");
     let result = cgen::compile_linked(&c, &exe, Target::Hosted, &linked, &[]).map(|()| {

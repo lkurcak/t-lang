@@ -48,6 +48,10 @@ pub enum Intrinsic {
     Greatest,
     /// A floating-point intrinsic (docs/101-floats.md).
     Float(FloatOp),
+    /// `core::gpu::ptx`: the PTX of the kernels of the package that calls
+    /// it, which a call is lowered to (`mir::Const::Ptx`), never called
+    /// (docs/114-kernels.md).
+    GpuPtx,
     /// `core::slice::empty`, and `empty_mut`: a slice of nothing.
     EmptySlice { mutable: bool },
     /// `core::str::from_utf8_unchecked`.
@@ -320,6 +324,7 @@ impl Intrinsic {
             Float(FloatOp::Fused),
             Float(FloatOp::Nearest),
             Float(FloatOp::NearestF64),
+            GpuPtx,
             EmptySlice { mutable: false },
             EmptySlice { mutable: true },
             FromUtf8Unchecked,
@@ -393,6 +398,7 @@ impl Intrinsic {
         match self {
             Swap => "core::mem::swap",
             SizeOf => "core::mem::size_of",
+            GpuPtx => "core::gpu::ptx",
             UnsafeAsMut => "core::cell::Unsafe::as_mut",
             UnsafeAsRef => "core::cell::Unsafe::as_ref",
             Spin => "core::sync::spin",

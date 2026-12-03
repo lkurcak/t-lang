@@ -43,6 +43,7 @@ pub const CORE_FILES: &[(&str, &str)] = &[
     ("char.t", include_str!("../core/char.t")),
     ("cmp.t", include_str!("../core/cmp.t")),
     ("ffi.t", include_str!("../core/ffi.t")),
+    ("gpu.t", include_str!("../core/gpu.t")),
     ("fmt.t", include_str!("../core/fmt.t")),
     ("io.t", include_str!("../core/io.t")),
     ("iter.t", include_str!("../core/iter.t")),

@@ -474,10 +474,12 @@ impl Checker {
             let inherent =
                 matches!(method, Some(MethodOf::Impl(k)) if prog.impls[*k].trait_name.is_none());
             // What's exported is other packages' to use, a test is `t
-            // test`'s to run, and an `extern fn` with a body is C's to call.
+            // test`'s to run, an `extern fn` with a body is C's to call, and
+            // a kernel the GPU's.
             let exported = f.vis.is_export() && parent.is_none();
             let to_c = f.ext.is_some_and(|e| !e.import);
-            if (method.is_some() && !inherent) || exported || to_c || f.test.is_some() {
+            let called = to_c || f.test.is_some() || f.kernel.is_some();
+            if (method.is_some() && !inherent) || exported || called {
                 todo.push(FnId(i));
             }
         }

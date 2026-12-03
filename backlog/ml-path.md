@@ -47,11 +47,13 @@ writes are a typing rule.
    `cuda` holds a `Buffer<T>` of any `Plain` type, copied by imports generic in it, and
    launches kernels safely, checking their arguments against what they take; its PTX matrix
    product gives `matrix::mul`'s bits.
-8. `#[kernel]` fns compiled by the C backend to CUDA C, then NVRTC, then PTX (or PTX written by
-   T, as this machine has no CUDA toolkit, so no NVRTC: [kernels.md](kernels.md)), with the same
-   rules as on the CPU: `--fmad=false` (CUDA fuses `a * b + c` by default) and T's own math
-   functions rather than CUDA's approximate ones. Tensor cores (bf16 and fp16; NVIDIA doesn't
-   fully say how they round or in what order they add) only through a named operation that
-   promises a bound on its error, not exact bits.
+8. Kernels in T on the GPU: done, 0.122.0 (`docs/114-kernels.md`). A `#[kernel]` is an
+   ordinary function `with {}` that takes its thread's own element of each buffer, so threads'
+   writes are disjoint by their types; clang compiles the C backend's C to PTX (no CUDA toolkit
+   here, so no NVRTC), every float operation `.rn` and `fma` only from `mul_add`, and
+   `core::gpu::ptx()` gives it to t-libs' `cuda`. Its matrix product gives `matrix::mul`'s
+   bits, and T's math functions the CPU's, on the RTX 5070. Tensor cores (bf16 and fp16;
+   NVIDIA doesn't fully say how they round or in what order they add) only through a named
+   operation that promises a bound on its error, not exact bits.
 
 The GPU came after the CPU versions: MNIST's LeNet takes 5.6 s an epoch on one core.

@@ -1,0 +1,4 @@
+libraries = ["std"]
+
+[dependencies]
+ops = { path = "ops" }

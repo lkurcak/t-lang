@@ -42,6 +42,7 @@ use crate::source::Sources;
 use crate::types::{FloatTy, IntTy, Region, Type};
 use std::collections::{HashMap, HashSet};
 use std::fmt::Write;
+use std::path::Path;
 
 /// The runtime every compiled program starts with, which needs no C
 /// library.
@@ -61,6 +62,40 @@ static void t_spin(void) {
 #elif defined(__aarch64__)
     __asm__ volatile(\"yield\");
 #endif
+}
+";
+
+/// What a program for the GPU has after the runtime (docs/114-kernels.md):
+/// a platform with nothing to write to, no memory to give and nothing to
+/// wait for, as a kernel has no effects. What would stop it, a check the
+/// checker proved holds, stops the kernel, and its launch fails.
+const DEVICE: &str = "\
+void t_platform_write(uint8_t byte) { (void)byte; }
+_Noreturn void t_platform_halt(void) { __builtin_trap(); }
+void *t_platform_alloc(size_t size, size_t align) {
+    (void)size;
+    (void)align;
+    return NULL;
+}
+void *t_platform_realloc(void *p, size_t size, size_t align, size_t new_size) {
+    (void)p;
+    (void)size;
+    (void)align;
+    (void)new_size;
+    return NULL;
+}
+void t_platform_free(void *p, size_t size, size_t align) {
+    (void)p;
+    (void)size;
+    (void)align;
+}
+static void t_spin(void) {}
+
+/* The index of the thread running: of its block, times how many threads a
+ * block has, plus its own in the block. */
+static inline uint64_t t_thread(void) {
+    return (uint64_t)__nvvm_read_ptx_sreg_ctaid_x() * (uint64_t)__nvvm_read_ptx_sreg_ntid_x() +
+           (uint64_t)__nvvm_read_ptx_sreg_tid_x();
 }
 ";
 
@@ -85,8 +120,39 @@ pub struct Options {
 }
 
 /// The C program for `exe`, whose files are `sources`.
-pub fn emit(exe: &Executable, sources: &Sources, options: Options) -> String {
+/// `ptx` has the PTX of each package's kernels the program uses, by the
+/// package's root module, and a 0 after it (`crate::gpu`).
+pub fn emit(exe: &Executable, sources: &Sources, options: Options, ptx: &Ptx) -> String {
     let mut g = Gen::new(exe, sources, options);
+    g.ptx = ptx.clone();
+    g.run();
+    g.finish()
+}
+
+/// The PTX of each package's kernels, by its root module, and a 0 after
+/// it: what `core::gpu::ptx()`, called in the package, gives.
+pub type Ptx = HashMap<usize, Vec<u8>>;
+
+/// The C program of `kernels` of `exe`, by symbol, for the GPU, which clang
+/// compiles to PTX (`compile_ptx`): for each, a function the GPU calls by
+/// the kernel's own name, which runs it for the thread's index, if each
+/// buffer it's given an element of has one there (docs/114-kernels.md).
+pub fn emit_kernels(
+    exe: &Executable,
+    sources: &Sources,
+    options: Options,
+    kernels: &[String],
+) -> String {
+    let mut g = Gen::new(exe, sources, options);
+    // Their names are the PTX's, which no other C name may be.
+    for k in kernels {
+        let name = c_name(k);
+        assert!(
+            g.taken.insert(name.to_string()),
+            "kernel `{k}` named as the runtime's"
+        );
+    }
+    g.kernels = kernels.to_vec();
     g.run();
     g.finish()
 }
@@ -101,10 +167,12 @@ pub fn emit_tests(
     sources: &Sources,
     options: Options,
     tests: &[String],
+    ptx: &Ptx,
 ) -> String {
     assert!(options.target == crate::Target::Hosted, "tests run hosted");
     let mut g = Gen::new(exe, sources, options);
     g.tests = tests.to_vec();
+    g.ptx = ptx.clone();
     g.run();
     g.finish()
 }
@@ -332,6 +400,11 @@ struct Gen<'e> {
     /// The tests to run, by their symbols, for a program of tests
     /// (`emit_tests`); none for one that runs `main`.
     tests: Vec<String>,
+    /// The kernels to write, by their symbols, for a program for the GPU
+    /// (`emit_kernels`); none for one that runs `main`.
+    kernels: Vec<String>,
+    /// The PTX `core::gpu::ptx()` gives, of each package that calls it.
+    ptx: Ptx,
     decls: HashMap<&'e str, &'e FnDecl>,
     /// The C name of each type that's a C struct, by its type's symbols
     /// (`key`), which leave out its regions (a slice's is the pointer and
@@ -388,6 +461,8 @@ impl<'e> Gen<'e> {
             sources,
             options,
             tests: Vec::new(),
+            kernels: Vec::new(),
+            ptx: Ptx::new(),
             decls,
             tys: HashMap::new(),
             ty_order: Vec::new(),
@@ -680,7 +755,9 @@ impl<'e> Gen<'e> {
                 Const::Char(_) => Type::Char,
                 Const::Unit => Type::Unit,
                 Const::Str(_) => ref_to(Type::Str),
-                Const::Bytes(_) => ref_to(Type::Slice(Box::new(Type::Int(IntTy::U8)))),
+                Const::Bytes(_) | Const::Ptx(_) => {
+                    ref_to(Type::Slice(Box::new(Type::Int(IntTy::U8))))
+                }
                 Const::Static(s) => ref_to(self.static_ty(s)),
                 c => panic!("the type of `{c:?}`"),
             },
@@ -702,6 +779,12 @@ impl<'e> Gen<'e> {
                 Const::Unit => "(t_unit){0}".to_string(),
                 Const::Str(s) => self.literal(s.as_bytes()),
                 Const::Bytes(b) => self.literal(b),
+                Const::Ptx(p) => {
+                    let text = (self.ptx.get(p))
+                        .unwrap_or_else(|| panic!("no PTX for package {p}"))
+                        .clone();
+                    self.literal(&text)
+                }
                 Const::Fn(name, _) => self.fn_value(name, self.at),
                 Const::Static(s) => format!("(&{})", self.static_name(s)),
                 Const::Param(_) | Const::Receiver(_) => panic!("`{c:?}` as a value"),
@@ -956,6 +1039,7 @@ impl<'e> Gen<'e> {
 
     fn run(&mut self) {
         let entries: Vec<String> = match self.tests.is_empty() {
+            _ if !self.kernels.is_empty() => self.kernels.clone(),
             true => (self.exe.body("main").is_some())
                 .then(|| "main".to_string())
                 .into_iter()
@@ -974,7 +1058,7 @@ impl<'e> Gen<'e> {
         // A test is a hosted program whose platform is the C library's:
         // its exports are T functions, written if a test calls one, and
         // C's names are left to it (docs/71-t-metal-findings.md).
-        if self.tests.is_empty() {
+        if self.tests.is_empty() && self.kernels.is_empty() {
             self.exports();
         }
         while let Some(name) = self.todo.pop() {
@@ -1663,6 +1747,7 @@ impl<'e> Gen<'e> {
             t => panic!("`{copy}` of `{t}`"),
         };
         match which {
+            Intrinsic::GpuPtx => panic!("`core::gpu::ptx` called, not lowered to its PTX"),
             Intrinsic::SizeOf => {
                 let exe: &'e Executable = self.exe;
                 let t = (exe.intrinsic_targs(copy).first())
@@ -2170,7 +2255,10 @@ impl<'e> Gen<'e> {
     }
 
     fn finish(mut self) -> String {
-        let main = self.main();
+        let main = match self.kernels.is_empty() {
+            true => self.main(),
+            false => self.kernel_entries(),
+        };
         // The structs, each after those it holds by value.
         let mut defs: HashMap<String, (String, Vec<Type>)> = HashMap::new();
         let mut i = 0;
@@ -2204,7 +2292,7 @@ impl<'e> Gen<'e> {
         }
         let mut out = String::new();
         out.push_str("/* Written by `t build` (https://github.com/lkurcak/t-lang). */\n");
-        if self.options.target == crate::Target::Hosted {
+        if self.options.target == crate::Target::Hosted && self.kernels.is_empty() {
             // Threads and `sched_yield`, which strict C11 leaves out; and
             // `getentropy` and the terminal's size, which POSIX does too.
             out.push_str("#define _POSIX_C_SOURCE 200809L\n");
@@ -2213,6 +2301,7 @@ impl<'e> Gen<'e> {
         out.push_str(SHIM);
         out.push('\n');
         match self.options.target {
+            _ if !self.kernels.is_empty() => out.push_str(DEVICE),
             crate::Target::Hosted => out.push_str(HOSTED),
             crate::Target::Freestanding => out.push_str(FREESTANDING),
         }
@@ -2286,6 +2375,63 @@ impl<'e> Gen<'e> {
         }
         out.push_str(&self.entry_body("main", &args));
         out.push_str("}\n");
+        out
+    }
+
+    /// The functions the GPU calls, one for each kernel, by its name: each
+    /// runs it for the thread's index `i`, given element `i` of each buffer
+    /// it takes one of, if each has an element `i`, and the rest as they
+    /// are (lemma K1 of docs/114-kernels.md). A buffer, whole or not, is a
+    /// slice's struct, its address and its length, as the launch gives it.
+    fn kernel_entries(&mut self) -> String {
+        let exe: &'e Executable = self.exe;
+        let mut out = String::new();
+        for k in self.kernels.clone() {
+            let body = exe.body(&k).expect("a kernel's body");
+            let f = self.body_name(&k);
+            let name = c_name(&k).to_string();
+            let c = self.fresh(&format!("k_{name}"));
+            let mut params = Vec::new();
+            let mut bounds = Vec::new();
+            let mut args = vec!["i".to_string()];
+            // Local 0 is the result, 1 the index, and the parameters
+            // after it the rest.
+            let rest = body.locals.iter().enumerate().take(body.params + 1);
+            for (j, local) in rest.skip(2) {
+                let t = local.ty.erased();
+                match &t {
+                    Type::Ref(_, _, inner) if matches!(**inner, Type::Slice(_)) => {
+                        params.push(format!("{} a{j}", self.cty(&t)));
+                        args.push(format!("a{j}"));
+                    }
+                    Type::Ref(_, m, inner) => {
+                        let slice =
+                            Type::Ref(Region::Erased, *m, Box::new(Type::Slice(inner.clone())));
+                        params.push(format!("{} a{j}", self.cty(&slice)));
+                        bounds.push(format!("i >= a{j}.len"));
+                        args.push(format!("&a{j}.ptr[i]"));
+                    }
+                    t => {
+                        params.push(format!("{} a{j}", self.cty(t)));
+                        args.push(format!("a{j}"));
+                    }
+                }
+            }
+            let params = match params.is_empty() {
+                true => "void".to_string(),
+                false => params.join(", "),
+            };
+            let attr = "__attribute__((nvptx_kernel))";
+            let _ = writeln!(out, "/* kernel {name} */");
+            let _ = writeln!(out, "{attr} void {c}({params}) __asm__(\"{name}\");");
+            let _ = writeln!(out, "{attr} void {c}({params}) {{");
+            out.push_str("    uint64_t i = t_thread();\n");
+            if !bounds.is_empty() {
+                let _ = writeln!(out, "    if ({}) return;", bounds.join(" || "));
+            }
+            let _ = writeln!(out, "    (void){f}({});", args.join(", "));
+            out.push_str("}\n\n");
+        }
         out
     }
 
@@ -2431,6 +2577,70 @@ pub fn compile_linked(
     result
 }
 
+/// The PTX of C program `c` for the GPU (`emit_kernels`), compiled by
+/// clang for its NVPTX target: `$CC` if it's a clang, else `clang`. Each
+/// float operation rounded once, as on the CPU: `-ffp-contract=off` makes
+/// clang write `add.rn`, `mul.rn`, `div.rn` and `sqrt.rn`, which `ptxas`
+/// never fuses, and `fma.rn` only for a `mul_add` (lemma K4 of
+/// docs/114-kernels.md). For `sm_52` and later, which the driver compiles
+/// it for, whichever GPU it finds.
+pub fn compile_ptx(c: &str) -> Result<String, CompileError> {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    static N: AtomicUsize = AtomicUsize::new(0);
+    let dir = std::env::temp_dir().join(format!(
+        "t-lang-ptx-{}-{}",
+        std::process::id(),
+        N.fetch_add(1, Ordering::Relaxed)
+    ));
+    std::fs::create_dir_all(&dir)
+        .map_err(|e| CompileError::Failed(format!("cannot make `{}`: {e}", dir.display())))?;
+    let (file, out) = (dir.join("kernels.c"), dir.join("kernels.ptx"));
+    let result = (|| {
+        std::fs::write(&file, c)
+            .map_err(|e| CompileError::Failed(format!("cannot write `{}`: {e}", file.display())))?;
+        let cc = clang();
+        let output = std::process::Command::new(&cc)
+            .args(["--target=nvptx64-nvidia-cuda", "-march=sm_52"])
+            .args(["-std=c11", "-O3", "-ffp-contract=off", "-fno-math-errno"])
+            .args(["-ffreestanding", "-S", "-o"])
+            .arg(&out)
+            .arg(&file)
+            .output()
+            .map_err(|e| match e.kind() {
+                std::io::ErrorKind::NotFound => CompileError::NoClang(cc.clone()),
+                _ => CompileError::Failed(format!("cannot run `{cc}`: {e}")),
+            })?;
+        if !output.status.success() {
+            let why = String::from_utf8_lossy(&output.stderr);
+            return Err(match why.contains("nvptx") && why.contains("target") {
+                true => CompileError::NoNvptx(cc, why.trim().to_string()),
+                false => {
+                    CompileError::Failed(format!("`{cc}` failed to compile the GPU's code:\n{why}"))
+                }
+            });
+        }
+        std::fs::read_to_string(&out)
+            .map_err(|e| CompileError::Failed(format!("cannot read `{}`: {e}", out.display())))
+    })();
+    let _ = std::fs::remove_dir_all(&dir);
+    result
+}
+
+/// The clang the GPU's code is compiled with: `$CC`, if it's a clang, as
+/// it may be one of several versions; else `clang`.
+fn clang() -> String {
+    match std::env::var("CC") {
+        Ok(cc)
+            if Path::new(&cc)
+                .file_name()
+                .is_some_and(|n| n.to_string_lossy().contains("clang")) =>
+        {
+            cc
+        }
+        _ => "clang".to_string(),
+    }
+}
+
 /// The C compiler programs are compiled with: `$CC`, or else `clang` if
 /// there's one on the `PATH`, or else `cc` (D1 of docs/105-float-speed.md).
 /// clang compiles T's C faster than gcc does, and makes faster code of it,
@@ -2489,6 +2699,10 @@ pub enum CompileError {
     /// The C backend isn't for this machine's system: it's for 64-bit
     /// Linux and macOS (docs/33-c-backend.md).
     Unsupported,
+    /// There's no clang of this name, which compiles the GPU's code.
+    NoClang(String),
+    /// This clang has no NVPTX target: its messages.
+    NoNvptx(String, String),
     /// What went wrong otherwise, the C compiler's messages included.
     Failed(String),
 }
@@ -2504,6 +2718,16 @@ impl std::fmt::Display for CompileError {
             CompileError::Unsupported => {
                 f.write_str("compiling programs is for Linux and macOS, for now, which this isn't")
             }
+            CompileError::NoClang(cc) => write!(
+                f,
+                "there's no `{cc}`, which compiles the GPU's code, for `core::gpu::ptx`: install \
+                 clang, or name one with $CC"
+            ),
+            CompileError::NoNvptx(cc, why) => write!(
+                f,
+                "`{cc}` can't compile for the GPU, for `core::gpu::ptx`: it has no NVPTX target, \
+                 which LLVM's own builds and Linux's have, and Apple's hasn't ({why})"
+            ),
             CompileError::Failed(why) => f.write_str(why),
         }
     }

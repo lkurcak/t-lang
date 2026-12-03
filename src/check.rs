@@ -59,6 +59,7 @@ mod generics;
 mod infer;
 mod info;
 mod ints;
+mod kernels;
 mod lints;
 pub(crate) mod modules;
 mod names;
@@ -129,6 +130,10 @@ pub const PTR: &str = "core::ffi::Ptr";
 /// The symbol of `core::ffi::CStr`, a C string, which may cross to C, and
 /// is the type of a literal `c"..."`.
 pub const CSTR: &str = "core::ffi::CStr";
+
+/// The symbol of `core::gpu::ptx`, the PTX of the kernels of the package
+/// that calls it, which can only be called (docs/114-kernels.md).
+pub(crate) const GPU_PTX: &str = "core::gpu::ptx";
 
 pub(crate) use externs::PLATFORM_HOOKS;
 
@@ -981,6 +986,8 @@ pub(crate) struct Checker {
     blaming: Vec<(FnId, Span)>,
     /// The `extern fn`s of the package being checked (docs/40-extern.md).
     externs: Vec<externs::ExternFn>,
+    /// The kernels of the package being checked (docs/114-kernels.md).
+    kernels: Vec<kernels::KernelFn>,
     /// The sites of the body of each of them that's checked, kept for
     /// working out its effects with its group's.
     infer_sites: HashMap<usize, Vec<effects::Site>>,
@@ -1347,6 +1354,7 @@ impl Checker {
             tests_from: 0,
             blaming: Vec::new(),
             externs: Vec::new(),
+            kernels: Vec::new(),
             infer_sites: HashMap::new(),
             hole_sites: Vec::new(),
             waiting: Vec::new(),
@@ -1516,6 +1524,7 @@ impl Checker {
         self.tests_known(root)?;
         self.blaming_known()?;
         self.externs_known()?;
+        self.kernels_known()?;
         // What an editor can offer to write, of the program's.
         if root == ROOT {
             for (i, (f, _, method)) in prog
@@ -1649,6 +1658,9 @@ impl Checker {
                 Some(ext) => self.extern_signature(prog, f, ext, i, scheme)?,
                 None => scheme,
             };
+            if f.kernel.is_some() {
+                self.kernel_signature(f, i, &scheme)?;
+            }
             // Effects it doesn't say are its body's, which are inferred
             // with it.
             if infer::infers(prog, f, method) {
@@ -2283,6 +2295,12 @@ impl Checker {
     /// What the borrow checker needs to know about the bodies checked.
     pub(crate) fn typed(&self) -> &Typed {
         &self.typed
+    }
+
+    /// The root module of the package being checked: whose kernels a call
+    /// of `core::gpu::ptx` in it gives (docs/114-kernels.md).
+    pub(crate) fn package_being_checked(&self) -> usize {
+        self.package
     }
 
     /// `t` with the type variables in it replaced by what they turned out

@@ -7557,6 +7557,13 @@ impl Walk<'_> {
     /// Fails if `e`, which names function `symbol` but doesn't call it,
     /// names one with refined parameters.
     fn as_value(&self, symbol: &str, span: Span) -> Result<(), Error> {
+        if symbol == crate::check::GPU_PTX {
+            return Err(Error::ty(
+                span,
+                "`core::gpu::ptx` can only be called, not used as a value: it's the PTX of the \
+                 kernels of the package that calls it",
+            ));
+        }
         let Some(sig) = self.cx.refined.get(symbol) else {
             return Ok(());
         };
