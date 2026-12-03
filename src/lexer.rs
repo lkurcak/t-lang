@@ -1270,9 +1270,19 @@ mod tests {
     /// 0 byte is here, where no file of `tests/t` would show it.
     #[test]
     fn c_strings_hold_no_zero() {
-        for bad in ["c\"a\0b\"", "c\"\\0\"", "c\"\\x00\"", "c\"\\u{0}\"", "c\"\\u{000000}\""] {
+        for bad in [
+            "c\"a\0b\"",
+            "c\"\\0\"",
+            "c\"\\x00\"",
+            "c\"\\u{0}\"",
+            "c\"\\u{000000}\"",
+        ] {
             let e = lex(bad).expect_err(bad);
-            assert!(e.message.contains("can't hold a 0"), "{bad:?}: {}", e.message);
+            assert!(
+                e.message.contains("can't hold a 0"),
+                "{bad:?}: {}",
+                e.message
+            );
         }
         let toks = lex("c\"a\\x01\\u{e9}\\\n   b\"").unwrap();
         assert!(matches!(&toks[0].tok, Tok::CStr(s) if s == "a\u{1}\u{e9}b"));
