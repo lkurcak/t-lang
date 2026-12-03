@@ -37,6 +37,7 @@ mod open_bounds;
 mod order;
 mod origins;
 mod overflow;
+mod places;
 mod semantics;
 mod soundness;
 mod sources;

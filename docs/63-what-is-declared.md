@@ -334,7 +334,11 @@ of it either, so `let mut b = if c { Box::new(1u8) } else { Box::new(2u8)
   parameter is a type parameter's `&mut X` (lemma M1 of
   docs/109-what-a-lend-keeps.md). A temporary's field has none: so it's only
   lent so if what's said of it is carried in its type arguments and names
-  no field, which W2 keeps of every write.
+  no field, which W2 keeps of every write. *Since step 115*, it's lent as
+  any `&mut` is, if its refinement is about it alone: a reference to it
+  says that refinement (D6 of docs/67-refinement-aliases.md), and the call
+  must keep it of what it writes, as its parameter's type does
+  (docs/115-places-through-calls.md).
 - **Lemma W5 (given whole).** Where a type parameter's type is invariant
   inside (behind a `&mut`, in an `Unsafe`), the callee may write values of
   the parameter's type there through what it's given (an `IterMut`'s

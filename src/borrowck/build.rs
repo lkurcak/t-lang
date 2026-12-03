@@ -113,6 +113,9 @@ pub(crate) struct Builder<'a> {
     captured: HashMap<NodeId, Vec<(Vec<Proj>, Place)>>,
     /// The loops being lowered, innermost last.
     loops: Vec<LoopFrame>,
+    /// Each temporary that holds a value used as a place, `get(p)` of
+    /// `get(p).x`, and the expression, which messages write it as.
+    pub(crate) held: HashMap<Local, &'a Expr>,
     /// Whether control can get to each block, as far as is known: a block
     /// is lowered after every block that jumps to it but those that jump
     /// back to the start of a loop, which control gets to anyway.
@@ -192,6 +195,7 @@ impl<'a> Builder<'a> {
             consts: HashMap::new(),
             captured: HashMap::new(),
             loops: Vec::new(),
+            held: HashMap::new(),
             live: vec![true],
             notes: Notes::default(),
         }
@@ -1373,7 +1377,7 @@ impl<'a> Builder<'a> {
             e.kind,
             ExprKind::Field(..) | ExprKind::Unary(UnOp::Deref, _)
         );
-        place || (e.is_place() && local_var)
+        place || (matches!(e.kind, ExprKind::Var(..)) && local_var)
     }
 
     /// Is `e`, an argument the checker didn't coerce, a `&mut` at a place,
@@ -1758,6 +1762,7 @@ impl<'a> Builder<'a> {
         }
         let t = self.ty(e);
         let tmp = self.temp(t, e.span);
+        self.held.insert(tmp, e);
         self.expr_into(e, &Place::local(tmp));
         Place::local(tmp)
     }
@@ -1815,7 +1820,7 @@ impl<'a> Builder<'a> {
             return;
         };
         if let ExprKind::Unary(op @ (UnOp::Ref | UnOp::RefMut), x) = &init.kind
-            && !x.is_place()
+            && !self.cx.typed().is_place(x)
         {
             let t = self.ty(x);
             let kept = self.new_local(t, LocalKind::Temp, None, x.span);

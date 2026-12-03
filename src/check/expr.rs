@@ -929,7 +929,9 @@ impl Checker {
             //               Γ ⊢ p = e : ()
             //
             // Whether `p` may be changed, by being declared `mut` or being
-            // behind a `&mut`, is for the borrow checker.
+            // behind a `&mut`, is for the borrow checker. Whether it's a
+            // place at all can need its type: `get(q).x` is one, `(*get(q)).x`,
+            // where `get` gives a reference (`Typed::is_place`).
             ExprKind::Assign(op, place, value) => {
                 let not_place = || {
                     Error::ty(
@@ -937,10 +939,24 @@ impl Checker {
                         "can't assign to this: only to a variable, a field, or what `*` points to",
                     )
                 };
-                if !place.is_place() {
+                if !matches!(
+                    place.kind,
+                    ExprKind::Var(..) | ExprKind::Field(..) | ExprKind::Unary(UnOp::Deref, _)
+                ) {
                     return Err(not_place());
                 }
                 let t = self.synth(place)?;
+                // `make().x`, of a `make` that gives a struct: what's
+                // assigned would go with the struct, at the end of the
+                // statement.
+                if !self.typed.is_place(place) {
+                    return Err(Error::ty(
+                        place.span,
+                        "can't assign to a field of a temporary value, which is dropped at the \
+                         end of the statement; keep the value in a variable with `let`, and \
+                         assign to its field",
+                    ));
+                }
                 if let ExprKind::Var(name, _) = &place.kind {
                     match self.typed.vars.get(&place.id) {
                         Some(Res::Local(_)) => {}

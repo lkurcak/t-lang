@@ -1647,9 +1647,10 @@ impl Walk<'_> {
     /// Why `q`, written `text` (or nothing, if it's a pattern's), can't be
     /// borrowed `&mut`, if it can't: a refined local, or a field a
     /// refinement is about, unless it's lent straight to a call-scoped
-    /// parameter (`scoped`): then the refinements are proved again when
-    /// the call returns (`post_now`), and until then nothing can read the
-    /// struct, which the borrow is of a part of; or a part of a value
+    /// parameter (`scoped`) at a place the walk can name: then the
+    /// refinements are proved again when the call returns (`post_now`),
+    /// and until then nothing can read the struct, which the borrow is of
+    /// a part of; or a part of a value
     /// whose refinement is of the whole of it, a refined local's or what's
     /// declared of one (`wholes_around`), which nothing proves again of
     /// the whole when a part changes through the reference.
@@ -1677,10 +1678,14 @@ impl Walk<'_> {
             let name = super::diagnostics::bare(&name);
             return Some(format!("it's in `{name}`, whose type has a refinement"));
         }
+        // Lent straight to a call where the walk can't name the place, as
+        // `get(p).x` is, nothing is proved again after the call: it's lent
+        // as any `&mut` is, saying what's declared there, which the call
+        // must keep of what it writes (lemma W4 of
+        // docs/63-what-is-declared.md, as step 115 has it).
         let why = match (scoped, &place) {
-            (false, _) => self.constrained_mir(fr, q, text, false),
-            (true, None) => self.constrained_mir(fr, q, text, true),
             (true, Some(_)) => None,
+            _ => self.constrained_mir(fr, q, text),
         };
         if why.is_some() {
             return why;
@@ -1944,15 +1949,8 @@ impl Walk<'_> {
     /// what's behind one isn't part of the value, and no refinement can
     /// name what's behind a `&mut`, nor anything write through a `&`: only
     /// a cell's `replace` does, and no refinement can name what's in a
-    /// cell (lemma K1 of docs/37-cell.md). `unplaced`: of a struct at no
-    /// place, lent to a call (`RefinedFields::constrained_unplaced`).
-    fn constrained_mir(
-        &mut self,
-        fr: &Frame,
-        q: &crate::mir::Place,
-        text: &str,
-        unplaced: bool,
-    ) -> Option<String> {
+    /// cell (lemma K1 of docs/37-cell.md).
+    fn constrained_mir(&mut self, fr: &Frame, q: &crate::mir::Place, text: &str) -> Option<String> {
         let mut k = q.proj.len();
         let mut first = true;
         // How many fields up from `q` this is.
@@ -1980,10 +1978,7 @@ impl Walk<'_> {
                         proj: q.proj[..k - 1].to_vec(),
                     };
                     let t = self.mir_ty(fr, &st);
-                    let why = self.refined_fields(&t).and_then(|f| match unplaced {
-                        true => f.constrained_unplaced(i),
-                        false => f.refused(i),
-                    });
+                    let why = self.refined_fields(&t).and_then(|f| f.refused(i));
                     if let Some(why) = why {
                         return Some(match first {
                             true => why,

@@ -537,21 +537,6 @@ impl RefinedFields {
         }
     }
 
-    /// Why field `i` of a struct at no place, a temporary's, can't be lent
-    /// `&mut` even to a call, if it can't: a refinement about it would
-    /// have to be proved again after the call, of the struct, which is
-    /// nowhere (lemma W4 of docs/63-what-is-declared.md). Not its own
-    /// refinement if that's all carried and names no field: what's written
-    /// through the reference keeps it, as the reference says it.
-    fn constrained_unplaced(&self, i: usize) -> Option<String> {
-        let j = self.about(i).find(|&j| {
-            j != i
-                || !self.named[j].is_empty()
-                || self.refs[j].as_ref().is_some_and(Refinement::has_ways)
-        })?;
-        Some(self.why(i, j))
-    }
-
     fn why(&self, i: usize, j: usize) -> String {
         match j == i {
             true => format!(

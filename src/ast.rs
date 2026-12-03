@@ -2308,20 +2308,6 @@ pub struct Label {
     pub head: Span,
 }
 
-impl Expr {
-    /// Is it a *place*: something that names where a value is, rather than
-    /// computing a new one? A variable, a field of a place, or what a `*`
-    /// points to. Others are *values*. (A variable may name a function,
-    /// which isn't a place; only the checker can tell.)
-    pub fn is_place(&self) -> bool {
-        match &self.kind {
-            ExprKind::Var(..) | ExprKind::Unary(UnOp::Deref, _) => true,
-            ExprKind::Field(x, _) => x.is_place(),
-            _ => false,
-        }
-    }
-}
-
 /// An anonymous function: `|x| x + 1`, `|x: i64| -> i64 { x + 1 }`, or `|| 1`
 /// with no parameters. Any type left out is inferred. `move |x| ..` takes
 /// what it captures by value.
