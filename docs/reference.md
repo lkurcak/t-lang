@@ -521,7 +521,8 @@ allocation. Integers, floats, `bool`s and addresses, `core::ffi::Ptr<T>`,
 cross, and as a result `()` and `!`; an import may also be lent, for the
 call, references to them, to arrays of them and to slices of them, and C
 strings, `core::ffi::CStr` (`c"..."`), with no refinement behind any of
-them. An `extern fn` has no generic parameters; a library may import, but
+them. An export has no generic parameters, and an import only `Plain`
+ones, whose values it's lent behind references; a library may import, but
 only a program exports. Its C name is its own name, wherever it's
 declared. The C libraries a package needs are its `t.toml`'s `links`. The
 interpreter (`--interp`) stops at an import's call; compiled, it's
@@ -541,6 +542,16 @@ fn main() {
 }
 // error: `abs` is unsafe, but it isn't in an `unsafe` block
 ```
+
+A `#[kernel]` function of a module is one an NVIDIA GPU runs, a thread for
+each index. It takes its index, a `usize`, first; then, for each thread,
+its own element of a buffer to write, `&mut T`, at least one, or to read,
+`&T`; a whole buffer to read, `&[T]`; and values, `T`; each `T` `Plain`,
+with no refinement, no type parameter, nothing given back and no effects.
+On the CPU it's an ordinary function, which a loop over the indices runs
+as the GPU does. `core::gpu::ptx()` is the PTX of the kernels of the
+package that calls it, which a build makes with clang and the
+interpreter stops at. See [kernels](114-kernels.md).
 
 ## Visibility and modules
 

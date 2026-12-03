@@ -2,8 +2,8 @@
 
 ## Now
 
-1. [Kernels in T on the GPU](backlog/kernels.md): `#[kernel]` functions as PTX, written by T,
-   launched through t-libs' `cuda` (item 8 of [the ML path](backlog/ml-path.md)).
+1. Retrospective 24, of steps 112 to 114 (FFI, `Plain`, kernels): their rules and lemmas, CI's
+   times and the last pull requests' rounds, and the untracked programs on the latest `t`.
 
 ## Later
 
@@ -34,6 +34,13 @@
   `with`) as names wherever they can't be read as the keyword. t-fmt's `FRICTION.md` says
   they bite constantly; step 100 only makes the message say it's a keyword, and t-libs'
   `Adam::with(..)` call still said only "expected `;` or `}`, found `::`".
+- Kernels, what step 114 left out ("Deliberately missing" in `docs/114-kernels.md`): a launch
+  typed by its kernel, which proves its refinements and tells buffers from values; shared
+  memory, barriers and atomics, for a sum or a tiled product; 2-D grids; kernels generic in
+  their element type. Each once a kernel needs it.
+- `nn` on the GPU, the ML path's next: t-libs' `matrix` products as T kernels through `cuda`,
+  and t-mnist trained on the RTX 5070 with the CPU's bits, measured against its 5.6 s an
+  epoch on one core. Likely needs the tiled product above to be worth it.
 - FFI for graphics and windowing: `#[repr(C)]` structs, `Plain` where every field is and
   nothing pads them (vertices), and C function pointers, called and given (GL's functions are
   looked up at run time; GLFW's callbacks are exports by address). Once a graphical program
@@ -199,6 +206,9 @@
 
 ## Done
 
+- Step 114 (0.122.0): kernels in T on the GPU: `#[kernel]` functions, an element per thread,
+  compiled to PTX by clang from the C backend's C, `core::gpu::ptx()`; t-libs' `cuda` launches
+  them, its matrix product `matrix::mul`'s bits and T's math the CPU's (t-libs#111, #190).
 - Step 113 (0.121.0): plain data for C: `core::mem::Plain` (the integers, the floats and
   arrays of them), imports generic in it, `size_of` and `byte_len`; t-libs' `cuda`, safe to
   use, whose PTX matrix product on the RTX 5070 gives `matrix::mul`'s bits (t-libs#110, #188).
@@ -233,12 +243,3 @@
   everywhere that a machine adds side by side (64 bytes of lanes, blocks of 128 rows joined
   pairwise): a dot product five times as fast as in order, as fast as Rust and C written the
   same way, and ten million `0.1f32`s sum to 1,000,001.0, not 1,087,937.0 (#178).
-- CI's three long test binaries, `generated`, `golden` and `compiled`, each in a Linux job of
-  its own, side by side (`slow-tests`, a new input of forge's rust-ci): Linux's longest job
-  about 8 minutes from 22.8 to 27.6, and a round 15 to 17, now waiting for macOS and Windows
-  (forge#56, #176).
-- Retrospective 22 (0.115.1): `exp_m1` of `f64` a bit off on one input in three million below
-  2^-7.5 since 0.110.0, found by counting which branches the checks' inputs go through
-  (`scripts/math/coverage.py`) and measuring every path's bound (`error.py`); four other
-  paths' comments said less error than they have; `pow`'s exact product only where it's read;
-  math vectors at every magnitude near 0 and 1, subnormal and past 2^500 (#175).

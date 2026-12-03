@@ -2381,7 +2381,7 @@ impl<'e> Gen<'e> {
     /// The functions the GPU calls, one for each kernel, by its name: each
     /// runs it for the thread's index `i`, given element `i` of each buffer
     /// it takes one of, if each has an element `i`, and the rest as they
-    /// are (lemma K2 of docs/114-kernels.md). A buffer, whole or not, is a
+    /// are (lemma K1 of docs/114-kernels.md). A buffer, whole or not, is a
     /// slice's struct, its address and its length, as the launch gives it.
     fn kernel_entries(&mut self) -> String {
         let exe: &'e Executable = self.exe;
@@ -2394,8 +2394,11 @@ impl<'e> Gen<'e> {
             let mut params = Vec::new();
             let mut bounds = Vec::new();
             let mut args = vec!["i".to_string()];
-            for j in 2..=body.params {
-                let t = body.locals[j].ty.erased();
+            // Local 0 is the result, 1 the index, and the parameters
+            // after it the rest.
+            let rest = body.locals.iter().enumerate().take(body.params + 1);
+            for (j, local) in rest.skip(2) {
+                let t = local.ty.erased();
                 match &t {
                     Type::Ref(_, _, inner) if matches!(**inner, Type::Slice(_)) => {
                         params.push(format!("{} a{j}", self.cty(&t)));

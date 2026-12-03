@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.122.0 (2026-12-03)
+
+Step 114: kernels in T, on the GPU, item 8 of the ML path. See
+[docs/114-kernels.md](docs/114-kernels.md).
+
+### Added
+
+- `#[kernel]` on a function of a module: one an NVIDIA GPU runs, a thread
+  for each index. It takes its index, a `usize`, first; then its thread's
+  own element of buffers, `&mut T` and `&T`, whole buffers, `&[T]`, and
+  values, `T`, each `T` `Plain`. It takes at least one `&mut T` and no
+  refinement, has no type parameters, gives back nothing, and has no
+  effects. On the CPU it's an ordinary function.
+- `core::gpu::ptx()`, the PTX of the kernels of the package that calls it,
+  as a `CStr`, which t-libs' `cuda` loads. A build makes it from the C the
+  C backend writes, with clang's NVPTX target (`clang` or `$CC`, if it's
+  clang); every float operation rounds as on the CPU. The interpreter
+  stops at it.
+- Building a program that calls `core::gpu::ptx()` needs a clang with the
+  NVPTX target, which LLVM's and Linux's builds have and Apple's hasn't:
+  its error says so.
+
 ## 0.121.0 (2026-12-03)
 
 Step 113: plain data, lent to C, for item 7 of the ML path, CUDA's driver
