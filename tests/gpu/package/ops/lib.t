@@ -1,5 +1,5 @@
 //! A library's kernels, in a PTX module of their own.
-use core::ffi::CStr;
+use core::gpu::Ptx;
 
 /// Each element `s` times its `a`'s.
 #[kernel]
@@ -14,4 +14,4 @@ fn twice(_: usize, o: &mut f64, a: &f64) with {} {
 }
 
 /// The PTX of this package's kernels.
-export fn ptx() -> CStr<'static> with {} { core::gpu::ptx() }
+export fn ptx() -> Ptx with {} { core::gpu::ptx() }

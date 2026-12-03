@@ -111,7 +111,7 @@ impl Checker {
                      needed in the kernel",
                 ));
             }
-            let ok = match t {
+            let elem = match t {
                 Type::Ref(_, true, inner) if matches!(**inner, Type::Slice(_)) => {
                     return Err(Error::ty(
                         p.ty.span,
@@ -120,16 +120,29 @@ impl Checker {
                     ));
                 }
                 Type::Ref(_, _, inner) => match &**inner {
-                    Type::Slice(e) => plain(e),
+                    Type::Slice(e) => e,
                     inner => {
                         writes |= matches!(t, Type::Ref(_, true, _));
-                        plain(inner)
+                        inner
                     }
                 },
-                t => plain(t),
+                t => t,
             };
-            if !ok {
+            if !plain(elem) {
                 return Err(Error::ty(p.ty.span, format!("{TAKES}, not `{t}`")));
+            }
+            // C gives an array of none a byte, where `size_of` says it has
+            // none (S of docs/113-plain.md): a buffer of them has no bytes,
+            // and the entry's elements would be a byte apart in it.
+            if elem.plain_size(8) == Some(0) {
+                return Err(Error::ty(
+                    p.ty.span,
+                    format!(
+                        "a kernel's `{elem}` takes no bytes, being an array of none: a launch \
+                         passes nothing for it, and a buffer of them has no elements to give a \
+                         thread"
+                    ),
+                ));
             }
         }
         if !writes {

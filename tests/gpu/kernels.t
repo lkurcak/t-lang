@@ -1,6 +1,15 @@
 //! Kernels of every kind of parameter, compiled to PTX, which `main`
 //! prints: what `tests/extern.rs` checks of it (docs/114-kernels.md).
-// module main: f_twice, int, math, pairs, twice
+// module main: f_twice, int, math, pairs, tiny, twice
+// params twice: Write(4) All(4)
+// params int: Write(4) Read(4)
+// params f_twice: Write(4) Read(4) All(4)
+// params math: Write(8) Read(8) Value(8) Value(4)
+// params pairs: Write(8) Read(16) Value(8)
+// params tiny: Write(1) Read(1) Value(2)
+// params nope: none
+use core::fmt::Write;
+use core::gpu::Ptx;
 use core::num::checked_add;
 
 /// Each element twice its `a`'s.
@@ -53,10 +62,36 @@ fn pairs(i: usize, o: &mut [f32; 2], p: &[u64; 2], k: [f32; 2]) with {} {
     *o = [k[0] * ((n % 1024) as f32), k[1]];
 }
 
+/// The smallest of each: a byte to write, a byte to read, and two to take.
+#[kernel]
+fn tiny(_: usize, o: &mut u8, a: &i8, b: u16) with {} {
+    *o = match (*a < 0, b > 255) {
+        (true, _) | (_, true) => 0,
+        _ => 1,
+    };
+}
+
+/// What `ptx` says kernel `name` takes, as `params NAME: Write(4) All(4)`.
+fn params<W: Write>(out: &mut W, ptx: Ptx, name: &str) -> Result<(), W::Error> with W::e {
+    out.put(&f"params {name}:")?;
+    match ptx.params(name) {
+        Some(params) => {
+            for p in params {
+                out.put(&f" {p:?}")?;
+            }
+        },
+        None => out.write_str(" none")?,
+    }
+    out.write_str("\n")
+}
+
 fn main(os: std::Os) -> Result<(), std::io::Error> {
     let mut out = os.stdout;
+    for name in ["twice", "int", "f_twice", "math", "pairs", "tiny", "nope"] {
+        params(&mut out, core::gpu::ptx(), name)?;
+    }
     out.line("== main")?;
-    if let Some(text) = core::gpu::ptx().to_str() {
+    if let Some(text) = core::gpu::ptx().text().to_str() {
         out.line(text)?;
     }
     Ok(())

@@ -1,5 +1,36 @@
 # Changelog
 
+## 0.122.1 (2026-12-03)
+
+Retrospective 24, of steps 112 to 114. See `docs/114-kernels.md`, lemma
+K6 and decision D6.
+
+### Fixed
+
+- A soundness hole in launching kernels: a GPU reaches the host's memory
+  where its driver lets it, as NVIDIA's does on Linux with HMM, and t-libs'
+  `cuda` checked only how big a launch's arguments were. So safe code gave
+  a kernel an address and a length of its own, 16 bytes as a buffer is, and
+  wrote a refined value of the program's. `core::gpu::ptx()` now gives a
+  `Ptx`: the PTX, `text()`, and what each kernel takes, `params(name)`, a
+  `Param` for each parameter, which only the compiler makes; t-libs' `cuda`
+  checks each argument against it, and loading PTX written by hand is
+  `unsafe` (`Module::load_ptx`).
+- A kernel can't take an array of none, `&mut [f32; 0]`, which C gives a
+  byte and T none: a launch of one would have written a byte at addresses
+  of no buffer's.
+- `lines()` keeps a last `\r` with no `\n` after it, as it keeps one
+  anywhere else, and as Rust's does: `"x\r".lines()` is `x\r`. Found by
+  t-aoc26's day 3.
+- Checking `let a = [0u8; 100000000]` took 8 seconds, and an array longer
+  than memory panicked: whether an array type has values is asked of its
+  element type once, not of each element.
+
+### Changed
+
+- `core::gpu::ptx()` gives a `core::gpu::Ptx`, not a `CStr`: its PTX is
+  `ptx().text()`.
+
 ## 0.122.0 (2026-12-03)
 
 Step 114: kernels in T, on the GPU, item 8 of the ML path. See

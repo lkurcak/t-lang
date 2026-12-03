@@ -41,6 +41,13 @@ The language's decisions are in each step's doc, `docs/NN-*.md`, under its own
   `core::float::dec`'s took an empty program's check from about 100 ms to 180. The test
   `library_functions_say_their_effects` lists any that don't.
 
+## What's outside T
+
+A soundness argument that rests on what something outside T can't do, C, a driver or a device,
+is tried on this machine before the step merges, with a program that would break the argument
+if it could. Step 113's said a GPU's kernel touches only the GPU's memory; this machine's driver
+lets it write the host's (HMM), and retrospective 24 broke a refinement from safe code with it.
+
 ## Math functions
 
 A change to `core/float/math.t` or `core/float/fix.t` is checked against MPFR before it

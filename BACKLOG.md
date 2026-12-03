@@ -2,8 +2,14 @@
 
 ## Now
 
-1. Retrospective 24, of steps 112 to 114 (FFI, `Plain`, kernels): their rules and lemmas, CI's
-   times and the last pull requests' rounds, and the untracked programs on the latest `t`.
+1. Assigning through a call's result: `module(p, i).doc = x`, where `module` gives a `&mut`, is
+   refused (see "Can't assign through a call's result" in t-fmt's `FRICTION.md`), and `&mut
+   get(&mut p).a` of a `Copy` field is accepted and borrows a copy, so a write through it is
+   lost (retrospective 23). Both should be the place `get` gives, `p.a`, as in Rust.
+1. `nn` on the GPU, the ML path's next: t-libs' `matrix` products as T kernels through `cuda`,
+   and t-mnist trained on the RTX 5070 with the CPU's bits, measured against its 5.6 s an epoch
+   on one core. Likely needs a tiled product, so shared memory and barriers first (the kernels
+   item below).
 
 ## Later
 
@@ -21,10 +27,6 @@
   `docs/61-proof-search.md`). Due once a function takes over about 2 seconds to check;
   t-fmt's slowest takes half a second. A generated test's loop with forty `if`s in a row,
   each setting the same variable, took 74 seconds.
-- Assigning through a call's result: `module(p, i).doc = x`, where `module` gives a `&mut`
-  (see "Can't assign through a call's result" in t-fmt's `FRICTION.md`). Worse, `&mut
-  get(&mut p).a` of a `Copy` field is accepted and borrows a copy, so a write through it is
-  lost (retrospective 23); Rust's is `p.a`'s place.
 - `usize::MAX`: today it's `core::num::greatest::<usize>()`, which is hard to find. Make it
   findable, or add associated consts.
 - `join` and `map().collect()` in the libraries: t-fmt wrote both by hand.
@@ -35,12 +37,19 @@
   they bite constantly; step 100 only makes the message say it's a keyword, and t-libs'
   `Adam::with(..)` call still said only "expected `;` or `}`, found `::`".
 - Kernels, what step 114 left out ("Deliberately missing" in `docs/114-kernels.md`): a launch
-  typed by its kernel, which proves its refinements and tells buffers from values; shared
-  memory, barriers and atomics, for a sum or a tiled product; 2-D grids; kernels generic in
-  their element type. Each once a kernel needs it.
-- `nn` on the GPU, the ML path's next: t-libs' `matrix` products as T kernels through `cuda`,
-  and t-mnist trained on the RTX 5070 with the CPU's bits, measured against its 5.6 s an
-  epoch on one core. Likely needs the tiled product above to be worth it.
+  typed by its kernel, which proves its refinements and refuses a wrong argument when it's
+  checked (since 0.122.1 `cuda` refuses one when it runs, by what `ptx()` says each parameter
+  is); shared memory, barriers and atomics, for a sum or a tiled product; 2-D grids; kernels
+  generic in their element type. Each once a kernel needs it.
+- Types too big for memory: `size_of::<[u64; 1 << 61]>()` is 0 built (C's product wraps), and
+  the interpreter calls it the checker's mistake; a build that uses such a type fails in the C
+  compiler, "array is too large". Refuse a type whose values would take more than the greatest
+  `isize` of bytes once it's concrete, as Rust does (retrospective 24).
+- What Advent of Code's third day found (t-aoc26's `FRICTION.md`): a count kept by hand in a
+  `for`, `height += 1` over `s.lines()`, may overflow for all the checker knows, where
+  `count()` and `enumerate()` prove it, and the message could say so; `s.iter().enumerate()`'s
+  index isn't known to be below `s.len()`; and there's no `a..=b`, whose `a..(b + 1)` needs
+  `b + 1` proved.
 - FFI for graphics and windowing: `#[repr(C)]` structs, `Plain` where every field is and
   nothing pads them (vertices), and C function pointers, called and given (GL's functions are
   looked up at run time; GLFW's callbacks are exports by address). Once a graphical program
@@ -206,6 +215,10 @@
 
 ## Done
 
+- Retrospective 24 (0.122.1): a GPU reaches the host's memory (HMM on this machine), so safe
+  code gave a kernel an address of its own as a buffer and wrote a refined value; `ptx()` now
+  says what each kernel takes, `cuda` checks it and hand-written PTX is `unsafe` to load; a
+  last bare `\r` is the line's; huge arrays checked at once (t-libs#112, #191).
 - Step 114 (0.122.0): kernels in T on the GPU: `#[kernel]` functions, an element per thread,
   compiled to PTX by clang from the C backend's C, `core::gpu::ptx()`; t-libs' `cuda` launches
   them, its matrix product `matrix::mul`'s bits and T's math the CPU's (t-libs#111, #190).
@@ -239,7 +252,3 @@
 - MNIST: t-libs' `matrix` and `nn` (t-libs#102), trained by t-mnist from a linear model to a
   residual net; Rust prints the same bits every epoch, as fast as T; PyTorch on one thread, from
   the same weights, 1.6 to 3.3 times as fast on the nets; 0.116.1 fixed what it found (#179).
-- Step 108 (0.116.0): `a.sum()` and `a.dot(b)` of float slices in lanes, one order
-  everywhere that a machine adds side by side (64 bytes of lanes, blocks of 128 rows joined
-  pairwise): a dot product five times as fast as in order, as fast as Rust and C written the
-  same way, and ten million `0.1f32`s sum to 1,000,001.0, not 1,087,937.0 (#178).

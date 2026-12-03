@@ -1,7 +1,7 @@
 //! A kernel can't use the PTX it's part of.
 // build error: a kernel can't use `core::gpu::ptx`
 
-fn length() -> usize with {} { core::gpu::ptx().to_bytes().len() }
+fn length() -> usize with {} { core::gpu::ptx().text().to_bytes().len() }
 
 #[kernel]
 fn k(_: usize, o: &mut usize) with {} {
@@ -10,5 +10,5 @@ fn k(_: usize, o: &mut usize) with {} {
 
 fn main(os: std::Os) -> Result<(), std::io::Error> {
     let mut out = os.stdout;
-    out.line(&core::gpu::ptx().to_bytes().len())
+    out.line(&core::gpu::ptx().text().to_bytes().len())
 }

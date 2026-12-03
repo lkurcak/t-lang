@@ -14,7 +14,7 @@ fn unfused(_: usize, o: &mut f32, a: &f32, b: f32, c: f64) with {} {
 fn main(os: std::Os) -> Result<(), std::io::Error> {
     let mut out = os.stdout;
     out.line("== main")?;
-    if let Some(text) = core::gpu::ptx().to_str() {
+    if let Some(text) = core::gpu::ptx().text().to_str() {
         out.line(text)?;
     }
     Ok(())

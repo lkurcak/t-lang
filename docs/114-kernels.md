@@ -1,11 +1,11 @@
 # Step 114: kernels in T, on the GPU
 
 Code: `#[kernel]` in `Parser::head` (`src/parser.rs`); its rules in
-`src/check/kernels.rs`; `core::gpu::ptx` in `core/gpu.t`, lowered in
-`Builder::gpu_ptx` (`src/borrowck/build.rs`) to `Const::Ptx`; a
-package's PTX in `src/gpu.rs`, from `mono::kernels`, `cgen::emit_kernels`
+`src/check/kernels.rs`; `core::gpu::ptx` and `Ptx` in `core/gpu.t`,
+lowered in `Builder::gpu_ptx` (`src/borrowck/build.rs`) to `Const::Ptx`;
+a package's PTX in `src/gpu.rs`, from `mono::kernels`, `cgen::emit_kernels`
 (the entries in `Gen::kernel_entries`, the GPU's platform in `DEVICE`) and
-`cgen::compile_ptx`.
+`cgen::compile_ptx`, and what its kernels take in `gpu::params`.
 
 Step 113 gave t-libs' `cuda` buffers of the GPU's memory and safe
 launches, of PTX written by hand: 40 lines of it for a matrix product
@@ -92,6 +92,9 @@ of them, as the launch passes bytes. And:
 - It writes, so it takes at least one `&mut T`: what it writes there is
   all it does, and the shortest buffer it's given an element of says how
   many threads run, at most.
+- Each `T` takes a byte at least: not an array of none, which C gives a
+  byte and T none (S of docs/113-plain.md), so a buffer of them would have
+  its elements a byte apart in no memory.
 - It takes no refinement, of its index or of anything else, and gives
   back nothing.
 - It has no type parameters, as the GPU calls it by its name, as it is.
@@ -122,12 +125,15 @@ given an element of, in any order of the indices, or all at once.
 
 ## The GPU's code
 
-A program gets the PTX of its package's kernels from
-`core::gpu::ptx() -> CStr<'static>`, and a library's from a call in the
-library: each package's kernels are a PTX module of their own, whose
-names are their own. `t build`, and `t main.t`, compile it into the
-program, and only if it's called. The interpreter can't make it, and
-stops at the call.
+A program gets its package's kernels from `core::gpu::ptx() -> Ptx`, and
+a library's from a call in the library: each package's kernels are a PTX
+module of their own, whose names are their own. A `Ptx` has their PTX,
+`text()`, and what each takes, `params(name)`: for each parameter after
+its index, a `Param`, `Write(n)` for an `&mut T`, `Read(n)` for an `&T`,
+`All(n)` for an `&[T]` and `Value(n)` for a `T`, where a `T` takes `n`
+bytes. Only `ptx()` makes one, so what it says is the compiler's. `t
+build`, and `t main.t`, compile it into the program, and only if it's
+called. The interpreter can't make it, and stops at the call.
 
 PTX is made from the C the C backend writes for the CPU (decision D1),
 compiled by clang for NVIDIA's GPUs, its NVPTX target, which needs no CUDA
@@ -151,13 +157,23 @@ toolkit:
 `cuda` launches it: `Buffer::write()` and `read()` pass a buffer as a
 kernel of T's takes it, and `Function::run(n, args)` runs `n` threads, in
 blocks of 256. `write()` borrows the buffer mutably, so a launch can't
-also pass it to be read.
+also pass it to be read. A launch refuses an argument that isn't what
+`params` says: anything but a `Buffer`'s `write()` for an `&mut T`, or
+its `read()` for an `&T` or `&[T]`, of `T`s of the size it says, and a
+value of another size, or a buffer, for a `T`:
+
+```text
+let fake = [address, 4u64];                        // as a buffer is passed
+smash.run(4, &[Arg::of(&fake), Arg::of(&mark), Arg::of(&v)])  // Err(Arguments)
+```
 
 ## Why it's sound
 
 > Each thread writes only its own elements, and reads only what no thread
 > writes; so the threads' calls commute, and running them all at once
-> does what the loop does. And each float operation rounds as on the CPU.
+> does what the loop does. Each float operation rounds as on the CPU. And
+> a launch gives a kernel only the GPU's buffers, as the compiler says it
+> takes them, so it touches no other memory, the host's included.
 
 - **K1 (each its own).** A kernel's effects are none, so in particular
   not `global` and not `unsafe`: it touches only what its arguments reach
@@ -170,14 +186,14 @@ also pass it to be read.
   is also one to read. Calls that write disjoint places and read none of
   them commute, so the GPU's threads, in any order or at once, leave
   what `for i in 0..n` leaves.
-- **K2 (what the launch passes proves nothing).** A launch passes bytes,
-  which `cuda` checks only by count and size against the kernel's
-  parameters. So a kernel's parameters are `Plain` types, every pattern
-  of whose bytes is a value (P1 of docs/113-plain.md), with no
-  refinement, its index too, as an export's are (docs/112-ffi.md): the
-  kernel checks what it needs, as `product` checks its indices are in its
-  buffers. A buffer's length is the one `cuda` gives with its address, a
-  `Buffer`'s own.
+- **K2 (what the launch passes proves nothing of the values).** A launch
+  passes bytes, values of the host's and buffers' addresses and lengths.
+  So a kernel's parameters are `Plain` types, every pattern of whose bytes
+  is a value (P1 of docs/113-plain.md), with no refinement, its index too,
+  as an export's are (docs/112-ffi.md): the kernel checks what it needs,
+  as `product` checks its indices are in its buffers. And each `T` takes a
+  byte at least, so its size is C's (S), and the elements the entry gives
+  are where the buffer's are.
 - **K3 (no effects).** The GPU has nothing for any: no heap to `alloc`
   from, no stream to write a panic to, and a thread can't stop the others.
   No `global`, as a static is the program's, in the host's memory. No
@@ -195,10 +211,22 @@ also pass it to be read.
 - **K5 (names).** Each kernel is a PTX entry named as it is, which `cuda`
   finds by that name: one in its package's module, and none the
   runtime's.
-- **The host's memory.** What the GPU does reaches the program only
-  through `copy_to`, into `Plain` values (step 113): a launch given the
-  wrong buffers, or a kernel's own wrong code, gives wrong numbers,
-  never a broken value of T's.
+- **K6 (what a launch passes).** A GPU reaches the host's memory where
+  the driver lets it: NVIDIA's does on Linux, with HMM, as on the RTX 5070
+  these were tested on, and machines whose CPU and GPU share page tables
+  do, with ATS. So an address a kernel's given could be any of the
+  program's, and the argument above holds only if each buffer's address
+  and length are a buffer's of the GPU's, of the kernel's element type.
+  `ptx()` says, with the PTX, what each parameter is and how big its `T`
+  is, from the kernel's signature, and only it makes a `Ptx`. `cuda`
+  passes a buffer parameter only an argument a `Buffer<T>` made, of its
+  own address and length, of a `T` that size, and a value parameter only
+  a value. So each thread touches only elements of the GPU's buffers it's
+  given, and what the GPU writes reaches the program only through
+  `copy_to`, into `Plain` values (step 113): never a broken value of T's.
+  A kernel of PTX written by hand has no such word on what it takes, and
+  its code can write anywhere: loading one is `unsafe`
+  (`Module::load_ptx`).
 
 ## Testing it
 
@@ -219,7 +247,11 @@ added; the matrix product above, `matrix::mul`'s bits at five shapes; and
 eight math functions of 4096 numbers of every magnitude from 2^-32 to
 2^32, of either sign, `f32` and `f64`, whose bits are the same kernel's
 run on the CPU. With `-ffp-contract=fast` in place of `off`, the product
-and the math fail.
+and the math fail. And it refuses what isn't what a kernel takes: an
+address and a length of the program's where it takes a buffer, a buffer of
+`f32`s where it writes `u64`s, one to read where it writes, a buffer for a
+value and a value for an element; `tests/gpu/kernels.t` prints what
+`params` says of each kernel, which `tests/extern.rs` checks.
 
 ## Decisions
 
@@ -235,17 +267,24 @@ and the math fail.
   their names unique in the package, rather than a file `t build` writes
   beside the program.
 - **D4 (Claude's): typed launches later.** A kernel takes no refinement,
-  as an export doesn't, so `cuda`'s launch, which checks sizes, needs
-  nothing more. A launch that proves a kernel's refinements, and knows
-  which arguments are buffers, is for when something needs one.
+  as an export doesn't. A launch that proves a kernel's refinements, and
+  is typed by its signature, so a wrong argument doesn't compile, is for
+  when something needs one. That a launch needed no more than sizes
+  checked was wrong: see D6.
 - **D5 (Claude's): blocks of 256 threads** in `cuda`'s `run`, a 1-D grid,
   as every kernel here is.
+- **D6 (owner's, retrospective 24): what each parameter is, with the
+  PTX,** checked by the launch when it runs, and PTX written by hand
+  `unsafe` to load, rather than every launch `unsafe` until a typed one.
+  Retrospective 24 found that a GPU reaches the host's memory (K6), and
+  wrote a refined value of the program's from safe code: a kernel given
+  an address and a length of its own choosing, 16 bytes as a buffer is.
 
 ## Deliberately missing (coming later)
 
 | Missing | Why it's missing |
 |---|---|
-| A launch that's typed by the kernel: refinements proved where it's launched, buffers and values told apart | a kernel's signature as a type `cuda` can be generic in |
+| A launch that's typed by the kernel: refinements proved where it's launched, a wrong argument refused when it's checked, not when it runs | a kernel's signature as a type `cuda` can be generic in |
 | Shared memory, barriers and atomics, for a sum of a buffer, or a tiled product | each a design of its own: a barrier every thread of a block reaches, a block's memory |
 | 2-D and 3-D grids | an index of two or three `usize`s |
 | A kernel generic in its element type | a PTX entry for each type it's launched at |
@@ -264,6 +303,10 @@ and the math fail.
    which `a * b + c` gives other bits than on the CPU.
 5. What would a launch have to prove for a kernel to take `i: { i: usize
    | i < a.len() }`?
+6. Let `cuda`'s `launch` check only how big each argument is, as it did,
+   and write the safe program that, on a GPU with HMM, changes a value of
+   the host's whose refinement the checker relies on. Which argument does
+   K6 refuse?
 
 ## Reading
 

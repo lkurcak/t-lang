@@ -33,7 +33,10 @@ fn main(os: std::Os) -> Result<(), std::io::Error> {
     show(&mut out, "one\ntwo\r\n\nfour\n".lines())?;    // expect: [one|two||four]
     show(&mut out, "".lines())?;                        // expect: []
     show(&mut out, "\n".lines())?;                      // expect: []
-    show(&mut out, "x\r".lines())?;                     // expect: [x]
+    // A last `\r` with no `\n` after it is the line's, as it is anywhere
+    // else, and as Rust's `lines` has it since 1.77.
+    let last = "x\r".lines().next().map(|l| l.len());
+    out.line(&last.unwrap_or(0))?; // expect: 2
     let n = "a b c".split(' ').count();
     out.line(&n)?; // expect: 3
     Ok(())

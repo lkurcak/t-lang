@@ -546,12 +546,13 @@ fn main() {
 A `#[kernel]` function of a module is one an NVIDIA GPU runs, a thread for
 each index. It takes its index, a `usize`, first; then, for each thread,
 its own element of a buffer to write, `&mut T`, at least one, or to read,
-`&T`; a whole buffer to read, `&[T]`; and values, `T`; each `T` `Plain`,
-with no refinement, no type parameter, nothing given back and no effects.
+`&T`; a whole buffer to read, `&[T]`; and values, `T`; each `T` `Plain`
+and of a byte at least, with no refinement, no type parameter, nothing given back and no effects.
 On the CPU it's an ordinary function, which a loop over the indices runs
-as the GPU does. `core::gpu::ptx()` is the PTX of the kernels of the
-package that calls it, which a build makes with clang and the
-interpreter stops at. See [kernels](114-kernels.md).
+as the GPU does. `core::gpu::ptx()` is the kernels of the package that
+calls it, a `Ptx`: their PTX, which a build makes with clang and the
+interpreter stops at, and what each takes, which a launch checks its
+arguments against. See [kernels](114-kernels.md).
 
 ## Visibility and modules
 
