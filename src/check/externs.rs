@@ -182,7 +182,8 @@ impl Checker {
         if let Some(e) = f.ensures.first() {
             return Err(Error::ty(
                 e.span,
-                "an `extern fn` promises nothing with `ensures`: it has no `&mut` to promise of",
+                "an `extern fn` promises nothing with `ensures`: an import's body is C's, which \
+                 proves nothing of what it writes, and an export is lent no `&mut` to promise of",
             ));
         }
         if ext.import {

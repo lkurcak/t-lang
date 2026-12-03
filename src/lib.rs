@@ -384,22 +384,8 @@ pub fn build_c(path: &Path, src: &str, read: load::Read, options: cgen::Options)
             }
             false => {
                 linked = links(&program);
-                match options.target {
-                    Target::Hosted => hosted(&program)?,
-                    // An object, which the platform links with what it needs.
-                    Target::Freestanding if !linked.is_empty() => {
-                        let start = sources.first().start;
-                        return Err(Error::ty(
-                            error::Span::new(start, start),
-                            format!(
-                                "a package of this program links `{}`, but a build for the \
-                                 freestanding target is an object, which the platform links \
-                                 with what it needs: `links` is for the hosted target",
-                                linked[0]
-                            ),
-                        ));
-                    }
-                    Target::Freestanding => {}
+                if options.target == Target::Hosted {
+                    hosted(&program)?;
                 }
                 Ok(cgen::emit(&program.lower(), &sources, options))
             }

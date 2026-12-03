@@ -1,0 +1,1 @@
+links = ["m"] # error: `links` is for the hosted target, and this is built for the freestanding one

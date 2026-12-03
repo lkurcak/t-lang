@@ -711,6 +711,7 @@ module.exports = grammar({
       $.byte_literal,
       $.string_literal,
       $.byte_string_literal,
+      $.c_string_literal,
       $.format_string,
       $.boolean_literal,
       $.unit_expression,
@@ -821,6 +822,14 @@ module.exports = grammar({
     byte_string_literal: _ => token(seq(
       'b"',
       repeat(choice(/[\x00-!#-\[\]-\x7F]/, /\\[nrt\\0'"]/, /\\x[0-9a-fA-F]{2}/, /\\\r?\n[ \t\r\n]*/)),
+      '"',
+    )),
+
+    // `c"vadd"`, a `core::ffi::CStr<'static>`: a string literal's text, with
+    // no 0 in it, which C's string ends at.
+    c_string_literal: _ => token(seq(
+      'c"',
+      repeat(choice(/[^"\\\x00]/, /\\[nrt\\'"]/, /\\x[0-7][0-9a-fA-F]/, /\\u\{[0-9a-fA-F]{1,6}\}/, /\\\r?\n[ \t\r\n]*/)),
       '"',
     )),
 

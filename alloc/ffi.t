@@ -14,9 +14,7 @@ use crate::list::List;
 /// The last of `bytes` is its one 0. The `unsafe` block in `as_c_str`
 /// counts on it; `new` makes it so, and the field is private.
 #[derive(Discard, Send, Sync)]
-export struct CString {
-    bytes: { b: List<u8> | b.len() > 0 },
-}
+export struct CString { bytes: { b: List<u8> | b.len() > 0 } }
 
 impl CString {
     /// The bytes of `text` and a 0 after them, or `None` if `text` has a 0

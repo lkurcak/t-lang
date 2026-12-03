@@ -142,18 +142,12 @@ impl<'a> CStr<'a> {
     }
 
     /// Its bytes and the 0.
-    export fn to_bytes_with_nul(self) -> { b: &'a [u8] | b.len() > 0 } with {} {
-        self.bytes
-    }
+    export fn to_bytes_with_nul(self) -> { b: &'a [u8] | b.len() > 0 } with {} { self.bytes }
 
     /// Its text, without the 0, or `None` if its bytes aren't UTF-8.
-    export fn to_str(self) -> Option<&'a str> with {} {
-        crate::str::from_utf8(self.to_bytes())
-    }
+    export fn to_str(self) -> Option<&'a str> with {} { crate::str::from_utf8(self.to_bytes()) }
 
     /// Where its first byte is, to give C, as an `extern fn` that takes it
     /// does.
-    export fn as_ptr(self) -> Ptr<u8> with {} {
-        Ptr::to_first(self.bytes)
-    }
+    export fn as_ptr(self) -> Ptr<u8> with {} { Ptr::to_first(self.bytes) }
 }

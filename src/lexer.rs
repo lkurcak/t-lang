@@ -1260,3 +1260,21 @@ fn lex_between(src: &str, from: usize, to: usize) -> Result<(Vec<Token>, Vec<Com
     });
     Ok((toks, comments))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A C string literal holds no 0, written or escaped: C's string ends
+    /// at the first, which T puts after its text (docs/112-ffi.md). A raw
+    /// 0 byte is here, where no file of `tests/t` would show it.
+    #[test]
+    fn c_strings_hold_no_zero() {
+        for bad in ["c\"a\0b\"", "c\"\\0\"", "c\"\\x00\"", "c\"\\u{0}\"", "c\"\\u{000000}\""] {
+            let e = lex(bad).expect_err(bad);
+            assert!(e.message.contains("can't hold a 0"), "{bad:?}: {}", e.message);
+        }
+        let toks = lex("c\"a\\x01\\u{e9}\\\n   b\"").unwrap();
+        assert!(matches!(&toks[0].tok, Tok::CStr(s) if s == "a\u{1}\u{e9}b"));
+    }
+}

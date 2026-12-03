@@ -517,16 +517,21 @@ and `unsafe`, and its result can't be a refinement. With a body it's an
 export, a T function C can call too: it can't say `with unsafe`, its
 parameters can't be refinements, and its effects are at most `global` and
 `panic`, as C may call it from an interrupt in the middle of an
-allocation. Only integers, `bool`, and as a result `()` and `!`, cross; an
-`extern fn` has no generic parameters, and only a program, not a library,
-can have one. Its C name is its own name, wherever it's declared. The
+allocation. Integers, floats, `bool`s and addresses, `core::ffi::Ptr<T>`,
+cross, and as a result `()` and `!`; an import may also be lent, for the
+call, references to them, to arrays of them and to slices of them, and C
+strings, `core::ffi::CStr` (`c"..."`), with no refinement behind any of
+them. An `extern fn` has no generic parameters; a library may import, but
+only a program exports. Its C name is its own name, wherever it's
+declared. The C libraries a package needs are its `t.toml`'s `links`. The
 interpreter (`--interp`) stops at an import's call; compiled, it's
 called. A program that writes the platform's `t_platform_write` or
 `t_platform_halt` is checked as any other, but runs, and builds, only for
 the freestanding target. `core::volatile::Volatile<T>` is a
 `T: Atom` at a fixed address: `Volatile::at(address)` is `unsafe`, and
 `read` and `write` on what it gives are safe volatile accesses. See
-[`extern fn`](40-extern.md).
+[`extern fn`](40-extern.md) and [pointers, C strings and C
+libraries](112-ffi.md).
 
 ```rust,error
 extern fn abs(x: i32) -> i32;
@@ -809,8 +814,8 @@ and exits unsuccessfully when it returns `Err`; `E` must implement
 
 | Library | Common items |
 |---|---|
-| [`core`](../core/lib.t) | `Option`, `Result`, `Iterator`, `cell::Cell`, `sync::{Atomic, Mutex, Barrier}`, `volatile::Volatile`, `time::Duration`, `io::{Read, Write, Error}`, numeric operations, traits, and formatting |
-| [`alloc`](../alloc/lib.t) | `boxed::Box`, `list::List`, `string::String`, `arena::Arena`, and `io::read_line` |
+| [`core`](../core/lib.t) | `Option`, `Result`, `Iterator`, `cell::Cell`, `sync::{Atomic, Mutex, Barrier}`, `volatile::Volatile`, `ffi::{Ptr, CStr}`, `time::Duration`, `io::{Read, Write, Error}`, numeric operations, traits, and formatting |
+| [`alloc`](../alloc/lib.t) | `boxed::Box`, `list::List`, `string::String`, `map::Map`, `set::Set`, `arena::Arena`, `ffi::CString`, and `io::read_line` |
 | [`std`](../std/lib.t) | `Os`, `io` streams and `io::Raw`, `env::{Args, Env}`, `fs::{Fs, ReadFile}`, `time::{Clock, Instant}`, and `entropy::Entropy` |
 
 The compiler embeds these libraries. Every package has `core`. A

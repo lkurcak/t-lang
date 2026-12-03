@@ -1,4 +1,4 @@
-// A C name is one for the whole program: two modules can't each have one.
+// A C name is one in a package: two of its modules can't each have one.
 mod uart;
 
 extern fn putc(b: u8) {}

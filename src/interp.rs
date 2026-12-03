@@ -112,9 +112,9 @@ pub enum Value {
     RawBuf(Ptr),
     /// A `core::ffi::Ptr`: `None` if it's null, else where what it points
     /// to is, as a reference's, of a run of values if it was a slice's
-    /// first. The interpreter makes no other, as it calls no C
-    /// (docs/112-ffi.md).
-    Addr(Option<Ptr>),
+    /// first, and their type, which a `cast` doesn't change. The
+    /// interpreter makes no other, as it calls no C (docs/112-ffi.md).
+    Addr(Option<(Ptr, Pointee)>),
     /// A `JoinHandle`: which thread it's of, by number (see `threads`).
     Thread(usize),
     /// An arena's `Slots`: where its values are, on the heap, as a `Slots`
@@ -2751,7 +2751,12 @@ impl<'p> Interp<'p, '_> {
                     unsound("`from_ptr` of what isn't an address")
                 };
                 let what = "`CStr::from_ptr`".to_string();
-                let (p, lo, len) = self.run_at(span, block, &what, at)?;
+                let u8 = TypeExpr {
+                    kind: TypeExprKind::Named("u8".into(), Vec::new()),
+                    span,
+                    id: crate::ast::NodeId(0),
+                };
+                let (p, lo, len) = self.run_at(span, block, &what, at, &u8)?;
                 let zero = (lo..lo + len)
                     .find(|i| matches!(self.memory.get(&p.field(*i)), Value::Int(0, IntTy::U8)));
                 let Some(end) = zero else {
@@ -3780,32 +3785,38 @@ impl<'p> Interp<'p, '_> {
             v => unsound(&format!("an address that's `{v}`")),
         };
         let name = format!("`Ptr::{}`", Intrinsic::Ptr(op).name());
+        let f = self.fns[copy];
+        // The `T` of `&T`, or of `&[T]`, a parameter or a result.
+        let under = |t: &TypeExpr| -> TypeExpr {
+            match &t.stripped().kind {
+                TypeExprKind::Ref(_, _, inner) => match &inner.kind {
+                    TypeExprKind::Slice(e) if op != PtrOp::To => (**e).clone(),
+                    _ => (**inner).clone(),
+                },
+                _ => unsound(&format!("{name} of `{t}`, which isn't a reference")),
+            }
+        };
         match op {
             PtrOp::Null => Ok(Value::Addr(None)),
             PtrOp::IsNull => Ok(Value::Bool(addr(arg()).is_none())),
             PtrOp::Cast => Ok(Value::Addr(addr(arg()))),
             PtrOp::To | PtrOp::ToFirst => match arg() {
-                Value::Ref(p) => Ok(Value::Addr(Some(p))),
+                Value::Ref(p) => {
+                    let param = f.params.first().unwrap_or_else(|| unsound("checked arity"));
+                    Ok(Value::Addr(Some((p, Pointee(Box::new(under(&param.ty)))))))
+                }
                 v => unsound(&format!("{name} of `{v}`, which isn't a reference")),
             },
             PtrOp::Read => {
                 let block = self.unsafe_op();
-                let (p, lo, _) = self.run_at(span, block, &name, addr(arg()))?;
+                let want = f.ret.stripped();
+                let (p, lo, _) = self.run_at(span, block, &name, addr(arg()), &want)?;
                 let one = match p.range {
                     Some(_) => Ptr { range: None, ..p }.field(lo),
                     None => p,
                 };
-                let v = self.memory.get(&one).clone();
-                let want = &self.fns[copy].ret;
-                let fits = match (&want.kind, &v) {
-                    (_, Value::Moved) => false,
-                    (TypeExprKind::Named(n, _), Value::Int(_, t)) => IntTy::named(n) == Some(*t),
-                    (TypeExprKind::Named(n, _), Value::Float(_, t)) => n == t.name(),
-                    (TypeExprKind::Named(n, _), Value::Bool(_)) => n == "bool",
-                    _ => true,
-                };
-                if !fits {
-                    let why = format!("{name}, but there's no `{want}` there: `{v}` is");
+                if matches!(self.memory.get(&one), Value::Moved) {
+                    let why = format!("{name} of a value that's been moved out");
                     return Err(self.broken(span, block, why));
                 }
                 Ok(self.read(&one, false))
@@ -3821,7 +3832,8 @@ impl<'p> Interp<'p, '_> {
                     return Ok(Value::Ref(self.nowhere.slice(0, 0)));
                 }
                 let what = format!("{name} of {n}");
-                let (p, lo, len) = self.run_at(span, block, &what, at)?;
+                let want = under(&f.ret);
+                let (p, lo, len) = self.run_at(span, block, &what, at, &want)?;
                 if n > len {
                     let why = format!("{what}, but only {len} are there");
                     return Err(self.broken(span, block, why));
@@ -3849,23 +3861,29 @@ impl<'p> Interp<'p, '_> {
     }
 
     /// Where the values at address `at` are, for `what`, an unsafe
-    /// operation at `span` in `block`: the `Slots` they're in, the first,
-    /// and how many there are from it on. Null is a broken obligation, as
-    /// is one that dangles; one of a single value that's no slice's the
-    /// interpreter can't lend as a slice.
+    /// operation at `span` in `block` that takes them to be `want`s: the
+    /// `Slots` they're in, the first, and how many there are from it on.
+    /// Null is a broken obligation, as is one that dangles, or one of
+    /// values of another type than `want`, as a `cast` can make, but for
+    /// lifetimes and refinements.
     fn run_at(
         &mut self,
         span: Span,
         block: Span,
         what: &str,
-        at: Option<Ptr>,
+        at: Option<(Ptr, Pointee)>,
+        want: &TypeExpr,
     ) -> Result<(Ptr, usize, usize), Error> {
-        let Some(p) = at else {
+        let Some((p, there)) = at else {
             return Err(self.broken(span, block, format!("{what} of a null address")));
         };
         let slot = &self.memory.slots[p.slot];
         if !slot.live || slot.generation != p.generation {
             let why = format!("{what} of an address of a value that's gone");
+            return Err(self.broken(span, block, why));
+        }
+        if !same_type(&there.0, want) {
+            let why = format!("{what} of `{want}`s, but it's an address of `{}`s", there.0);
             return Err(self.broken(span, block, why));
         }
         match p.range {
@@ -4156,6 +4174,48 @@ fn variant_matches(p: &crate::ast::Pattern, variant: &str) -> bool {
         PatternKind::Wild => true,
         PatternKind::Variant(_, _, v, _) => v.name == variant,
         PatternKind::Or(alts) => alts.iter().any(|a| variant_matches(a, variant)),
+        _ => false,
+    }
+}
+
+/// The type of what an address is of, as `Ptr::to` or `to_first` says,
+/// which a `cast` doesn't change. Two addresses are equal if their places
+/// are, whatever types they're said to be of.
+#[derive(Debug, Clone)]
+pub struct Pointee(Box<TypeExpr>);
+
+impl PartialEq for Pointee {
+    fn eq(&self, _: &Pointee) -> bool {
+        true
+    }
+}
+
+/// Are `a` and `b` the same type, but for lifetimes and refinements, which
+/// say nothing of how a value is laid out? What an address made of `a`s
+/// may be read as (docs/112-ffi.md).
+fn same_type(a: &TypeExpr, b: &TypeExpr) -> bool {
+    use TypeExprKind as K;
+    let all = |xs: &[TypeExpr], ys: &[TypeExpr]| {
+        let types = |ts: &[TypeExpr]| -> Vec<TypeExpr> {
+            (ts.iter())
+                .filter(|t| !matches!(t.kind, K::Lifetime(_)))
+                .cloned()
+                .collect()
+        };
+        let (xs, ys) = (types(xs), types(ys));
+        xs.len() == ys.len() && xs.iter().zip(&ys).all(|(x, y)| same_type(x, y))
+    };
+    match (&a.kind, &b.kind) {
+        (K::Refined(_, a, _), _) => same_type(a, b),
+        (_, K::Refined(_, b, _)) => same_type(a, b),
+        (K::Named(m, xs), K::Named(n, ys)) => m == n && all(xs, ys),
+        (K::Ref(_, m, x), K::Ref(_, n, y)) => m == n && same_type(x, y),
+        (K::Slice(x), K::Slice(y)) => same_type(x, y),
+        (K::Array(x, m), K::Array(y, n)) => same_type(x, y) && same_type(m, n),
+        (K::Tuple(xs), K::Tuple(ys)) => all(xs, ys),
+        (K::Nat(m), K::Nat(n)) => m == n,
+        (K::Unit, K::Unit) | (K::Never, K::Never) => true,
+        (K::Fn(..), K::Fn(..)) => a.to_string() == b.to_string(),
         _ => false,
     }
 }

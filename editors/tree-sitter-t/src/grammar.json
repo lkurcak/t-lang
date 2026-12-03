@@ -4133,6 +4133,10 @@
         },
         {
           "type": "SYMBOL",
+          "name": "c_string_literal"
+        },
+        {
+          "type": "SYMBOL",
           "name": "format_string"
         },
         {
@@ -4654,6 +4658,50 @@
                 {
                   "type": "PATTERN",
                   "value": "\\\\x[0-9a-fA-F]{2}"
+                },
+                {
+                  "type": "PATTERN",
+                  "value": "\\\\\\r?\\n[ \\t\\r\\n]*"
+                }
+              ]
+            }
+          },
+          {
+            "type": "STRING",
+            "value": "\""
+          }
+        ]
+      }
+    },
+    "c_string_literal": {
+      "type": "TOKEN",
+      "content": {
+        "type": "SEQ",
+        "members": [
+          {
+            "type": "STRING",
+            "value": "c\""
+          },
+          {
+            "type": "REPEAT",
+            "content": {
+              "type": "CHOICE",
+              "members": [
+                {
+                  "type": "PATTERN",
+                  "value": "[^\"\\\\\\x00]"
+                },
+                {
+                  "type": "PATTERN",
+                  "value": "\\\\[nrt\\\\'\"]"
+                },
+                {
+                  "type": "PATTERN",
+                  "value": "\\\\x[0-7][0-9a-fA-F]"
+                },
+                {
+                  "type": "PATTERN",
+                  "value": "\\\\u\\{[0-9a-fA-F]{1,6}\\}"
                 },
                 {
                   "type": "PATTERN",

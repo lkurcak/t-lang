@@ -580,6 +580,18 @@ impl Loader<'_> {
                             format!("`{name}` is already in `links`"),
                         ));
                     }
+                    // A freestanding build is an object, which the
+                    // platform links with what it needs.
+                    if self.target == crate::Target::Freestanding {
+                        return Err(Error::ty(
+                            span,
+                            format!(
+                                "`links` is for the hosted target, and this is built for the \
+                                 freestanding one, an object, which the platform links with \
+                                 what it needs, `{name}` too"
+                            ),
+                        ));
+                    }
                     links.push(name.to_string());
                 }
                 continue;
