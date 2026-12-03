@@ -81,6 +81,7 @@ Before a pull request is opened, the whole local run has finished, and clippy ha
 it, on stable, whose lints differ from nightly's (retrospective 23: #184's first run failed on
 one, and #183's was cancelled for a test that finished after it was opened):
 `rustup run stable cargo clippy --workspace --all-targets --all-features --locked -- -D warnings`.
+And `cargo fmt --all --check` passes: #188's first run failed on it.
 
 ## The process, at each retrospective
 
