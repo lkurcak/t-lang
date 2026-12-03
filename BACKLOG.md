@@ -186,7 +186,7 @@
 - Retrospective 23 (0.119.1): two holes since 0.78.0 or before, where what's known of a value
   was taken for what's declared behind a reference (a call's `&mut` given on in an `Option`,
   a tuple, a temporary or a closure; an array's element taken out by a pattern); the four
-  refusals writing the map met are accepted, and `alloc/map.t` is written as meant (#PR).
+  refusals writing the map met are accepted, and `alloc/map.t` is written as meant (#185).
 - Step 111 (0.119.0): ordered `Map` and `Set` in alloc, B-trees with no `unsafe`, whose
   lookups and removals say no effects; `List::insert` and `remove`; the interpreter checked a
   postcondition's field of a `&mut`'s field against the call (#184).
