@@ -2,9 +2,8 @@
 
 ## Now
 
-1. [The GPU through CUDA's driver API](backlog/gpu.md): a `cuda` library in t-libs, with
-   `links = ["cuda"]` (item 7 of [the ML path](backlog/ml-path.md)), and a `size_of` for its
-   buffers.
+1. [Kernels in T on the GPU](backlog/kernels.md): `#[kernel]` functions as PTX, written by T,
+   launched through t-libs' `cuda` (item 8 of [the ML path](backlog/ml-path.md)).
 
 ## Later
 
@@ -35,14 +34,18 @@
   `with`) as names wherever they can't be read as the keyword. t-fmt's `FRICTION.md` says
   they bite constantly; step 100 only makes the message say it's a keyword, and t-libs'
   `Adam::with(..)` call still said only "expected `;` or `}`, found `::`".
-- `#[kernel]` functions on the GPU (item 8 of [the ML path](backlog/ml-path.md)): this machine
-  has no CUDA toolkit, so no NVRTC; T writing PTX itself may be the way ([gpu.md](backlog/gpu.md)).
-- FFI for graphics and windowing: `#[repr(C)]` structs, and C function pointers, called and
-  given (GL's functions are looked up at run time; GLFW's callbacks are exports by address).
-  Once a graphical program starts ("Deliberately missing" in `docs/112-ffi.md`).
-- FFI, the rest step 112 left out, once a library needs one: C writing T's memory after a call
-  (`Ptr::to_mut`, for CUDA's asynchronous copies), offsets of an address, one C function at
-  several T types in a package, C's variadic functions.
+- FFI for graphics and windowing: `#[repr(C)]` structs, `Plain` where every field is and
+  nothing pads them (vertices), and C function pointers, called and given (GL's functions are
+  looked up at run time; GLFW's callbacks are exports by address). Once a graphical program
+  starts ("Deliberately missing" in `docs/112-ffi.md` and `docs/113-plain.md`).
+- FFI, the rest steps 112 and 113 left out, once a library needs one: C writing T's memory
+  after a call (`Ptr::to_mut`, for CUDA's asynchronous copies), offsets of an address, `bool`
+  lent for C to read, `byte_len()` known to be `len()` times `size_of::<T>()`, C's variadic
+  functions.
+- A struct's lifetime parameter that no field uses borrows nothing: `struct Arg<'a> { at:
+  Ptr<u8> }` is accepted, and `Arg::of(&x)` outlives `x`. Refuse it, as Rust does, or count it
+  as a borrow, as Rust's `PhantomData<&'a ()>` does; t-libs' `cuda` holds `&'a [u8]` of
+  `core::slice::empty()` instead, as `&()` is a temporary (its `FRICTION.md`).
 - Builds for the machine they run on: `-march=native` took t-mnist's LeNet from 6.9 s an epoch
   to 5.6 and its MLP from 0.70 to 0.47, the same bits, as nothing fuses or reorders (step 105's
   benchmarks, in `f64`, didn't move). A `t build` option for it, or target features by name.
@@ -196,6 +199,9 @@
 
 ## Done
 
+- Step 113 (0.121.0): plain data for C: `core::mem::Plain` (the integers, the floats and
+  arrays of them), imports generic in it, `size_of` and `byte_len`; t-libs' `cuda`, safe to
+  use, whose PTX matrix product on the RTX 5070 gives `matrix::mul`'s bits (t-libs#110, #188).
 - Step 112 (0.120.0): FFI with pointers, C strings and C libraries: an import is lent
   references and slices for the call, `core::ffi::Ptr` for what C keeps, `CStr` and `c"..."`,
   libraries may import, `links` in `t.toml`; sqlite, and a vector add on the RTX 5070 through

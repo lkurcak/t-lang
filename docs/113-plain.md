@@ -126,7 +126,7 @@ fn bytes_of<T: Plain>(s: &[T], n: { n: usize | n <= s.byte_len() }) -> usize { n
 
 fn main(os: std::Os) -> Result<(), std::io::Error> {
     let mut out = os.stdout;
-    out.line(&size_of::<f64>())?; // expect: 8
+    out.line(&size_of::<f64>())?;           // expect: 8
     out.line(&size_of::<[[u16; 3]; 2]>())?; // expect: 12
     let xs = [1.5f32, -2.0, 0.25];
     let s = xs.as_slice();
@@ -198,7 +198,13 @@ parameters the kernel takes, and how big each is (`cuFuncGetParamInfo`),
 and refuses arguments that aren't those, so CUDA reads nothing of the
 host's but them.
 
-@GPU@
+Its tests, on an RTX 5070, add vectors; refuse launches with too few
+arguments, or a `u64` where the kernel takes a `u32`; and multiply
+matrices with 40 lines of PTX that add in `matrix::mul`'s order, `k` from
+0 up, each product and each sum rounded on its own (`mul.rn` and
+`add.rn`, which no compiler fuses): the products are `matrix::mul`'s to
+the bit at five shapes, from 1 by 1 by 1 to 200 by 300 by 70, and aren't
+with a fused multiply-add in their place.
 
 ## Why it's sound
 
@@ -233,12 +239,16 @@ host's but them.
   `f32`s, wouldn't keep it: a postcondition framed by the `u8`s its
   result writes could name an `f32` field the view writes, and the
   checker would go on believing it. That's why there's none.
-- **S (sizes).** `size_of` is C's `sizeof` of the type's C type, an
-  integer's or a float's width, or an array's struct of one C array, its
-  values' with nothing between; the interpreter's is the same on the
-  64-bit machine it is. `byte_len` is `len()` times it, in both. As a
-  measure it's of the reference, as `len()` is, so nothing written
-  through a `&mut` changes it.
+- **S (sizes).** `size_of` is how many bytes a value's integers and
+  floats take: an integer's or a float's C size, and an array's length
+  times its values', which lie one after another in its struct's C array,
+  with nothing between. That's C's `sizeof` of the type, but for an array
+  of none, whose struct C gives a byte that holds no value: `size_of`
+  says 0 of it, and of arrays of it, so C is lent none of that byte. The
+  interpreter's is the same, a `usize` being
+  8 bytes in both. `byte_len` is `len()` times it, in both. As a measure
+  it's of the reference, as `len()` is, so nothing written through a
+  `&mut` changes it.
 
 ## Testing it
 

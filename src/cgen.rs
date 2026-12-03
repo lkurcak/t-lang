@@ -427,6 +427,24 @@ impl<'e> Gen<'e> {
 
     // Types.
 
+    /// How many bytes a value of `t`, a `Plain` type, takes, as a C
+    /// expression: an integer's or a float's C size, and an array's length
+    /// times its values', which lie one after another in its struct's C
+    /// array, with nothing between. An array of none is 0, though C gives
+    /// its struct a byte, which holds no value (lemma S of
+    /// docs/113-plain.md).
+    fn plain_size(&mut self, t: &Type) -> String {
+        match t {
+            Type::Int(_) | Type::Float(_) => format!("sizeof({})", self.cty(t)),
+            Type::Array(_, n) if **n == Type::Nat(0) => "UINT64_C(0)".to_string(),
+            Type::Array(e, n) => match **n {
+                Type::Nat(n) => format!("UINT64_C({n}) * {}", self.plain_size(e)),
+                ref n => panic!("an array of length `{n}`"),
+            },
+            t => panic!("the size of `{t}`, which isn't `Plain`"),
+        }
+    }
+
     /// The C type of a value of `t`.
     fn cty(&mut self, t: &Type) -> String {
         let t = t.erased();
@@ -1645,15 +1663,11 @@ impl<'e> Gen<'e> {
             t => panic!("`{copy}` of `{t}`"),
         };
         match which {
-            // C's own size of the type, which is how it's laid out: an
-            // integer's or a float's, or an array's struct of one C array,
-            // its values' with nothing between (lemma P1 of
-            // docs/113-plain.md).
             Intrinsic::SizeOf => {
                 let exe: &'e Executable = self.exe;
                 let t = (exe.intrinsic_targs(copy).first())
                     .unwrap_or_else(|| panic!("`{copy}` of no type"));
-                format!("    return sizeof({});\n", self.cty(t))
+                format!("    return {};\n", self.plain_size(t))
             }
             Intrinsic::WrappingMul => {
                 format!("    return t_wmul_{}(a0, a1);\n", suffix(int(&params[0])))
@@ -2028,7 +2042,15 @@ impl<'e> Gen<'e> {
             // again in a debug build only (`proved`, D3 of docs/105).
             Intrinsic::Slice(op) => match op {
                 SliceOp::Len => "    return a0.len;\n".to_string(),
-                SliceOp::ByteLen => "    return a0.len * sizeof *a0.ptr;\n".to_string(),
+                SliceOp::ByteLen => {
+                    let Type::Ref(_, _, inner) = &params[0] else {
+                        panic!("`{copy}` of `{}`", params[0])
+                    };
+                    let Type::Slice(e) = &**inner else {
+                        panic!("`{copy}` of `{inner}`")
+                    };
+                    format!("    return a0.len * {};\n", self.plain_size(e))
+                }
                 SliceOp::Index | SliceOp::IndexMut => format!(
                     "{}    return a0.ptr + a1;\n",
                     self.proved_check("a1 >= a0.len", "index out of range")
