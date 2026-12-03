@@ -915,9 +915,10 @@ fn describe(b: &Builder, place: &Place) -> String {
         (Some(n), _) => n.clone(),
         (None, LocalKind::Return) => "the result".to_string(),
         (None, LocalKind::Env) => "the closure".to_string(),
-        (None, _) => match &decl.of_static {
-            Some(s) => format!("&{s}"),
-            None => "a temporary".to_string(),
+        (None, _) => match (&decl.of_static, b.held.get(&place.local)) {
+            (Some(s), _) => format!("&{s}"),
+            (None, Some(e)) => crate::pretty::expr_text(e),
+            (None, None) => "a temporary".to_string(),
         },
     };
     let mut t = decl.ty.clone();

@@ -120,6 +120,24 @@ pub(crate) struct Bind {
 }
 
 impl Typed {
+    /// Is checked expression `e` a *place*: something that names where a
+    /// value is, rather than working out a new one? A variable, what a `*`
+    /// points to, or a field of a place or of what a reference or box
+    /// points to, of any value: `get(p).x` for a `get` that gives a `&mut
+    /// P` is `(*get(p)).x`, the `x` of the `P` that `get` points to, as
+    /// Rust has it. Others are *values*. (A variable may name a function,
+    /// which isn't a place; the checker tells by what it refers to.)
+    pub(crate) fn is_place(&self, e: &Expr) -> bool {
+        match &e.kind {
+            ExprKind::Var(..) | ExprKind::Unary(UnOp::Deref, _) => true,
+            ExprKind::Field(x, _) => {
+                matches!(self.fields.get(&e.id), Some(&(derefs, _)) if derefs > 0)
+                    || self.is_place(x)
+            }
+            _ => false,
+        }
+    }
+
     /// The variable place expression `e` is in, and the fields and `*`s
     /// from it to `e`, as `Builder::place` makes them: a field through
     /// references or boxes looks through each first. `None` if `e` isn't a

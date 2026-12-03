@@ -1,5 +1,38 @@
 # Changelog
 
+## 0.123.0 (2026-12-03)
+
+Step 115: a field through a call is a place. See
+[docs/115-places-through-calls.md](docs/115-places-through-calls.md).
+
+### Changed
+
+- A field through a reference or a box that any expression gives is a
+  place, as a field of a variable that's a reference is: `e.x` is
+  `(*e).x`. So `module(prog, i).doc = Some(doc)` and
+  `l.get_mut(0).unwrap().n += 1` are accepted, where `module` and
+  `get_mut` give a `&mut`; they were refused, "can't assign to this".
+  Found writing t-fmt (its `FRICTION.md`).
+- A refined field lent `&mut` to a call through a reference a call gave,
+  `set(&mut get(&mut p).a, 3)`, or of a temporary, is lent as any `&mut`
+  is: accepted where the call's parameter says the field's refinement,
+  refused at the call where it doesn't. It was refused unless the
+  refinement was carried in the field's type arguments, though `let m =
+  get(&mut p); set(&mut m.a, 3)` was accepted.
+- Assigning to a field of a value that isn't a reference or a box,
+  `make().x = 2`, says it's a temporary's, which is dropped at the end of
+  the statement.
+- A message about a place in what a call gives names the call: "cannot
+  assign to `get(&p).a`: it's behind a `&` reference, `get(&p)`", where
+  it said "`a temporary.a`".
+
+### Fixed
+
+- `let r = &mut get(&mut p).a;` borrowed a copy of the field, where
+  `get` gives a reference, so a write through `r` was lost; it's the
+  field now, and `p` is borrowed while `r` is used. Found in
+  retrospective 23.
+
 ## 0.122.1 (2026-12-03)
 
 Retrospective 24, of steps 112 to 114. See `docs/114-kernels.md`, lemma

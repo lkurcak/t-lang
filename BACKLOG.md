@@ -2,10 +2,6 @@
 
 ## Now
 
-1. Assigning through a call's result: `module(p, i).doc = x`, where `module` gives a `&mut`, is
-   refused (see "Can't assign through a call's result" in t-fmt's `FRICTION.md`), and `&mut
-   get(&mut p).a` of a `Copy` field is accepted and borrows a copy, so a write through it is
-   lost (retrospective 23). Both should be the place `get` gives, `p.a`, as in Rust.
 1. `nn` on the GPU, the ML path's next: t-libs' `matrix` products as T kernels through `cuda`,
    and t-mnist trained on the RTX 5070 with the CPU's bits, measured against its 5.6 s an epoch
    on one core. Likely needs a tiled product, so shared memory and barriers first (the kernels
@@ -30,6 +26,9 @@
 - `usize::MAX`: today it's `core::num::greatest::<usize>()`, which is hard to find. Make it
   findable, or add associated consts.
 - `join` and `map().collect()` in the libraries: t-fmt wrote both by hand.
+- A lint for an assignment into a box a call gives, `make().a = 2` or `*Box::new(1) = 2`:
+  what's assigned goes with the box at the end of the statement, as Rust allows too ("What it
+  doesn't do" in `docs/115-places-through-calls.md`).
 - `t fmt` never breaks a long chain of method calls, so it lays one out badly. Any change to
   `t fmt` is ported to t-fmt in the same change.
 - Keywords that are ordinary words (`sealed`, `law`, `ensures`, `invariant`, `effect`,
@@ -215,6 +214,9 @@
 
 ## Done
 
+- Step 115 (0.123.0): a field through a reference or a box a call gives is a place, so
+  `module(prog, i).doc = Some(doc)` is accepted and `let r = &mut get(&mut p).a` borrows the
+  field, not a copy; a refined field lent through a call's reference is any `&mut` (#192).
 - Retrospective 24 (0.122.1): a GPU reaches the host's memory (HMM on this machine), so safe
   code gave a kernel an address of its own as a buffer and wrote a refined value; `ptx()` now
   says what each kernel takes, `cuda` checks it and hand-written PTX is `unsafe` to load; a
@@ -249,6 +251,3 @@
   by the types they write (a concrete `Matrix` of `f32`s says its shape stays), which closed a
   rule that let a lend-framed field of a written type be named; products of equals as monomials
   (#181).
-- MNIST: t-libs' `matrix` and `nn` (t-libs#102), trained by t-mnist from a linear model to a
-  residual net; Rust prints the same bits every epoch, as fast as T; PyTorch on one thread, from
-  the same weights, 1.6 to 3.3 times as fast on the nets; 0.116.1 fixed what it found (#179).
