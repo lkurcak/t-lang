@@ -27,6 +27,11 @@ use crate::types::{AdtKind, Adts, Bound, Scheme, Type, variant_fields};
 /// methods, or only `Discard`'s, which uses its value up.
 const MARKERS: [&str; 4] = [COPY, DISCARD, SEND, SYNC];
 
+/// Is trait `name` a marker, which makes no values of what it bounds?
+pub(crate) fn is_marker(name: &str) -> bool {
+    MARKERS.contains(&name)
+}
+
 /// How deep in enums a way can go: deeper than any type written by hand.
 const DEPTH: usize = 16;
 

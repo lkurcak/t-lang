@@ -984,8 +984,7 @@ impl Walk<'_> {
             && !self.decl.contains_key(&id)
         {
             let t = self.ty_of_bind(id);
-            let known = self.knowledge(v, &t);
-            let tree = targs::widen(&known);
+            let tree = self.let_tree(v, &t);
             if !tree.is_empty() {
                 self.decl.insert(id, tree);
             }
@@ -1032,8 +1031,7 @@ impl Walk<'_> {
         let widen = |w: &mut Self, r: &Val| {
             if !w.decl.contains_key(&id) {
                 let t = w.ty_of_bind(id);
-                let known = w.knowledge(r, &t);
-                let tree = targs::widen(&known);
+                let tree = w.let_tree(r, &t);
                 if !tree.is_empty() {
                     w.decl.insert(id, tree);
                 }
@@ -2073,7 +2071,7 @@ impl Walk<'_> {
     /// (`field_decl`), and a variant's field, at that variant's field's
     /// (`variant_decl`); an array's element, what's declared of its
     /// elements; and a temporary nothing else can name, what a `let` of it
-    /// would declare: what its value's type says (`widen`).
+    /// would declare (`let_tree`).
     fn lvalue_mir(&mut self, fr: &Frame, q: &crate::mir::Place) -> (Val, targs::Tree, Type) {
         let t = self.mir_ty(fr, q);
         if let Some(p) = self.static_place(fr, q) {
@@ -2083,8 +2081,8 @@ impl Walk<'_> {
         }
         let Some((last, prefix)) = q.proj.split_last() else {
             let v = self.read_mir(fr, q);
-            let known = self.knowledge(&v, &t);
-            return (v, targs::widen(&known), t);
+            let tree = self.let_tree(&v, &t);
+            return (v, tree, t);
         };
         let outer = crate::mir::Place {
             local: q.local,
@@ -2893,7 +2891,12 @@ impl Walk<'_> {
         match (loc, proj) {
             (Loc::Place(q), P::Deref) => Loc::Place(self.deref(q)),
             (Loc::Place(q), P::Field(i)) => match self.place_ty(&q) {
-                Type::Array(elem, _) => Loc::Val(Val::Other, self.cx.solved(&elem)),
+                Type::Array(elem, _) => {
+                    let mut said = self.place_read(&q);
+                    let whole = self.read_place(&q);
+                    said.extend(self.said_of(&whole));
+                    self.element(&said, &self.cx.solved(&elem))
+                }
                 _ => Loc::Place(q.then(Proj::Field(i))),
             },
             (Loc::Place(q), P::Variant(v, j)) => {
@@ -2923,7 +2926,8 @@ impl Walk<'_> {
             }
             (Loc::Val(v, t), P::Field(i)) => {
                 if let Type::Array(elem, _) = &t {
-                    return Loc::Val(Val::Other, self.cx.solved(elem));
+                    let said = self.said_of(&v);
+                    return self.element(&said, &self.cx.solved(elem));
                 }
                 let ft = match struct_fields(&self.cx.adts, &t) {
                     Some(fields) if i < fields.len() => self.cx.solved(&fields[i].1),
@@ -2940,6 +2944,29 @@ impl Walk<'_> {
             }
             (Loc::Val(v, t), P::Variant(vi, j)) => self.variant_field(v, &t, vi, j),
         }
+    }
+
+    /// What's said of the positions of `v`'s object, if it has one.
+    fn said_of(&self, v: &Val) -> targs::Tree {
+        (targs::obj_of(v))
+            .and_then(|o| self.trees.get(&o).cloned())
+            .unwrap_or_default()
+    }
+
+    /// An element of an array, of type `elem`, of which `said` is what's
+    /// known or declared at the array's positions: a value nothing else is
+    /// known of, but what's said of every element, below the array's
+    /// position `0` (lemma W9 of docs/63-what-is-declared.md). The walk
+    /// doesn't follow an array's values, only what's said of them: so a
+    /// pattern's `[r]` of a `[&mut { v: u8 | v < 3 }; 1]` is a reference that
+    /// says `v < 3` behind it, as `arr[0]` does.
+    fn element(&mut self, said: &targs::Tree, elem: &Type) -> Loc {
+        let got = self.unknown(elem);
+        let below = targs::below(said, 0);
+        if !below.is_empty() {
+            self.assume_tree(&got, elem, &below);
+        }
+        Loc::Val(got, elem.clone())
     }
 
     /// Field `j` of variant `v` of `whole`, an enum's value of type `t`.

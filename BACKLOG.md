@@ -2,8 +2,6 @@
 
 ## Now
 
-1. [Retrospective 23](backlog/retro-23.md): step 109's relaxed rules with fresh eyes, steps
-   110 and 111, and what writing the map was refused, and the process.
 1. An RL agent that learns to play a T game, such as t-maze, on t-libs' `nn` (item 5 of
    [the ML path](backlog/ml-path.md)).
 
@@ -24,7 +22,9 @@
   t-fmt's slowest takes half a second. A generated test's loop with forty `if`s in a row,
   each setting the same variable, took 74 seconds.
 - Assigning through a call's result: `module(p, i).doc = x`, where `module` gives a `&mut`
-  (see "Can't assign through a call's result" in t-fmt's `FRICTION.md`).
+  (see "Can't assign through a call's result" in t-fmt's `FRICTION.md`). Worse, `&mut
+  get(&mut p).a` of a `Copy` field is accepted and borrows a copy, so a write through it is
+  lost (retrospective 23); Rust's is `p.a`'s place.
 - `usize::MAX`: today it's `core::num::greatest::<usize>()`, which is hard to find. Make it
   findable, or add associated consts.
 - `join` and `map().collect()` in the libraries: t-fmt wrote both by hand.
@@ -139,9 +139,9 @@
 - Patterns, once a use appears: consts of structs and enums (matching by structure), ranges of
   consts (`LO..=HI`), and `..` in slice patterns, which don't exist yet (see "What it doesn't
   do" in `docs/100-patterns.md`).
-- An array's pattern forgets what its elements' type says: `let [_, y] = a`, where `a: [{ v:
-  u8 | v < 3 }; 2]`, gives a `y` not known to be below 3, though `a[1]` is, and so is what a
-  tuple's pattern takes out.
+- A `let` with a written type declares what its value's type says, not what's written:
+  `let mut b: Box<u8> = f()`, where `f` gives a `Box<{ x: u8 | x < 3 }>`, refuses `*b = 5`,
+  though nothing else sees the box (retrospective 23).
 - A type alias as a path in an expression: `type F = f64;` then `F::from_bits(b)` says an
   alias "can only be used as a type". Natural in float code written for one type.
 - Messages: `greatest::<T>()` of a type parameter says "unknown type `T`"; `old(..)` deeper
@@ -162,9 +162,10 @@
   ("What it doesn't do" in `docs/111-maps.md`).
 - Doctests: the code in doc comments checked and run (`README.md`, Tests, calls them the
   natural next step).
-- The test suite's speed. A pull request now waits 15 to 17 minutes, for macOS (14.4 to 16.6:
-  4 to build, then `compiled` 3.7 and the unit tests 2.3) and Windows (13.4 to 13.9: 4.6 to
-  build, the unit tests 3.5). Linux's longest job, `generated`'s, takes about 8 (its slowest
+- The test suite's speed. A pull request now waits 15 to 17 minutes, for macOS (13 to 17: 4
+  to build, then `compiled` 3.7 to 4.8 and the unit tests 2.3) and Windows (9 to 17.6: 4.6 to
+  build, the unit tests 3.5); at retrospective 23, #184 waited 20.5, macOS's 16.3 of it. Linux's
+  longest job, `generated`'s, took 7.6 to 14.1 on main from step 108 to 111 (its slowest
   test is the math vectors', `math_f64_as_mpfr`, 102 s on four cores, whose hardest inputs
   the interpreter takes to the fixed-point tier). Profile what the compiled and golden tests
   spend (888 s of CPU on 4 cores) and the unit tests; then maybe tests split into those for
@@ -182,6 +183,10 @@
 
 ## Done
 
+- Retrospective 23 (0.119.1): two holes since 0.78.0 or before, where what's known of a value
+  was taken for what's declared behind a reference (a call's `&mut` given on in an `Option`,
+  a tuple, a temporary or a closure; an array's element taken out by a pattern); the four
+  refusals writing the map met are accepted, and `alloc/map.t` is written as meant (#185).
 - Step 111 (0.119.0): ordered `Map` and `Set` in alloc, B-trees with no `unsafe`, whose
   lookups and removals say no effects; `List::insert` and `remove`; the interpreter checked a
   postcondition's field of a `&mut`'s field against the call (#184).

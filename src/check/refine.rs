@@ -1244,7 +1244,8 @@ impl Checker {
         let own = (self.traits.impls.iter())
             .find(|d| d.methods.iter().any(|(_, s)| s == symbol))
             .and_then(|d| Some((&d.self_ty, d.trait_name.as_deref()?)));
-        let framed = lend_framed(&self.adts, &scheme, own, &scoped);
+        let consumer = |t: &str| targs::consumer(&self.traits, t, &mut Vec::new());
+        let framed = lend_framed(&self.adts, &scheme, own, &scoped, &consumer);
         RefinedSig {
             name,
             names,
@@ -1444,7 +1445,8 @@ impl Checker {
             let own = (self.traits.impls.iter())
                 .find(|d| d.methods.iter().any(|(_, s)| s == symbol))
                 .and_then(|d| Some((&d.self_ty, d.trait_name.as_deref()?)));
-            sig.framed = lend_framed(&self.adts, scheme, own, &sig.scoped);
+            let consumer = |t: &str| targs::consumer(&self.traits, t, &mut Vec::new());
+            sig.framed = lend_framed(&self.adts, scheme, own, &sig.scoped, &consumer);
         }
         // What it's seen as far as, which the fields its refinements name
         // must be too: its own visibility, or for an impl's method of a
@@ -3218,10 +3220,18 @@ impl Checker {
                     )
                 }
             },
-            _ => format!(
-                "the borrow it's lent can outlive the call, as the lifetime of `{name}` is in \
-                 the signature elsewhere"
-            ),
+            _ => match self.bound_in_writes(j) {
+                Some((t, x, b)) => format!(
+                    "the result can write values of `{t}` through what `{name}` lends it, until \
+                     that borrow ends, and `{x}` is bound by `{b}`, which isn't known to only \
+                     look at values: it may give a reference to one of them made of any place, \
+                     so what the result writes isn't only what's of its type"
+                ),
+                None => format!(
+                    "the borrow it's lent can outlive the call, as the lifetime of `{name}` is in \
+                     the signature elsewhere"
+                ),
+            },
         };
         Err(Error::ty(
             span,
@@ -4305,17 +4315,19 @@ fn call_scoped(params: &[Type], ret: &Type, bounds: &[crate::types::Bound]) -> V
 /// `'a` are `&'a mut W` and `&'a mut [W]`, for a `W` with no reference in
 /// it, or `&'a V` with no `Unsafe` in `V` but in its type parameters,
 /// through enums, tuples, structs, boxes, arrays and slices; and each
-/// type parameter in a `W`, and in a `V`, is free (`free::is_free`). Then
-/// what's written through the result, until its borrow ends, is values of
-/// the `W`s in places of those types (lemma L1′), which what reads no such
-/// place can't see (lemma L2′): so what the function ensures of that at
-/// return is still true when the borrow ends, which is when the caller
-/// next reads the place (lemma L3).
+/// type parameter in a `W`, and in a `V`, is free, but for bounds by
+/// traits `consumer` says take values and give none back, as `Ord`
+/// (`free::is_free_with`). Then what's written through the result, until
+/// its borrow ends, is values of the `W`s in places of those types (lemma
+/// L1′), which what reads no such place can't see (lemma L2′): so what the
+/// function ensures of that at return is still true when the borrow ends,
+/// which is when the caller next reads the place (lemma L3).
 pub(super) fn lend_framed(
     adts: &crate::types::Adts,
     s: &crate::types::Scheme,
     own: Option<(&Type, &str)>,
     scoped: &[bool],
+    consumer: &dyn Fn(&str) -> bool,
 ) -> Framed {
     let Type::Fn(sig) = &s.ty else {
         return Vec::new();
@@ -4331,7 +4343,7 @@ pub(super) fn lend_framed(
         })
     };
     let bound: Vec<String> = (s.params.as_slice().iter())
-        .filter(|x| s.params.is_type(x) && !free::is_free(s, x, own))
+        .filter(|x| s.params.is_type(x) && !free::is_free_with(s, x, own, consumer))
         .cloned()
         .collect();
     (0..params.len())
@@ -4365,6 +4377,45 @@ pub(super) fn lend_framed(
             })
         })
         .collect()
+}
+
+impl Checker {
+    /// Why parameter `j` of the function whose signature is being checked
+    /// isn't lend-framed, if it's that its result writes values of a type
+    /// with a type parameter in it that a bound may make a reference to a
+    /// value of out of any place (`lend_framed`): that type, the parameter,
+    /// and the first such bound on it (or "a bound", if it's in another).
+    fn bound_in_writes(&self, j: usize) -> Option<(Type, String, String)> {
+        let s = self.scheme_of(&self.sig_owner.0)?;
+        let Type::Fn(sig) = &s.ty else {
+            return None;
+        };
+        let Some(Type::Ref(r @ crate::types::Region::Named(_), true, _)) = sig.params.get(j) else {
+            return None;
+        };
+        let mut types = Vec::new();
+        if !writes(&self.adts, &sig.ret, r, &mut types, &mut Vec::new()) {
+            return None;
+        }
+        let consumer = |t: &str| targs::consumer(&self.traits, t, &mut Vec::new());
+        for t in types {
+            let mut names = Vec::new();
+            params_in(&t, &mut names);
+            for x in names {
+                if free::is_free_with(s, &x, None, &consumer) {
+                    continue;
+                }
+                let this = s.params.ty(&x);
+                let bound = (s.preds.iter())
+                    .find(|p| {
+                        p.ty == this && !free::is_marker(&p.trait_name) && !consumer(&p.trait_name)
+                    })
+                    .map_or("a bound".to_string(), |p| p.trait_name.clone());
+                return Some((t, x, bound));
+            }
+        }
+        None
+    }
 }
 
 /// Does what a value of type `t` can write through its references of
@@ -5328,7 +5379,12 @@ impl Walk<'_> {
             .and_then(|o| self.trees.get(&o))
             .map(|tree| targs::below(tree, 0))
             .unwrap_or_default();
-        out.extend(said.iter().cloned());
+        // Of a box, what refinements said of what's in it, not what's in it
+        // now, which a write replaces (`targs::place_decl`).
+        match t {
+            Type::Box(_) => out.extend(targs::widen(&said)),
+            _ => out.extend(said.iter().cloned()),
+        }
         // What's declared of the place it's to, if that's known (lemma F1
         // of docs/68-fail-closed.md).
         if let Val::Ref(_, Pointee::Place(p)) = &r {
@@ -6000,19 +6056,25 @@ impl Walk<'_> {
             },
             _ => Val::Obj(o),
         };
-        if new && p.path.is_empty() {
-            self.assume_invariant(p.root, &v);
+        if new {
+            self.assume_declared(p, t, &v);
+        }
+        v
+    }
+
+    /// That value `v`, of type `t`, at place `p`, is one that's declared
+    /// there: as every value written there was proved to be.
+    fn assume_declared(&mut self, p: &Place, t: &Type, v: &Val) {
+        if p.path.is_empty() {
+            self.assume_invariant(p.root, v);
         }
         // What's declared there, and what a call it was lent to left.
-        if new {
-            let tree = self.place_read(p);
-            self.assume_tree(&v, t, &tree);
-        }
+        let tree = self.place_read(p);
+        self.assume_tree(v, t, &tree);
         // A new value of a field, as after a loop that lends it, is one the
         // struct's refinements hold of, with its other fields, as of every
         // value of the struct (`fields_of`, for a field that's a scalar).
-        if new
-            && !self.proving_fields
+        if !self.proving_fields
             && let Some((q, _)) = p.field_of()
         {
             let qt = self.place_ty(&q);
@@ -6022,7 +6084,6 @@ impl Walk<'_> {
                 self.assume_fields(&qt, &vals);
             }
         }
-        v
     }
 
     /// The values of the fields of the struct at `q`, of type `t`: each
@@ -6766,29 +6827,46 @@ impl Walk<'_> {
         // which each measure every branch knows of its object is, in each
         // case, what it was of that branch's: a measure is a function of
         // the value.
-        let mut joined: Vec<(Val, Vec<Val>)> = Vec::new();
-        let mut differ: Vec<&Place> = (reached[0].objs.keys())
+        //
+        // A branch with no object there, as one that never read the place
+        // while another did (the left of an `||` that's true), says nothing
+        // of it in its case: what's declared there, below, is said of the
+        // one after, as a read there would. The place's object after is then
+        // still one some branch knows things of, which a place dropped would
+        // lose (retrospective 23), as a local's value is (`new`, above). Not
+        // the object a read there would have made at the start: what's
+        // above it may have changed on the branch, as a reference that
+        // `*q` reads through, rebound, which a read at the start would say
+        // what's behind the old one of.
+        let mut joined: Vec<(Val, Vec<Option<Val>>)> = Vec::new();
+        let mut differ: Vec<Place> = (reached.iter())
+            .flat_map(|r| r.objs.keys())
             .filter(|p| in_scope.contains(&p.root) && !objs.contains_key(*p))
-            .filter(|p| reached.iter().all(|r| r.objs.contains_key(*p)))
+            .cloned()
+            .collect::<HashSet<_>>()
+            .into_iter()
             .collect();
         differ.sort();
-        for p in differ {
-            let each: Vec<Obj> = reached.iter().map(|r| r.objs[p]).collect();
+        let mut partial: Vec<Place> = Vec::new();
+        for p in &differ {
+            let t = self.place_ty(p);
+            let each: Vec<Option<Obj>> = reached.iter().map(|r| r.objs.get(p).copied()).collect();
+            if each.contains(&None) {
+                partial.push(p.clone());
+            }
             let mut symbols: Vec<String> = (self.measured.keys())
-                .filter(|(o, _)| *o == each[0])
+                .filter(|(o, _)| each.contains(&Some(*o)))
                 .map(|(_, m)| m.clone())
-                .filter(|m| {
-                    each.iter()
-                        .all(|o| self.measured.contains_key(&(*o, m.clone())))
-                })
+                .collect::<HashSet<_>>()
+                .into_iter()
                 .collect();
             symbols.sort();
             let o = self.new_obj();
             for m in symbols {
-                let vals: Vec<Val> = (each.iter())
-                    .map(|b| self.measured[&(*b, m.clone())].clone())
+                let vals: Vec<Option<Val>> = (each.iter())
+                    .map(|b| b.and_then(|b| self.measured.get(&(b, m.clone())).cloned()))
                     .collect();
-                if !vals.iter().all(|v| matches!(v, Val::Int(_) | Val::Bool(_))) {
+                if !(vals.iter().flatten()).all(|v| matches!(v, Val::Int(_) | Val::Bool(_))) {
                     continue;
                 }
                 let ret = self.cx.measures[&m].ret.clone();
@@ -6797,14 +6875,12 @@ impl Walk<'_> {
                 joined.push((v, vals));
             }
             // An enum's parts are what they were in each branch's.
-            if each.iter().all(|b| self.parts.contains_key(b)) {
-                let t = self.place_ty(p);
+            if (each.iter()).all(|b| b.is_some_and(|b| self.parts.contains_key(&b))) {
                 self.enum_parts(o, &t, None);
-                let vals = each.iter().map(|b| Val::Obj(*b)).collect();
+                let vals = each.iter().map(|b| b.map(Val::Obj)).collect();
                 joined.push((Val::Obj(o), vals));
             }
-            let t = self.place_ty(p);
-            tree_joins.push((o, t, each.iter().map(|b| Some(*b)).collect()));
+            tree_joins.push((o, t, each));
             objs.insert(p.clone(), o);
         }
         let results: Vec<Val> = values.iter().map(|(t, _)| self.unknown(t)).collect();
@@ -6832,13 +6908,23 @@ impl Walk<'_> {
                 }
             }
             for (v, vals) in &joined {
-                parts.extend(self.same(v, &vals[i]));
+                if let Some(b) = &vals[i] {
+                    parts.extend(self.same(v, b));
+                }
             }
             cases.push(Formula::and(parts));
         }
         self.fact(Formula::or(cases));
         self.cur = cur;
         self.objs = objs;
+        // What's declared at a place some branch had no object at, of its
+        // value after, which a read there would have assumed in that
+        // branch: of its fields too, which are joined apart from it.
+        for p in partial {
+            let t = self.place_ty(&p);
+            let v = self.read_obj(&p, &t);
+            self.assume_declared(&p, &t, &v);
+        }
         results
     }
 

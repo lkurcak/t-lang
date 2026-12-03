@@ -399,10 +399,8 @@ fn made<'a, K, V>(s: &'a mut Option<Box<Node<K, V>>>) -> &'a mut Node<K, V> with
 /// node after it, and the pair before them up into `x`, between the two.
 /// Says if it did.
 fn split<K, V>(x: &mut Node<K, V>, i: { i: usize | i <= x.pairs.len() }) -> bool with alloc {
-    // Each slot straight to the call: a reference an `if` picks is
-    // refused (docs/111-maps.md).
-    let up = if i == 0 { halve(&mut x.first) } else { halve(&mut x.pairs.index_mut(i - 1).right) };
-    match up {
+    let s = if i == 0 { &mut x.first } else { &mut x.pairs.index_mut(i - 1).right };
+    match halve(s) {
         Some(p) => {
             x.pairs.insert(i, p);
             true
@@ -574,35 +572,23 @@ ensures
 {
     let first = &mut x.first;
     let Some((before, from)) = x.pairs.as_mut_slice().split_at_mut(i - 1) else { return false };
-    let p = &mut from[0];
-    // Each `&mut` straight to the call: one an `if` picks is refused
-    // (docs/111-maps.md).
-    if i == 1 { rotate_right(first, p) } else { rotate_right(&mut before[i - 2].right, p) }
+    let left = if i == 1 { first } else { &mut before[i - 2].right };
+    rotate_right(left, &mut from[0])
 }
 
-/// `from_before`, of the child `left` holds, and pair `p`, after it.
+/// `from_before`, of the child `left` holds, and pair `p`, after it: the
+/// last pair of `left`'s node moves up, in place of `p`'s key and value,
+/// and those down to the front of the node after `p`.
 fn rotate_right<K, V>(left: &mut Option<Box<Node<K, V>>>, p: &mut Pair<K, V>) -> bool with {} {
-    // Each node a parameter of its own: two that one match binds aren't
-    // known to be apart (docs/111-maps.md).
-    match (left, &mut p.right) {
-        (Some(l), Some(r)) => shift_right(&mut **l, &mut p.key, &mut p.value, &mut **r),
-        _ => false,
-    }
-}
-
-/// Moves `l`'s last pair up, in place of `key` and `value`, which are
-/// between `l` and `r`, and those down to the front of `r`.
-fn shift_right<K, V>(l: &mut Node<K, V>, key: &mut K, value: &mut V, r: &mut Node<K, V>) -> bool
-with {}
-{
+    let (Some(l), Some(r)) = (left, &mut p.right) else { return false };
     if l.pairs.len() == 0 || r.pairs.len() >= r.pairs.capacity() {
         return false;
     }
-    let Pair { key: k, value: v, right } = l.pairs.pop().unwrap();
-    let k = replace(key, k);
-    let v = replace(value, v);
+    let Pair { key, value, right } = l.pairs.pop().unwrap();
+    let key = replace(&mut p.key, key);
+    let value = replace(&mut p.value, value);
     let after = replace(&mut r.first, right);
-    r.pairs.insert(0, Pair { key: k, value: v, right: after });
+    r.pairs.insert(0, Pair { key, value, right: after });
     true
 }
 
@@ -617,31 +603,23 @@ ensures
 {
     let first = &mut x.first;
     let Some((before, from)) = x.pairs.as_mut_slice().split_at_mut(i) else { return false };
-    let p = &mut from[0];
-    if i == 0 { rotate_left(first, p) } else { rotate_left(&mut before[i - 1].right, p) }
+    let left = if i == 0 { first } else { &mut before[i - 1].right };
+    rotate_left(left, &mut from[0])
 }
 
-/// `from_after`, of the child `left` holds, and pair `p`, after it.
+/// `from_after`, of the child `left` holds, and pair `p`, after it: the
+/// first pair of the node after `p` moves up, in place of `p`'s key and
+/// value, and those down to the end of `left`'s node.
 fn rotate_left<K, V>(left: &mut Option<Box<Node<K, V>>>, p: &mut Pair<K, V>) -> bool with {} {
-    match (left, &mut p.right) {
-        (Some(l), Some(r)) => shift_left(&mut **l, &mut p.key, &mut p.value, &mut **r),
-        _ => false,
-    }
-}
-
-/// Moves `r`'s first pair up, in place of `key` and `value`, which are
-/// between `l` and `r`, and those down to the end of `l`.
-fn shift_left<K, V>(l: &mut Node<K, V>, key: &mut K, value: &mut V, r: &mut Node<K, V>) -> bool
-with {}
-{
+    let (Some(l), Some(r)) = (left, &mut p.right) else { return false };
     if r.pairs.len() == 0 || l.pairs.len() >= l.pairs.capacity() {
         return false;
     }
-    let Pair { key: k, value: v, right } = r.pairs.remove(0);
+    let Pair { key, value, right } = r.pairs.remove(0);
     let after = replace(&mut r.first, right);
-    let k = replace(key, k);
-    let v = replace(value, v);
-    l.pairs.push(Pair { key: k, value: v, right: after });
+    let key = replace(&mut p.key, key);
+    let value = replace(&mut p.value, value);
+    l.pairs.push(Pair { key, value, right: after });
     true
 }
 
@@ -665,12 +643,8 @@ ensures
             return false;
         },
     };
-    let joined = if i == 0 {
-        absorb(&mut x.first, key, value, r)
-    } else {
-        absorb(&mut x.pairs.index_mut(i - 1).right, key, value, r)
-    };
-    match joined {
+    let s = if i == 0 { &mut x.first } else { &mut x.pairs.index_mut(i - 1).right };
+    match absorb(s, key, value, r) {
         Ok(()) => true,
         Err((key, value, r)) => {
             x.pairs.insert(i, Pair { key, value, right: Some(r) });
@@ -817,21 +791,16 @@ fn child_mut<K, V>(n: &mut Node<K, V>, i: usize) -> Option<&mut Node<K, V>> with
 }
 
 /// Where child `i` of `n` is, or its last child, if `i` is more than how
-/// many pairs it has. Its callers give an `i` that isn't.
-///
-/// It says nothing of `n` after: a node may be written through what it
-/// gives, which, for all the checker knows, could be `n`. Where that
-/// matters, the code goes through `List::index_mut`, which says the list
-/// is as long after; and `i` isn't refined, as a refinement of it would
-/// be of `n` too.
-fn slot<K, V>(n: &mut Node<K, V>, i: usize) -> &mut Option<Box<Node<K, V>>> with {} {
-    // Not an `if` of the two: one that picks a reference is refused
-    // (docs/111-maps.md).
-    if i == 0 || n.pairs.len() == 0 {
-        return &mut n.first;
-    }
+/// many pairs it has. Its callers give an `i` that isn't. `n` has as many
+/// pairs after: what it gives writes only places of a child's type, and a
+/// list's length isn't one (docs/109-what-a-lend-keeps.md).
+fn slot<K, V>(n: &mut Node<K, V>, i: usize) -> &mut Option<Box<Node<K, V>>>
+with {}
+ensures
+    n.pairs.len() == old(n.pairs.len()),
+{
     let k = if i <= n.pairs.len() { i } else { n.pairs.len() };
-    &mut n.pairs.index_mut(k - 1).right
+    if k == 0 { &mut n.first } else { &mut n.pairs.index_mut(k - 1).right }
 }
 
 /// How many pairs `n` has, `0` if it isn't there.

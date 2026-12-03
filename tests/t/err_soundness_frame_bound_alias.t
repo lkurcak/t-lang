@@ -31,4 +31,4 @@ fn main() {
         let _ = c.v;
     }
 }
-// error: `ensures` can't name `self.get()` at return: the borrow it's lent can outlive the call, as the lifetime of `self` is in the signature elsewhere; write `old(..)`
+// error: `ensures` can't name `self.get()` at return: the result can write values of `T` through what `self` lends it, until that borrow ends, and `T` is bound by `Pick`, which isn't known to only look at values

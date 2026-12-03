@@ -210,6 +210,98 @@ with is known wherever its type is: every call that gives one, for a type
 parameter it calls with such a `&mut`, checks it, `Map`'s `next` as well
 as `map`.
 
+## What's known isn't what's declared
+
+Retrospective 23 found that two things the walk keeps of a value, what's
+known of it now and what's declared of it, which every write must keep,
+were mixed up in three places, each since 0.78.0 or before.
+
+What a call that gives back a `&mut T` it was lent says is behind its
+result is the instantiation (step 60): what's declared of the place lent,
+or one of the values of `T` the call had, which it may have written
+there. Given on in a value, an `Option` or a tuple, or kept by a closure,
+that went through `widen`, which a `let` uses to declare what refinements
+said and not the values there now. It made "one of these values" say
+nothing, and so the whole disjunction: what was declared below 3 could be
+written 99.
+
+```rust,error
+#[derive(Discard)]
+struct S { a: { v: u8 | v < 3 } }
+
+fn give<'a, T: Discard>(a: &'a mut T, v: T) -> &'a mut T with {} {
+    let _ = v;
+    a
+}
+
+fn bad(r: Option<&mut u8>) with {} {
+    if let Some(r) = r {
+        *r = 99;
+    }
+}
+
+fn main() with {} {
+    let mut s = S { a: 1 };
+    bad(Some(give(&mut s.a, 2)));
+    let _ = s;
+}
+// error: can't prove `v < 3` of what `bad` may write behind argument `r`
+```
+
+An array's elements, taken out by a pattern, were values nothing was
+known of: the walk doesn't follow what's in an array, only what's said of
+all of it. A reference taken out so said nothing of what's behind it, and
+a write through it was checked against nothing. Now an element has what's
+said of every element, as `a[0]` does:
+
+```rust,error
+fn bad(arr: [&mut { v: u8 | v < 3 }; 1]) with {} {
+    let [r] = arr;
+    *r = 99;
+}
+
+fn main() {}
+// error: can't prove `v < 3` for what's written through `*r`
+```
+
+And where branches meet, a reference each branch gave a value at no place
+said, behind it, what was there then: so `*r = 7` had to be what was there
+in one of them, and was refused, though either branch alone was fine.
+What's declared behind a reference after a join is what was declared
+behind each branch's:
+
+```rust
+use alloc::list::List;
+
+#[derive(Copy, Discard)]
+struct Pair { key: u8, right: u8 }
+
+fn either(s: &mut List<Pair>, c: bool) -> &mut u8 with panic {
+    if s.len() < 2 {
+        panic("short");
+    }
+    if c { &mut s[0].key } else { &mut s[1].right }
+}
+
+fn main(os: std::Os) -> Result<(), std::io::Error> with {alloc, panic} {
+    let mut out = os.stdout;
+    let mut l: List<Pair> = List::new();
+    l.push(Pair { key: 1, right: 2 });
+    l.push(Pair { key: 3, right: 4 });
+    *either(&mut l, false) = 9;
+    // What was lent may have changed length.
+    if l.len() < 2 {
+        return Ok(());
+    }
+    out.line(&l[1].right)?; // expect: 9
+    Ok(())
+}
+```
+
+A box's value is its owner's alone: what was known of it isn't declared
+of it either, so `let mut b = if c { Box::new(1u8) } else { Box::new(2u8)
+}; *b = 5;` checks too.
+
 ## Why it's sound
 
 - **Lemma W1 (every reference says what's declared).** By cases on how a
@@ -274,12 +366,37 @@ as `map`.
   parameters, and is refused. Every closure literal records what it was
   walked with, by its type, and every call checks it, so a closure that a
   struct keeps is checked where it's called.
+- **Lemma W8 (known, declared).** Where something can be written through
+  a reference, behind a `&mut` or behind a `&` in an `Unsafe`
+  (`Walk::lent_writable`), what's said of a value is what's declared of the
+  place it was lent from, which every write through the reference must
+  keep: W1 says what that is when the reference is made, and every tree
+  the walk makes of a value says, at those positions, what was declared
+  there, not what's there now (`Walk::declared_at`): of an array's
+  elements, of what branches give where they meet, of a value a call is
+  given or a `let` declares. What's declared there isn't widened: it may be
+  "one of these values", alone or as a case beside a place's declaration,
+  and saying nothing of it would say nothing of the place. Elsewhere, what
+  a value owns, nothing else can write: what's known of it is knowledge,
+  and what a `let` of it declares is what refinements said (`widen`), as
+  nothing else counts on it. So each write through a reference checks what
+  the lender declared, however the reference got there; and no write
+  checks what was only known.
+- **Lemma W9 (an array's elements).** The walk keeps what's said of all of
+  an array's elements, below its position `0`, not each element. Every
+  element has it, as every write of one has been checked against what's
+  declared there (`lvalue`'s array element) and what's known was said of
+  all of them. So an element a pattern takes out has it (`Walk::element`);
+  before, it had nothing, which, for a reference, declared nothing behind
+  it.
 
 The adversarial tests are `tests/t/err_soundness_element_*.t`,
 `err_soundness_tuple_element_binding.t`, `err_soundness_adapter_writes.t`,
 `err_soundness_adapter_makes.t`, `err_soundness_item_equality_bound.t`,
 `err_soundness_closure_values.t`, `err_soundness_receiver_element.t` and
-`err_soundness_temporary_field_lent.t`, and the generated family
+`err_soundness_temporary_field_lent.t`, retrospective 23's
+`err_soundness_lent_wrapped_*.t` and `err_soundness_array_*_ref.t`, and
+the generated family
 `generated_writes_through_refined_places` in `tests/generated/semantics.rs`:
 six places a type argument refines, twenty ways of getting a `&mut` to
 one, each written through six ways that must keep the refinement (good)
