@@ -429,8 +429,10 @@ const FREE_TRY_FORMS: &[&str] = &[
 ];
 
 /// And what could be something else: a default, a value a function given
-/// as a value or an `Int` makes, a refinement the argument doesn't have.
+/// as a value or an `Int` makes, or C of a `Plain`, a refinement the
+/// argument doesn't have.
 const NOT_FREE_FORMS: &[&str] = &[
+    "made(small(n).unwrap())",
     "small(n).unwrap_or(4)",
     "plain(n).unwrap()",
     "id(plain(n)).unwrap()",
@@ -459,6 +461,11 @@ fn free_program(head: &str, body: &str) -> String {
          fn either<T: Copy>(a: Option<T>, b: Option<T>) -> Option<T> {{\n\
          match a {{ Some(_) => a, None => b }}\n}}\n\
          fn nine<T: Int>(x: T) -> T {{\nlet _ = x;\n9\n}}\n\
+         extern fn zero<T: core::mem::Plain>(dst: &mut T, n: usize);\n\
+         fn made<T: core::mem::Plain>(x: T) -> T {{\nlet mut y = x;\n\
+         if n_is_two() {{\n// SAFETY: `zero` writes the bytes of the `T` it's lent.\n\
+         unsafe {{ zero(&mut y, core::mem::size_of::<T>()) }};\n}}\ny\n}}\n\
+         fn n_is_two() -> bool {{ core::mem::size_of::<u8>() == 2 }}\n\
          {head} {{\nlet b: [u8; 4] = [5, 6, 7, 8];\n{body}\n}}\n\
          fn main(os: std::Os) -> Result<(), std::io::Error> with panic {{\n\
          let mut out = os.stdout;\nout.line(&at(true, 2))?;\nOk(())\n}}\n"

@@ -84,6 +84,10 @@ pub struct Executable {
     /// The types of the parameters and result of each copy of an
     /// intrinsic or import, by name: what a backend implements.
     intrinsic_sigs: HashMap<String, (Vec<Type>, Type)>,
+    /// The type arguments of each copy of an intrinsic, by name, as its
+    /// type parameters are declared: what `size_of::<T>()` is of, which
+    /// neither its parameters nor its result say.
+    intrinsic_targs: HashMap<String, Vec<Type>>,
     /// Which intrinsic each copy of one is, by name.
     intrinsics: HashMap<String, crate::intrinsic::Intrinsic>,
     /// For each copy of an impl's method of a trait whose method says what
@@ -154,6 +158,11 @@ impl Executable {
     /// The types of the parameters and result of intrinsic copy `name`.
     pub(crate) fn intrinsic_sig(&self, name: &str) -> Option<&(Vec<Type>, Type)> {
         self.intrinsic_sigs.get(name)
+    }
+
+    /// The type arguments of intrinsic copy `name`.
+    pub(crate) fn intrinsic_targs(&self, name: &str) -> &[Type] {
+        self.intrinsic_targs.get(name).map_or(&[], Vec::as_slice)
     }
 
     /// The trait's method's declaration, whose contract copy `name` has
@@ -305,6 +314,7 @@ pub fn monomorphise(prog: crate::lift::Lifted<'_>) -> Executable {
         shapes,
         closure_bodies: mono.closure_bodies,
         intrinsic_sigs: mono.intrinsic_sigs,
+        intrinsic_targs: mono.intrinsic_targs,
         intrinsics: mono.intrinsics,
         inherited: mono.inherited,
         laws: mono.laws,
@@ -334,6 +344,7 @@ pub(crate) fn rooted(prog: &Program, info: &Info, root: &str) -> (Executable, Ro
         shapes,
         closure_bodies: mono.closure_bodies,
         intrinsic_sigs: mono.intrinsic_sigs,
+        intrinsic_targs: mono.intrinsic_targs,
         intrinsics: mono.intrinsics,
         inherited: mono.inherited,
         laws: mono.laws,
@@ -447,6 +458,8 @@ struct Mono<'p> {
     closure_bodies: HashMap<String, String>,
     /// `Executable::intrinsic_sigs`.
     intrinsic_sigs: HashMap<String, (Vec<Type>, Type)>,
+    /// `Executable::intrinsic_targs`.
+    intrinsic_targs: HashMap<String, Vec<Type>>,
     /// `Executable::intrinsics`.
     intrinsics: HashMap<String, crate::intrinsic::Intrinsic>,
     /// The measure calls the copies' predicates make whose measures depend
@@ -601,6 +614,7 @@ impl<'p> Mono<'p> {
             bodies: HashMap::new(),
             closure_bodies: HashMap::new(),
             intrinsic_sigs: HashMap::new(),
+            intrinsic_targs: HashMap::new(),
             intrinsics: HashMap::new(),
             roots: None,
             missing: Default::default(),
@@ -1078,6 +1092,10 @@ impl<'p> Mono<'p> {
                 .collect();
             let ret = cx.resolved(&unrefined(&f.ret)).erased();
             cx.m.intrinsic_sigs.insert(copy.clone(), (ps, ret));
+            let targs = (f.generics.types.iter())
+                .map(|g| s.apply(&Type::Param(g.name.clone(), false)).erased())
+                .collect();
+            cx.m.intrinsic_targs.insert(copy.clone(), targs);
             if !f.is_import() {
                 let which = (cx.m.info.intrinsics.get(&f.name.name).copied())
                     .unwrap_or_else(|| panic!("`{}` is no intrinsic", f.name.name));

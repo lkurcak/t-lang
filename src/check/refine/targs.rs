@@ -299,13 +299,19 @@ struct Behind {
 /// a `&Self`, gives back nothing with `Self` in it, has no associated type,
 /// and whose supertraits are such too? Its methods can make no value of
 /// `Self`, nor change one (lemma A5). Not `Int`, whose literals make values,
-/// nor `Atom`, which `Volatile::at` reads from an address.
+/// nor `Atom`, which `Volatile::at` reads from an address, nor `Plain`, of
+/// which an import's C writes values.
 pub(super) fn consumer(traits: &crate::traits::Traits, name: &str, seen: &mut Vec<String>) -> bool {
-    use crate::traits::{FN_TRAITS, INT, SIGNED, UNSIGNED};
+    use crate::traits::{FN_TRAITS, INT, PLAIN, SIGNED, UNSIGNED};
     if [COPY, DISCARD, SEND, SYNC].contains(&name) {
         return true;
     }
-    if [INT, SIGNED, UNSIGNED, "core::sync::Atom"].contains(&name) || FN_TRAITS.contains(&name) {
+    // Each has no method that makes one, but a function bounded by it does:
+    // `greatest::<T>()` of an `Int`, an import's C of a `Plain` (lemma P2
+    // of docs/113-plain.md).
+    if [INT, SIGNED, UNSIGNED, PLAIN, "core::sync::Atom"].contains(&name)
+        || FN_TRAITS.contains(&name)
+    {
         return false;
     }
     if seen.iter().any(|s| s == name) {

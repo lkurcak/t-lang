@@ -14,6 +14,7 @@
 //! out.
 
 use super::*;
+use crate::traits::PLAIN;
 
 /// The C functions the runtime needs from the platform that a program may
 /// write in T, as exports (lemma P of docs/40-extern.md): their names.
@@ -48,21 +49,33 @@ pub(super) struct ExternFn {
 
 /// Is `t` a *C value*: one whose every bit pattern C may write is a value
 /// of it, laid out as C's, so a reference to one may be lent to C (F1)? A
-/// scalar, a `Ptr`, or an array of them.
-fn c_value(t: &Type) -> bool {
+/// scalar, a `Ptr`, an import's type parameter, which is `Plain` (G1 of
+/// docs/113-plain.md), or an array of them. `plain` names the import's.
+fn c_value(t: &Type, plain: &[String]) -> bool {
     match t {
         Type::Int(_) | Type::Float(_) | Type::Bool => true,
         Type::Adt(n, ..) => n == super::PTR,
-        Type::Array(e, _) => c_value(e),
+        Type::Param(p, _) => plain.contains(p),
+        Type::Array(e, _) => c_value(e, plain),
         _ => false,
+    }
+}
+
+/// Is type parameter `p` in `t`?
+fn mentions(t: &Type, p: &str) -> bool {
+    match t {
+        Type::Param(q, _) => q == p,
+        t => t.parts().any(|t| mentions(t, p)),
     }
 }
 
 /// Can an `extern fn`'s parameter be of type `t`, for an import or an
 /// export? C passes an export scalars and addresses, a `Ptr`, and nothing
 /// it lends, as it proves nothing of what's there. An import is lent C
-/// values for the call, or a slice of them, and a C string (F1).
-fn crosses(t: &Type, import: bool) -> bool {
+/// values for the call, or a slice of them, and a C string (F1); a value of
+/// one of its type parameters only behind a reference, where C sees a
+/// `void *` at every type (G1).
+fn crosses(t: &Type, import: bool, plain: &[String]) -> bool {
     match t {
         Type::Int(_) | Type::Float(_) | Type::Bool => true,
         Type::Adt(n, ..) if n == super::PTR => true,
@@ -70,8 +83,8 @@ fn crosses(t: &Type, import: bool) -> bool {
         Type::Ref(_, _, inner) => {
             import
                 && match &**inner {
-                    Type::Slice(e) => c_value(e),
-                    inner => c_value(inner),
+                    Type::Slice(e) => c_value(e, plain),
+                    inner => c_value(inner, plain),
                 }
         }
         _ => false,
@@ -79,6 +92,72 @@ fn crosses(t: &Type, import: bool) -> bool {
 }
 
 impl Checker {
+    /// Checks the generic parameters of `f`, an `extern fn` (`ext`) whose
+    /// type is `scheme`, and gives back the names of its type parameters.
+    /// An export has none: C calls it, as it is. An import may have type
+    /// parameters, each `Plain`, which C is lent values of behind a
+    /// reference, as a `void *` (lemma G1 of docs/113-plain.md); no
+    /// lifetime, effect, `unsized` or const parameter, which nothing needs.
+    fn extern_generics(
+        &self,
+        f: &FnDecl,
+        ext: Extern,
+        scheme: &Scheme,
+    ) -> Result<Vec<String>, Error> {
+        let g = &f.generics;
+        if !ext.import {
+            if let Some(p) = g.lifetimes.first().or(g.types.first()) {
+                return Err(Error::ty(
+                    p.span,
+                    "an exported `extern fn` has no generic parameters: C calls it, as it is",
+                ));
+            }
+            return Ok(Vec::new());
+        }
+        if let Some(l) = g.lifetimes.first() {
+            return Err(Error::ty(
+                l.span,
+                "an imported `extern fn` has no lifetime parameters: what it's lent is lent for \
+                 the call, and it gives back no reference",
+            ));
+        }
+        let mut plain = Vec::new();
+        for p in &g.types {
+            let kind = match () {
+                _ if g.effects.contains(&p.id) => Some("effect"),
+                _ if g.unsized_.contains(&p.id) => Some("`unsized`"),
+                _ if g.consts.iter().any(|(id, _)| *id == p.id) => Some("const"),
+                _ => None,
+            };
+            if let Some(kind) = kind {
+                return Err(Error::ty(
+                    p.span,
+                    format!(
+                        "an imported `extern fn` has no {kind} parameter: only type parameters, \
+                         each `Plain`, whose values C is lent behind a reference"
+                    ),
+                ));
+            }
+            let this = Type::Param(p.name.clone(), false);
+            let is_plain = (scheme.preds.iter()).any(|q| {
+                q.ty == this && self.traits.implied(&q.trait_name).iter().any(|t| t == PLAIN)
+            });
+            if !is_plain {
+                return Err(Error::ty(
+                    p.span,
+                    format!(
+                        "a type parameter of an imported `extern fn` must be `Plain`: C is lent \
+                         memory of it, which it reads and writes as bytes, so every pattern of a \
+                         `{0}`'s bytes must be one; add a bound, `{0}: core::mem::Plain`",
+                        p.name
+                    ),
+                ));
+            }
+            plain.push(p.name.clone());
+        }
+        Ok(plain)
+    }
+
     /// Checks the signature of `f`, an `extern fn` (`ext`) whose type is
     /// `scheme`, and gives back its type: an import's calls are `unsafe`
     /// too, whatever it says.
@@ -105,13 +184,7 @@ impl Checker {
                  own; a library can import one, with no body",
             ));
         }
-        let g = &f.generics;
-        if let Some(p) = g.lifetimes.first().or(g.types.first()) {
-            return Err(Error::ty(
-                p.span,
-                "an `extern fn` has no generic parameters: C calls it, or it's C, as it is",
-            ));
-        }
+        let plain = self.extern_generics(f, ext, &scheme)?;
         let name = &f.name.name;
         let hook = platform_hook(name);
         if name == "main" || (name.starts_with("t_") && hook.is_none()) {
@@ -130,8 +203,13 @@ impl Checker {
             if let Some(at) = self.refined_at(&p.ty).filter(|_| !ext.import) {
                 return Err(not_proved(at, ext));
             }
-            if !crosses(t, ext.import) {
+            if !crosses(t, ext.import, &plain) {
+                let generic = plain.iter().any(|p| mentions(t, p));
                 let message = match ext.import {
+                    true if generic => format!(
+                        "an imported `extern fn` takes its type parameters' values only behind a \
+                         reference, where C sees a `void *` at every type, not `{t}`"
+                    ),
                     true => format!(
                         "an imported `extern fn` takes integers, floats, `bool`s, `Ptr`s and \
                          `CStr`s, and references to them, to arrays of them and to slices of \

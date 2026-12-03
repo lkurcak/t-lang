@@ -584,6 +584,9 @@ impl Checker {
                     let which = match tr.as_str() {
                         SIGNED => "the signed integer types",
                         UNSIGNED => "the unsigned integer types",
+                        crate::traits::PLAIN => {
+                            "the integer and float types, and arrays of them,"
+                        }
                         _ => "the integer types",
                     };
                     return Err(Error::ty(

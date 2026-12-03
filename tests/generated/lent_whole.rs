@@ -2,7 +2,8 @@
 //! of the callee (docs/109-what-a-lend-keeps.md): its own refinement is
 //! proved again after the call, not asked of every value the callee may
 //! leave there. A family of callees with another way to a value of `X`
-//! (a bound that makes one, another argument by value, behind a second
+//! (a bound that makes one, `Plain`, which C may write, another argument
+//! by value, behind a second
 //! `&mut`, in an `Option`, in a `Cell`, a closure given the `&mut`, a
 //! result) × a body that keeps the refinement or breaks it × the place
 //! lent (a refined local, a field refined alone, a field refined with
@@ -96,6 +97,28 @@ const CALLEES: &[Callee] = &[
         "",
         "",
         false,
+    ),
+    // C may write any bytes in a `Plain` place (docs/113-plain.md).
+    (
+        "plain",
+        " + core::mem::Plain",
+        "",
+        "",
+        "// SAFETY: `zero` writes the bytes of the `X` it's lent.
+    unsafe { zero(x, core::mem::size_of::<X>()) };",
+        "",
+        "",
+        false,
+    ),
+    (
+        "plain_kept",
+        " + core::mem::Plain",
+        "",
+        " ensures *x == old(*x)",
+        "let _ = x;",
+        "",
+        "",
+        true,
     ),
     ("value", "", ", y: X", "", "*x = y;", "", ", 0", false),
     ("value_ok", "", ", y: X", "", "*x = y;", "", ", 5", true),
@@ -228,7 +251,9 @@ fn program(callee: &Callee, place: &(&str, &str, &str)) -> String {
         _ => (decls.to_string(), caller.replace("@PRE@", pre)),
     };
     let text = format!(
-        "trait Mk {{
+        "extern fn zero<T: core::mem::Plain>(dst: &mut T, n: usize);
+
+trait Mk {{
     fn mk() -> Self;
 }}
 

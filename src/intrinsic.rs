@@ -18,6 +18,8 @@
 pub enum Intrinsic {
     /// `core::mem::swap`.
     Swap,
+    /// `core::mem::size_of`: how many bytes a `Plain` type's values take.
+    SizeOf,
     /// `core::cell::Unsafe::as_mut`: what's in it, as `&mut`.
     UnsafeAsMut,
     /// `core::cell::Unsafe::as_ref`: what's in it, as `&`.
@@ -169,6 +171,8 @@ pub enum SliceOp {
     CutMut,
     /// `copy_from_slice`, of `Copy` values.
     CopyFrom,
+    /// `byte_len`, of `Plain` values: how many bytes they take.
+    ByteLen,
 }
 
 /// A method of an array.
@@ -329,6 +333,8 @@ impl Intrinsic {
             Slice(SliceOp::Cut),
             Slice(SliceOp::CutMut),
             Slice(SliceOp::CopyFrom),
+            Slice(SliceOp::ByteLen),
+            SizeOf,
             Array(ArrayOp::Len),
             Array(ArrayOp::AsSlice),
             Array(ArrayOp::AsMutSlice),
@@ -386,6 +392,7 @@ impl Intrinsic {
         use Intrinsic::*;
         match self {
             Swap => "core::mem::swap",
+            SizeOf => "core::mem::size_of",
             UnsafeAsMut => "core::cell::Unsafe::as_mut",
             UnsafeAsRef => "core::cell::Unsafe::as_ref",
             Spin => "core::sync::spin",
@@ -452,6 +459,7 @@ impl Intrinsic {
                 SliceOp::Cut => "[T]::cut",
                 SliceOp::CutMut => "[T]::cut_mut",
                 SliceOp::CopyFrom => "[T]::copy_from_slice",
+                SliceOp::ByteLen => "[T]::byte_len",
             },
             Array(op) => match op {
                 ArrayOp::Len => "[T; N]::len",

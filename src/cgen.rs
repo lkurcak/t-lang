@@ -199,8 +199,10 @@ fn c_arg(t: &Type, a: &str) -> String {
 
 /// The C name of `extern fn` `item`, by its path: its own name, wherever
 /// it's declared, as a C name is one for the whole program (lemma E4 of
-/// docs/40-extern.md), and its path has no type arguments.
+/// docs/40-extern.md). A copy of a generic import, `put::<f32>`, is of the
+/// one C function its every copy calls (G1 of docs/113-plain.md).
 fn c_name(item: &str) -> &str {
+    let item = item.split_once("::<").map_or(item, |(path, _)| path);
     item.rsplit("::").next().unwrap_or(item)
 }
 
@@ -1643,6 +1645,16 @@ impl<'e> Gen<'e> {
             t => panic!("`{copy}` of `{t}`"),
         };
         match which {
+            // C's own size of the type, which is how it's laid out: an
+            // integer's or a float's, or an array's struct of one C array,
+            // its values' with nothing between (lemma P1 of
+            // docs/113-plain.md).
+            Intrinsic::SizeOf => {
+                let exe: &'e Executable = self.exe;
+                let t = (exe.intrinsic_targs(copy).first())
+                    .unwrap_or_else(|| panic!("`{copy}` of no type"));
+                format!("    return sizeof({});\n", self.cty(t))
+            }
             Intrinsic::WrappingMul => {
                 format!("    return t_wmul_{}(a0, a1);\n", suffix(int(&params[0])))
             }
@@ -2016,6 +2028,7 @@ impl<'e> Gen<'e> {
             // again in a debug build only (`proved`, D3 of docs/105).
             Intrinsic::Slice(op) => match op {
                 SliceOp::Len => "    return a0.len;\n".to_string(),
+                SliceOp::ByteLen => "    return a0.len * sizeof *a0.ptr;\n".to_string(),
                 SliceOp::Index | SliceOp::IndexMut => format!(
                     "{}    return a0.ptr + a1;\n",
                     self.proved_check("a1 >= a0.len", "index out of range")

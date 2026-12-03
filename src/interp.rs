@@ -55,7 +55,7 @@ use crate::intrinsic::{
     OutputOp, PtrOp, RawBufOp, ReadFileOp, SliceOp, SlotsOp, StdinOp, VolatileOp,
 };
 use crate::mono::{glue_name, is_glue};
-use crate::types::{FloatTy, IntTy};
+use crate::types::{FloatTy, IntTy, Type};
 use std::collections::{HashMap, HashSet};
 use std::fmt;
 
@@ -419,6 +419,26 @@ impl<'p, 'o> Interp<'p, 'o> {
 }
 
 impl<'p> Interp<'p, '_> {
+    /// How many bytes a value of `t`, which is `Plain`, takes on the
+    /// machine this is (see `bits`).
+    fn plain_size(&self, t: &Type) -> usize {
+        let n = (t.plain_size(u64::from(self.bits / 8)))
+            .unwrap_or_else(|| unsound(&format!("the size of `{t}`, which isn't `Plain`")));
+        usize::try_from(n).unwrap_or_else(|_| unsound("a size past a `usize`"))
+    }
+
+    /// How many bytes value `v` takes, a `Plain` type's: an integer's or a
+    /// float's, or an array's values'. What a predicate's `byte_len` reads,
+    /// which has values and no types.
+    fn value_size(&self, v: &Value) -> usize {
+        match v {
+            Value::Int(_, t) => self.plain_size(&Type::Int(*t)),
+            Value::Float(_, t) => self.plain_size(&Type::Float(*t)),
+            Value::Slots(values) => values.iter().map(|v| self.value_size(v)).sum(),
+            v => unsound(&format!("the size of `{v}`, which isn't `Plain`")),
+        }
+    }
+
     /// The least and greatest `t` on the machine this is (see `bits`).
     fn range(&self, t: IntTy) -> (i128, i128) {
         t.range_at(self.bits)
@@ -1543,6 +1563,26 @@ impl<'p> Interp<'p, '_> {
                         ..
                     }),
                 ) => PredValue::Int(*len as i128),
+                // Each value of a slice of `Plain` values is as big as its
+                // first: its type's size.
+                (
+                    "<[T]>::byte_len",
+                    Value::Ref(
+                        p @ Ptr {
+                            range: Some((lo, len)),
+                            ..
+                        },
+                    ),
+                ) => PredValue::Int(match *len {
+                    0 => 0,
+                    len => {
+                        let first = self.memory.get(&Ptr {
+                            range: None,
+                            ..p.field(*lo)
+                        });
+                        (len * self.value_size(first)) as i128
+                    }
+                }),
                 ("<[T; N]>::len", this) => match self.pred_deref(this.clone()) {
                     Value::Slots(values) => PredValue::Int(values.len() as i128),
                     other => unsound(&format!("`len` of `{other}`, which isn't an array")),
@@ -2743,6 +2783,11 @@ impl<'p> Interp<'p, '_> {
                 unsound("a volatile value the interpreter never made")
             }
             Intrinsic::Ptr(op) => self.address_op(op, copy, args, span),
+            Intrinsic::SizeOf => {
+                let t = (self.exe.intrinsic_targs(copy).first())
+                    .unwrap_or_else(|| unsound("`size_of` of no type"));
+                Ok(self.usize_of(self.plain_size(t)))
+            }
             Intrinsic::CStrFromPtr => {
                 let block = self.unsafe_op();
                 let [Value::Addr(at)] =
@@ -3335,6 +3380,16 @@ impl<'p> Interp<'p, '_> {
         };
         let made = match op {
             SliceOp::Len => return self.usize_of(len),
+            SliceOp::ByteLen => {
+                let elem = match self.exe.intrinsic_sig(copy).and_then(|(ps, _)| ps.first()) {
+                    Some(Type::Ref(_, _, s)) => match &**s {
+                        Type::Slice(t) => self.plain_size(t),
+                        t => unsound(&format!("`byte_len` of a `{t}`")),
+                    },
+                    _ => unsound("`byte_len` of what isn't a slice"),
+                };
+                return self.usize_of(len * elem);
+            }
             // Its refinement says `i < len()`, so it's the checker's bug
             // if it isn't.
             SliceOp::Index | SliceOp::IndexMut => {
