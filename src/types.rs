@@ -835,6 +835,23 @@ impl Type {
 }
 
 impl Type {
+    /// How many bytes a value of this type takes, if it's `Plain`, at its
+    /// copy's types (lengths known): an integer's or a float's width, `usize`
+    /// and `isize` `word` bytes, and an array its values' (lemma P1 of
+    /// docs/113-plain.md).
+    pub fn plain_size(&self, word: u64) -> Option<u64> {
+        match self {
+            Type::Int(t) => Some(t.bits().map_or(word, |b| u64::from(b / 8))),
+            Type::Float(FloatTy::F32) => Some(4),
+            Type::Float(FloatTy::F64) => Some(8),
+            Type::Array(t, n) => match &**n {
+                Type::Nat(n) => t.plain_size(word)?.checked_mul(*n),
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+
     /// Like `to_string`, but with the symbols of structs and enums rather
     /// than their names, so that two types of the same name show
     /// differently.

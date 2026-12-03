@@ -199,8 +199,10 @@ fn c_arg(t: &Type, a: &str) -> String {
 
 /// The C name of `extern fn` `item`, by its path: its own name, wherever
 /// it's declared, as a C name is one for the whole program (lemma E4 of
-/// docs/40-extern.md), and its path has no type arguments.
+/// docs/40-extern.md). A copy of a generic import, `put::<f32>`, is of the
+/// one C function its every copy calls (G1 of docs/113-plain.md).
 fn c_name(item: &str) -> &str {
+    let item = item.split_once("::<").map_or(item, |(path, _)| path);
     item.rsplit("::").next().unwrap_or(item)
 }
 
@@ -424,6 +426,24 @@ impl<'e> Gen<'e> {
     }
 
     // Types.
+
+    /// How many bytes a value of `t`, a `Plain` type, takes, as a C
+    /// expression: an integer's or a float's C size, and an array's length
+    /// times its values', which lie one after another in its struct's C
+    /// array, with nothing between. An array of none is 0, though C gives
+    /// its struct a byte, which holds no value (lemma S of
+    /// docs/113-plain.md).
+    fn plain_size(&mut self, t: &Type) -> String {
+        match t {
+            Type::Int(_) | Type::Float(_) => format!("sizeof({})", self.cty(t)),
+            Type::Array(_, n) if **n == Type::Nat(0) => "UINT64_C(0)".to_string(),
+            Type::Array(e, n) => match **n {
+                Type::Nat(n) => format!("UINT64_C({n}) * {}", self.plain_size(e)),
+                ref n => panic!("an array of length `{n}`"),
+            },
+            t => panic!("the size of `{t}`, which isn't `Plain`"),
+        }
+    }
 
     /// The C type of a value of `t`.
     fn cty(&mut self, t: &Type) -> String {
@@ -1643,6 +1663,12 @@ impl<'e> Gen<'e> {
             t => panic!("`{copy}` of `{t}`"),
         };
         match which {
+            Intrinsic::SizeOf => {
+                let exe: &'e Executable = self.exe;
+                let t = (exe.intrinsic_targs(copy).first())
+                    .unwrap_or_else(|| panic!("`{copy}` of no type"));
+                format!("    return {};\n", self.plain_size(t))
+            }
             Intrinsic::WrappingMul => {
                 format!("    return t_wmul_{}(a0, a1);\n", suffix(int(&params[0])))
             }
@@ -2016,6 +2042,15 @@ impl<'e> Gen<'e> {
             // again in a debug build only (`proved`, D3 of docs/105).
             Intrinsic::Slice(op) => match op {
                 SliceOp::Len => "    return a0.len;\n".to_string(),
+                SliceOp::ByteLen => {
+                    let Type::Ref(_, _, inner) = &params[0] else {
+                        panic!("`{copy}` of `{}`", params[0])
+                    };
+                    let Type::Slice(e) = &**inner else {
+                        panic!("`{copy}` of `{inner}`")
+                    };
+                    format!("    return a0.len * {};\n", self.plain_size(e))
+                }
                 SliceOp::Index | SliceOp::IndexMut => format!(
                     "{}    return a0.ptr + a1;\n",
                     self.proved_check("a1 >= a0.len", "index out of range")

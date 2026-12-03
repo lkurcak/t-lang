@@ -41,6 +41,26 @@ trait DiscardWhen {
 #[intrinsic]
 export trait Copy: Discard {}
 
+/// Says a type is plain data: a value of it is its bytes, every pattern of
+/// as many bytes as it takes is one of its values, and none of its bytes is
+/// padding. So C may be lent memory of one, and read or write it as bytes
+/// (docs/113-plain.md): an import may take a `&mut [T]` for any `T: Plain`.
+///
+/// The integers and the floats have it, and arrays of what has it. Nothing
+/// else: not `bool`, which C could write a 2 in, nor `char`, nor references
+/// or `Ptr`s, which C could make up, nor structs, enums or tuples, whose
+/// layout T doesn't promise. It's sealed: no impl can add to it.
+///
+/// Code generic in a `T: Plain` may have C make a value of `T`, so a call
+/// of it is given no refinement of `T` behind a `&mut` (docs/83-sources.md).
+#[intrinsic]
+export sealed trait Plain: Copy {}
+
+/// How many bytes a value of `T` takes, as C lays it out: an array's are
+/// its values', one after another.
+#[intrinsic]
+export fn size_of<T: Plain>() -> usize;
+
 /// Exchanges the values `a` and `b` point to. Nothing is made, and nothing
 /// thrown away, so it works for any type, `Discard` or not. What was
 /// known of each is known of the other after.

@@ -3,7 +3,7 @@
 use crate::cmp::{Ord, Ordering};
 use crate::iter::{BoundedIterator, DoubleEndedIterator, ExactSizeIterator, IntoIterator, Iterator};
 use crate::mem;
-use crate::mem::Copy;
+use crate::mem::{Copy, Plain};
 use crate::num::Float;
 use crate::ops::Range;
 use crate::option::Option;
@@ -144,6 +144,16 @@ impl<T: Copy> [T] {
     /// slice's values, as they're lent `&mut` while it's read.
     #[intrinsic]
     export fn copy_from_slice(&mut self, src: { s: &[T] | s.len() == self.len() });
+}
+
+impl<T: Plain> [T] {
+    /// How many bytes its values take: `len()` of `size_of::<T>()`. It's a
+    /// measure, so an import lent the slice can say how many bytes C may
+    /// read or write of it: `n: { n: usize | n <= s.byte_len() }`. It's of
+    /// the reference, as `len()` is.
+    #[intrinsic]
+    #[measure]
+    export fn byte_len(&self) -> usize;
 }
 
 impl<F: Float> [F] {

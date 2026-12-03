@@ -1,5 +1,30 @@
 # Changelog
 
+## 0.121.0 (2026-12-03)
+
+Step 113: plain data, lent to C, for item 7 of the ML path, CUDA's driver
+API, whose copies to and from a GPU are generic in what they copy. See
+[docs/113-plain.md](docs/113-plain.md).
+
+### Added
+
+- `core::mem::Plain`, the types whose every pattern of bytes is a value:
+  the integers, the floats, and arrays of them. It's built in and sealed:
+  nothing else implements it, nor derives it.
+- `core::mem::size_of::<T>()`, how many bytes a `Plain` type's value takes,
+  and `[T]::byte_len()`, a measure, how many a slice's values take.
+- An imported `extern fn` may have type parameters, each `Plain`, whose
+  values it's lent behind references or in `Ptr`s, C's `void *`: one C
+  function, `memcpy` or `cuMemcpyDtoH`, at any of them.
+
+### Changed
+
+- A function generic in `T: Plain` is walked as one that may make a `T`,
+  as one generic in `T: Int` is: a refined value isn't lent to it behind a
+  `&mut`, and nothing is known of what it gives back from what it's given.
+- An exported `extern fn`'s error for a generic parameter says it's an
+  export's rule.
+
 ## 0.120.0 (2026-12-03)
 
 Step 112: pointers, C strings and C libraries, item 6 of the ML path,

@@ -42,12 +42,13 @@ writes are a typing rule.
 6. FFI with pointers, plus linking shared libraries: done, 0.120.0 (`docs/112-ffi.md`). An
    import is lent references and slices for the call, `Ptr` is what C keeps, `CStr` its
    strings, libraries may import, and `links` in `t.toml`; a vector add through CUDA's driver
-   API ran on the RTX 5070 ([gpu.md](gpu.md)).
-7. A `cuda` library over the CUDA driver API (libcuda: `cuMemAlloc`, `cuModuleLoadData`,
-   `cuLaunchKernel`), in t-libs rather than `std`, now that a library can link one
-   ([gpu.md](gpu.md)).
+   API ran on the RTX 5070.
+7. A `cuda` library over the CUDA driver API: done, 0.121.0 (`docs/113-plain.md`). t-libs'
+   `cuda` holds a `Buffer<T>` of any `Plain` type, copied by imports generic in it, and
+   launches kernels safely, checking their arguments against what they take; its PTX matrix
+   product gives `matrix::mul`'s bits.
 8. `#[kernel]` fns compiled by the C backend to CUDA C, then NVRTC, then PTX (or PTX written by
-   T, as this machine has no CUDA toolkit, so no NVRTC: [gpu.md](gpu.md)), with the same
+   T, as this machine has no CUDA toolkit, so no NVRTC: [kernels.md](kernels.md)), with the same
    rules as on the CPU: `--fmad=false` (CUDA fuses `a * b + c` by default) and T's own math
    functions rather than CUDA's approximate ones. Tensor cores (bf16 and fp16; NVIDIA doesn't
    fully say how they round or in what order they add) only through a named operation that

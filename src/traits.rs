@@ -58,6 +58,10 @@ pub fn shown_trait(tr: &str) -> &str {
 /// `core::mem::Copy`: a type's values are copied rather than moved, which
 /// needs `Discard`.
 pub const COPY: &str = "core::mem::Copy";
+/// `core::mem::Plain`: a type's values are its bytes, every pattern of
+/// them one, so C may be lent memory of it (see docs/113-plain.md). The
+/// integers, the floats, and arrays of what's `Plain`; sealed.
+pub const PLAIN: &str = "core::mem::Plain";
 /// `core::sync::Send`: a type's values may be handed to another thread
 /// (see docs/38-statics.md).
 pub const SEND: &str = "core::sync::Send";
@@ -98,7 +102,7 @@ pub const FN_ONCE: &str = "core::ops::FnOnce";
 /// as `Discard` to linear values. A program's trait of the same name is
 /// another trait, with none of them.
 pub const BUILTIN_TRAITS: &[&str] = &[
-    COPY, DISCARD, EQ, FN, FN_MUT, FN_ONCE, INT, SIGNED, UNSIGNED, SEND, SYNC,
+    COPY, DISCARD, EQ, FN, FN_MUT, FN_ONCE, INT, SIGNED, UNSIGNED, SEND, SYNC, PLAIN,
 ];
 
 /// The traits `#[derive(..)]` can write an impl of. `Discard`, `Copy`,
@@ -125,17 +129,18 @@ pub const MARKERS: &[&str] = &[COPY, DISCARD, SEND, SYNC];
 /// The built-in traits no impl can add to: the integer types are all
 /// there are, and generic code may count on what they have in common
 /// (see docs/11-integers.md).
-pub const SEALED_TRAITS: &[&str] = &[INT, SIGNED, UNSIGNED];
+pub const SEALED_TRAITS: &[&str] = &[INT, SIGNED, UNSIGNED, PLAIN];
 
 /// The *closed* traits: proving that a type implements one only ever
 /// needs more of them, of its parts, never another trait. `Discard` and
 /// `Copy` impls need only the same of their type parameters (a written
 /// `Discard` is checked to, `Copy` is derived), the `Fn` traits are the
-/// checker's, and the integer traits need nothing. So an impl's bound on
+/// checker's, the integer traits need nothing, and `Plain` needs only
+/// `Plain` of an array's values. So an impl's bound on
 /// what isn't a part of its type may be of one of these, and no other (see
 /// `Checker::closed_bounds` and docs/29-closed-and-sealed-traits.md).
 pub const CLOSED_TRAITS: &[&str] = &[
-    DISCARD, COPY, SEND, SYNC, FN, FN_MUT, FN_ONCE, INT, SIGNED, UNSIGNED,
+    DISCARD, COPY, SEND, SYNC, FN, FN_MUT, FN_ONCE, INT, SIGNED, UNSIGNED, PLAIN,
 ];
 
 /// The traits of what can be called: `F: Fn(i64) -> i64` says a value of
@@ -1023,6 +1028,27 @@ pub fn builtin_arm<'t>(tr: &str, ty: &'t Type) -> Option<Arm<'t>> {
         // compared if they may.
         (DISCARD | COPY | EQ, Type::Array(inner, _)) => Arm::Parts(vec![inner]),
         (INT, Type::Int(_)) => Arm::Holds,
+        // Every pattern of an integer's or a float's bytes is one of its
+        // values, and none is padding; an array's values are one after
+        // another, with nothing between. Nothing else is: a `bool` has two
+        // values of its 256 patterns, a reference or a `Ptr` is an address
+        // C could make up, and a struct's, an enum's or a tuple's layout
+        // isn't promised (lemma P1 of docs/113-plain.md).
+        (PLAIN, Type::Int(_) | Type::Float(_)) => Arm::Holds,
+        (PLAIN, Type::Array(inner, _)) => Arm::Parts(vec![inner]),
+        (
+            PLAIN,
+            Type::Bool
+            | Type::Char
+            | Type::Unit
+            | Type::Never
+            | Type::Str
+            | Type::Fn(_)
+            | Type::Ref(..)
+            | Type::Box(_)
+            | Type::Slice(_)
+            | Type::Tuple(_),
+        ) => Arm::Fails,
         (SIGNED, Type::Int(t)) if t.signed() => Arm::Holds,
         (UNSIGNED, Type::Int(t)) if !t.signed() => Arm::Holds,
         (SIGNED | UNSIGNED, Type::Int(_)) => Arm::Fails,
@@ -2168,6 +2194,10 @@ pub fn refuted(
     match (tr, ty) {
         (_, Type::Param(_, _) | Type::Var(_) | Type::Proj(..) | Type::Opaque(..)) => return false,
         (INT, Type::Int(_)) => return false,
+        (PLAIN, Type::Int(_) | Type::Float(_)) => return false,
+        (PLAIN, Type::Array(inner, _)) => {
+            return refuted(impls, sealed, knowable, inner, tr, depth + 1);
+        }
         (SIGNED, Type::Int(t)) => return !t.signed(),
         (UNSIGNED, Type::Int(t)) => return t.signed(),
         _ => {}
