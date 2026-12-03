@@ -301,6 +301,9 @@ fn has_params(t: &Type) -> bool {
 /// The symbol of `str::len`, the measure.
 const STR_LEN: &str = "<str>::len";
 
+/// The symbol of a slice's `len`, the measure.
+const SLICE_LEN: &str = "<[T]>::len";
+
 /// What a predicate's part is, in the logic: an integer, of ℤ, whatever
 /// the integer types of what it names, or a `bool`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -3351,7 +3354,8 @@ impl Checker {
             Type::Param(x, _) => bound.contains(x),
             Type::Proj(..) | Type::Opaque(..) | Type::Var(_) => true,
             Type::Adt(symbol, _, args) if crate::intrinsic::is_intrinsic_type(symbol) => {
-                args.iter().any(|a| self.holds_type(a, w, bound, seen))
+                (crate::intrinsic::held(symbol, args).iter())
+                    .any(|a| self.holds_type(a, w, bound, seen))
             }
             Type::Adt(..) | Type::Tuple(_) => (crate::types::all_fields(&self.adts, &t).iter())
                 .any(|f| self.holds_type(f, w, bound, seen)),
@@ -4466,7 +4470,7 @@ fn writes(
         Type::Tuple(ts) => ts.iter().all(|t| writes(adts, t, r, w, seen)),
         Type::Adt(symbol, ..) if symbol == crate::check::UNSAFE => false,
         Type::Adt(symbol, _, args) if crate::intrinsic::is_intrinsic_type(symbol) => {
-            args.iter().all(|t| writes(adts, t, r, w, seen))
+            (crate::intrinsic::held(symbol, args).iter()).all(|t| writes(adts, t, r, w, seen))
         }
         Type::Adt(..) => {
             if seen.contains(t) {
@@ -4501,7 +4505,7 @@ fn owned(adts: &crate::types::Adts, t: &Type, seen: &mut Vec<Type>) -> bool {
         Type::Box(inner) | Type::Array(inner, _) => owned(adts, inner, seen),
         Type::Tuple(ts) => ts.iter().all(|u| owned(adts, u, seen)),
         Type::Adt(symbol, _, args) if crate::intrinsic::is_intrinsic_type(symbol) => {
-            args.iter().all(|a| owned(adts, a, seen))
+            (crate::intrinsic::held(symbol, args).iter()).all(|a| owned(adts, a, seen))
         }
         Type::Adt(..) => {
             if seen.contains(t) {
@@ -4530,7 +4534,7 @@ fn frozen_but_params(adts: &crate::types::Adts, t: &Type) -> bool {
         match t {
             Type::Adt(symbol, ..) if symbol == crate::check::UNSAFE => false,
             Type::Adt(symbol, _, args) if crate::intrinsic::is_intrinsic_type(symbol) => {
-                args.iter().all(|a| go(adts, a, seen))
+                (crate::intrinsic::held(symbol, args).iter()).all(|a| go(adts, a, seen))
             }
             Type::Adt(..) => {
                 if seen.contains(t) {

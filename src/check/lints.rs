@@ -500,6 +500,23 @@ impl Checker {
                 used.variants.extend(f.variants.iter().cloned());
             }
         }
+        // A struct an `extern fn` names behind a `Ptr` is C's, made by C:
+        // the handle of `Ptr<Sqlite>`, an `export struct Sqlite {}` of no
+        // fields of the program's (docs/112-ffi.md).
+        for (i, (f, ..)) in fns.iter().enumerate() {
+            if f.ext.is_none() {
+                continue;
+            }
+            if let crate::types::Type::Fn(sig) = &self.fns[i].scheme.ty {
+                for t in sig.params.iter().chain([&*sig.ret]) {
+                    super::adts::each_adt(t, &mut |name, args| {
+                        if name == super::PTR {
+                            args.iter().for_each(|a| adt_names(a, &mut used.structs));
+                        }
+                    });
+                }
+            }
+        }
         // A type mentioned by a live one is live too.
         let mut todo: Vec<String> = used.types.iter().cloned().collect();
         while let Some(t) = todo.pop() {

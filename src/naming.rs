@@ -213,6 +213,8 @@ fn decls(prog: &Program) -> Vec<Decl<'_>> {
             Some(MethodOf::Impl(k)) if prog.impls[k].trait_name.is_some() => {}
             Some(_) => out.push(ident(&f.name, "method", Case::Snake)),
             None if f.is_const() => out.push(ident(&f.name, f.item_keyword(), Case::Upper)),
+            // Its name is its C name, C's to choose: `cuInit`.
+            None if f.ext.is_some() => {}
             None => out.push(ident(&f.name, "function", Case::Snake)),
         }
         params(&f.generics, &mut out);

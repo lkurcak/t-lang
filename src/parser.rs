@@ -2958,6 +2958,7 @@ impl Parser {
             Tok::Char(c) => ExprKind::Char(c),
             Tok::Str(s) => ExprKind::Str(s),
             Tok::ByteStr(b) => ExprKind::ByteStr(b),
+            Tok::CStr(s) => ExprKind::CStr(s),
             Tok::FStr(pieces) => ExprKind::Format(
                 pieces
                     .into_iter()
@@ -3507,6 +3508,12 @@ impl Parser {
                     "a byte string literal can't be a pattern yet; compare with `==`",
                 ));
             }
+            Tok::CStr(_) => {
+                return Err(Error::syntax(
+                    start,
+                    "a C string literal can't be a pattern; compare its bytes with `==`",
+                ));
+            }
             Tok::Float(..) => return Err(float_pattern(start)),
             Tok::Int(..) | Tok::Minus | Tok::Byte(_) | Tok::Char(_) => {
                 let (lo, a, mut end) = self.pat_int()?;
@@ -3868,6 +3875,7 @@ fn starts_expr(tok: &Tok) -> bool {
             | Tok::Char(_)
             | Tok::Str(_)
             | Tok::ByteStr(_)
+            | Tok::CStr(_)
             | Tok::Ident(_)
             | Tok::True
             | Tok::False

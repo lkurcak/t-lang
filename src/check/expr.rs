@@ -682,6 +682,13 @@ impl Checker {
                 false,
                 Box::new(Type::Slice(Box::new(Type::Int(IntTy::U8)))),
             )),
+            // A C string literal is the struct of its bytes and a 0, as
+            // `CStr::from_bytes` would find them, at `'static`.
+            ExprKind::CStr(_) => Ok(Type::Adt(
+                super::CSTR.to_string(),
+                vec![Region::Static],
+                Vec::new(),
+            )),
 
             //  -------------- (T-Unit)
             //   Γ ⊢ () : ()

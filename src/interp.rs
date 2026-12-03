@@ -52,7 +52,7 @@ use crate::ast::*;
 use crate::error::{Error, Span};
 use crate::intrinsic::{
     ArgsOp, ArrayOp, AtomicOp, ClockOp, EnvOp, FloatOp, FsOp, Intrinsic, MessageOp, Output,
-    OutputOp, RawBufOp, ReadFileOp, SliceOp, SlotsOp, StdinOp, VolatileOp,
+    OutputOp, PtrOp, RawBufOp, ReadFileOp, SliceOp, SlotsOp, StdinOp, VolatileOp,
 };
 use crate::mono::{glue_name, is_glue};
 use crate::types::{FloatTy, IntTy};
@@ -110,6 +110,11 @@ pub enum Value {
     Box(Ptr),
     /// A `RawBuf`: where its slots are, on the heap, as a `Slots`.
     RawBuf(Ptr),
+    /// A `core::ffi::Ptr`: `None` if it's null, else where what it points
+    /// to is, as a reference's, of a run of values if it was a slice's
+    /// first. The interpreter makes no other, as it calls no C
+    /// (docs/112-ffi.md).
+    Addr(Option<Ptr>),
     /// A `JoinHandle`: which thread it's of, by number (see `threads`).
     Thread(usize),
     /// An arena's `Slots`: where its values are, on the heap, as a `Slots`
@@ -215,6 +220,8 @@ impl fmt::Display for Value {
             Value::Ref(_) => f.write_str("<reference>"),
             Value::Box(_) => f.write_str("<box>"),
             Value::RawBuf(_) => f.write_str("<buffer>"),
+            Value::Addr(None) => f.write_str("<null>"),
+            Value::Addr(Some(_)) => f.write_str("<address>"),
             Value::Arena(_) => f.write_str("<arena>"),
             Value::Thread(id) => write!(f, "<thread {id}>"),
             Value::Slots(_) => f.write_str("<slots>"),
@@ -2735,6 +2742,26 @@ impl<'p> Interp<'p, '_> {
             Intrinsic::Volatile(VolatileOp::Read | VolatileOp::Write) => {
                 unsound("a volatile value the interpreter never made")
             }
+            Intrinsic::Ptr(op) => self.address_op(op, copy, args, span),
+            Intrinsic::CStrFromPtr => {
+                let block = self.unsafe_op();
+                let [Value::Addr(at)] =
+                    <[Value; 1]>::try_from(args).unwrap_or_else(|_| unsound("checked arity"))
+                else {
+                    unsound("`from_ptr` of what isn't an address")
+                };
+                let what = "`CStr::from_ptr`".to_string();
+                let (p, lo, len) = self.run_at(span, block, &what, at)?;
+                let zero = (lo..lo + len)
+                    .find(|i| matches!(self.memory.get(&p.field(*i)), Value::Int(0, IntTy::U8)));
+                let Some(end) = zero else {
+                    let why = format!("{what}, but there's no 0 in the {len} bytes it points to");
+                    return Err(self.broken(span, block, why));
+                };
+                let bytes = Value::Ref(p.slice(lo, end + 1 - lo));
+                let name = crate::check::CSTR.to_string();
+                Ok(Value::Struct(name, vec![("bytes".to_string(), bytes)]))
+            }
             // The interpreter says `mul_add` isn't the machine's own, so
             // core's math works out its exact products as Dekker's, which
             // the C backend then does only where the machine has no fused
@@ -3733,6 +3760,118 @@ impl<'p> Interp<'p, '_> {
             }
         }
         unsound("an unsafe operation with no `unsafe` block around it")
+    }
+
+    /// Runs `op` of `core::ffi::Ptr`, whose copy is `copy`, on `args`, at
+    /// `span`. An address here is only one `to` or `to_first` made, of T's
+    /// values, or null: only reading through one keeps the obligations,
+    /// which are checked as `RawBuf`'s are (lemma F2 of docs/112-ffi.md).
+    fn address_op(
+        &mut self,
+        op: PtrOp,
+        copy: &str,
+        args: Vec<Value>,
+        span: Span,
+    ) -> Result<Value, Error> {
+        let mut args = args.into_iter();
+        let mut arg = || args.next().unwrap_or_else(|| unsound("checked arity"));
+        let addr = |v: Value| match v {
+            Value::Addr(at) => at,
+            v => unsound(&format!("an address that's `{v}`")),
+        };
+        let name = format!("`Ptr::{}`", Intrinsic::Ptr(op).name());
+        match op {
+            PtrOp::Null => Ok(Value::Addr(None)),
+            PtrOp::IsNull => Ok(Value::Bool(addr(arg()).is_none())),
+            PtrOp::Cast => Ok(Value::Addr(addr(arg()))),
+            PtrOp::To | PtrOp::ToFirst => match arg() {
+                Value::Ref(p) => Ok(Value::Addr(Some(p))),
+                v => unsound(&format!("{name} of `{v}`, which isn't a reference")),
+            },
+            PtrOp::Read => {
+                let block = self.unsafe_op();
+                let (p, lo, _) = self.run_at(span, block, &name, addr(arg()))?;
+                let one = match p.range {
+                    Some(_) => Ptr { range: None, ..p }.field(lo),
+                    None => p,
+                };
+                let v = self.memory.get(&one).clone();
+                let want = &self.fns[copy].ret;
+                let fits = match (&want.kind, &v) {
+                    (_, Value::Moved) => false,
+                    (TypeExprKind::Named(n, _), Value::Int(_, t)) => IntTy::named(n) == Some(*t),
+                    (TypeExprKind::Named(n, _), Value::Float(_, t)) => n == t.name(),
+                    (TypeExprKind::Named(n, _), Value::Bool(_)) => n == "bool",
+                    _ => true,
+                };
+                if !fits {
+                    let why = format!("{name}, but there's no `{want}` there: `{v}` is");
+                    return Err(self.broken(span, block, why));
+                }
+                Ok(self.read(&one, false))
+            }
+            PtrOp::Slice => {
+                let block = self.unsafe_op();
+                let at = addr(arg());
+                let n = match arg() {
+                    Value::Int(n, _) => n as usize,
+                    v => unsound(&format!("a length that's `{v}`")),
+                };
+                if n == 0 {
+                    return Ok(Value::Ref(self.nowhere.slice(0, 0)));
+                }
+                let what = format!("{name} of {n}");
+                let (p, lo, len) = self.run_at(span, block, &what, at)?;
+                if n > len {
+                    let why = format!("{what}, but only {len} are there");
+                    return Err(self.broken(span, block, why));
+                }
+                Ok(Value::Ref(p.slice(lo, n)))
+            }
+            // What's at an address the interpreter has is a value of T's,
+            // which nothing may write but through a `&mut`.
+            PtrOp::SliceMut | PtrOp::Write => {
+                let block = self.unsafe_op();
+                let at = addr(arg());
+                if op == PtrOp::SliceMut && matches!(arg(), Value::Int(0, _)) {
+                    return Ok(Value::Ref(self.nowhere.slice(0, 0)));
+                }
+                let why = match at {
+                    None => format!("{name} of a null address"),
+                    Some(_) => format!(
+                        "{name} of an address `Ptr::to` or `to_first` gave, of a value of T's, \
+                         which only a `&mut` may change"
+                    ),
+                };
+                Err(self.broken(span, block, why))
+            }
+        }
+    }
+
+    /// Where the values at address `at` are, for `what`, an unsafe
+    /// operation at `span` in `block`: the `Slots` they're in, the first,
+    /// and how many there are from it on. Null is a broken obligation, as
+    /// is one that dangles; one of a single value that's no slice's the
+    /// interpreter can't lend as a slice.
+    fn run_at(
+        &mut self,
+        span: Span,
+        block: Span,
+        what: &str,
+        at: Option<Ptr>,
+    ) -> Result<(Ptr, usize, usize), Error> {
+        let Some(p) = at else {
+            return Err(self.broken(span, block, format!("{what} of a null address")));
+        };
+        let slot = &self.memory.slots[p.slot];
+        if !slot.live || slot.generation != p.generation {
+            let why = format!("{what} of an address of a value that's gone");
+            return Err(self.broken(span, block, why));
+        }
+        match p.range {
+            Some((lo, len)) => Ok((p, lo, len)),
+            None => Ok((p, 0, 1)),
+        }
     }
 
     /// The error of an unsafe operation at `span` whose obligation is

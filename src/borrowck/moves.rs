@@ -873,7 +873,7 @@ fn reaches_own_discard(b: &Builder, t: &Type, seen: &mut Vec<Type>) -> bool {
         // holds values of its type arguments, which dropping it drops: an
         // `Arena<T>` its `T`s (lemma R4 of docs/23-arenas.md).
         Type::Adt(symbol, _, args) if crate::intrinsic::is_intrinsic_type(symbol) => {
-            args.iter().any(|a| reaches_own_discard(b, a, seen))
+            (crate::intrinsic::held(symbol, args).iter()).any(|a| reaches_own_discard(b, a, seen))
         }
         Type::Adt(..) => {
             let erased = t.erased();

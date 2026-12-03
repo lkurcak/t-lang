@@ -1217,6 +1217,7 @@ impl Printer<'_> {
             ExprKind::Char(c) => self.spelled(e.span, crate::lexer::char_literal(*c)),
             ExprKind::Str(s) => self.spelled(e.span, crate::lexer::str_literal(s)),
             ExprKind::ByteStr(b) => self.spelled(e.span, crate::lexer::byte_str_literal(b)),
+            ExprKind::CStr(s) => self.spelled(e.span, crate::lexer::c_str_literal(s)),
             ExprKind::Format(pieces) => self.spelled(e.span, format_literal(pieces)),
             ExprKind::Unit => text("()"),
             ExprKind::Var(name, targs) => text(name) + self.turbofish(targs),

@@ -3783,6 +3783,7 @@ pub(crate) fn children_mut(e: &mut Expr) -> Vec<&mut Expr> {
         | ExprKind::Char(_)
         | ExprKind::Str(_)
         | ExprKind::ByteStr(_)
+        | ExprKind::CStr(_)
         | ExprKind::Unit
         | ExprKind::Var(..)
         | ExprKind::Continue(_) => Vec::new(),

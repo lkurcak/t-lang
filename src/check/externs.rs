@@ -3,11 +3,15 @@
 //! function, whose calls are `unsafe`, as what it does is C's. An *export*
 //! has one: a T function C can call.
 //!
-//! What crosses is only C's scalars (E3): the integers, floats, `bool`, and as a
-//! result `()` and `!`. Every bit pattern of one of those is a value of its
-//! T type, so whatever C passes an export is one, and an import's result
-//! needs no promise beyond its C signature. Nothing else does, as T makes
-//! no promise of how anything else is laid out.
+//! What crosses is C's scalars (E3): the integers, floats, `bool`, and as a
+//! result `()` and `!`; and addresses (docs/112-ffi.md): a `core::ffi::Ptr`,
+//! which C gives or keeps, and, to an import, a reference to a *C value*
+//! (a scalar, a `Ptr`, or an array of them) or to a slice of them, lent
+//! for the call (F1), and a `CStr`. Every bit pattern of a scalar or an
+//! address is a value of its T type, so whatever C passes an export is
+//! one, and an import's result needs no promise beyond its C signature.
+//! Nothing else does, as T makes no promise of how anything else is laid
+//! out.
 
 use super::*;
 
@@ -37,6 +41,41 @@ pub(super) struct ExternFn {
     pub import: bool,
     /// Is it one of `PLATFORM_HOOKS`?
     pub hook: bool,
+    /// The root module of its package, which is the only one whose C
+    /// names it must differ from (F4).
+    pub package: usize,
+}
+
+/// Is `t` a *C value*: one whose every bit pattern C may write is a value
+/// of it, laid out as C's, so a reference to one may be lent to C (F1)? A
+/// scalar, a `Ptr`, or an array of them.
+fn c_value(t: &Type) -> bool {
+    match t {
+        Type::Int(_) | Type::Float(_) | Type::Bool => true,
+        Type::Adt(n, ..) => n == super::PTR,
+        Type::Array(e, _) => c_value(e),
+        _ => false,
+    }
+}
+
+/// Can an `extern fn`'s parameter be of type `t`, for an import or an
+/// export? C passes an export scalars and addresses, a `Ptr`, and nothing
+/// it lends, as it proves nothing of what's there. An import is lent C
+/// values for the call, or a slice of them, and a C string (F1).
+fn crosses(t: &Type, import: bool) -> bool {
+    match t {
+        Type::Int(_) | Type::Float(_) | Type::Bool => true,
+        Type::Adt(n, ..) if n == super::PTR => true,
+        Type::Adt(n, ..) if n == super::CSTR => import,
+        Type::Ref(_, _, inner) => {
+            import
+                && match &**inner {
+                    Type::Slice(e) => c_value(e),
+                    inner => c_value(inner),
+                }
+        }
+        _ => false,
+    }
 }
 
 impl Checker {
@@ -51,16 +90,19 @@ impl Checker {
         i: usize,
         mut scheme: Scheme,
     ) -> Result<Scheme, Error> {
-        // A C name is the program's, all of it: two libraries couldn't each
-        // be sure of theirs (E4). Whether a package is a program is its
-        // own, so this is the same whether it's checked alone or in a
-        // program (lemma P2 of docs/26-packages.md).
+        // An export's C name is the program's, all of it: two libraries
+        // couldn't each be sure of theirs (E4). An import's is a call
+        // through a C name of its own (F4), which no other package's can
+        // clash with. Whether a package is a program is its own, so this
+        // is the same whether it's checked alone or in a program (lemma P2
+        // of docs/26-packages.md).
         let root = self.modules.package_root(f.module);
-        if (prog.packages.iter()).any(|p| p.root == root && p.library) {
+        if !ext.import && (prog.packages.iter()).any(|p| p.root == root && p.library) {
             return Err(Error::ty(
                 ext.span,
-                "only a program can have an `extern fn`, not a library: a C name is one for the \
-                 whole program, which no library in it could be sure is its own",
+                "only a program can export an `extern fn`, not a library: a C name it defines \
+                 is one for the whole program, which no library in it could be sure is its \
+                 own; a library can import one, with no body",
             ));
         }
         let g = &f.generics;
@@ -88,30 +130,53 @@ impl Checker {
             if let Some(at) = self.refined_at(&p.ty).filter(|_| !ext.import) {
                 return Err(not_proved(at, ext));
             }
-            if !matches!(t, Type::Int(_) | Type::Float(_) | Type::Bool) {
-                return Err(Error::ty(
-                    p.ty.span,
-                    format!(
-                        "an `extern fn` takes only integers, floats and `bool`s, which are what \
-                         C's are, not `{t}`"
+            if !crosses(t, ext.import) {
+                let message = match ext.import {
+                    true => format!(
+                        "an imported `extern fn` takes integers, floats, `bool`s, `Ptr`s and \
+                         `CStr`s, and references to them, to arrays of them and to slices of \
+                         them, which C is lent for the call, not `{t}`"
                     ),
+                    false => format!(
+                        "an exported `extern fn` takes only integers, floats, `bool`s and \
+                         `Ptr`s: C lends nothing, as it proves nothing of what it points to, \
+                         and a `{t}` is no C type"
+                    ),
+                };
+                return Err(Error::ty(p.ty.span, message));
+            }
+            if let Some(at) = self.refined_inside(&p.ty) {
+                return Err(Error::ty(
+                    at,
+                    "an `extern fn` takes no refinement behind a reference or an address: C \
+                     may write what breaks it, and proves nothing of what's there",
                 ));
             }
         }
         if let Some(at) = self.refined_at(&f.ret).filter(|_| ext.import) {
             return Err(not_proved(at, ext));
         }
-        if !matches!(
-            &*sig.ret,
-            Type::Int(_) | Type::Float(_) | Type::Bool | Type::Unit | Type::Never
-        ) {
+        let ptr = matches!(&*sig.ret, Type::Adt(n, ..) if n == super::PTR);
+        if !ptr
+            && !matches!(
+                &*sig.ret,
+                Type::Int(_) | Type::Float(_) | Type::Bool | Type::Unit | Type::Never
+            )
+        {
             return Err(Error::ty(
                 f.ret.span,
                 format!(
-                    "an `extern fn` gives back an integer, a float, a `bool`, `()` or `!`, which \
-                     are what C's can, not `{}`",
+                    "an `extern fn` gives back an integer, a float, a `bool`, a `Ptr`, `()` or \
+                     `!`, which are what C's can, not `{}`",
                     sig.ret
                 ),
+            ));
+        }
+        if let Some(at) = self.refined_inside(&f.ret) {
+            return Err(Error::ty(
+                at,
+                "an `extern fn` gives back no refinement behind an address: C proves nothing of \
+                 what's there",
             ));
         }
         if let Some(e) = f.ensures.first() {
@@ -165,12 +230,14 @@ impl Checker {
                 ));
             }
         }
-        if let Some(other) = self.externs.iter().find(|e| e.name.name == *name) {
+        // Only exports, which define C names, are in a program and so in
+        // one package; an import's call is through a name of its own, so
+        // another package's import of the same C function is no clash.
+        let same = |e: &&ExternFn| e.name.name == *name && e.package == root;
+        if let Some(other) = self.externs.iter().find(same) {
             return Err(Error::ty(
                 f.name.span,
-                format!(
-                    "there's another `extern fn {name}`: a C name is one for the whole program"
-                ),
+                format!("there's another `extern fn {name}` in this package: a C name is one"),
             )
             .with_note(other.name.span, "it's here"));
         }
@@ -179,6 +246,7 @@ impl Checker {
             name: f.name.clone(),
             import: ext.import,
             hook: hook.is_some(),
+            package: root,
         });
         Ok(scheme)
     }
@@ -229,6 +297,28 @@ impl Checker {
     fn refined_at(&mut self, t: &TypeExpr) -> Option<Span> {
         let written = self.written_out(t);
         matches!(written.kind, TypeExprKind::Refined(..)).then_some(t.span)
+    }
+
+    /// Where a part of `t` below its top is refined, if one is: behind a
+    /// reference, in a slice, an array or a type argument, as `&mut { x:
+    /// u8 | x < 5 }` or `Ptr<{ x: u8 | x < 5 }>`, which C could write past.
+    fn refined_inside(&mut self, t: &TypeExpr) -> Option<Span> {
+        let written = self.written_out(t);
+        let parts: Vec<&TypeExpr> = match &written.kind {
+            TypeExprKind::Ref(_, _, inner)
+            | TypeExprKind::Slice(inner)
+            | TypeExprKind::Array(inner, _) => vec![&**inner],
+            TypeExprKind::Named(_, args) => args.iter().collect(),
+            TypeExprKind::Tuple(ts) => ts.iter().collect(),
+            _ => Vec::new(),
+        };
+        let parts: Vec<TypeExpr> = parts.into_iter().cloned().collect();
+        for p in &parts {
+            if let Some(at) = self.refined_at(p).or_else(|| self.refined_inside(p)) {
+                return Some(at);
+            }
+        }
+        None
     }
 }
 

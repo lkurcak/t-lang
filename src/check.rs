@@ -122,6 +122,14 @@ const DERIVED_SINK: &str = "{W}";
 /// The symbol of the alloc library's `Box`, which is `Type::Box`.
 pub const BOX: &str = "alloc::boxed::Box";
 
+/// The symbol of `core::ffi::Ptr`, an address C gives or keeps
+/// (docs/112-ffi.md), which may cross to C.
+pub const PTR: &str = "core::ffi::Ptr";
+
+/// The symbol of `core::ffi::CStr`, a C string, which may cross to C, and
+/// is the type of a literal `c"..."`.
+pub const CSTR: &str = "core::ffi::CStr";
+
 pub(crate) use externs::PLATFORM_HOOKS;
 
 /// The symbol of the core library's `Iterator`, which a `for` loop uses.

@@ -15,6 +15,7 @@
 
 export mod arena;
 export mod boxed;
+export mod ffi;
 export mod io;
 export mod list;
 export mod map;
