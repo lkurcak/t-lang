@@ -201,6 +201,34 @@ And a type parameter with a bound may be anything, the bound's impl
 handing out a `&mut f32` into it, so a read into one isn't framed, nor
 one through a trait's measure whose impl isn't known.
 
+A type parameter in what's written may have a bound that only looks at
+values, as `Ord` does: a *consumer* (docs/60), whose methods take a value
+or a `&` of it and give back nothing of its type. Code generic in it can't
+make a reference to a value of it with that, so it's framed as a free one
+is (retrospective 23: a B-tree's `Node<K, V>` with `K: Ord` couldn't say
+its keys stay as many). A bound that can, as `Pick` (docs/59), can't be:
+
+```rust,error
+use alloc::boxed::Box;
+use alloc::list::List;
+
+trait Pick {
+    fn pick(n: &mut usize) -> &mut Self;
+}
+
+#[derive(Discard where K: Discard)]
+struct Node<K> { first: Option<Box<Node<K>>>, keys: List<K> }
+
+fn child<K: Pick>(n: &mut Node<K>) -> &mut Option<Box<Node<K>>>
+with {}
+ensures
+    n.keys.len() == old(n.keys.len()),
+{ &mut n.first }
+
+fn main() {}
+// error: `ensures` can't name `n.keys.len()` at return: the result can write values of `Option<Box<Node<K>>>` through what `n` lends it, until that borrow ends, and `K` is bound by `Pick`
+```
+
 ### A rule that said more than it should
 
 Step 59 let a postcondition name any field of a lend-framed parameter at
@@ -282,10 +310,12 @@ fn main(os: std::Os) -> Result<(), std::io::Error> {
   So a `&'a mut W` points to a place of type `W`, and what's written
   through it, until the borrow ends, is values of `W` in places of type
   `W`, and so what's in such places. Where `W` has type parameters, each
-  is free, so generic code makes a `&mut W` only of a place declared of
-  type `W` (lemma L1 of docs/59); a bound could make one of any place
-  (`Pick`, docs/59), which is why the parameters must be free. A `W` with
-  no reference in it holds nothing outside its place.
+  is free, or bound only by consumers, whose methods give back nothing of
+  its type (retrospective 23), so generic code makes a `&mut W` only of a
+  place declared of type `W` (lemma L1 of docs/59); another bound could
+  make one of any place (`Pick`, docs/59), which is why no parameter may
+  have one. A `W` with no reference in it holds nothing outside its
+  place.
 - **Lemma L2′ (framed reads).** Places of different types on one path of
   a value are different places, and a place of type `W`'s parts are in it.
   A measure, or a field, whose every read is by a path with no place of a

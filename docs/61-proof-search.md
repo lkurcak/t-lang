@@ -412,6 +412,23 @@ that learned it, as everything else that path knew.
   there would make the branch, which is taken, look as if it can't be.
   Found in step 102, where a loop with a `break` lost the refinement of a
   variable it changed (docs/102-math.md).
+- **Lemma J4 (a place one branch read, joined).** Where branches meet, a
+  place some branch has an object at and another doesn't, as one only the
+  right of an `||` read, has a new object after, which is, where `sel`
+  says a branch was taken that had one, that branch's: each of its
+  measures that branch knew is what it was there (J1). A branch with none
+  says nothing of it in its case; what's declared there is said of the
+  one after, of every branch, as of every value written there (J3), with
+  its fields, which are joined apart from it, through what's above it
+  after the join, as a read there would. Not what a read at the start
+  would have said: the branch may have changed what's above, as a
+  reference `*q` is read through, rebound
+  (`err_soundness_joined_place_rebound.t`). Before retrospective 23 the
+  place was dropped, and what the branch that read it learned was lost:
+  `if x == 0 || r.len() >= r.capacity() { return; } r.push(v)` was said
+  to maybe allocate. `err_joined_place_*.t` are a branch that lends the
+  place, one that writes it, and one whose condition doesn't rule the
+  other out.
 - **Lemma K1 (learned on a path).** What's said of an object's values
   after it's made (`Walk::assume_tree`) is said under a fact `tok == 1`
   said at the same point, `tok` a variable nothing else mentions. Facts

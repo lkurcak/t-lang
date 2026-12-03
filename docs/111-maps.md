@@ -179,11 +179,13 @@ ends) in the interpreter and compiled, against Rust's `BTreeMap`.
   loans can't say without `unsafe`. `get_mut` and `entry` change one value.
 - **No ranges**, `retain`, `append` or `split_off`, and the iterators go
   one way.
-- **Some code is longer than it should be**, for what the checker
-  refused: an `if` that picks between two `&mut` places, two `&mut`s bound
-  by one tuple pattern, and a function returning a `&mut` it picks with an
-  `if`. Each is written another way, and on the backlog for retrospective
-  23.
+
+Writing it, the checker refused an `if` that picks between two `&mut`
+places, a function giving one back, an `ensures` of a node whose keys
+are `Ord`, and, it seemed, two `&mut`s one tuple pattern binds: it was
+an `||` that read one of them on its right. Each was written another
+way, and each is accepted since retrospective 23 (0.119.1), which wrote
+them as they were meant.
 
 ## Decisions
 

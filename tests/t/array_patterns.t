@@ -15,7 +15,7 @@ fn first_true(a: [bool; 2]) -> i64 {
     }
 }
 
-fn main(os: std::Os) -> Result<(), std::io::Error> with panic {
+fn main(os: std::Os) -> Result<(), std::io::Error> {
     let mut out = os.stdout;
     let fds = [Fd { n: 3 }, Fd { n: 4 }];
     let [a, b] = fds;

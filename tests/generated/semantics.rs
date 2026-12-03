@@ -624,6 +624,22 @@ fn refined_gives(r: &str) -> Vec<String> {
     ]
 }
 
+/// A `&mut` to such a value, carried by what says what's behind it only
+/// as what's declared there (lemma W8 of docs/63-what-is-declared.md): a
+/// call that may have written one of the values it was given there, an
+/// `Option`, a tuple, an array's pattern. Until retrospective 23, each but
+/// the first said nothing of what's behind it, so 99 could be written.
+fn carried_refs(place: &str) -> Vec<String> {
+    let given = format!("give(&mut {place}, 2)");
+    vec![
+        given.clone(),
+        format!("Some({given}).unwrap()"),
+        format!("{{ let t = ({given}, 0u8); t.0 }}"),
+        format!("{{ let [q] = [{given}]; q }}"),
+        format!("{{ let [q] = [&mut {place}]; q }}"),
+    ]
+}
+
 fn refined_write_program(write: &str, place: &str) -> String {
     format!(
         "use alloc::boxed::Box;\n\
@@ -634,6 +650,7 @@ fn refined_write_program(write: &str, place: &str) -> String {
          fn put_o(o: Option<&mut usize>, v: usize) {{ if let Some(r) = o {{ *r = v }} }}\n\
          fn put_t(t: (&mut usize, u8), v: usize) {{ *t.0 = v }}\n\
          fn set<T: Discard>(r: &mut T, v: T) {{ *r = v }}\n\
+         fn give<'a, T: Discard>(a: &'a mut T, v: T) -> &'a mut T {{ let _ = v; a }}\n\
          fn apply<T, F: FnMut(&mut T) + Discard>(r: &mut T, mut f: F) {{ f(r) }}\n\
          fn main(os: std::Os) -> Result<(), std::io::Error> with {{alloc, panic}} {{\n\
          let mut out = os.stdout;\n\
@@ -654,6 +671,34 @@ fn refined_write_program(write: &str, place: &str) -> String {
          let _ = (arr, tp);\n\
          Ok(())\n}}\n"
     )
+}
+
+#[test]
+#[cfg_attr(
+    not(target_os = "linux"),
+    ignore = "the same on every platform: run on Linux"
+)]
+fn generated_writes_through_carried_refs() {
+    for place in ["arr[0]", "l[0]", "tp.1", "bx.1"] {
+        for r in carried_refs(place) {
+            let writes = refined_writes(&r);
+            let (good, _) = &writes[0];
+            let src = refined_write_program(good, place);
+            case(&format!("write `{good}`"), &src, || accepted(&src, "13\n"));
+            for (_, bad) in &writes {
+                let src = refined_write_program(bad, place);
+                case(&format!("write `{bad}`"), &src, || {
+                    rejected(&src, "can't prove `t < 5`")
+                });
+            }
+            for give in refined_gives(&r) {
+                let src = refined_write_program(&give, place);
+                case(&format!("give `{give}`"), &src, || {
+                    rejected(&src, "can't prove `t < 5`")
+                });
+            }
+        }
+    }
 }
 
 #[test]

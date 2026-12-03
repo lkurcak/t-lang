@@ -77,6 +77,11 @@ A test binary that takes minutes on Linux is named in `slow-tests` in
 the rest one after another. A pull request waits for the longest job, so a new long binary
 belongs on that list, and one that outgrows the others is split.
 
+Before a pull request is opened, the whole local run has finished, and clippy has run as CI runs
+it, on stable, whose lints differ from nightly's (retrospective 23: #184's first run failed on
+one, and #183's was cancelled for a test that finished after it was opened):
+`rustup run stable cargo clippy --workspace --all-targets --all-features --locked -- -D warnings`.
+
 ## The process, at each retrospective
 
 Each retrospective looks at how the work goes as well as at the design: CI's times

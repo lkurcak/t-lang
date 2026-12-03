@@ -384,6 +384,27 @@ impl Walk<'_> {
         }
     }
 
+    /// Can something be written at position `pos` of a value of type `t`
+    /// through a reference in it: is it behind a `&mut`, or behind a `&`
+    /// and in an `Unsafe`? Then what's there is a place some value was lent
+    /// from, and what's said of it there is what's declared of that place,
+    /// the lender's, which every write through the reference must keep
+    /// (lemma W8 of docs/63-what-is-declared.md). Yes, failing closed,
+    /// where the type can't be followed.
+    pub(super) fn lent_writable(&mut self, t: &Type, pos: &[usize]) -> bool {
+        let mut ty = t.clone();
+        let mut behind = false;
+        for &k in pos {
+            behind |= matches!(ty, Type::Ref(..));
+            match self.child(&ty, k) {
+                Some((_, Variance::Inv)) if behind => return true,
+                Some((next, _)) => ty = next,
+                None => return true,
+            }
+        }
+        false
+    }
+
     /// The type at position `pos` of `t`, and how `t` varies with it.
     pub(super) fn type_at(&mut self, t: &Type, pos: &[usize]) -> Option<(Type, Variance)> {
         let mut ty = t.clone();
@@ -636,7 +657,67 @@ impl Walk<'_> {
         t: &Type,
         pos: &[usize],
     ) -> Vec<(Vec<Formula>, Cand)> {
-        self.values_at_depth(v, t, pos, &[], 0)
+        self.values_at_depth(v, t, pos, &[], 0, true)
+    }
+
+    /// What's declared of the values at position `pos` of `v`, of type
+    /// `t`: what's been said of the positions of each object on the way,
+    /// as `values_at` finds them, but not the values there now. Behind a
+    /// `&mut`, that's what every value written there must have, whoever
+    /// made the reference: a borrow says what's declared of its place
+    /// (`Walk::borrow_mir`), a call what it may find there (`Inst`), which
+    /// may be one of the values it has. What's known of the values there now
+    /// isn't declared of what's written later (lemma W8 of
+    /// docs/63-what-is-declared.md), and what's declared isn't to be
+    /// widened: `widen` makes "one of these values" nothing, and so a
+    /// disjunction with it.
+    pub(super) fn declared_at(
+        &mut self,
+        v: &Val,
+        t: &Type,
+        pos: &[usize],
+    ) -> Vec<(Vec<Formula>, Cand)> {
+        self.values_at_depth(v, t, pos, &[], 0, false)
+    }
+
+    /// What `declared_at` says at each position of `v`, of type `t`, that
+    /// says anything (`settle`).
+    pub(super) fn declared(&mut self, v: &Val, t: &Type) -> Tree {
+        let mut out = Vec::new();
+        for pos in self.positions(t) {
+            let cases = Disj(self.declared_at(v, t, &pos));
+            out.push((pos, cases));
+        }
+        settle(&out)
+    }
+
+    /// What a `let` of `v`, of type `t`, with no refinement written,
+    /// declares: where `t` is invariant, behind a `&mut`, what's declared
+    /// there (`declared_at`), which a write through it must keep; and
+    /// elsewhere, what refinements said of the values there, not those
+    /// values (`widen`), as nothing else can see what it owns.
+    pub(super) fn let_tree(&mut self, v: &Val, t: &Type) -> Tree {
+        let mut out = Vec::new();
+        let mut owned = Vec::new();
+        for pos in self.positions(t) {
+            match self.type_at(t, &pos) {
+                Some((_, Variance::Inv)) => {
+                    let cases = Disj(self.declared_at(v, t, &pos));
+                    out.push((pos, cases));
+                }
+                // With no cases, there are no values there: that's known
+                // too.
+                _ => {
+                    let cases = Disj(self.values_at(v, t, &pos));
+                    if !cases.is_any() {
+                        owned.push((pos, cases));
+                    }
+                }
+            }
+        }
+        let mut out = settle(&out);
+        out.extend(widen(&owned));
+        out
     }
 
     /// As `values_at`, of `v` reached from objects that had `above` said of
@@ -644,7 +725,8 @@ impl Walk<'_> {
     /// their fields (`Disj::under` a variant's tag): said of `v` too, it's
     /// read once, there (lemma J2 of docs/61-proof-search.md). Read again
     /// at each object on the way, a join's copies would be joined again by
-    /// the next, more each time.
+    /// the next, more each time. Of the values there `now`, or else only
+    /// what's said of them (`declared_at`).
     fn values_at_depth(
         &mut self,
         v: &Val,
@@ -652,9 +734,21 @@ impl Walk<'_> {
         pos: &[usize],
         above: &[Disj],
         depth: usize,
+        now: bool,
     ) -> Vec<(Vec<Formula>, Cand)> {
         let mut reg = self.registered(Self::obj_of(v), pos);
         reg.retain(|d| !above.contains(d));
+        // What's declared: where a reference can write, what was said of
+        // it, which is the lender's (`lent_writable`); elsewhere, what
+        // refinements said, as `widen` (a call's "one of the values it
+        // had" is what's in an `Unsafe` it made, which nothing else can
+        // see).
+        if !now && !self.lent_writable(t, pos) {
+            reg = (reg.iter())
+                .map(|d| widen(&vec![(Vec::new(), d.clone())]))
+                .filter_map(|w| w.into_iter().next().map(|(_, d)| d))
+                .collect();
+        }
         let down: Vec<Disj> = reg.iter().chain(above).cloned().collect();
         let with = |cases: Vec<(Vec<Formula>, Cand)>| -> Vec<(Vec<Formula>, Cand)> {
             if reg.is_empty() {
@@ -671,6 +765,7 @@ impl Walk<'_> {
         let Some((&k, rest)) = pos.split_first() else {
             return match v {
                 Val::Other => with(vec![(Vec::new(), Cand::Any)]),
+                _ if !now => with(vec![(Vec::new(), Cand::Any)]),
                 v => with(vec![(Vec::new(), Cand::Exact(v.clone()))]),
             };
         };
@@ -683,7 +778,7 @@ impl Walk<'_> {
                 match (vals.get(k), ts.get(k)) {
                     (Some(e), Some(et)) => {
                         let et = self.cx.solved(et);
-                        cases = self.values_at_depth(e, &et, rest, &down, depth + 1);
+                        cases = self.values_at_depth(e, &et, rest, &down, depth + 1, now);
                     }
                     _ => cases.push((Vec::new(), Cand::Any)),
                 }
@@ -698,7 +793,7 @@ impl Walk<'_> {
                     };
                     let mut at = rho;
                     at.extend_from_slice(rest);
-                    cases.extend(self.values_at_depth(fv, &ft, &at, &down, depth + 1));
+                    cases.extend(self.values_at_depth(fv, &ft, &at, &down, depth + 1, now));
                 }
                 false
             }
@@ -720,7 +815,7 @@ impl Walk<'_> {
                     let mut at = rho;
                     at.extend_from_slice(rest);
                     let under: Vec<Disj> = down.iter().map(|d| d.under(&tag)).collect();
-                    for (mut g, c) in self.values_at_depth(&fv, &ft, &at, &under, depth + 1) {
+                    for (mut g, c) in self.values_at_depth(&fv, &ft, &at, &under, depth + 1, now) {
                         g.insert(0, tag.clone());
                         cases.push((g, c));
                     }
@@ -729,7 +824,7 @@ impl Walk<'_> {
             }
             (Val::Ref(_, Pointee::Val(w)), Type::Ref(_, _, inner) | Type::Box(inner)) if k == 0 => {
                 let (w, inner) = ((**w).clone(), self.cx.solved(inner));
-                cases = self.values_at_depth(&w, &inner, rest, &down, depth + 1);
+                cases = self.values_at_depth(&w, &inner, rest, &down, depth + 1, now);
                 false
             }
             (Val::Ref(_, Pointee::Place(p)), Type::Ref(_, _, inner) | Type::Box(inner))
@@ -737,7 +832,7 @@ impl Walk<'_> {
             {
                 let inner = self.cx.solved(inner);
                 let w = self.read_place(&p.clone());
-                cases = self.values_at_depth(&w, &inner, rest, &down, depth + 1);
+                cases = self.values_at_depth(&w, &inner, rest, &down, depth + 1, now);
                 false
             }
             _ => true,
@@ -1149,7 +1244,7 @@ impl Walk<'_> {
     /// reference, what the reference says, which is what its place had
     /// declared when it was made.
     pub(super) fn place_decl(&mut self, p: &Place) -> Tree {
-        self.place_decl_depth(p, true)
+        self.place_decl_depth(p, true, false)
     }
 
     /// What's declared of place `p`, lent `&mut` straight to a call, as of
@@ -1194,11 +1289,11 @@ impl Walk<'_> {
     /// refinements of the structs it's in, which `place_decl` reads the
     /// structs' fields for: so reading nothing.
     pub(super) fn place_decl_own(&mut self, p: &Place) -> Tree {
-        self.place_decl_depth(p, false)
+        self.place_decl_depth(p, false, false)
     }
 
     pub(super) fn place_read(&mut self, p: &Place) -> Tree {
-        let mut tree = self.place_decl_depth(p, false);
+        let mut tree = self.place_decl_depth(p, false, true);
         // What's declared of the value itself there isn't known of it until
         // it's proved again (`Walk::post`).
         if self.reproving.contains(p) {
@@ -1236,7 +1331,7 @@ impl Walk<'_> {
         tree
     }
 
-    fn place_decl_depth(&mut self, p: &Place, fields: bool) -> Tree {
+    fn place_decl_depth(&mut self, p: &Place, fields: bool, now: bool) -> Tree {
         let Some((last, init)) = p.path.split_last() else {
             return self.decl.get(&p.root).cloned().unwrap_or_default();
         };
@@ -1245,17 +1340,23 @@ impl Walk<'_> {
             path: init.to_vec(),
         };
         let qt = self.place_ty(&q);
-        let outer = self.place_decl_depth(&q, fields);
+        let outer = self.place_decl_depth(&q, fields, now);
         match last {
             Proj::Deref => {
                 let mut out = below(&outer, 0);
                 // What the reference itself says; or what's said of the box:
-                // a write through a box gives it a new value, so it's what's
-                // in it now (`Walk::kill`).
+                // read `now`, what's in it; declared, what refinements said
+                // of that, not what's in it now, which a write through it
+                // replaces (`Walk::kill`): only what holds the box sees what's
+                // in it, and what's declared of that is in `outer`.
                 if let Type::Ref(..) | Type::Box(_) = qt
                     && let Some(&o) = self.objs.get(&q)
                 {
                     let reg = self.trees.get(&o).cloned().unwrap_or_default();
+                    let reg = match qt {
+                        Type::Box(_) if !now => widen(&reg),
+                        _ => reg,
+                    };
                     out.extend(below(&reg, 0));
                 }
                 out
@@ -1386,21 +1487,37 @@ pub(super) fn under(tree: &Tree, k: usize) -> Tree {
 /// mut l = List::new();` declares nothing of its elements, though there are
 /// none, and the iterator `for` makes has its list's elements' refinements.
 pub(super) fn widen(tree: &Tree) -> Tree {
-    fn cand(c: &Cand) -> Cand {
+    shape(tree, true)
+}
+
+/// `tree`, said of what's written somewhere, as `widen` would declare it
+/// but for which values: "one of these values", which a call says of
+/// what's behind a `&mut` it gives, is kept, as what a write there must be
+/// (`Walk::declared_at`). Widened, a disjunction with it in would say
+/// nothing at all.
+pub(super) fn settle(tree: &Tree) -> Tree {
+    shape(tree, false)
+}
+
+/// `widen`, if `values` (what's said of which values they are, as well as
+/// of the values there now, becomes nothing), or `settle`.
+fn shape(tree: &Tree, values: bool) -> Tree {
+    fn cand(c: &Cand, values: bool) -> Cand {
         match c {
-            Cand::Exact(_) | Cand::Made(_) | Cand::Gives(_) | Cand::Any => Cand::Any,
-            Cand::Pred(p) => Cand::Pred(p.clone()),
-            Cand::All(ds) => Cand::all(ds.iter().map(disj).collect()),
+            Cand::Exact(_) | Cand::Made(_) | Cand::Gives(_) if values => Cand::Any,
+            Cand::Exact(_) | Cand::Made(_) | Cand::Gives(_) | Cand::Pred(_) => c.clone(),
+            Cand::Any => Cand::Any,
+            Cand::All(ds) => Cand::all(ds.iter().map(|d| disj(d, values)).collect()),
         }
     }
-    fn disj(d: &Disj) -> Disj {
+    fn disj(d: &Disj, values: bool) -> Disj {
         // A case with no values in it adds none: it's left out, as it would
         // be of the disjunction it's in (`Cand::is_none`), while another is
         // there. With none other, what each says is kept.
         let some = d.0.iter().any(|(_, c)| !c.is_none());
         let cases: Vec<(Vec<Formula>, Cand)> = (d.0.iter())
             .filter(|(_, c)| !some || !c.is_none())
-            .map(|(g, c)| (g.clone(), cand(c)))
+            .map(|(g, c)| (g.clone(), cand(c, values)))
             .collect();
         // Nothing said in any case, or no values: nothing declared.
         if cases.iter().all(|(_, c)| c.is_any()) {
@@ -1409,7 +1526,7 @@ pub(super) fn widen(tree: &Tree) -> Tree {
         Disj(cases)
     }
     (tree.iter())
-        .map(|(p, d)| (p.clone(), disj(d)))
+        .map(|(p, d)| (p.clone(), disj(d, values)))
         .filter(|(_, d)| !d.is_any())
         .collect()
 }
@@ -1642,36 +1759,22 @@ pub(super) fn writable_inside(cx: &Checker, t: &Type) -> bool {
 }
 
 impl Walk<'_> {
-    /// What the values of `v` (of type `t`) at each position are, as a
-    /// tree: of each of `t`'s positions as deep as `DEPTH`.
-    pub(super) fn knowledge(&mut self, v: &Val, t: &Type) -> Tree {
-        let mut out = Vec::new();
-        for pos in self.positions(t) {
-            // With no cases, there are no values there: that's known too.
-            let cases = Disj(self.values_at(v, t, &pos));
-            if cases.is_any() {
-                continue;
-            }
-            out.push((pos, cases));
-        }
-        out
-    }
-
     /// What may be written at each position of `v`, of type `t`, where
     /// it's invariant: what's declared of the place a reference was made
     /// to, which it says (`trees`); or, of a value that isn't a reference,
-    /// what its values there are.
+    /// what's declared of what's at those positions in it (`declared_at`):
+    /// what the references in it say.
     pub(super) fn written_tree(&mut self, v: &Val, t: &Type) -> Tree {
         if let (Type::Ref(_, _, inner), Some(o)) = (t, Self::obj_of(v)) {
             let mut tree = self.trees.get(&o).cloned().unwrap_or_default();
             // A reference to a value that isn't a place's, as a method's
             // receiver made of a field of what a call gave: what may be
-            // written there is at most what's known of it, which came from
-            // what said what may be written where it is.
+            // written there is at most what's declared of what's in it,
+            // which came from what said what may be written where it is.
             if let Val::Ref(_, Pointee::Val(w)) = v {
                 let (w, inner) = ((**w).clone(), self.cx.solved(inner));
-                let known = self.knowledge(&w, &inner);
-                tree.extend(under(&widen(&known), 0));
+                let declared = self.declared(&w, &inner);
+                tree.extend(under(&declared, 0));
             }
             // And whatever it says, what's declared of the place it's to,
             // if that's known: what's written through it must keep that
@@ -1682,16 +1785,17 @@ impl Walk<'_> {
             }
             return tree;
         }
-        // What's declared of what's in it there is what refinements said,
-        // not the values there now (`widen`).
+        // What's declared of what's in it there is what was said of it,
+        // not the values there now (`declared_at`), nor less than was said:
+        // widened, "one of the values a call had" would say nothing.
         let mut out = Vec::new();
         for pos in self.positions(t) {
             if let Some((_, Variance::Inv)) = self.type_at(t, &pos) {
-                let cases = self.values_at(v, t, &pos);
-                out.push((pos, Disj(cases)));
+                let cases = Disj(self.declared_at(v, t, &pos));
+                out.push((pos, cases));
             }
         }
-        widen(&out)
+        settle(&out)
     }
 
     /// What a call's type parameter `x`, of a function of scheme `s`,
@@ -2553,9 +2657,15 @@ impl Walk<'_> {
         all.extend(self.positions(&elem));
         let mut tree = Vec::new();
         for pos in all {
+            // Where a reference can write, what's declared there, not what's
+            // there now (lemma W8 of docs/63-what-is-declared.md).
+            let lent = self.lent_writable(&elem, &pos);
             let mut cases = Vec::new();
             for item in items {
-                cases.extend(self.values_at(item, &elem, &pos));
+                cases.extend(match lent {
+                    true => self.declared_at(item, &elem, &pos),
+                    false => self.values_at(item, &elem, &pos),
+                });
             }
             if cases.iter().any(|(g, c)| g.is_empty() && c.is_any()) {
                 continue;
@@ -3325,9 +3435,17 @@ impl Walk<'_> {
         let was = std::mem::replace(&mut self.no_place_reads, true);
         let mut tree = Vec::new();
         for pos in positions {
+            // Where a reference can write, what's declared there, which a
+            // write through it after must keep, not what's there now (lemma
+            // W8 of docs/63-what-is-declared.md).
+            let inv = self.lent_writable(ty, &pos);
             let mut cases = Vec::new();
             for (v, g) in vals.iter().zip(guards) {
-                for (mut cg, c) in self.values_at(v, ty, &pos) {
+                let here = match inv {
+                    true => self.declared_at(v, ty, &pos),
+                    false => self.values_at(v, ty, &pos),
+                };
+                for (mut cg, c) in here {
                     cg.insert(0, g.clone());
                     cases.push((cg, c));
                 }

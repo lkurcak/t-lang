@@ -1,5 +1,44 @@
 # Changelog
 
+## 0.119.1 (2026-12-02)
+
+Retrospective 23's fixes. Two holes, each since 0.78.0 or before, where
+a write through a reference was checked against less than what's declared
+behind it; and the four things writing `alloc/map.t` was refused, which
+are accepted now. See "What's known isn't what's declared" in
+[docs/63-what-is-declared.md](docs/63-what-is-declared.md).
+
+### Fixed
+
+- A reference a call gave back, as `give(&mut s.a, v)` of `fn give<'a,
+  T>(a: &'a mut T, v: T) -> &'a mut T`, given on in an `Option` or a
+  tuple, in a temporary lent to a call, or kept by a closure or behind
+  another `&mut`, said nothing of
+  what may be written through it, though the call may have written `v`
+  there: so a write of 99 to a field declared below 3 was accepted.
+- An array's element taken out by a pattern, as `let [r] = arr;`, was a
+  value nothing was known of: a reference so taken out could write
+  anything behind it. It now has what's said of every element, as `a[0]`
+  does.
+- Where branches meet, a reference to a value at no place, as `if c {
+  &mut s[0].key } else { &mut s[1].right }` or a function giving that back,
+  said, behind it, what was there then, so writing anything else through
+  it was refused.
+- A place one branch read and another didn't, as the right of an `||`
+  whose left was true, was forgotten where they met: `if x == 0 ||
+  r.len() >= r.capacity() { return; } r.push(v)` was said to maybe
+  allocate.
+- A result framed by the type it writes (docs/109), whose type has a
+  parameter bound only by traits that look at values, as `K: Ord`, can now
+  have an `ensures` name what it doesn't write, as a parameter with no
+  bound can; and where a bound keeps it from that, the error says which.
+- A box's value is its owner's: where `if c { Box::new(1u8) } else {
+  Box::new(2u8) }` meet, writing 5 to it is accepted.
+
+### Changed
+
+- `alloc/map.t` is shorter, written as it was first meant to be.
+
 ## 0.119.0 (2026-12-02)
 
 Step 111: ordered maps and sets, which Advent of Code's first day had to
