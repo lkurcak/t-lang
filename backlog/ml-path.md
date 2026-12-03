@@ -32,7 +32,13 @@ writes are a typing rule.
    epoch, PyTorch starts from the same weights. Results in t-mnist's README; what it found in
    [mnist-findings.md](mnist-findings.md) and t-libs' `FRICTION.md`. Fixed on the way, 0.116.1:
    equality bounds on a type parameter in impl headers and signatures, `List::filled`.
-5. An RL agent that learns a T game (t-maze, for example), on the same library.
+5. An RL agent: done, 2026-12-03. t-maze's agent learns to walk mazes it hasn't seen, seeing
+   only the squares around it, by A2C with GAE (an actor and a critic, Adam) on `nn`, which
+   gained a model's weights as one list, `optim::Adam`, `loss::policy_gradient` and
+   `squared_error` (t-libs#108). After 3000 lessons, 17 s on one core, it gets out of 99 or 100
+   new mazes in 2.65 to 3.28 times the quickest way's time; a hand on the wall takes 4.23. A
+   PyTorch prototype chose the design (DQN didn't learn it). Results in t-maze's README; what it
+   found in [agent-findings.md](agent-findings.md).
 6. FFI with pointers, plus linking shared libraries (also unlocks graphics, windowing and
    sqlite).
 7. `std::gpu` over the CUDA driver API (libcuda: `cuMemAlloc`, `cuModuleLoadData`,
