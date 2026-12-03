@@ -27,22 +27,49 @@ pub(crate) fn ptx(
 ) -> Result<Ptx, Error> {
     let mut out = Ptx::new();
     for (package, at) in wanted(exe) {
-        let mut text = package_ptx(program, package, sources, options)
-            .map_err(|e| Error::ty(at, e.to_string()))?
-            .into_bytes();
+        let mut text = match package_ptx(program, package, sources, options) {
+            Ok(text) => text.into_bytes(),
+            Err(Inside(at)) => {
+                return Err(Error::ty(
+                    at,
+                    "a kernel can't use `core::gpu::ptx`, the PTX it's compiled to, which it's \
+                     part of",
+                ));
+            }
+            Err(Failed(e)) => return Err(Error::ty(at, e.to_string())),
+        };
         text.push(0);
         out.insert(package, text);
     }
     Ok(out)
 }
 
-/// The kernels of the package whose root module is `package`, by symbol.
-pub(crate) fn kernels_of(program: &crate::ast::Program, package: usize) -> Vec<String> {
-    (program.fns.iter())
+/// The kernels of the package whose root module is `package`, of
+/// `program`, by their symbols in `lifted`, which is `program` lifted: the
+/// same functions, each still with its name's id, all at the top.
+fn kernels_of(
+    program: &crate::ast::Program,
+    lifted: &crate::ast::Program,
+    package: usize,
+) -> Vec<String> {
+    let ids: Vec<_> = (program.fns.iter())
         .filter(|f| f.kernel.is_some() && program.package_of(f.module) == package)
+        .map(|f| f.name.id)
+        .collect();
+    (lifted.fns.iter())
+        .filter(|f| f.kernel.is_some() && ids.contains(&f.name.id))
         .map(|f| f.name.name.clone())
         .collect()
 }
+
+/// Why a package's PTX couldn't be made.
+enum Why {
+    /// What its kernels call calls `core::gpu::ptx`, here.
+    Inside(Span),
+    /// clang couldn't compile them.
+    Failed(CompileError),
+}
+use Why::*;
 
 /// The PTX of the kernels of the package whose root module is `package`.
 fn package_ptx(
@@ -50,16 +77,20 @@ fn package_ptx(
     package: usize,
     sources: &Sources,
     options: cgen::Options,
-) -> Result<String, CompileError> {
-    let kernels = kernels_of(program.program(), package);
+) -> Result<String, Why> {
     let lifted = lift::lift(program);
+    let kernels = kernels_of(program.program(), &lifted.program, package);
     let exe = crate::mono::kernels(&lifted, kernels.clone());
+    // What it would give is the PTX it's part of.
+    if let Some(at) = wanted(&exe).into_values().next() {
+        return Err(Inside(at));
+    }
     let options = cgen::Options {
         lines: false,
         target: crate::Target::Freestanding,
         release: options.release,
     };
-    cgen::compile_ptx(&cgen::emit_kernels(&exe, sources, options, &kernels))
+    cgen::compile_ptx(&cgen::emit_kernels(&exe, sources, options, &kernels)).map_err(Failed)
 }
 
 /// Each package whose `core::gpu::ptx()` a body of `exe` calls, by its root

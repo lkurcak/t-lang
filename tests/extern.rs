@@ -196,3 +196,136 @@ fn what_needs_the_machine_runs_on_one() {
     assert!(n >= 3, "only {n} cases");
     assert!(failures.is_empty(), "{}", failures.join("\n\n"));
 }
+
+/// Whether `clang`, which compiles the GPU's code, can: whether it has the
+/// NVPTX target, which Linux's and LLVM's own builds have, and Apple's
+/// hasn't.
+fn clang_has_nvptx() -> bool {
+    std::process::Command::new("clang")
+        .arg("-print-targets")
+        .output()
+        .is_ok_and(|o| String::from_utf8_lossy(&o.stdout).contains("nvptx64"))
+}
+
+/// What's wrong with PTX `text`'s floats, if anything: each operation that
+/// rounds rounds to nearest, `.rn`, on its own, and none is approximate or
+/// flushes subnormals to zero (lemma K4 of docs/114-kernels.md). An `fma` is
+/// a `mul_add`'s.
+fn rounding(text: &str) -> Option<String> {
+    for line in text.lines() {
+        let line = line.trim();
+        let op = match line.split_whitespace().next() {
+            Some(p) if p.starts_with('@') => line.split_whitespace().nth(1),
+            op => op,
+        };
+        let Some(op) = op.filter(|op| op.ends_with(".f32") || op.ends_with(".f64")) else {
+            continue;
+        };
+        let parts: Vec<&str> = op.split('.').collect();
+        if parts.contains(&"ftz") || parts.contains(&"approx") || parts.contains(&"full") {
+            return Some(format!("`{line}` isn't IEEE 754's"));
+        }
+        let rounds = ["add", "sub", "mul", "div", "sqrt", "fma"];
+        let never = ["mad", "rcp", "rsqrt", "ex2", "lg2", "sin", "cos", "tanh"];
+        if never.contains(&parts[0]) || (rounds.contains(&parts[0]) && !parts.contains(&"rn")) {
+            return Some(format!("`{line}` may round otherwise than T says"));
+        }
+    }
+    None
+}
+
+/// Each program of `tests/gpu` is built, with its kernels' PTX, which it
+/// prints, each module after a line `== name`: each must have the kernels
+/// its `// module name:` line says, by name, and round as T does, with no
+/// `fma` if its `// fma:` says `none`. One whose `// build error:` says one
+/// mustn't build.
+#[test]
+#[cfg_attr(
+    not(target_os = "linux"),
+    ignore = "only Linux's clang has the NVPTX target for sure"
+)]
+fn kernels_compile_to_ptx() {
+    assert!(
+        clang_has_nvptx(),
+        "this machine's `clang` has no NVPTX target"
+    );
+    let dir = std::env::temp_dir().join(format!("t-lang-gpu-{}", std::process::id()));
+    fs::create_dir_all(&dir).unwrap();
+    let gpu = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/gpu");
+    let mut cases: Vec<PathBuf> = (fs::read_dir(&gpu).unwrap())
+        .map(|e| e.unwrap().path())
+        .filter_map(|p| match p.is_dir() {
+            true => Some(p.join("main.t")),
+            false => p.extension().is_some_and(|e| e == "t").then_some(p),
+        })
+        .collect();
+    cases.sort();
+    let mut failures = Vec::new();
+    for p in &cases {
+        let src = fs::read_to_string(p).unwrap();
+        let name = p.strip_prefix(&gpu).unwrap().display().to_string();
+        let options = t_lang::cgen::Options {
+            lines: false,
+            target: Target::Hosted,
+            release: false,
+        };
+        let built = t_lang::build_c(p, &src, &t_lang::load::read_file, options);
+        if let Some(want) = directives(&src, "// build error:").first() {
+            match built.result {
+                Err(e) if e.message.contains(want) => {}
+                Err(e) => failures.push(format!("{name}: said {:?}, not {want:?}", e.message)),
+                Ok(_) => failures.push(format!("{name}: built")),
+            }
+            continue;
+        }
+        let c = match built.result {
+            Ok(c) => c,
+            Err(e) => {
+                failures.push(format!("{name} didn't build: {}", e.message));
+                continue;
+            }
+        };
+        let exe = dir.join(name.replace('/', "_"));
+        if let Err(e) = t_lang::cgen::compile(&c, &exe, Target::Hosted) {
+            failures.push(format!("{name}: {e}"));
+            continue;
+        }
+        let out = std::process::Command::new(&exe).output().unwrap();
+        let text = String::from_utf8_lossy(&out.stdout).to_string();
+        let modules: Vec<(&str, &str)> = (text.split("== ").skip(1))
+            .map(|m| m.split_once('\n').unwrap_or((m, "")))
+            .collect();
+        let want = directives(&src, "// module ");
+        if modules.len() != want.len() {
+            failures.push(format!(
+                "{name}: printed {} modules, not {}",
+                modules.len(),
+                want.len()
+            ));
+        }
+        for (w, (module, ptx)) in want.iter().zip(&modules) {
+            let (label, entries) = w.split_once(':').unwrap();
+            let mut want: Vec<&str> = entries.split(',').map(str::trim).collect();
+            want.sort();
+            let mut got: Vec<&str> = (ptx.lines())
+                .filter_map(|l| l.trim().strip_prefix(".visible .entry "))
+                .map(|l| l.trim_end_matches('('))
+                .collect();
+            got.sort();
+            if *module != label || got != want {
+                failures.push(format!(
+                    "{name}: module {module} has {got:?}, not {label}'s {want:?}"
+                ));
+            }
+            if let Some(why) = rounding(ptx) {
+                failures.push(format!("{name}: {why}"));
+            }
+            if directives(&src, "// fma:").first() == Some(&"none") && ptx.contains("fma.") {
+                failures.push(format!("{name}: module {module} has an `fma`"));
+            }
+        }
+    }
+    let _ = fs::remove_dir_all(&dir);
+    assert!(cases.len() >= 3, "only {} cases", cases.len());
+    assert!(failures.is_empty(), "{}", failures.join("\n\n"));
+}
