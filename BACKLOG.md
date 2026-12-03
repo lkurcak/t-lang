@@ -2,8 +2,8 @@
 
 ## Now
 
-1. An RL agent that learns to play a T game, such as t-maze, on t-libs' `nn` (item 5 of
-   [the ML path](backlog/ml-path.md)).
+1. FFI with pointers, and linking shared libraries (item 6 of [the ML path](backlog/ml-path.md)),
+   which the GPU needs and also unlocks graphics, windowing and sqlite.
 
 ## Later
 
@@ -32,15 +32,19 @@
   `t fmt` is ported to t-fmt in the same change.
 - Keywords that are ordinary words (`sealed`, `law`, `ensures`, `invariant`, `effect`,
   `with`) as names wherever they can't be read as the keyword. t-fmt's `FRICTION.md` says
-  they bite constantly; step 100 only makes the message say it's a keyword.
-- The rest of [the ML and GPU path](backlog/ml-path.md), after the RL agent: FFI with pointers
-  and linking shared libraries; GPU kernels later.
+  they bite constantly; step 100 only makes the message say it's a keyword, and t-libs'
+  `Adam::with(..)` call still said only "expected `;` or `}`, found `::`".
+- The GPU, after FFI: `std::gpu` over the CUDA driver API, then `#[kernel]` functions (items 7
+  and 8 of [the ML path](backlog/ml-path.md)).
 - Builds for the machine they run on: `-march=native` took t-mnist's LeNet from 6.9 s an epoch
   to 5.6 and its MLP from 0.70 to 0.47, the same bits, as nothing fuses or reorders (step 105's
   benchmarks, in `f64`, didn't move). A `t build` option for it, or target features by name.
 - [What else MNIST found](backlog/mnist-findings.md): equality bounds between projections
   (`B: Layer<Num = A::Num>`), `panic` of a formatted message, `for` with an `invariant`, and
   `String`s beside `&str`s.
+- [What the maze agent found](backlog/agent-findings.md): `unused_imports` blind to
+  refinements, the solver's 400 constraints per case with a struct's invariants in scope,
+  `sort`, `saturating_mul`, an array literal's refined elements, and `0..50`'s type.
 - An index into a slice in three nested `for` loops, `a[i * n + k]`, isn't proved, though in
   two it is ("the proof exceeded the solver's checked integer arithmetic range"); a function
   whose parameters say the bounds is (`at` in `docs/105-float-speed.md`).
@@ -90,7 +94,9 @@
 - `split` as a bounded iterator: it gives one piece more than it finds separators, two more of
   an empty one, so its bound is what's left plus two, which could pass the greatest `usize` for
   all the checker knows. Owner: a string's length at most the greatest `isize`, Rust's rule
-  for every value, as an axiom of `str::len`? (`docs/110-variant-values.md`.)
+  for every value, as an axiom of `str::len`? (`docs/110-variant-values.md`.) The same for a
+  list's would let `nn`'s `Seq` add its layers' weights in a measure, where today it keeps the
+  sum in a field, added by `checked_add` (t-libs' `FRICTION.md`).
 - `Self::V` in an impl of an enum, called or not, says "`E` has no method `V`": write the
   enum's name. Found in step 110.
 - A lint for a closure that only makes a variant, `|e| E::Io(e)`, now that `E::Io` is the
@@ -183,6 +189,10 @@
 
 ## Done
 
+- An RL agent: t-maze's learns to walk mazes it hasn't seen, by A2C with GAE on t-libs' `nn`,
+  which gained Adam, a model's weights as one list, and an actor's and a critic's losses
+  (t-libs#108); after 3000 lessons, 17 s on one core, it gets out of 99 or 100 mazes in 2.65
+  to 3.28 times the quickest way's time, where a hand on the wall takes 4.23 (t-maze#62, #186).
 - Retrospective 23 (0.119.1): two holes since 0.78.0 or before, where what's known of a value
   was taken for what's declared behind a reference (a call's `&mut` given on in an `Option`,
   a tuple, a temporary or a closure; an array's element taken out by a pattern); the four
@@ -219,18 +229,3 @@
   has one now, 1.1 to 5.9 times glibc's from 2.1 to 13.5 (`asin` 50 ns to 22, `pow` 44 to
   29); and `tan` right within 1/128 of a multiple of π, where its
   double-double path was a bit off once in 45,000 calls since 0.110.0 (#174).
-- Step 106 (0.114.0): `mul_add` on `Float`, one rounding, the machine's instruction where it
-  has one and exact software where not; core's exact products by it, chosen at run time; quick
-  paths before the double-double ones: `exp` 19.5 ns to 4.4, `ln` 20 to 8.7, `sin` 39 to 13,
-  the `f32` ones 2 to 2.7 times glibc's, from 8 to 14 (#173).
-- Step 105 (0.113.0): float speed measured against Rust and C (`bench/float/`), then `-O3`,
-  clang when there's one, and `--release` builds that leave out the checks of what the checker
-  proved; within 10% of Rust everywhere but the math functions, T's own, 5 to 7 times
-  glibc's (#170).
-- Retrospective 21 (0.112.1): copies of functions could run what they said they don't. One
-  that said `with F::e` was copied with its closure's effects, not its caller's decision
-  (since 0.112.0); an impl's effect parameter decided by an `Fn` bound was, at a type
-  parameter, its bound's set, though the impl's one copy for the closure did less (since
-  0.14.0). An impl's open bound is now a type's, rigid at a type parameter, and such
-  parameters are refused; `.mono` files number closures in order; math, downstream, timings
-  clean.
