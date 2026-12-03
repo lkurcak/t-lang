@@ -2641,15 +2641,21 @@ impl Walk<'_> {
             Const::Bool(b) => Val::Bool(if *b { Formula::True } else { Formula::False }),
             Const::Char(c) => Val::Int(Lin::constant(i128::from(u32::from(*c)))),
             // Not in the logic (docs/101-floats.md).
-            Const::Float(..) | Const::Unit | Const::Bytes(_) | Const::Receiver(_) => Val::Other,
-            // A string literal: a reference no one else has, as long as its
-            // text is.
-            Const::Str(text) => {
+            Const::Float(..) | Const::Unit | Const::Receiver(_) => Val::Other,
+            // A string or byte string literal: a reference no one else has,
+            // as long as its text is. A C string literal's struct holds a
+            // byte string's (docs/112-ffi.md).
+            Const::Str(_) | Const::Bytes(_) => {
+                let (n, len) = match c {
+                    Const::Str(text) => (text.len(), STR_LEN),
+                    Const::Bytes(b) => (b.len(), SLICE_LEN),
+                    _ => unreachable!("a string"),
+                };
                 let o = self.new_obj();
                 let v = Val::Ref(o, Pointee::Unknown);
-                if self.cx.measures.contains_key(STR_LEN)
-                    && let Ok(n) = i128::try_from(text.len())
-                    && let Val::Int(len) = self.measure(STR_LEN, v.clone())
+                if self.cx.measures.contains_key(len)
+                    && let Ok(n) = i128::try_from(n)
+                    && let Val::Int(len) = self.measure(len, v.clone())
                     && let Some(f) = Formula::eq(&len, &Lin::constant(n))
                 {
                     self.fact(f);

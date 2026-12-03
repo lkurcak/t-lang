@@ -107,14 +107,16 @@ extern fn on_interrupt() {
 
 ## What crosses
 
-Only C's scalars: the integer types, `f32` and `f64` (C's `float` and `double`), `bool`, and as a result `()`
+C's scalars: the integer types, `f32` and `f64` (C's `float` and `double`), `bool`, and as a result `()`
 (C's `void`) and `!` (a `_Noreturn` function). `usize` and `isize` are
-`uintptr_t` and `intptr_t`, so an address crosses as a `usize`. A
-reference, a struct, an enum, a `char` can't:
+`uintptr_t` and `intptr_t`, so an address crosses as a `usize`. Since
+step 112 (docs/112-ffi.md), an import may also be lent references to
+them, slices of them and C strings, and either way an address, a
+`core::ffi::Ptr`, crosses. A struct, an enum, a `char` or a `&str` can't:
 
 ```rust,error
 extern fn put(s: &str);
-// error: an `extern fn` takes only integers, floats and `bool`s, which are what C's are, not `&str`
+// error: an imported `extern fn` takes integers, floats, `bool`s, `Ptr`s and `CStr`s, and references to them, to arrays of them and to slices of them, which C is lent for the call, not `&str`
 ```
 
 T doesn't say how it lays out anything else (docs/33-c-backend.md), and
@@ -132,16 +134,18 @@ parameters: C calls it, or it's C, as it is. Nor can it be a `#[test]`,
 
 A C name is one for the whole program: two `extern fn`s can't share one,
 and only a program, a package that starts in `main.t` (or a single
-file), can have them, not a library:
+file), could have them, not a library. Since step 112, a library may
+import, as each import is called through a C name of its own; only a
+program exports:
 
 ```text
-error: only a program can have an `extern fn`, not a library: a C name is one
-       for the whole program, which no library in it could be sure is its own
+error: only a program can export an `extern fn`, not a library: a C name it
+       defines is one for the whole program, which no library in it could be
+       sure is its own; a library can import one, with no body
 ```
 
-Otherwise two libraries that didn't know of each other could each import
-the same C function with a different type, or export the same name, and
-adding a dependency would break a build
+Otherwise two libraries that didn't know of each other could each export
+the same name, and adding a dependency would break a build
 (docs/29-closed-and-sealed-traits.md). Whether a package is a program is
 its own business, so a library fails the same way checked alone as in a
 program (lemma P2 of docs/26-packages.md). A driver can still be a
@@ -295,7 +299,9 @@ which belongs with allocators.
   library can have one, so whether two clash is a local fact of it, and
   no dependency added later can make it so. Each C name is the program's alone, and symbols, not
   C declarations, carry them, so neither C keywords nor the C library's
-  headers can change what an import calls or an export defines.
+  headers can change what an import calls or an export defines. (Step
+  112 lets a library import, and keeps this for exports: F4 of
+  docs/112-ffi.md.)
 - **V (volatile).** `at` is `unsafe`, with the obligation that there's a
   `T` at the address for the whole run, which nothing of the program's
   is, and that only volatile accesses of a `T` touch it: so the
@@ -353,9 +359,10 @@ want of a machine.
 
 | Missing | Why it's missing | Step |
 |---|---|---|
-| `#[repr(C)]` structs, pointers across C | needs a layout promise and a story for what pointers point to | — |
+| `#[repr(C)]` structs | needs a layout promise | — |
+| pointers across C | a story for what they point to | 112 |
 | the memory platform functions in T | needs an `unsafe`-made block type | with allocators |
-| `extern fn` in libraries | a C name is the whole program's | — |
+| imports in libraries | a C name is the whole program's | 112 |
 | interrupt handlers' own rules, beyond not allocating | `Volatile` isn't `Sync`; needs locks and threads | after threads |
 | allocating in an export C calls back synchronously | needs a way to say it's no interrupt's | — |
 | `Volatile` across threads | sharing a device needs a lock | after threads |

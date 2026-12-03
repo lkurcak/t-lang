@@ -42,6 +42,7 @@ pub const CORE_FILES: &[(&str, &str)] = &[
     ("cell.t", include_str!("../core/cell.t")),
     ("char.t", include_str!("../core/char.t")),
     ("cmp.t", include_str!("../core/cmp.t")),
+    ("ffi.t", include_str!("../core/ffi.t")),
     ("fmt.t", include_str!("../core/fmt.t")),
     ("io.t", include_str!("../core/io.t")),
     ("iter.t", include_str!("../core/iter.t")),
@@ -72,6 +73,7 @@ pub const ALLOC_FILES: &[(&str, &str)] = &[
     ("lib.t", include_str!("../alloc/lib.t")),
     ("arena.t", include_str!("../alloc/arena.t")),
     ("boxed.t", include_str!("../alloc/boxed.t")),
+    ("ffi.t", include_str!("../alloc/ffi.t")),
     ("io.t", include_str!("../alloc/io.t")),
     ("list.t", include_str!("../alloc/list.t")),
     ("map.t", include_str!("../alloc/map.t")),
@@ -417,6 +419,8 @@ struct Listed {
     entries: Vec<Entry>,
     /// The libraries built in that it uses, beside core.
     libraries: Vec<String>,
+    /// The C libraries a program built with it links.
+    links: Vec<String>,
     manifest: Option<Manifest>,
 }
 
@@ -427,6 +431,7 @@ impl Listed {
         Listed {
             entries: Vec::new(),
             libraries: target.libraries().iter().map(|l| l.to_string()).collect(),
+            links: Vec::new(),
             manifest: None,
         }
     }
@@ -500,6 +505,7 @@ impl Loader<'_> {
             deps,
             library,
             libraries: listed.libraries,
+            links: listed.links,
             manifest: listed.manifest,
         });
         Ok(())
@@ -532,8 +538,64 @@ impl Loader<'_> {
         })?;
         let mut entries = Vec::new();
         let mut libraries: Vec<(String, Span)> = Vec::new();
+        let mut links: Vec<String> = Vec::new();
         let mut list = None;
         for (key, value) in table.get_ref() {
+            // The C libraries it needs, each by the name the linker's `-l`
+            // takes: where they are is the machine's, not the package's
+            // (docs/112-ffi.md).
+            if key.get_ref() == "links" {
+                let shape = || {
+                    Error::syntax(
+                        at(value.span()),
+                        "`links` is a list of the C libraries a program built with the package \
+                         links, by name, as in `links = [\"sqlite3\"]` for `libsqlite3`",
+                    )
+                };
+                let toml::de::DeValue::Array(items) = value.get_ref() else {
+                    return Err(shape());
+                };
+                for item in items {
+                    let toml::de::DeValue::String(name) = item.get_ref() else {
+                        return Err(shape());
+                    };
+                    let span = at(item.span());
+                    let named = !name.is_empty()
+                        && !name.starts_with(['-', '.'])
+                        && (name.bytes())
+                            .all(|b| b.is_ascii_alphanumeric() || b"_.+-".contains(&b));
+                    if !named {
+                        return Err(Error::syntax(
+                            span,
+                            format!(
+                                "`{name}` isn't a C library's name, as the linker's `-l` takes \
+                                 one: letters, digits and `_.+-`, as in `sqlite3` for \
+                                 `libsqlite3`; where it is is said by `LIBRARY_PATH`, not here"
+                            ),
+                        ));
+                    }
+                    if links.contains(&name.to_string()) {
+                        return Err(Error::syntax(
+                            span,
+                            format!("`{name}` is already in `links`"),
+                        ));
+                    }
+                    // A freestanding build is an object, which the
+                    // platform links with what it needs.
+                    if self.target == crate::Target::Freestanding {
+                        return Err(Error::ty(
+                            span,
+                            format!(
+                                "`links` is for the hosted target, and this is built for the \
+                                 freestanding one, an object, which the platform links with \
+                                 what it needs, `{name}` too"
+                            ),
+                        ));
+                    }
+                    links.push(name.to_string());
+                }
+                continue;
+            }
             if key.get_ref() == "libraries" {
                 let shape = || {
                     Error::syntax(
@@ -580,7 +642,7 @@ impl Loader<'_> {
                 return Err(Error::syntax(
                     at(key.span()),
                     format!(
-                        "a `t.toml` has only `libraries` and `[dependencies]`, not `{}`",
+                        "a `t.toml` has only `libraries`, `links` and `[dependencies]`, not `{}`",
                         key.get_ref()
                     ),
                 ));
@@ -726,6 +788,7 @@ impl Loader<'_> {
                 list,
             }),
             libraries: libraries.into_iter().map(|(l, _)| l).collect(),
+            links,
             entries,
         })
     }
@@ -876,6 +939,7 @@ impl Loader<'_> {
             deps,
             library: true,
             libraries: listed.libraries,
+            links: listed.links,
             manifest: listed.manifest,
         });
         self.loaded.push(Loaded {

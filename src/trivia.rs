@@ -191,6 +191,7 @@ impl<'s> Trivia<'s> {
                 | Tok::Str(_)
                 | Tok::FStr(_)
                 | Tok::ByteStr(_)
+                | Tok::CStr(_)
                 | Tok::Minus
                 | Tok::DotDot
                 | Tok::DotDotEq => {

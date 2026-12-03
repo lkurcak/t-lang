@@ -34,7 +34,7 @@ use crate::error::{Error, Span};
 use crate::intrinsic::FloatOp;
 use crate::intrinsic::{
     ArgsOp, ArrayOp, AtomicOp, ClockOp, EnvOp, FsOp, Intrinsic, IntrinsicType, MessageOp, Output,
-    OutputOp, RawBufOp, ReadFileOp, SliceOp, SlotsOp, StdinOp, VolatileOp,
+    OutputOp, PtrOp, RawBufOp, ReadFileOp, SliceOp, SlotsOp, StdinOp, VolatileOp,
 };
 use crate::mir::*;
 use crate::mono::{Executable, Shape, glue_name};
@@ -164,8 +164,11 @@ fn float_lit(bits: u64, f: FloatTy) -> String {
     format!("({sign}{s:#x}p{e}{suffix})")
 }
 
-/// The C type of a value of scalar type `t`, as an `extern fn` takes or
-/// gives one (lemma E3 of docs/40-extern.md).
+/// The C type of a value of type `t`, as an `extern fn` takes or gives
+/// one: a scalar as C's (lemma E3 of docs/40-extern.md), and an address,
+/// whether a `Ptr`, a reference, a slice's first value or a C string's, as
+/// a `void *` (lemmas F1 and F2 of docs/112-ffi.md), which every C pointer
+/// to data is passed as.
 fn c_scalar(t: &Type) -> &'static str {
     match t {
         Type::Int(IntTy::Isize) => "intptr_t",
@@ -173,7 +176,24 @@ fn c_scalar(t: &Type) -> &'static str {
         Type::Int(i) => c_int(*i),
         Type::Float(f) => c_float(*f),
         Type::Bool => "bool",
+        Type::Ref(..) => "void *",
+        Type::Adt(n, ..) if n == crate::check::PTR || n == crate::check::CSTR => "void *",
         t => panic!("`{t}` isn't one of C's scalars"),
+    }
+}
+
+/// What C is given of `a`, an argument of an `extern fn` of type `t`: the
+/// argument, or the address it is or holds. A reference to a slice holds
+/// the address of its first value; a reference to anything else, a
+/// `Ptr`'s struct of one `void *` or an array's struct of a C array, is
+/// the address of its first byte, which the address of the first value is.
+fn c_arg(t: &Type, a: &str) -> String {
+    match t {
+        Type::Ref(_, _, inner) if matches!(&**inner, Type::Slice(_)) => format!("(void *){a}.ptr"),
+        Type::Ref(..) => format!("(void *){a}"),
+        Type::Adt(n, ..) if n == crate::check::PTR => format!("{a}.p"),
+        Type::Adt(n, ..) if n == crate::check::CSTR => format!("(void *){a}.f0.ptr"),
+        _ => a.to_string(),
     }
 }
 
@@ -550,6 +570,10 @@ impl<'e> Gen<'e> {
                     }
                 }
                 Shape::Intrinsic => match IntrinsicType::from_symbol(symbol) {
+                    // An address, whose struct is laid out as C's `void *`
+                    // (lemma F2 of docs/112-ffi.md), so an array of them is
+                    // C's array of pointers.
+                    Some(IntrinsicType::Ptr) => members.push_str(" void *p;"),
                     Some(IntrinsicType::RawBuf) => {
                         let e = self.cty(&args[0]);
                         let _ = write!(members, " {e} *ptr; uint64_t cap;");
@@ -1849,6 +1873,64 @@ impl<'e> Gen<'e> {
                     VolatileOp::Write => format!("    *(volatile {e} *)&a0->f0.f0 = a1;\n{unit}"),
                 }
             }
+            // An address, whose accesses check what's cheap to check of
+            // their obligations, a null or misaligned one, as a `RawBuf`'s
+            // check their index. A value is copied in and out by
+            // `memcpy`, which C defines whatever was written there, rather
+            // than a load through a pointer of the type.
+            Intrinsic::Ptr(op) => {
+                let e = |g: &mut Gen, t: &Type| -> String {
+                    let t = match t.erased() {
+                        Type::Ref(_, _, inner) => *inner,
+                        t => t,
+                    };
+                    match t {
+                        Type::Slice(e) => g.cty(&e),
+                        Type::Adt(_, _, args) => g.cty(&args[0]),
+                        t => panic!("`{copy}` of `{t}`"),
+                    }
+                };
+                let broken = "t_fail(\"unsafe code broke its obligation\", s)";
+                let bad = |e: &str| format!("!a0.p || (uintptr_t)a0.p % _Alignof({e})");
+                match op {
+                    PtrOp::Null => format!("    return ({r}){{0}};\n"),
+                    PtrOp::IsNull => "    return a0.p == 0;\n".to_string(),
+                    PtrOp::To => format!("    return ({r}){{(void *)a0}};\n"),
+                    PtrOp::ToFirst => format!("    return ({r}){{(void *)a0.ptr}};\n"),
+                    PtrOp::Cast => format!("    return ({r}){{a0.p}};\n"),
+                    PtrOp::Slice | PtrOp::SliceMut => {
+                        let e = e(self, ret);
+                        format!(
+                            "    if (a1 == 0) return ({r}){{({e} *)T_NOWHERE, 0}};\n    \
+                             if ({}) {broken};\n    return ({r}){{({e} *)a0.p, a1}};\n",
+                            bad(&e)
+                        )
+                    }
+                    PtrOp::Read => {
+                        let e = e(self, &params[0]);
+                        format!(
+                            "    if ({}) {broken};\n    {e} v;\n    \
+                             __builtin_memcpy(&v, a0.p, sizeof v);\n    return v;\n",
+                            bad(&e)
+                        )
+                    }
+                    PtrOp::Write => {
+                        let e = e(self, &params[0]);
+                        format!(
+                            "    if ({}) {broken};\n    \
+                             __builtin_memcpy(a0.p, &a1, sizeof a1);\n{unit}",
+                            bad(&e)
+                        )
+                    }
+                }
+            }
+            // The bytes up to and with the first 0, as C's `strlen` counts
+            // them, which the freestanding target hasn't got.
+            Intrinsic::CStrFromPtr => format!(
+                "    if (!a0.p) t_fail(\"unsafe code broke its obligation\", s);\n    \
+                 const uint8_t *b = a0.p;\n    uint64_t n = 0;\n    while (b[n]) n++;\n    \
+                 return ({r}){{{{(uint8_t *)b, n + 1}}}};\n"
+            ),
             Intrinsic::Slots(op) => {
                 let e = self.cty(&elem(&params.first().cloned().unwrap_or(ret.clone())));
                 match op {
@@ -1975,13 +2057,18 @@ impl<'e> Gen<'e> {
     fn import_body(&mut self, copy: &str, params: &[Type], ret: &Type) -> String {
         let name = c_name(&self.decls[copy].name.name);
         let c = self.fresh(&format!("c_{name}"));
-        let args: Vec<String> = (0..params.len()).map(|i| format!("a{i}")).collect();
+        let args: Vec<String> = (params.iter().enumerate())
+            .map(|(i, p)| c_arg(&p.erased(), &format!("a{i}")))
+            .collect();
         let proto = c_prototype(&c, params, ret);
         let _ = writeln!(self.protos, "extern {proto} __asm__(T_SYMBOL(\"{name}\"));");
         let call = format!("{c}({})", args.join(", "));
         match ret {
             Type::Never => format!("    {call};\n    t_unreachable();\n"),
             Type::Unit => format!("    {call};\n    return (t_unit){{0}};\n"),
+            Type::Adt(n, ..) if n == crate::check::PTR => {
+                format!("    return ({}){{{call}}};\n", self.cty(ret))
+            }
             _ => format!("    return {call};\n"),
         }
     }
@@ -2023,11 +2110,20 @@ impl<'e> Gen<'e> {
                 true => "void".to_string(),
                 false => ps.join(", "),
             };
-            let args: Vec<String> = (0..params.len()).map(|i| format!("a{i}")).collect();
+            // A `Ptr` C gives is the struct of its address.
+            let args: Vec<String> = (params.iter().enumerate())
+                .map(|(i, p)| match p.erased() {
+                    Type::Adt(n, ..) if n == crate::check::PTR => {
+                        format!("({}){{a{i}}}", self.cty(p))
+                    }
+                    _ => format!("a{i}"),
+                })
+                .collect();
             let call = format!("{f}({})", args.join(", "));
-            let body = match ret {
+            let body = match ret.erased() {
                 Type::Never => format!("    {call};\n    t_unreachable();\n"),
                 Type::Unit => format!("    (void){call};\n"),
+                Type::Adt(n, ..) if n == crate::check::PTR => format!("    return {call}.p;\n"),
                 _ => format!("    return {call};\n"),
             };
             let r = c_result(&ret);
@@ -2226,6 +2322,20 @@ impl<'e> Gen<'e> {
 /// links it with what it needs (see docs/39-freestanding.md). With no
 /// stack protector, as nothing would be there to report a smashed stack.
 pub fn compile(c: &str, out: &std::path::Path, target: crate::Target) -> Result<(), CompileError> {
+    compile_linked(c, out, target, &[], &[])
+}
+
+/// `compile`, linking the C libraries `links`, each by name, as a
+/// package's `links` says (docs/112-ffi.md), and passing the C compiler
+/// `args` too, after the usual flags: where to find them, say, for a test.
+/// The linker finds them where it looks, and where `$LIBRARY_PATH` says.
+pub fn compile_linked(
+    c: &str,
+    out: &std::path::Path,
+    target: crate::Target,
+    links: &[String],
+    args: &[String],
+) -> Result<(), CompileError> {
     if cfg!(windows) && target == crate::Target::Hosted {
         return Err(CompileError::Unsupported);
     }
@@ -2259,12 +2369,15 @@ pub fn compile(c: &str, out: &std::path::Path, target: crate::Target) -> Result<
             .arg("-o")
             .arg(out)
             .arg(&file)
-            // The C math library, after the program, which may import its
+            // The C libraries the program's packages link, then the C
+            // math library, after the program, which may import their
             // functions (docs/40-extern.md); T's floats need none of it.
+            .args(links.iter().map(|l| format!("-l{l}")))
             .args(match target {
                 crate::Target::Hosted => &["-lm"][..],
                 crate::Target::Freestanding => &[],
             })
+            .args(args)
             .args(extra.split_whitespace())
             .output()
             .map_err(|e| match e.kind() {

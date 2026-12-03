@@ -294,7 +294,8 @@ fn run_compiled(
     let dir = t_lang::scratch_dir("run");
     let stem = path.file_stem().map_or("main".into(), |s| s.to_owned());
     let exe = dir.join(stem);
-    if let Err(e) = t_lang::cgen::compile(&c, &exe, t_lang::Target::Hosted) {
+    let linked = t_lang::cgen::compile_linked(&c, &exe, t_lang::Target::Hosted, &built.links, &[]);
+    if let Err(e) = linked {
         let _ = std::fs::remove_dir_all(&dir);
         return compile_failed(&e);
     }
@@ -424,7 +425,7 @@ fn build(args: &[String]) -> ExitCode {
             t_lang::Target::Freestanding => out.with_extension("o"),
         }
     });
-    match t_lang::cgen::compile(&c, &out, target) {
+    match t_lang::cgen::compile_linked(&c, &out, target, &built.links, &[]) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             eprintln!("error: {e}");

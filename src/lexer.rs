@@ -21,6 +21,9 @@ pub enum Tok {
     Str(String),
     /// `b"hi"`: a byte string literal, its escapes worked out.
     ByteStr(Vec<u8>),
+    /// `c"hi"`: a C string literal, its escapes worked out, without the 0
+    /// that ends it, which it never holds itself.
+    CStr(String),
     /// `f"x = {x}"`: a format string, its text's escapes worked out, and
     /// its holes read.
     FStr(Vec<FPiece>),
@@ -148,6 +151,7 @@ impl Tok {
             Tok::Str(_) => return "a string literal".to_string(),
             Tok::FStr(_) => return "a format string".to_string(),
             Tok::ByteStr(_) => return "a byte string literal".to_string(),
+            Tok::CStr(_) => return "a C string literal".to_string(),
             Tok::Ident(name) => return format!("`{name}`"),
             Tok::Doc(_) | Tok::InnerDoc(_) => return "a doc comment".to_string(),
             Tok::Lifetime(name) => return format!("`{name}`"),
@@ -586,11 +590,18 @@ enum Quote {
     Char,
     ByteStr,
     Byte,
+    /// `c"hi"`: a string's text, which can't hold a 0, as C's ends there.
+    CStr,
 }
 
 impl Quote {
     fn bytes(self) -> bool {
         matches!(self, Quote::ByteStr | Quote::Byte)
+    }
+
+    /// Is it written after a letter, `b` or `c`, that says what it is?
+    fn prefixed(self) -> bool {
+        matches!(self, Quote::ByteStr | Quote::Byte | Quote::CStr)
     }
 
     fn one(self) -> bool {
@@ -698,8 +709,9 @@ fn quoted(src: &str, at: usize, kind: Quote) -> Result<(Vec<u8>, usize), Error> 
         Quote::ByteStr => "byte string literal",
         Quote::Char => "character literal",
         Quote::Byte => "byte literal",
+        Quote::CStr => "C string literal",
     };
-    let start = if kind.bytes() { at - 1 } else { at };
+    let start = if kind.prefixed() { at - 1 } else { at };
     let mut out = Vec::new();
     let mut count = 0;
     let mut i = at + 1;
@@ -730,12 +742,27 @@ fn quoted(src: &str, at: usize, kind: Quote) -> Result<(Vec<u8>, usize), Error> 
                     "a byte literal holds only ASCII characters; write other bytes as `\\x..`",
                 ));
             }
+            if kind == Quote::CStr && c == '\0' {
+                return Err(Error::syntax(
+                    Span::new(i, i + 1),
+                    "a C string literal can't hold a 0: C's string ends at the first, which T \
+                     puts after its text",
+                ));
+            }
             let mut buf = [0; 4];
             out.extend_from_slice(c.encode_utf8(&mut buf).as_bytes());
             i += c.len_utf8();
             continue;
         }
+        let esc = i;
         i = escape(src, i, kind, &mut out)?;
+        if kind == Quote::CStr && out.last() == Some(&0) {
+            return Err(Error::syntax(
+                Span::new(esc, i),
+                "a C string literal can't hold a 0: C's string ends at the first, which T \
+                 puts after its text",
+            ));
+        }
     }
     if kind.one() && count != 1 {
         return Err(Error::syntax(
@@ -878,6 +905,11 @@ pub fn str_literal(s: &str) -> String {
 /// Byte `b` as a literal: `b'a'`, `b'\xFF'`.
 pub fn byte_literal(b: u8) -> String {
     format!("b'{}'", escape_byte(b, b'\''))
+}
+
+/// Text `s` as a C string literal: `c"a\tb"`.
+pub fn c_str_literal(s: &str) -> String {
+    format!("c{}", str_literal(s))
 }
 
 /// Bytes `bs` as a byte string literal: `b"a\xFF"`.
@@ -1066,6 +1098,10 @@ fn lex_between(src: &str, from: usize, to: usize) -> Result<(Vec<Token>, Vec<Com
             let (pieces, end) = fstring(src, i)?;
             i = end;
             Tok::FStr(pieces)
+        } else if c == b'c' && bytes.get(i + 1) == Some(&b'"') {
+            let (text, end) = quoted(src, i + 1, Quote::CStr)?;
+            i = end;
+            Tok::CStr(String::from_utf8(text).expect("UTF-8"))
         } else if c == b'"' {
             let (text, end) = quoted(src, i, Quote::Str)?;
             i = end;
@@ -1223,4 +1259,32 @@ fn lex_between(src: &str, from: usize, to: usize) -> Result<(Vec<Token>, Vec<Com
         span: Span::new(to, to),
     });
     Ok((toks, comments))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A C string literal holds no 0, written or escaped: C's string ends
+    /// at the first, which T puts after its text (docs/112-ffi.md). A raw
+    /// 0 byte is here, where no file of `tests/t` would show it.
+    #[test]
+    fn c_strings_hold_no_zero() {
+        for bad in [
+            "c\"a\0b\"",
+            "c\"\\0\"",
+            "c\"\\x00\"",
+            "c\"\\u{0}\"",
+            "c\"\\u{000000}\"",
+        ] {
+            let e = lex(bad).expect_err(bad);
+            assert!(
+                e.message.contains("can't hold a 0"),
+                "{bad:?}: {}",
+                e.message
+            );
+        }
+        let toks = lex("c\"a\\x01\\u{e9}\\\n   b\"").unwrap();
+        assert!(matches!(&toks[0].tok, Tok::CStr(s) if s == "a\u{1}\u{e9}b"));
+    }
 }

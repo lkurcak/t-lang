@@ -1,5 +1,5 @@
 // `()` is a result C has, `void`, but no parameter.
 extern fn f(x: ()) {}
-// error: an `extern fn` takes only integers, floats and `bool`s, which are what C's are, not `()`
+// error: an exported `extern fn` takes only integers, floats, `bool`s and `Ptr`s: C lends nothing, as it proves nothing of what it points to, and a `()` is no C type
 
 fn main() {}

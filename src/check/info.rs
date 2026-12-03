@@ -984,6 +984,7 @@ fn each_annotation<'e>(e: &'e Expr, f: &mut impl FnMut(&TypeExpr), heads: &mut V
         | ExprKind::Char(_)
         | ExprKind::Str(_)
         | ExprKind::ByteStr(_)
+        | ExprKind::CStr(_)
         | ExprKind::Unit
         | ExprKind::Continue(_) => {}
         ExprKind::Var(_, targs) => targs.iter().for_each(&mut *f),

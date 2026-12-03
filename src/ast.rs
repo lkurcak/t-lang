@@ -235,6 +235,9 @@ pub struct Package {
     /// `libraries`, or, with no `t.toml`, all of them (see
     /// docs/35-libraries.md).
     pub libraries: Vec<String>,
+    /// The C libraries its `t.toml` says a program built with it links, by
+    /// name: `cuda` for `-lcuda` (docs/112-ffi.md).
+    pub links: Vec<String>,
     /// Its `t.toml`, if it has one.
     pub manifest: Option<Manifest>,
 }
@@ -1644,6 +1647,7 @@ impl Expr {
             | ExprKind::Char(_)
             | ExprKind::Str(_)
             | ExprKind::ByteStr(_)
+            | ExprKind::CStr(_)
             | ExprKind::Unit
             | ExprKind::Var(..)
             | ExprKind::Continue(_) => {}
@@ -1731,6 +1735,7 @@ impl Expr {
             | ExprKind::Char(_)
             | ExprKind::Str(_)
             | ExprKind::ByteStr(_)
+            | ExprKind::CStr(_)
             | ExprKind::Unit
             | ExprKind::Var(..)
             | ExprKind::Continue(_) => {}
@@ -2109,6 +2114,9 @@ pub enum ExprKind {
     Str(String),
     /// `b"hi"`: a byte string literal, a `&'static [u8]`.
     ByteStr(Vec<u8>),
+    /// `c"hi"`: a C string literal, a `core::ffi::CStr<'static>`: its text,
+    /// and a 0 after it, which it has nowhere else (docs/112-ffi.md).
+    CStr(String),
     /// `f"x = {x}, p = {p.y:?}"`: a format string, a value that's
     /// `Display`, borrowing what its holes name. Resolving rewrites it
     /// into calls of `core::fmt::{cat, display, debug}` (lemma F2 of
@@ -2367,6 +2375,7 @@ fn free_vars(e: &Expr, bound: &mut Vec<String>, out: &mut Vec<String>) {
         | ExprKind::Char(_)
         | ExprKind::Str(_)
         | ExprKind::ByteStr(_)
+        | ExprKind::CStr(_)
         | ExprKind::Unit
         | ExprKind::Continue(_) => {}
         // A path, `a::f`, names a function, which needs no capturing.

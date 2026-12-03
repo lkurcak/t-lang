@@ -180,7 +180,7 @@ enums! {
         Impl(bounds), Refined(name, ty, pred),
     };
     ExprKind {
-        Int(n, ty), Float(x, ty), Bool(b), Char(c), Str(s), ByteStr(bytes), Format(pieces), Unit, Var(name, args),
+        Int(n, ty), Float(x, ty), Bool(b), Char(c), Str(s), ByteStr(bytes), CStr(s), Format(pieces), Unit, Var(name, args),
         Unary(op, expr), As(expr, ty), Where(pred, guard), Clauses(clauses), Binary(op, left, right), Call(callee, args),
         MethodCall(receiver, name, types, args), If(cond, then, otherwise),
         IfLet(cond, then, otherwise), Array(elems), Tuple(elems),

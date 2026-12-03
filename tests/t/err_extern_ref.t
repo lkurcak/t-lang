@@ -1,6 +1,6 @@
-// T makes no promise of how a reference is laid out, nor what it points
-// to: only C's scalars cross.
+// A `&str` isn't C's: its bytes don't end in a 0, so C would read past
+// them. A `CStr` is what C's strings are.
 extern fn put(s: &str);
-// error: an `extern fn` takes only integers, floats and `bool`s, which are what C's are, not `&str`
+// error: an imported `extern fn` takes integers, floats, `bool`s, `Ptr`s and `CStr`s, and references to them, to arrays of them and to slices of them, which C is lent for the call, not `&str`
 
 fn main() {}

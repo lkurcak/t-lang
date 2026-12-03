@@ -2,8 +2,9 @@
 
 ## Now
 
-1. FFI with pointers, and linking shared libraries (item 6 of [the ML path](backlog/ml-path.md)),
-   which the GPU needs and also unlocks graphics, windowing and sqlite.
+1. [The GPU through CUDA's driver API](backlog/gpu.md): a `cuda` library in t-libs, with
+   `links = ["cuda"]` (item 7 of [the ML path](backlog/ml-path.md)), and a `size_of` for its
+   buffers.
 
 ## Later
 
@@ -34,8 +35,14 @@
   `with`) as names wherever they can't be read as the keyword. t-fmt's `FRICTION.md` says
   they bite constantly; step 100 only makes the message say it's a keyword, and t-libs'
   `Adam::with(..)` call still said only "expected `;` or `}`, found `::`".
-- The GPU, after FFI: `std::gpu` over the CUDA driver API, then `#[kernel]` functions (items 7
-  and 8 of [the ML path](backlog/ml-path.md)).
+- `#[kernel]` functions on the GPU (item 8 of [the ML path](backlog/ml-path.md)): this machine
+  has no CUDA toolkit, so no NVRTC; T writing PTX itself may be the way ([gpu.md](backlog/gpu.md)).
+- FFI for graphics and windowing: `#[repr(C)]` structs, and C function pointers, called and
+  given (GL's functions are looked up at run time; GLFW's callbacks are exports by address).
+  Once a graphical program starts ("Deliberately missing" in `docs/112-ffi.md`).
+- FFI, the rest step 112 left out, once a library needs one: C writing T's memory after a call
+  (`Ptr::to_mut`, for CUDA's asynchronous copies), offsets of an address, one C function at
+  several T types in a package, C's variadic functions.
 - Builds for the machine they run on: `-march=native` took t-mnist's LeNet from 6.9 s an epoch
   to 5.6 and its MLP from 0.70 to 0.47, the same bits, as nothing fuses or reorders (step 105's
   benchmarks, in `f64`, didn't move). A `t build` option for it, or target features by name.
@@ -181,7 +188,7 @@
 - A look at the process for every project, in the owner's `CLAUDE.md`, with forge reporting
   CI times across repos, if t-lang's (each retrospective, in its `CLAUDE.md`) pays.
 - Not decided, the owner's ideas for new programs: an embedded database (a B-tree over
-  pages), an HTTP server (after an `Os` networking step), a graphical game (after FFI with
+  pages), an HTTP server (after an `Os` networking step), a graphical game (after C function
   pointers), compute shaders, a progress-bar library (once a T CLI needs one).
 - Writing the compiler in T: not yet. First months without breaking changes to the core,
   checking about 10 times faster (the compiler is about 84,000 lines of Rust), and a seed in
@@ -189,6 +196,10 @@
 
 ## Done
 
+- Step 112 (0.120.0): FFI with pointers, C strings and C libraries: an import is lent
+  references and slices for the call, `core::ffi::Ptr` for what C keeps, `CStr` and `c"..."`,
+  libraries may import, `links` in `t.toml`; sqlite, and a vector add on the RTX 5070 through
+  CUDA's driver API (#187).
 - An RL agent: t-maze's learns to walk mazes it hasn't seen, by A2C with GAE on t-libs' `nn`,
   which gained Adam, a model's weights as one list, and an actor's and a critic's losses
   (t-libs#108); after 3000 lessons, 17 s on one core, it gets out of 99 or 100 mazes in 2.65
@@ -225,7 +236,3 @@
   (`scripts/math/coverage.py`) and measuring every path's bound (`error.py`); four other
   paths' comments said less error than they have; `pow`'s exact product only where it's read;
   math vectors at every magnitude near 0 and 1, subnormal and past 2^500 (#175).
-- Step 107 (0.115.0): quick paths for the other eighteen math functions of `f64`, so every one
-  has one now, 1.1 to 5.9 times glibc's from 2.1 to 13.5 (`asin` 50 ns to 22, `pow` 44 to
-  29); and `tan` right within 1/128 of a multiple of π, where its
-  double-double path was a bit off once in 45,000 calls since 0.110.0 (#174).

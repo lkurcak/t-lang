@@ -481,6 +481,16 @@ impl<'a> Builder<'a> {
                 let c = self.literal(e);
                 self.assign(dest, Rvalue::Use(Operand::Const(c)), &t, span, false);
             }
+            // A C string literal is its struct, of its bytes and the 0 after
+            // them, which is the one `CStr`'s field says there is.
+            ExprKind::CStr(text) => {
+                let t = self.ty(e);
+                let mut bytes = text.as_bytes().to_vec();
+                bytes.push(0);
+                let o = Operand::Const(Const::Bytes(bytes));
+                let value = Rvalue::Aggregate(Agg::Struct, t.erased(), vec![o]);
+                self.assign(dest, value, &t, span, false);
+            }
             // `-` of a literal is a literal: `-128` is an `i8`, though `128`
             // isn't.
             ExprKind::Unary(UnOp::Neg, x) if let ExprKind::Int(n, _) = x.kind => {
@@ -1325,6 +1335,7 @@ impl<'a> Builder<'a> {
             | ExprKind::Char(_)
             | ExprKind::Str(_)
             | ExprKind::ByteStr(_)
+            | ExprKind::CStr(_)
             | ExprKind::Unit => true,
             ExprKind::Unary(UnOp::Ref, x) => quiet_place(x),
             ExprKind::Var(..) | ExprKind::Field(..) | ExprKind::Unary(UnOp::Deref, _) => {

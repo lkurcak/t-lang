@@ -344,6 +344,21 @@ pub struct Built {
     pub sources: Sources,
     pub warnings: Vec<Warning>,
     pub result: Result<String, Error>,
+    /// The C libraries its packages say it links (`links`), each once, in
+    /// the order they're read: what `cgen::compile_linked` is given.
+    pub links: Vec<String>,
+}
+
+/// The C libraries the packages of `program` say it links, each once, in
+/// the order they're read (docs/112-ffi.md).
+fn links(program: &CheckedProgram) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for l in program.program().packages.iter().flat_map(|p| &p.links) {
+        if !out.contains(l) {
+            out.push(l.clone());
+        }
+    }
+    out
 }
 
 /// Checks the program that starts at `path`, whose text is `src`, reading
@@ -357,6 +372,7 @@ pub fn build_c(path: &Path, src: &str, read: load::Read, options: cgen::Options)
             result,
             ..
         } = check_files_for(path, src, read, options.target);
+        let mut linked = Vec::new();
         let result = result.and_then(|program| match program.program().is_library() {
             true => {
                 let start = sources.first().start;
@@ -367,6 +383,7 @@ pub fn build_c(path: &Path, src: &str, read: load::Read, options: cgen::Options)
                 ))
             }
             false => {
+                linked = links(&program);
                 if options.target == Target::Hosted {
                     hosted(&program)?;
                 }
@@ -377,6 +394,7 @@ pub fn build_c(path: &Path, src: &str, read: load::Read, options: cgen::Options)
             sources,
             warnings,
             result,
+            links: linked,
         }
     }
 }
@@ -533,8 +551,8 @@ pub fn test_native(
         info,
         result,
     } = check_files(path, src, read);
-    let program = match result {
-        Ok(program) => program.lower(),
+    let (program, linked) = match result {
+        Ok(program) => (program.lower(), links(&program)),
         Err(e) => {
             return Ok(TestRun {
                 sources,
@@ -562,7 +580,7 @@ pub fn test_native(
     let c = cgen::emit_tests(&program, &sources, options, &symbols);
     let dir = scratch_dir("test");
     let exe = dir.join("tests");
-    let result = cgen::compile(&c, &exe, Target::Hosted).map(|()| {
+    let result = cgen::compile_linked(&c, &exe, Target::Hosted, &linked, &[]).map(|()| {
         (tests.iter().enumerate())
             .map(|(i, test)| TestOutcome {
                 name: test.symbol.clone(),

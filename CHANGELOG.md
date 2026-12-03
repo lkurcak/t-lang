@@ -1,5 +1,43 @@
 # Changelog
 
+## 0.120.0 (2026-12-03)
+
+Step 112: pointers, C strings and C libraries, item 6 of the ML path,
+which CUDA's driver API needs, as do sqlite and every windowing library.
+See [docs/112-ffi.md](docs/112-ffi.md).
+
+### Added
+
+- An imported `extern fn` may be lent, for the call, references to
+  integers, floats, `bool`s, `Ptr`s and arrays of them (`&mut i32` for C
+  to write a result in), slices of them (`&[f32]` for it to read, `&mut
+  [u8]` for it to fill; C gets the first's address, and the import's
+  refinements tie the length to the slice), and C strings.
+- `core::ffi::Ptr<T>`, an address, as C gives back or keeps: `null`,
+  `is_null`, `to(&x)` and `to_first(xs)`, which C may only read through,
+  and `cast`; in `unsafe` code, `read`, `write`, `slice(n)` and
+  `slice_mut(n)`. Any `extern fn` takes and gives back one. It's `Copy`,
+  invariant, and neither `Send` nor `Sync`.
+- `core::ffi::CStr`, C's string, bytes ending in their one 0, with a
+  literal, `c"vadd"`, `from_bytes`, `to_bytes`, `to_bytes_with_nul`,
+  `to_str`, `as_ptr`, and, in `unsafe` code, `from_ptr` and
+  `from_bytes_unchecked`; and `alloc::ffi::CString`, one made at run time.
+- `links = ["sqlite3"]` in a `t.toml`: the C libraries every program built
+  with the package is linked with, by name. Search paths are
+  `LIBRARY_PATH`'s, or `T_LANG_CFLAGS`'s.
+- The interpreter checks each `unsafe` use of a `Ptr`: null, of a value
+  that's gone, past what's there, at another type than what's there
+  (through a `cast`), or written through.
+- tree-sitter highlights `c"..."`.
+
+### Changed
+
+- A library may import an `extern fn`, so a library can wrap a C
+  library; only a program exports one. Two `extern fn`s share a C name
+  only if they're in different packages.
+- An export may take and give back a `Ptr`.
+- `extern fn` names aren't linted for their case: they're C's.
+
 ## 0.119.1 (2026-12-02)
 
 Retrospective 23's fixes. Two holes, each since 0.78.0 or before, where

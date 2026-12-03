@@ -508,7 +508,7 @@ pub fn frozen(adts: &Adts, t: &Type) -> bool {
         match t {
             Type::Adt(symbol, ..) if symbol == crate::check::UNSAFE => false,
             Type::Adt(symbol, _, args) if crate::intrinsic::is_intrinsic_type(symbol) => {
-                args.iter().all(|a| go(adts, a, seen))
+                (crate::intrinsic::held(symbol, args).iter()).all(|a| go(adts, a, seen))
             }
             Type::Adt(..) => {
                 if seen.contains(t) {

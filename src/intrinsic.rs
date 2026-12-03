@@ -28,6 +28,10 @@ pub enum Intrinsic {
     Atomic(AtomicOp),
     /// A method of `core::volatile::Volatile`.
     Volatile(VolatileOp),
+    /// A method of `core::ffi::Ptr`.
+    Ptr(PtrOp),
+    /// `core::ffi::CStr::from_ptr`: the C string at an address, up to its 0.
+    CStrFromPtr,
     /// `core::panic::panic`.
     Panic,
     /// A method of `core::panic::Message`.
@@ -126,6 +130,20 @@ pub enum AtomicOp {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum VolatileOp {
     At,
+    Read,
+    Write,
+}
+
+/// A method of `core::ffi::Ptr`, an address C gives or keeps.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum PtrOp {
+    Null,
+    IsNull,
+    To,
+    ToFirst,
+    Cast,
+    Slice,
+    SliceMut,
     Read,
     Write,
 }
@@ -270,6 +288,16 @@ impl Intrinsic {
             Volatile(VolatileOp::At),
             Volatile(VolatileOp::Read),
             Volatile(VolatileOp::Write),
+            Ptr(PtrOp::Null),
+            Ptr(PtrOp::IsNull),
+            Ptr(PtrOp::To),
+            Ptr(PtrOp::ToFirst),
+            Ptr(PtrOp::Cast),
+            Ptr(PtrOp::Slice),
+            Ptr(PtrOp::SliceMut),
+            Ptr(PtrOp::Read),
+            Ptr(PtrOp::Write),
+            CStrFromPtr,
             Panic,
             Message(MessageOp::New),
             Message(MessageOp::PushStr),
@@ -376,6 +404,18 @@ impl Intrinsic {
                 VolatileOp::Read => "core::volatile::Volatile::read",
                 VolatileOp::Write => "core::volatile::Volatile::write",
             },
+            Ptr(op) => match op {
+                PtrOp::Null => "core::ffi::Ptr::null",
+                PtrOp::IsNull => "core::ffi::Ptr::is_null",
+                PtrOp::To => "core::ffi::Ptr::to",
+                PtrOp::ToFirst => "core::ffi::Ptr::to_first",
+                PtrOp::Cast => "core::ffi::Ptr::cast",
+                PtrOp::Slice => "core::ffi::Ptr::slice",
+                PtrOp::SliceMut => "core::ffi::Ptr::slice_mut",
+                PtrOp::Read => "core::ffi::Ptr::read",
+                PtrOp::Write => "core::ffi::Ptr::write",
+            },
+            CStrFromPtr => "core::ffi::CStr::from_ptr",
             Panic => "core::panic::panic",
             Message(op) => match op {
                 MessageOp::New => "core::panic::Message::new",
@@ -502,11 +542,16 @@ impl Intrinsic {
 /// which only the compiler makes and looks inside, by the intrinsic methods
 /// of its impls. Each holds values of its type arguments, if it has any,
 /// as a box does: it's covariant in them, frozen if they are, and dropping
-/// it drops them.
+/// it drops them. All but `Ptr`, which holds none.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum IntrinsicType {
     /// `core::panic::Message`.
     Message,
+    /// `core::ffi::Ptr`, which holds no `T`, unlike the others: it's an
+    /// address, of one or of none, which T looks behind only in `unsafe`
+    /// code. So it's invariant in `T`, as what it points to may be written
+    /// through it, and dropping it drops nothing.
+    Ptr,
     /// `alloc::boxed::Box`, which is `Type::Box`.
     Box,
     /// `alloc::raw::RawBuf`.
@@ -542,8 +587,8 @@ impl IntrinsicType {
     pub const ALL: &[IntrinsicType] = {
         use IntrinsicType::*;
         &[
-            Message, Box, RawBuf, Slots, Stdin, Stdout, Stderr, Args, Env, Fs, ReadFile, Clock,
-            Entropy, Threads, JoinHandle,
+            Message, Ptr, Box, RawBuf, Slots, Stdin, Stdout, Stderr, Args, Env, Fs, ReadFile,
+            Clock, Entropy, Threads, JoinHandle,
         ]
     };
 
@@ -552,6 +597,7 @@ impl IntrinsicType {
         use IntrinsicType::*;
         match self {
             Message => "core::panic::Message",
+            Ptr => crate::check::PTR,
             Box => crate::check::BOX,
             RawBuf => "alloc::raw::RawBuf",
             Slots => crate::check::ARENA_SLOTS,
@@ -572,6 +618,16 @@ impl IntrinsicType {
     /// The intrinsic type of symbol `symbol`, if there's one.
     pub fn from_symbol(symbol: &str) -> Option<IntrinsicType> {
         Self::ALL.iter().copied().find(|t| t.symbol() == symbol)
+    }
+}
+
+/// The type arguments `args` of intrinsic type `symbol` whose values it
+/// holds: all of them, as a `RawBuf<T>` holds `T`s, but none of a `Ptr`'s,
+/// which is an address.
+pub fn held<'a>(symbol: &str, args: &'a [crate::types::Type]) -> &'a [crate::types::Type] {
+    match symbol == crate::check::PTR {
+        true => &[],
+        false => args,
     }
 }
 

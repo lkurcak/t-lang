@@ -19,6 +19,7 @@
 (char_literal) @constant.character
 (string_literal) @string
 (byte_string_literal) @string
+(c_string_literal) @string
 (format_string "f\"" @string)
 (format_string "\"" @string)
 (format_text) @string

@@ -119,6 +119,14 @@ impl AdtInfo {
                     changed |= variances.insert((*n).clone(), inv.clone()) != Some(inv);
                     continue;
                 }
+                // An address may be written through, in `unsafe` code, as a
+                // `&mut` may, so `Ptr<T>` is invariant, as Rust's `*mut T`
+                // is (lemma F2 of docs/112-ffi.md).
+                if n.as_str() == crate::check::PTR {
+                    let all = vec![Variance::Inv; d.lifetimes.len() + d.params.len()];
+                    changed |= variances.insert((*n).clone(), all.clone()) != Some(all);
+                    continue;
+                }
                 // An intrinsic type has no fields to say how it holds its
                 // parameters. `RawBuf<T>` owns its `T`s, as a `Box<T>`
                 // does, so it's covariant in it.

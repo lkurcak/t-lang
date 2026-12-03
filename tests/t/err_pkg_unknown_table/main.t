@@ -1,2 +1,2 @@
-// error: a `t.toml` has only `libraries` and `[dependencies]`, not `package`
+// error: a `t.toml` has only `libraries`, `links` and `[dependencies]`, not `package`
 fn main() {}

@@ -5,7 +5,8 @@
 //! bits, square root and nearest values in `float`,
 //! a slice's few in `slice`, an array's three and `from_fn` in `array`, a
 //! string's two in `str`, a cell's `replace` in `cell`, an atomic's in
-//! `sync`, and a volatile value's three in `volatile`.
+//! `sync`, a volatile value's three in `volatile`, and an address's and a C
+//! string's in `ffi`.
 //!
 //! The items `prelude` brings in are in scope in every module, unless a
 //! module declares or imports something by the same name.
@@ -14,6 +15,7 @@ export mod array;
 export mod cell;
 export mod char;
 export mod cmp;
+export mod ffi;
 export mod float;
 export mod fmt;
 export mod io;

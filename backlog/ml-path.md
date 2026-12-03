@@ -39,14 +39,18 @@ writes are a typing rule.
    new mazes in 2.65 to 3.28 times the quickest way's time; a hand on the wall takes 4.23. A
    PyTorch prototype chose the design (DQN didn't learn it). Results in t-maze's README; what it
    found in [agent-findings.md](agent-findings.md).
-6. FFI with pointers, plus linking shared libraries (also unlocks graphics, windowing and
-   sqlite).
-7. `std::gpu` over the CUDA driver API (libcuda: `cuMemAlloc`, `cuModuleLoadData`,
-   `cuLaunchKernel`).
-8. `#[kernel]` fns compiled by the C backend to CUDA C, then NVRTC, then PTX, with the same
+6. FFI with pointers, plus linking shared libraries: done, 0.120.0 (`docs/112-ffi.md`). An
+   import is lent references and slices for the call, `Ptr` is what C keeps, `CStr` its
+   strings, libraries may import, and `links` in `t.toml`; a vector add through CUDA's driver
+   API ran on the RTX 5070 ([gpu.md](gpu.md)).
+7. A `cuda` library over the CUDA driver API (libcuda: `cuMemAlloc`, `cuModuleLoadData`,
+   `cuLaunchKernel`), in t-libs rather than `std`, now that a library can link one
+   ([gpu.md](gpu.md)).
+8. `#[kernel]` fns compiled by the C backend to CUDA C, then NVRTC, then PTX (or PTX written by
+   T, as this machine has no CUDA toolkit, so no NVRTC: [gpu.md](gpu.md)), with the same
    rules as on the CPU: `--fmad=false` (CUDA fuses `a * b + c` by default) and T's own math
    functions rather than CUDA's approximate ones. Tensor cores (bf16 and fp16; NVIDIA doesn't
    fully say how they round or in what order they add) only through a named operation that
    promises a bound on its error, not exact bits.
 
-The GPU comes later, once the CPU versions are the bottleneck.
+The GPU came after the CPU versions: MNIST's LeNet takes 5.6 s an epoch on one core.
