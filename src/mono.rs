@@ -129,6 +129,11 @@ impl Executable {
         self.bodies.get(name)
     }
 
+    /// The names of the copies that have bodies.
+    pub(crate) fn body_names(&self) -> impl Iterator<Item = &String> {
+        self.bodies.keys()
+    }
+
     /// The same, with its name, as long as the body lives.
     pub(crate) fn body_named(&self, name: &str) -> Option<(&str, &crate::mir::Body)> {
         let (name, b) = self.bodies.get_key_value(name)?;
@@ -292,6 +297,21 @@ impl crate::mir::Names for Executable {
 pub fn monomorphise(prog: crate::lift::Lifted<'_>) -> Executable {
     let mut mono = Mono::new(&prog.program, prog.info);
     let program = mono.run();
+    executable(mono, program)
+}
+
+/// `prog`, which has been checked and lifted, without generics, as far as
+/// the kernels `roots`, by symbol, need it: the GPU's code of a package
+/// (docs/114-kernels.md), with no `main` and none of the rest.
+pub(crate) fn kernels(prog: &crate::lift::Lifted<'_>, roots: Vec<String>) -> Executable {
+    let mut mono = Mono::new(&prog.program, prog.info);
+    mono.roots = Some(roots);
+    let program = mono.run();
+    executable(mono, program)
+}
+
+/// What `mono` made, `program`, ready to run: each body's consts promoted.
+fn executable(mut mono: Mono<'_>, program: Program) -> Executable {
     if let Some(f) = mono.unchecked.first() {
         unreachable!(
             "`{f}` was only typed, not checked in full: a program to lower is checked with \
@@ -1180,6 +1200,7 @@ impl<'p> Mono<'p> {
             measure: f.measure,
             test: f.test,
             blame_caller: f.blame_caller,
+            kernel: f.kernel,
             konst: f.konst,
             is_static: f.is_static,
             ext: f.ext,

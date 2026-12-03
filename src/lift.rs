@@ -178,6 +178,7 @@ impl<'p> Cx<'p> {
             measure: f.measure,
             test: f.test,
             blame_caller: f.blame_caller,
+            kernel: f.kernel,
             konst: f.konst,
             is_static: f.is_static,
             ext: f.ext,

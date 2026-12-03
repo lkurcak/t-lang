@@ -24,6 +24,8 @@
 //!                                                     runs (docs/31-tests.md)
 //!          | "#" "[" "blame_caller" "]"            -- on a `fn` with a body: its aborts are
 //!                                                     its caller's (docs/34-blame-caller.md)
+//!          | "#" "[" "kernel" "]"                  -- on a module's `fn`: one the GPU runs,
+//!                                                     a thread for each index (docs/114-kernels.md)
 //! derived  = IDENT ("where" IDENT ":" bound ("+" bound)* ("," IDENT ":" bound ("+" bound)*)*)?
 //! fn_decl  = "fn" IDENT generics? "(" (param ("," param)* ","?)? ")" ("->" type)? where?
 //!            (block | ";")                          -- `;` only for an intrinsic or import
@@ -381,6 +383,7 @@ impl Parser {
         let mut measure = None;
         let mut test = None;
         let mut blame_caller = None;
+        let mut kernel = None;
         while *self.peek() == Tok::Hash {
             let start = self.bump().span;
             if *self.peek() == Tok::Bang {
@@ -417,6 +420,18 @@ impl Parser {
                     blame_caller = Some(start.to(self.expect(Tok::RBracket)?));
                     continue;
                 }
+                Tok::Ident(name) if name == "kernel" => {
+                    self.bump();
+                    if *self.peek() == Tok::LParen {
+                        return Err(Error::syntax(
+                            self.span(),
+                            "`#[kernel]` takes nothing: it says the GPU runs the function, a \
+                             thread for each index",
+                        ));
+                    }
+                    kernel = Some(start.to(self.expect(Tok::RBracket)?));
+                    continue;
+                }
                 Tok::Ident(name) if name == "test" => {
                     self.bump();
                     let panics = self.eat(&Tok::LParen);
@@ -442,14 +457,15 @@ impl Parser {
                 Tok::Ident(name) => {
                     let message = format!(
                         "unknown attribute `{name}`; the only ones are `allow`, \
-                         `blame_caller`, `derive`, `intrinsic`, `measure`, `test` and `warn`"
+                         `blame_caller`, `derive`, `intrinsic`, `kernel`, `measure`, `test` and \
+                         `warn`"
                     );
                     return Err(Error::syntax(self.span(), message));
                 }
                 _ => {
                     return Err(self.unexpected(
-                        "`allow`, `blame_caller`, `derive`, `intrinsic`, `measure`, `test` or \
-                         `warn`",
+                        "`allow`, `blame_caller`, `derive`, `intrinsic`, `kernel`, `measure`, \
+                         `test` or `warn`",
                     ));
                 }
             };
@@ -483,6 +499,7 @@ impl Parser {
             measure,
             test,
             blame_caller,
+            kernel,
         })
     }
 
@@ -620,13 +637,24 @@ impl Parser {
         let head = match self.peek() {
             Tok::Fn => head.no_measure(NOT_METHOD)?,
             Tok::Extern => head.for_extern()?,
-            Tok::Const | Tok::Static => (head.no_intrinsic()?.no_measure(NOT_METHOD)?.no_test()?)
-                .no_blame_caller()?
-                .no_derives()?,
-            Tok::Struct | Tok::Trait => {
-                head.no_measure(NOT_METHOD)?.no_test()?.no_blame_caller()?
-            }
-            _ => (head.no_intrinsic()?.no_measure(NOT_METHOD)?.no_test()?).no_blame_caller()?,
+            Tok::Const | Tok::Static => (head
+                .no_intrinsic()?
+                .no_measure(NOT_METHOD)?
+                .no_test()?
+                .no_kernel()?)
+            .no_blame_caller()?
+            .no_derives()?,
+            Tok::Struct | Tok::Trait => head
+                .no_measure(NOT_METHOD)?
+                .no_test()?
+                .no_kernel()?
+                .no_blame_caller()?,
+            _ => (head
+                .no_intrinsic()?
+                .no_measure(NOT_METHOD)?
+                .no_test()?
+                .no_kernel()?)
+            .no_blame_caller()?,
         };
         match self.peek() {
             Tok::Struct => {
@@ -1266,6 +1294,7 @@ impl Parser {
             ensures,
             test: head.test,
             blame_caller: head.blame_caller,
+            kernel: head.kernel,
             konst: None,
             is_static: false,
             ext: ext.map(|span| Extern {
@@ -1318,6 +1347,7 @@ impl Parser {
             ensures: Vec::new(),
             test: None,
             blame_caller: None,
+            kernel: None,
             konst: Some(start),
             is_static,
             ext: None,
@@ -1441,7 +1471,9 @@ impl Parser {
         let mut methods = Vec::new();
         let mut laws = Vec::new();
         while *self.peek() != Tok::RBrace {
-            let head = (self.head()?.no_derives()?.no_intrinsic()?).no_test()?;
+            let head = (self.head()?.no_derives()?.no_intrinsic()?)
+                .no_test()?
+                .no_kernel()?;
             self.no_pub("a trait's methods are public wherever the trait is")?;
             match self.peek() {
                 Tok::Law => {
@@ -1734,7 +1766,7 @@ impl Parser {
         let mut effects = Vec::new();
         let mut methods = Vec::new();
         while *self.peek() != Tok::RBrace {
-            let head = self.head()?.no_derives()?.no_test()?;
+            let head = self.head()?.no_derives()?.no_test()?.no_kernel()?;
             let head = match trait_name {
                 None => head,
                 Some(_) => head.no_intrinsic()?,
@@ -1976,7 +2008,12 @@ impl Parser {
         let generics = self.generics()?;
         self.expect(Tok::LBrace)?;
         let (fields, end) = self.comma_list(Tok::RBrace, |p| {
-            let Head { doc, allows, .. } = p.head()?.no_derives()?.no_test()?.no_blame_caller()?;
+            let Head { doc, allows, .. } = p
+                .head()?
+                .no_derives()?
+                .no_test()?
+                .no_kernel()?
+                .no_blame_caller()?;
             let vis = p.vis();
             if *p.peek() == Tok::Mut {
                 return Err(Error::syntax(
@@ -2053,7 +2090,12 @@ impl Parser {
         let generics = self.generics()?;
         self.expect(Tok::LBrace)?;
         let (variants, end) = self.comma_list(Tok::RBrace, |p| {
-            let Head { doc, allows, .. } = p.head()?.no_derives()?.no_test()?.no_blame_caller()?;
+            let Head { doc, allows, .. } = p
+                .head()?
+                .no_derives()?
+                .no_test()?
+                .no_kernel()?
+                .no_blame_caller()?;
             p.no_pub("an enum's variants are public wherever it is")?;
             let name = p.ident()?;
             if !starts_upper(&name.name) {
@@ -2405,7 +2447,8 @@ impl Parser {
                     .head()?
                     .no_intrinsic()?
                     .no_measure(NOT_METHOD)?
-                    .no_test()?;
+                    .no_test()?
+                    .no_kernel()?;
                 let head = match self.peek() {
                     Tok::Fn => head,
                     _ => head.no_blame_caller()?,
@@ -3979,6 +4022,9 @@ struct Head {
     /// Where its `#[blame_caller]` is, if it has one: only a function's
     /// with a body can.
     blame_caller: Option<Span>,
+    /// Where its `#[kernel]` is, if it has one: only a module's function's
+    /// can.
+    kernel: Option<Span>,
 }
 
 impl Head {
@@ -4034,6 +4080,20 @@ impl Head {
         }
     }
 
+    /// This head, for something that isn't a function of a module's, so
+    /// can't have a `#[kernel]`: the GPU calls it as it is, as C calls an
+    /// export, with nothing for a method's `self`.
+    fn no_kernel(self) -> Result<Head, Error> {
+        match self.kernel {
+            Some(at) => Err(Error::syntax(
+                at,
+                "`#[kernel]` can only be on a function of a module, not a method or a function \
+                 inside another",
+            )),
+            None => Ok(self),
+        }
+    }
+
     /// This head, for something that isn't a function, so can't have a
     /// `#[blame_caller]`.
     fn no_blame_caller(self) -> Result<Head, Error> {
@@ -4051,6 +4111,7 @@ impl Head {
             (self.measure, "`#[measure]`"),
             (self.test.map(|t| t.span), "`#[test]`"),
             (self.blame_caller, "`#[blame_caller]`"),
+            (self.kernel, "`#[kernel]`"),
             (self.derives.first().map(|d| d.span), "`#[derive(..)]`"),
         ];
         match at.into_iter().find_map(|(at, what)| Some((at?, what))) {

@@ -21,7 +21,7 @@
 use super::regions::{AdtInfo, Regions};
 use crate::ast::*;
 use crate::check::typed::Res;
-use crate::check::{Checker, first_use};
+use crate::check::{Checker, GPU_PTX, first_use};
 use crate::error::Span;
 use crate::mir::*;
 use crate::traits::FN_ONCE;
@@ -625,6 +625,11 @@ impl<'a> Builder<'a> {
                     (span, e.id),
                 );
             }
+            // `core::gpu::ptx()`: the PTX of the kernels of the package
+            // it's called in, as a C string, as a `c"..."` literal is one,
+            // whose bytes the build makes (docs/114-kernels.md).
+            ExprKind::Call(f, _) if self.is_gpu_ptx(f.id) => self.gpu_ptx(e, dest),
+            ExprKind::Variant(_, _, _, _, true) if self.is_gpu_ptx(e.id) => self.gpu_ptx(e, dest),
             ExprKind::Call(f, args) => {
                 let (f, ft) = self.operand(f);
                 self.call_into(f, ft, None, args, dest, (span, e.id));
@@ -1487,6 +1492,20 @@ impl<'a> Builder<'a> {
                 (Operand::Move(Place::local(tmp)), t)
             }
         }
+    }
+
+    /// Does the path with id `id` name `core::gpu::ptx`?
+    fn is_gpu_ptx(&self, id: NodeId) -> bool {
+        matches!(self.cx.typed().vars.get(&id), Some(Res::Fn(s, _)) if s == GPU_PTX)
+    }
+
+    /// `core::gpu::ptx()`, call `e`, into `dest`: a `CStr` of the PTX of the
+    /// package being checked, which the build makes (`crate::gpu`).
+    fn gpu_ptx(&mut self, e: &Expr, dest: &Place) {
+        let t = self.ty(e);
+        let o = Operand::Const(Const::Ptx(self.cx.package_being_checked()));
+        let value = Rvalue::Aggregate(Agg::Struct, t.erased(), vec![o]);
+        self.assign(dest, value, &t, e.span, false);
     }
 
     /// `&*p` or `&mut *p`, for reference `p`, in a new temporary, with

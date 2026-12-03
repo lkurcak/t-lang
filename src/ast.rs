@@ -1104,6 +1104,10 @@ pub struct FnDecl {
     /// its body is shown where it was called (see
     /// docs/34-blame-caller.md).
     pub blame_caller: Option<Span>,
+    /// Where its `#[kernel]` is, if it's a kernel: a function the GPU runs,
+    /// a thread for each index, given its own element of each buffer it
+    /// writes (see docs/114-kernels.md).
+    pub kernel: Option<Span>,
     /// Where its `const` is, if it's a const item, `const N: usize = 4;`:
     /// then it has no parameters, `ret` is the const's type, and `body`
     /// its initializer, which runs while the program is compiled. A use

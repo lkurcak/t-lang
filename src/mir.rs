@@ -437,6 +437,11 @@ pub(crate) enum Const {
     /// closure, or what a bound says can be called, by `&` for `Fn`, `&mut`
     /// for `FnMut`, or by value for `FnOnce`.
     Receiver(FnKind),
+    /// The PTX of the kernels of the package whose root module is `.0`,
+    /// and a 0 after it, a `&'static [u8]`: what `core::gpu::ptx()` gives,
+    /// called in that package, whose bytes the build makes (see
+    /// `crate::gpu`, docs/114-kernels.md).
+    Ptx(usize),
 }
 
 /// What a `Const::Float` is.
@@ -778,6 +783,7 @@ fn show_op(o: &Operand) -> String {
             Const::Param(name) => name.clone(),
             Const::Static(name) => format!("&{name}"),
             Const::Receiver(_) => "<receiver>".to_string(),
+            Const::Ptx(p) => format!("<the PTX of package {p}>"),
         },
     }
 }

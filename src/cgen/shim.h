@@ -462,14 +462,15 @@ static inline float t_f64_to_f32(double x, uint32_t site) {
 /* `Float::mul_add`, `a · b + c` rounded once: IEEE 754's
  * fusedMultiplyAdd (docs/106-math-speed.md). The machine's instruction
  * where it has one: always, where the C compiler targets one with it
- * (`__FMA__`, 64-bit ARM, RISC-V with doubles); else, on x86-64, where the
+ * (`__FMA__`, 64-bit ARM, RISC-V with doubles, NVIDIA's GPUs); else, on x86-64, where the
  * hosted platform found one when the program started, `t_fma_fast`; else
  * worked out exactly here, as the interpreter does, in integers. Never
  * the C library's `fma`: there's none on the freestanding target, and
  * the hosted ones needn't be right. `T_FMA_SOFT` makes it always the
  * software, to test it. */
 #if !defined(T_FMA_SOFT) && \
-    (defined(__FMA__) || defined(__aarch64__) || (defined(__riscv_flen) && __riscv_flen >= 64))
+    (defined(__FMA__) || defined(__aarch64__) || (defined(__riscv_flen) && __riscv_flen >= 64) || \
+     defined(__NVPTX__))
 #define T_FMA_ALWAYS 1
 #else
 #define T_FMA_ALWAYS 0

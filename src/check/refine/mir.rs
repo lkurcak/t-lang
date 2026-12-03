@@ -2670,6 +2670,20 @@ impl Walk<'_> {
             }
             Const::Param(name) => self.length(&Type::Param(name.clone(), false)),
             Const::Static(_) => Val::Other,
+            // The PTX of a package's kernels: a reference no one else has,
+            // to bytes the build makes, a 0 last, so there's one at least
+            // (`CStr`'s field says so of it).
+            Const::Ptx(_) => {
+                let o = self.new_obj();
+                let v = Val::Ref(o, Pointee::Unknown);
+                if self.cx.measures.contains_key(SLICE_LEN)
+                    && let Val::Int(len) = self.measure(SLICE_LEN, v.clone())
+                    && let Some(f) = Formula::lt(&Lin::constant(0), &len)
+                {
+                    self.fact(f);
+                }
+                v
+            }
         })
     }
 

@@ -378,7 +378,7 @@ impl Checker {
 impl Checker {
     /// Where `t` is refined, if it is: `{ x: u32 | x > 0 }`, or an alias
     /// of one (`Checker::written_out`).
-    fn refined_at(&mut self, t: &TypeExpr) -> Option<Span> {
+    pub(super) fn refined_at(&mut self, t: &TypeExpr) -> Option<Span> {
         let written = self.written_out(t);
         matches!(written.kind, TypeExprKind::Refined(..)).then_some(t.span)
     }
@@ -386,7 +386,7 @@ impl Checker {
     /// Where a part of `t` below its top is refined, if one is: behind a
     /// reference, in a slice, an array or a type argument, as `&mut { x:
     /// u8 | x < 5 }` or `Ptr<{ x: u8 | x < 5 }>`, which C could write past.
-    fn refined_inside(&mut self, t: &TypeExpr) -> Option<Span> {
+    pub(super) fn refined_inside(&mut self, t: &TypeExpr) -> Option<Span> {
         let written = self.written_out(t);
         let parts: Vec<&TypeExpr> = match &written.kind {
             TypeExprKind::Ref(_, _, inner)
