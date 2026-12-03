@@ -140,7 +140,12 @@ impl Checker {
             }
             let this = Type::Param(p.name.clone(), false);
             let is_plain = (scheme.preds.iter()).any(|q| {
-                q.ty == this && self.traits.implied(&q.trait_name).iter().any(|t| t == PLAIN)
+                q.ty == this
+                    && self
+                        .traits
+                        .implied(&q.trait_name)
+                        .iter()
+                        .any(|t| t == PLAIN)
             });
             if !is_plain {
                 return Err(Error::ty(
