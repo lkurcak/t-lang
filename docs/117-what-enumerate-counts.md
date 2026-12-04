@@ -324,8 +324,10 @@ unbounded iterator or a sum that isn't a count.
    that would be accepted and wrong if only `next` were asked.
 2. `Enumerate`'s `next` says its index stays where it was when it gives
    `None`. What would go wrong if it said nothing then?
-3. Write `enumerate` of `zip`: is the index less than both slices'
-   lengths? Which measures does the checker bound, and which sums?
+3. Write `enumerate` of `zip` of two slices' iterators: is the index
+   known to be less than either length? What would `zip` have to say of
+   the `most()` it starts with, and where `self`'s and `other`'s types
+   differ, of which trait would that be a law?
 4. A count kept by hand that adds two, `n += 2`, in a `for` over a
    slice's iterator: write the invariant that proves it doesn't overflow.
 
