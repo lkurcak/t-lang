@@ -226,7 +226,7 @@
 - Step 116 (0.124.0): what a call says of what a shared reference or a box it gives points to
   is known where it's called, made when it's read, two levels down too, and after branches
   that each borrowed a place; so `nn_gpu` checks its layers' shapes no more as it runs; a
-  trait imported only for a refinement's measure is used.
+  trait imported only for a refinement's measure is used (#194).
 - `nn` on the GPU: t-libs' `nn_gpu`, `nn`'s layers as kernels of T's giving its bits, and
   `nn`'s convolution gradients summed image by image; t-mnist's LeNet-5 trains on the RTX
   5070 at 0.68 s an epoch against 6.9 on a core, its residual net 1.9 against 34, the CPU's
