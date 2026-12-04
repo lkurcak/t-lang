@@ -64,6 +64,7 @@ mod lints;
 pub(crate) mod modules;
 mod names;
 mod opaque;
+mod parallel;
 mod paths;
 mod patterns;
 mod refine;
@@ -250,6 +251,9 @@ fn check_libraries(typing: bool) -> (crate::source::Sources, Program, Checker) {
             prog.flat = std::sync::Arc::new(crate::ast::flat_fns(&prog));
             cx.package(&mut prog, root, from)
         });
+        // Shared from here on: no copy made for checking the next one's
+        // bodies at once copies them (`check/parallel.rs`).
+        share_notes(&mut cx);
         if let Err(e) = checked {
             panic!(
                 "the {} library doesn't check: {}",
@@ -332,12 +336,23 @@ fn check_with(
     warnings: &mut Vec<Warning>,
     full: bool,
 ) -> (Info, Result<(), Error>) {
-    let libraries = libraries();
+    check_against(libraries(), prog, warnings, full)
+}
+
+/// `check_with`, against `libraries`, which are `libraries()` but for the
+/// tests: the same libraries, read and checked again.
+fn check_against(
+    libraries: &Libraries,
+    prog: &mut Program,
+    warnings: &mut Vec<Warning>,
+    full: bool,
+) -> (Info, Result<(), Error>) {
     let checker = match full {
         true => libraries.full(),
         false => libraries.typed(),
     };
     let mut cx = start(checker, full);
+    cx.bodies = test_bodies();
     let packages = match prog.packages.is_empty() {
         // A program put together by hand, not by `load`.
         true => vec![(ROOT, libraries.prog.counts())],
@@ -594,10 +609,74 @@ fn plural(n: usize, what: &str) -> String {
     format!("{n} {what}{}", if n == 1 { "" } else { "s" })
 }
 
+/// Where the ids of the nodes made up checking a package's bodies are
+/// (`Checker::own_body`): `BODY_IDS` of them for each function, by its
+/// place in `Program::all_fns`, which are its own whatever order bodies
+/// are checked in, as `check/parallel.rs` needs. A body that needs more
+/// takes them from `Checker::next_id`, which it can't do there.
+const BODY_IDS: u32 = 1 << 12;
+
+/// The ids of the nodes made up checking the body of function `i` of
+/// `Program::all_fns`, as `BODY_IDS` says: from `3 << 30` on, past the
+/// parsed nodes' and those of `LIBRARY_IDS`.
+fn body_ids(i: usize) -> Option<(u32, u32)> {
+    let start = (3u64 << 30) + i as u64 * u64::from(BODY_IDS);
+    let end = start + u64::from(BODY_IDS);
+    Some((u32::try_from(start).ok()?, u32::try_from(end).ok()?))
+}
+
 /// Where the ids of the nodes made up checking library bodies late start
 /// (`Checker::finish_library_bodies`), in the libraries' checking: past any
 /// program's, which go on from the libraries' parsed nodes'.
 const LIBRARY_IDS: u32 = 1 << 31;
+
+/// How a package's bodies are checked: one at a time in order; at once,
+/// on as many threads; or at once, on one thread, which checks them in
+/// reverse order where what they need allows (see `check/parallel.rs`).
+/// What's found is the same, which the tests check.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(not(test), expect(dead_code, reason = "the tests say how"))]
+pub(crate) enum Bodies {
+    InOrder,
+    AtOnce(usize),
+    Reversed,
+}
+
+#[cfg(test)]
+thread_local! {
+    /// How the bodies of the packages checked on this thread are, if the
+    /// test says.
+    pub(crate) static BODIES: std::cell::Cell<Option<Bodies>> = const { std::cell::Cell::new(None) };
+}
+
+/// How the tests running on this thread say bodies are checked, if they do.
+fn test_bodies() -> Option<Bodies> {
+    #[cfg(test)]
+    return BODIES.get();
+    #[cfg(not(test))]
+    None
+}
+
+/// What `Checker::scratch` keeps.
+struct Scratch {
+    here: Span,
+    current: Option<FnId>,
+    ret: Option<Type>,
+    lifetimes: Vec<String>,
+    type_params: crate::types::Params,
+    self_ty: Option<Type>,
+    module: usize,
+    in_trait_method: bool,
+    in_trait_impl: bool,
+    in_discard: bool,
+    pred_owner: Option<FnId>,
+    diverges: Option<Span>,
+    const_decls: Vec<Ident>,
+    effect_bounds: Vec<(Type, Type)>,
+    env: Vec<crate::traits::Pred>,
+    local: Vec<(Type, Type)>,
+    vars: usize,
+}
 
 /// Where a package's own things start, which `package_passes` sets as it
 /// goes into it (see the `Checker` fields of the same names).
@@ -614,6 +693,9 @@ struct PackageContext {
 
 #[derive(Clone)]
 pub(crate) struct Checker {
+    /// The ids left of those of the body being checked, `.0` up to `.1`,
+    /// if it's one of a package's (`own_body`).
+    body_ids: Option<(u32, u32)>,
     /// `Program::next_id`, while checking: the nodes the checker makes up
     /// take ids from it, and the program's goes on from where it got to.
     next_id: u32,
@@ -676,8 +758,21 @@ pub(crate) struct Checker {
     const_decls: Vec<Ident>,
     /// Its lifetime parameters, elided ones too.
     lifetimes: Vec<String>,
-    /// What the borrow checker needs to know about each body.
+    /// What the borrow checker needs to know about the body being checked,
+    /// and the functions nested in it: by its nodes, so of it alone. Each
+    /// top-level body starts with what the measures' bodies left
+    /// (`fn_body`).
     typed: Typed,
+    /// The measure calls of the body being checked whose receivers' types
+    /// `info.measures.recv` has, as they were known when each was typed:
+    /// worked out once the body's checked.
+    recvs: Vec<NodeId>,
+    /// What `typed` has of the measures' bodies, which the logic reads
+    /// wherever a measure is used.
+    measure_typed: Typed,
+    /// How to check a package's bodies, if not as `check/parallel.rs`
+    /// finds they're worth: for the tests.
+    bodies: Option<Bodies>,
     /// The closures in the function being checked whose captures, or the
     /// lifetimes of whose results, are worked out at its end (see
     /// `closures`), innermost first.
@@ -1224,10 +1319,44 @@ impl Checker {
         Ok(())
     }
 
-    /// An id for a node the checker makes up (see `NodeId`).
+    /// An id for a node the checker makes up (see `NodeId`): of the body
+    /// being checked's own, if it has some left (`body_ids`).
     fn fresh_id(&mut self) -> NodeId {
+        if let Some((next, end)) = &mut self.body_ids {
+            if next < end {
+                *next += 1;
+                return NodeId(*next - 1);
+            }
+            self.body_ids = None;
+        }
         self.next_id += 1;
         NodeId(self.next_id - 1)
+    }
+
+    /// What the measures called since this was last done are of, as it's
+    /// known now: what was known as each was typed may have had unknowns
+    /// in it (`recvs`).
+    fn solve_recvs(&mut self) {
+        for id in std::mem::take(&mut self.recvs) {
+            if let Some(t) = self.info.measures.recv.get(&id) {
+                let t = self.solved(t);
+                self.info.measures.recv.insert(id, t);
+            }
+        }
+    }
+
+    /// `fn_body`, for a package's bodies (`bodies`): the ids of the nodes
+    /// it makes up are its own (`body_ids`).
+    fn own_body(
+        &mut self,
+        prog: &Program,
+        f: (&FnDecl, Option<usize>, Option<MethodOf>),
+        i: usize,
+    ) -> Result<(), Error> {
+        self.body_ids = body_ids(i);
+        let result = self.fn_body(prog, f, i);
+        self.body_ids = None;
+        result
     }
 
     /// A checker that knows of nothing but what's built in.
@@ -1257,7 +1386,11 @@ impl Checker {
             const_decls: Vec::new(),
             lifetimes: Vec::new(),
             next_id: 0,
+            body_ids: None,
             typed: Typed::default(),
+            recvs: Vec::new(),
+            measure_typed: Typed::default(),
+            bodies: test_bodies(),
             closures: Vec::new(),
             closure_why: HashMap::new(),
             calls: Vec::new(),
@@ -1846,19 +1979,103 @@ impl Checker {
         );
         let all = prog.all_fns();
         let roots: Vec<usize> = (0..all.len()).map(|i| infer::root(&all, i)).collect();
-        for group in infer::body_groups(prog, &all, self.from.all_fns) {
-            for &i in &group {
-                self.fn_body(prog, all[i], i)?;
+        let opaque: HashSet<usize> = (self.from.all_fns..all.len())
+            .filter(|&i| all[i].1.is_none() && self.returns_opaque(FnId(i)))
+            .collect();
+        let groups = infer::body_groups(prog, &all, self.from.all_fns, &opaque);
+        // The inferred functions of each group, nested ones too, whose
+        // effects are worked out once its bodies are checked.
+        let mut solving: Vec<Vec<FnId>> = vec![Vec::new(); groups.len()];
+        let mut group_of = HashMap::new();
+        for (k, g) in groups.iter().enumerate() {
+            group_of.extend(g.members.iter().map(|&i| (i, k)));
+        }
+        for j in (self.from.all_fns..all.len()).filter(|j| self.inferring.contains(j)) {
+            if let Some(&k) = group_of.get(&roots[j]) {
+                solving[k].push(FnId(j));
             }
-            let members = (self.from.all_fns..all.len())
-                .filter(|&j| group.contains(&roots[j]) && self.inferring.contains(&j))
-                .map(FnId)
-                .collect();
-            self.solve_group(members, false)?;
+        }
+        // Those of the signatures', as no body has them.
+        self.solve_recvs();
+        let kept = self.scratch();
+        let jobs = parallel::Jobs {
+            prog,
+            all: &all,
+            roots: &roots,
+            groups: &groups,
+            solving: &solving,
+        };
+        if !self.bodies_at_once(&jobs) {
+            for (group, members) in groups.iter().zip(&solving) {
+                for &i in &group.members {
+                    self.own_body(prog, all[i], i)?;
+                }
+                self.solve_group(members.clone(), false)?;
+            }
         }
         self.solve_group(Vec::new(), true)?;
         self.inferring.clear();
+        self.set_scratch(kept);
         Ok(())
+    }
+
+    /// What checking a body leaves behind of its own, which nothing after
+    /// the bodies reads: kept from before them, for both ways of checking
+    /// them (`bodies`) to leave the same. The type variables of the bodies
+    /// too, which are their own: none is left in what's kept of them.
+    fn scratch(&self) -> Scratch {
+        Scratch {
+            here: self.here,
+            current: self.current,
+            ret: self.ret.clone(),
+            lifetimes: self.lifetimes.clone(),
+            type_params: self.type_params.clone(),
+            self_ty: self.self_ty.clone(),
+            module: self.module,
+            in_trait_method: self.in_trait_method,
+            in_trait_impl: self.in_trait_impl,
+            in_discard: self.in_discard,
+            pred_owner: self.pred_owner,
+            diverges: self.diverges,
+            const_decls: self.const_decls.clone(),
+            effect_bounds: self.effect_bounds.clone(),
+            env: self.adts.proj.env.clone(),
+            local: self.adts.proj.local.clone(),
+            vars: self.vars.len(),
+        }
+    }
+
+    /// Back to what `scratch` kept.
+    fn set_scratch(&mut self, s: Scratch) {
+        self.here = s.here;
+        self.current = s.current;
+        self.ret = s.ret;
+        self.lifetimes = s.lifetimes;
+        self.type_params = s.type_params;
+        self.self_ty = s.self_ty;
+        self.module = s.module;
+        self.in_trait_method = s.in_trait_method;
+        self.in_trait_impl = s.in_trait_impl;
+        self.in_discard = s.in_discard;
+        self.pred_owner = s.pred_owner;
+        self.diverges = s.diverges;
+        self.const_decls = s.const_decls;
+        self.effect_bounds = s.effect_bounds;
+        self.adts.proj.env = s.env;
+        self.adts.proj.local = s.local;
+        self.vars.truncate(s.vars);
+        self.effect_vars.retain(|&v| (v as usize) < s.vars);
+        self.effect_owners.retain(|&v, _| (v as usize) < s.vars);
+        self.typed = self.measure_typed.clone();
+    }
+
+    /// Whether function `f` returns an opaque type, which it says what it
+    /// stands for in its body.
+    fn returns_opaque(&self, f: FnId) -> bool {
+        fn opaque(t: &Type) -> bool {
+            matches!(t, Type::Opaque(..)) || t.parts().any(opaque)
+        }
+        matches!(&self.fns[f.0].scheme.ty, Type::Fn(sig) if opaque(&sig.ret))
     }
 
     /// Checks the body of function `i` of `Program::all_fns`, `f`, with
@@ -1912,7 +2129,15 @@ impl Checker {
                 return Ok(());
             }
             let result = self.body(f, FnId(i), full);
+            self.solve_recvs();
             self.finish_notes(notes);
+            // What's known of its nodes is its own, which no other body
+            // reads, but for a measure's, whose body is in the logic
+            // (`refine::measure_term`): kept no longer than it's checked.
+            match f.measure {
+                Some(_) => self.measure_typed = self.typed.clone(),
+                None => self.typed = self.measure_typed.clone(),
+            }
             if !full {
                 // What's noted of it is for an editor, which has the
                 // libraries checked in full: noted when they are.
@@ -1985,7 +2210,7 @@ impl Checker {
             }
         }
         if result.is_ok() {
-            result = self.solve_group(Vec::new(), true);
+            result = self.solve_group(Vec::new(), true).map(|_| ());
         }
         if result.is_ok()
             && let Some(e) = self.proof_errors.pop()
@@ -2726,7 +2951,7 @@ mod tests {
         /// program's checking must leave as it is: their traits, impls,
         /// opaque types, closures, structs and enums, functions' types and
         /// modules' names. Shown in a fixed order, as hash maps have none.
-        fn library_part(&self, base: &Checker) -> Vec<String> {
+        pub(in crate::check) fn library_part(&self, base: &Checker) -> Vec<String> {
             let mut out = Vec::new();
             let sorted = |keys: Vec<&String>| {
                 let mut keys: Vec<String> = keys.into_iter().cloned().collect();
@@ -2967,61 +3192,5 @@ mod tests {
             inferred.len(),
             inferred.join("\n")
         );
-    }
-
-    /// `check_typed` finds what `check` does, in every program of the tests:
-    /// the same errors and warnings.
-    #[test]
-    fn check_typed_says_what_check_says() {
-        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/t");
-        let mut paths: Vec<_> = std::fs::read_dir(&dir)
-            .unwrap()
-            .map(|e| e.unwrap().path())
-            .filter(|p| p.extension().is_some_and(|e| e == "t"))
-            .collect();
-        paths.sort();
-        // Read before the threads, as `libraries` is once.
-        let _ = libraries().full();
-        let next = std::sync::atomic::AtomicUsize::new(0);
-        let threads = std::thread::available_parallelism().map_or(4, |n| n.get());
-        let shown = |c: &crate::Checked| {
-            let mut out = Warning::render_all_in(&c.warnings, &c.sources);
-            if let Err(e) = &c.result {
-                out.push(e.render_in(&c.sources));
-            }
-            out
-        };
-        let failures: Vec<String> = std::thread::scope(|s| {
-            let handles: Vec<_> = (0..threads)
-                .map(|_| {
-                    s.spawn(|| {
-                        let mut failures = Vec::new();
-                        loop {
-                            let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                            let Some(path) = paths.get(i) else {
-                                return failures;
-                            };
-                            let src = std::fs::read_to_string(path).unwrap();
-                            let read = &crate::load::read_file;
-                            let full = shown(&crate::check_files(path, &src, read));
-                            let typed = shown(&crate::check_only_files(path, &src, read));
-                            if full != typed {
-                                let name = path.file_name().unwrap().to_string_lossy();
-                                failures.push(format!(
-                                    "{name}:\n--- check:\n{}\n--- check_typed:\n{}",
-                                    full.join("\n"),
-                                    typed.join("\n")
-                                ));
-                            }
-                        }
-                    })
-                })
-                .collect();
-            handles
-                .into_iter()
-                .flat_map(|h| h.join().unwrap())
-                .collect()
-        });
-        assert!(failures.is_empty(), "{}", failures.join("\n"));
     }
 }

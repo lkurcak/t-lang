@@ -2753,6 +2753,7 @@ impl Checker {
                 let mut at = self.pred_place(x, scope)?;
                 let (symbol, derefs, through_mut, of) = self.find_measure(&at.ty, m)?;
                 self.info.measures.recv.insert(e.id, of);
+                self.recvs.push(e.id);
                 at.through_mut |= through_mut;
                 let text = format!("{}.{}()", crate::pretty::expr_text(x), m.name);
                 self.pred_mutable(x.span, &at, &text, Some((&symbol, derefs)))?;
@@ -3879,6 +3880,7 @@ impl Checker {
                     }
                     let of = self.peeled(t, derefs);
                     self.info.measures.recv.insert(e.id, of);
+                    self.recvs.push(e.id);
                 }
                 self.info
                     .measures

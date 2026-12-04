@@ -2,11 +2,17 @@
 
 ## Now
 
-1. [Checking faster](backlog/compile-time.md), now due: t-fmt takes 6.4 s to check, and every
-   `t run`, `t build` and `t test` spends 1.1 s checking the libraries (0.70 at 0.110.0).
+1. [The libraries' check in every build](backlog/compile-time.md): `t run`, `t build` and
+   `t test` check core, alloc and std in full each time, 0.50 s at 0.127.0 (0.70 at 0.110.0),
+   where a program reaches a tenth of their functions: check only those, or keep the check.
 
 ## Later
 
+- Checking at once up to the first error: a program with an error is checked one body at a
+  time ("What it doesn't do" in `docs/119-parallel-bodies.md`), and an editor checks programs
+  with errors more often than not.
+- Less memory checking at once: each thread copies the checker, so t-fmt's check takes 411 MB
+  at most, from 159 (step 119). Most of what's copied no body writes, and could be shared.
 - What's left of checking an empty program (27 ms in the test profile, from 52): the
   checker's copy of the libraries' types of every expression (`Typed`) and type variables,
   `no_polymorphic_recursion` working out the libraries' calls again for each program, and
@@ -229,6 +235,9 @@
 
 ## Done
 
+- Step 119 (0.127.0): a package's bodies checked at once, finding what one at a time does, to
+  the order of the notes: t-fmt's check 6.4 → 1.5 s, the libraries' in a build 1.10 → 0.50 s;
+  the order bodies are checked in no longer changes from run to run (#199).
 - t-aoc26's day 3, "Indexing a validated rectangle", explained: the width goes in the rows'
   type, `&[{ r: &[u8] | r.len() == width }]`, `width` before them, and a `List` written so
   (t-aoc26#7).
@@ -261,6 +270,3 @@
 - Step 114 (0.122.0): kernels in T on the GPU: `#[kernel]` functions, an element per thread,
   compiled to PTX by clang from the C backend's C, `core::gpu::ptx()`; t-libs' `cuda` launches
   them, its matrix product `matrix::mul`'s bits and T's math the CPU's (t-libs#111, #190).
-- Step 113 (0.121.0): plain data for C: `core::mem::Plain` (the integers, the floats and
-  arrays of them), imports generic in it, `size_of` and `byte_len`; t-libs' `cuda`, safe to
-  use, whose PTX matrix product on the RTX 5070 gives `matrix::mul`'s bits (t-libs#110, #188).
