@@ -164,10 +164,10 @@ pub(super) fn not_library(at: Span) -> Error {
 /// Checking a program sees nothing of most of their bodies, which only
 /// running or lowering it needs: their MIR, which operators were proved
 /// not to panic, and that their borrows and proofs hold, which the tests
-/// of the compiler check of these libraries, which are part of it. So for
-/// `check_typed` those are only typed (`Checker::only_typed`); `check` has
-/// them checked in full. Each, once asked for: the first from reading
-/// them, and the other, if it's ever asked for too, from that.
+/// of the compiler check of these libraries, which are part of it. So
+/// those are only typed (`Checker::only_typed`): for `check_typed`, and for
+/// `check_lowered`, which checks in full those lowering reaches. `check`
+/// has them all checked in full, from that, if it's ever asked for.
 pub struct Libraries {
     pub sources: crate::source::Sources,
     pub prog: Program,
@@ -183,7 +183,8 @@ pub struct Libraries {
 static LIBRARIES: std::sync::OnceLock<Libraries> = std::sync::OnceLock::new();
 
 impl Libraries {
-    /// The libraries, read and checked, `typed` (see `Libraries`) or not.
+    /// The libraries, read and checked, `typed` (see `Libraries`) or not,
+    /// as the tests check them.
     fn read(typing: bool) -> Libraries {
         let (sources, prog, cx) = check_libraries(typing);
         let (typed, full) = (std::sync::OnceLock::new(), std::sync::OnceLock::new());
@@ -209,8 +210,8 @@ impl Libraries {
     }
 
     /// What checking them in full leaves (`full`): if they were checked
-    /// for `check_typed` first, that, with the bodies only typed checked
-    /// in full.
+    /// typed first, as `libraries` checks them, that, with the bodies only
+    /// typed checked in full.
     fn full(&self) -> &std::sync::Mutex<Checker> {
         self.full.get_or_init(|| {
             let mut cx = self.typed().lock().expect("never poisoned").clone();
@@ -226,13 +227,6 @@ impl Libraries {
 /// The libraries, read and checked, each against those before it: core
 /// alone, then alloc. Only once, as they're the same for every program.
 pub fn libraries() -> &'static Libraries {
-    LIBRARIES.get_or_init(|| Libraries::read(false))
-}
-
-/// `libraries`, read for `check_typed` if they haven't been read yet: so a
-/// process that only checks programs, as `t check` does, never checks
-/// their bodies in full.
-pub fn libraries_for_checking() -> &'static Libraries {
     LIBRARIES.get_or_init(|| Libraries::read(true))
 }
 
@@ -289,7 +283,7 @@ fn share_notes(cx: &mut Checker) {
 /// those it depends on, each against those before it, which are those it
 /// depends on (see `load.rs`), then the crate root's.
 pub fn check(prog: &mut Program, warnings: &mut Vec<Warning>) -> (Info, Result<(), Error>) {
-    check_with(prog, warnings, true)
+    check_with(prog, warnings, LibraryBodies::All)
 }
 
 /// `check`, with the libraries' bodies that a program's checking sees
@@ -298,7 +292,68 @@ pub fn check(prog: &mut Program, warnings: &mut Vec<Warning>) -> (Info, Result<(
 /// needs. Unless working out a const needs what one of those bodies does,
 /// which it then checks in full.
 pub fn check_typed(prog: &mut Program, warnings: &mut Vec<Warning>) -> (Info, Result<(), Error>) {
-    check_with(prog, warnings, false)
+    check_with(prog, warnings, LibraryBodies::Typed)
+}
+
+/// `check_typed`, then, if it checks, `prog` lowered (`mono::lowered`):
+/// what it makes is what `check` and lowering make, the libraries' bodies
+/// it reaches each checked in full as lowering comes to it, and only those.
+/// So what's run of them is checked as it was, and the rest are never
+/// checked in full, which the compiler's tests do once for every program
+/// (`libraries_check_the_same_every_way`). A program reaches a tenth of
+/// them (`docs/120-reached-bodies.md`).
+pub fn check_lowered(
+    prog: &mut Program,
+    warnings: &mut Vec<Warning>,
+) -> (Info, Result<crate::mono::Executable, Error>) {
+    let (mut cx, result) = check_in(libraries(), prog, warnings, LibraryBodies::Reached);
+    let result = result.and_then(|()| {
+        let lifted = crate::lift::lift_program(prog, &cx.info);
+        // The program's consts, which may fail, and the libraries' written
+        // as lengths, which every copy of a type with one needs at once;
+        // the rest as lowering comes to them. Not those other programs'
+        // lowering worked out (`LIBRARY_CONSTS`): what it finds of each
+        // program is the same whatever was lowered before it.
+        let lengths: HashSet<&String> = cx.info.lengths.values().collect();
+        let which = cx.consts_to_work_out(|f| {
+            !cx.modules.in_library(f.module) || lengths.contains(&f.symbol)
+        });
+        cx.work_out(prog, &lifted, &which)?;
+        let prog = &*prog;
+        let mut finish = |cx: &mut Checker, needs: &crate::mono::Needs| {
+            if let Err(e) = cx.finish_library_fns(prog, &needs.bodies) {
+                unreachable!("the libraries don't check: {}", e.message);
+            }
+            let consts: Vec<String> = needs.consts.iter().cloned().collect();
+            // A program's own were worked out as it was checked: these are
+            // a library's, which never fail.
+            if let Err(e) = cx.work_out(prog, &lifted, &consts) {
+                unreachable!("a library's const fails: {}", e.message);
+            }
+        };
+        let exe = crate::mono::lowered(&lifted, &mut cx, |cx| &cx.info, &mut finish, None);
+        // The kernels of each package whose PTX it wants are lowered on
+        // their own as it's built (`crate::gpu::ptx`), and may reach what
+        // the rest doesn't: what they reach is checked in full here.
+        for package in crate::gpu::wanted(&exe).into_keys() {
+            let kernels = crate::gpu::kernels_of(prog, &lifted, package);
+            crate::mono::lowered(&lifted, &mut cx, |cx| &cx.info, &mut finish, Some(kernels));
+        }
+        Ok(exe)
+    });
+    (cx.info, result)
+}
+
+/// How much of the libraries' bodies is checked in full for checking a
+/// program (see `Libraries`).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum LibraryBodies {
+    /// All of them: `check`.
+    All,
+    /// Those a program's checking sees something of: `check_typed`.
+    Typed,
+    /// Those, and those lowering it reaches: `check_lowered`.
+    Reached,
 }
 
 /// A copy of what checking the libraries left (`checker`, their `full` or
@@ -330,13 +385,13 @@ fn start(checker: &std::sync::Mutex<Checker>, full: bool) -> Checker {
     cx
 }
 
-/// `check`, or (not `full`) `check_typed`.
+/// `check`, or `check_typed`, as `bodies` says.
 fn check_with(
     prog: &mut Program,
     warnings: &mut Vec<Warning>,
-    full: bool,
+    bodies: LibraryBodies,
 ) -> (Info, Result<(), Error>) {
-    check_against(libraries(), prog, warnings, full)
+    check_against(libraries(), prog, warnings, bodies)
 }
 
 /// `check_with`, against `libraries`, which are `libraries()` but for the
@@ -345,8 +400,20 @@ fn check_against(
     libraries: &Libraries,
     prog: &mut Program,
     warnings: &mut Vec<Warning>,
-    full: bool,
+    bodies: LibraryBodies,
 ) -> (Info, Result<(), Error>) {
+    let (cx, result) = check_in(libraries, prog, warnings, bodies);
+    (cx.info, result)
+}
+
+/// `check_against`, with what the checker was left with.
+fn check_in(
+    libraries: &Libraries,
+    prog: &mut Program,
+    warnings: &mut Vec<Warning>,
+    bodies: LibraryBodies,
+) -> (Checker, Result<(), Error>) {
+    let full = bodies == LibraryBodies::All;
     let checker = match full {
         true => libraries.full(),
         false => libraries.typed(),
@@ -382,14 +449,12 @@ fn check_against(
         .filter(|&(_, m)| cx.modules.in_library(m) || cx.modules.in_dependency(m))
         .map(|(s, _)| s.clone())
         .collect();
-    cx.info.projections = cx.proj_traits.take();
-    cx.info.written_calls = cx.written_calls.take();
     // What the interpreter checks of each call: its free theorems.
     cx.info.measures.free = cx.free_table();
     // Which measures are traits', and which depend on the type they're of,
     // which monomorphisation finds each copy of (docs/86-trait-contracts.md).
     cx.measure_tables();
-    cx.info.mir = cx.mir.take();
+    cx.bodies_into_info();
     // Resolving can fail before every function has a symbol.
     cx.info.lengths = (cx.modules.lengths.iter())
         .filter_map(|(&id, &(i, _))| Some((id, cx.fn_symbols.get(i)?.clone())))
@@ -397,74 +462,41 @@ fn check_against(
     // Once it all checks, what each const is (see `crate::consts`). Of a
     // check alone, the program's: what a library's are matters only to
     // running a program, and they never fail; those the program's need
-    // are worked out as they're needed.
-    if result.is_ok() {
-        let consts: Vec<crate::consts::Const> = (cx.fns.iter())
-            .filter(|f| f.konst && (full || !cx.modules.in_library(f.module)))
-            .map(|f| {
-                let Type::Fn(sig) = &f.scheme.ty else {
-                    unreachable!("a const is a function of no parameters to the checker")
-                };
-                crate::consts::Const {
-                    symbol: f.symbol.clone(),
-                    name: f.name.name.clone(),
-                    span: f.name.span,
-                    ty: (*sig.ret).clone(),
-                    known: cx.const_values.get(&f.symbol).copied(),
-                }
-            })
-            .collect();
-        // The libraries' consts are the same in every program: worked out
-        // once, with the bodies that give their values, and kept.
-        let cached = full.then(|| LIBRARY_CONSTS.lock().expect("never poisoned").clone());
-        for (symbol, value, body) in cached.flatten().unwrap_or_default() {
-            cx.info.const_values.insert(symbol.clone(), value);
-            cx.info.mir.insert(crate::mir::Key::Fn(symbol), body);
+    // are worked out as they're needed. Of a check for running it, every
+    // one. For lowering it as it's checked, `check_lowered` works them out.
+    if result.is_ok() && bodies != LibraryBodies::Reached {
+        let full = bodies == LibraryBodies::All;
+        if full {
+            let kept = LIBRARY_CONSTS.lock().expect("never poisoned");
+            for (symbol, (value, body)) in kept.iter() {
+                cx.info.const_values.insert(symbol.clone(), value.clone());
+                cx.info
+                    .mir
+                    .insert(crate::mir::Key::Fn(symbol.clone()), body.clone());
+            }
         }
-        result = loop {
-            match crate::consts::evaluate(prog, &mut cx.info, &cx.adts, &consts) {
-                Ok(crate::consts::Evaluated::Done) => break Ok(()),
-                // A function a const needs was only typed: so all of them
-                // are checked in full, as running the program would need.
-                Ok(crate::consts::Evaluated::Unchecked) => {
-                    if let Err(e) = cx.finish_library_bodies(prog) {
-                        unreachable!("the libraries don't check: {}", e.message);
-                    }
-                    let mir = cx.mir.take();
-                    cx.info.mir.extend(mir);
-                }
-                Err(e) => break Err(e),
-            }
-        };
+        let which = cx.consts_to_work_out(|f| full || !cx.modules.in_library(f.module));
+        if !which.is_empty() {
+            let lifted = crate::lift::lift_program(prog, &cx.info);
+            result = cx.work_out(prog, &lifted, &which);
+        }
         if full && result.is_ok() {
-            let mut kept = LIBRARY_CONSTS.lock().expect("never poisoned");
-            if kept.is_none() {
-                let library = (cx.fns.iter())
-                    .filter(|f| f.konst && cx.modules.in_library(f.module))
-                    .filter_map(|f| {
-                        let value = cx.info.const_values.get(&f.symbol)?.clone();
-                        let key = crate::mir::Key::Fn(f.symbol.clone());
-                        Some((f.symbol.clone(), value, cx.info.mir.get(&key)?.clone()))
-                    });
-                *kept = Some(library.collect());
-            }
+            cx.keep_library_consts();
         }
     }
     cx.warnings.sort_by_key(|w| w.span.start);
     warnings.append(&mut cx.warnings);
     prog.next_id = cx.next_id;
-    (cx.info, result)
+    (cx, result)
 }
 
-/// The values of the libraries' consts, once a program's checking in full
-/// has worked them out, with the MIR bodies that give them (see
+/// The values of the libraries' consts, by symbol, as a program's checking
+/// in full has worked them out, with the MIR bodies that give them (see
 /// `crate::consts`): each program's would be the same.
-type LibraryConsts = Vec<(
-    String,
-    crate::consts::Value,
-    std::sync::Arc<crate::mir::Body>,
-)>;
-static LIBRARY_CONSTS: std::sync::Mutex<Option<LibraryConsts>> = std::sync::Mutex::new(None);
+type LibraryConsts =
+    std::collections::BTreeMap<String, (crate::consts::Value, std::sync::Arc<crate::mir::Body>)>;
+static LIBRARY_CONSTS: std::sync::Mutex<LibraryConsts> =
+    std::sync::Mutex::new(std::collections::BTreeMap::new());
 
 /// Adds to `e`, if it's that a type is unknown that a library has, a fix
 /// that imports it, into the innermost module of the program around it:
@@ -2151,22 +2183,32 @@ impl Checker {
 
     /// Whether only the types of `f`'s body, whose id is `id`, are checked
     /// when the libraries are for `check_typed` (see `Libraries`): a library
-    /// function's, unless a program's checking sees something of its body
-    /// other than its types: if its effects are inferred, if it's an
-    /// exported const or a static, whose value the logic knows, a measure,
+    /// function's, unless a program's checking, or another library body's,
+    /// sees something of its body other than its types: if its effects are
+    /// inferred, if it's a const whose value the logic knows, a measure,
     /// whose body is in the logic, or if it returns an opaque type, which
     /// stands for what its body returns. (A check alone works out only the
-    /// program's consts' values, and those they need, `check_with`.) What its types give, a program's checking sees: the
-    /// calls the body makes, at which type arguments, which polymorphic
-    /// recursion is about (`no_polymorphic_recursion`), and its closures'
-    /// types, with their effects, as far as what the body says of them,
-    /// unproved.
+    /// program's consts' values, and those they need, `check_with`.) What
+    /// its types give, a program's checking sees: the calls the body makes,
+    /// at which type arguments, which polymorphic recursion is about
+    /// (`no_polymorphic_recursion`), and its closures' types, with their
+    /// effects, as far as what the body says of them, unproved.
+    ///
+    /// So checking the rest in full, any of them, later, reads only what
+    /// was checked in full already, as it would checking them all: each is
+    /// what it would be checked with every library body (`finish_library_fns`,
+    /// lemma P1 of docs/119-parallel-bodies.md).
     fn only_typed(&self, f: &FnDecl, id: FnId) -> bool {
-        // A library's const that isn't exported is one no program can
-        // name, so what's known of it is of its library's bodies alone; but
-        // a static is a place a program may reach, which its library's
-        // functions read.
-        let seen_const = f.is_const() && (f.is_static() || f.vis.is_export());
+        // The logic knows a const's value if it's an integer, a `char` or a
+        // `bool` (`refine::Known`), wherever it's named: in a library's
+        // bodies, or in a signature a program's proofs read, though the
+        // program can't name it. And a static is a place a program may
+        // reach, which its library's functions read.
+        let known = match &self.fns[id.0].scheme.ty {
+            Type::Fn(sig) => matches!(*sig.ret, Type::Int(_) | Type::Char | Type::Bool),
+            _ => false,
+        };
+        let seen_const = f.is_const() && (f.is_static() || f.vis.is_export() || known);
         if !self.modules.in_library(f.module)
             || seen_const
             || f.measure.is_some()
@@ -2190,6 +2232,46 @@ impl Checker {
     fn finish_library_bodies(&mut self, prog: &Program) -> Result<(), Error> {
         let typed = std::mem::take(&mut self.typed_only);
         self.untyped.clear();
+        self.finish(prog, typed)
+    }
+
+    /// Checks in full, of the library bodies only typed (`typed_only`),
+    /// those of the functions `symbols`, or of the functions they're nested
+    /// in, as `finish_library_bodies` checks them all: what lowering a
+    /// program reaches of them (`mono::lowered`), and no more. Checking one
+    /// reads of the others only what checking them for `check_typed`
+    /// already did (`only_typed`), so each is what it would be checked with
+    /// the rest. What's noted of them is for an editor, which has the
+    /// libraries checked in full.
+    pub(crate) fn finish_library_fns<'s>(
+        &mut self,
+        prog: &Program,
+        symbols: impl IntoIterator<Item = &'s String>,
+    ) -> Result<(), Error> {
+        let all = prog.all_fns();
+        let mut wanted = HashSet::new();
+        for s in symbols {
+            let Some(mut i) = self.fn_position(s) else {
+                continue;
+            };
+            while let Some(p) = all[i].1 {
+                i = p;
+            }
+            wanted.insert(i);
+        }
+        let (which, rest) =
+            (std::mem::take(&mut self.typed_only).into_iter()).partition(|i| wanted.contains(i));
+        self.typed_only = rest;
+        self.untyped.retain(|i| !wanted.contains(i));
+        let notes = self.info.own_notes.len();
+        let result = self.finish(prog, which);
+        self.info.own_notes.truncate(notes);
+        result
+    }
+
+    /// Checks in full the library bodies `typed`, of `typed_only`, as
+    /// `finish_library_bodies` says.
+    fn finish(&mut self, prog: &Program, typed: Vec<usize>) -> Result<(), Error> {
         if typed.is_empty() {
             return Ok(());
         }
@@ -2225,7 +2307,84 @@ impl Checker {
         // Its own business, as `check_files` says.
         self.warnings.truncate(warnings);
         self.info.traits.closures = self.traits.closures.clone();
+        self.bodies_into_info();
         result
+    }
+
+    /// What checking bodies leaves in the checker that's for lowering,
+    /// moved to `info`: at the end of checking a program, and again once
+    /// a library's bodies are checked in full after it.
+    fn bodies_into_info(&mut self) {
+        self.info.projections.extend(self.proj_traits.take());
+        self.info.written_calls.extend(self.written_calls.take());
+        self.info.mir.extend(self.mir.take());
+    }
+
+    /// Works out the values of consts `which`, by symbol, of `prog`, which
+    /// is `lifted` lifted, and of those they need (see `crate::consts`),
+    /// checking in full the libraries' bodies only typed that working them
+    /// out reaches.
+    fn work_out(
+        &mut self,
+        prog: &Program,
+        lifted: &Program,
+        which: &[String],
+    ) -> Result<(), Error> {
+        let consts: Vec<crate::consts::Const> = (self.fns.iter())
+            .filter(|f| f.konst)
+            .map(|f| {
+                let Type::Fn(sig) = &f.scheme.ty else {
+                    unreachable!("a const is a function of no parameters to the checker")
+                };
+                crate::consts::Const {
+                    symbol: f.symbol.clone(),
+                    name: f.name.name.clone(),
+                    span: f.name.span,
+                    ty: (*sig.ret).clone(),
+                    known: self.const_values.get(&f.symbol).copied(),
+                }
+            })
+            .collect();
+        loop {
+            match crate::consts::evaluate(lifted, &mut self.info, &self.adts, &consts, which)? {
+                crate::consts::Evaluated::Done => return Ok(()),
+                // Functions a const needs were only typed: they're checked
+                // in full, as running the program would need.
+                crate::consts::Evaluated::Unchecked(symbols) => {
+                    if let Err(e) = self.finish_library_fns(prog, &symbols) {
+                        unreachable!("the libraries don't check: {}", e.message);
+                    }
+                }
+            }
+        }
+    }
+
+    /// The consts whose values aren't known yet that `wanted` says to work
+    /// out, by symbol.
+    fn consts_to_work_out(&self, wanted: impl Fn(&FnDef) -> bool) -> Vec<String> {
+        (self.fns.iter())
+            .filter(|f| f.konst && !self.info.const_values.contains_key(&f.symbol))
+            .filter(|f| wanted(f))
+            .map(|f| f.symbol.clone())
+            .collect()
+    }
+
+    /// Keeps the libraries' consts' values worked out so far, for the next
+    /// program's checking in full (`LIBRARY_CONSTS`).
+    fn keep_library_consts(&self) {
+        let mut kept = LIBRARY_CONSTS.lock().expect("never poisoned");
+        for f in self
+            .fns
+            .iter()
+            .filter(|f| f.konst && self.modules.in_library(f.module))
+        {
+            let value = self.info.const_values.get(&f.symbol);
+            let body = (self.info.mir).get(&crate::mir::Key::Fn(f.symbol.clone()));
+            if let (Some(value), Some(body)) = (value, body) {
+                kept.entry(f.symbol.clone())
+                    .or_insert_with(|| (value.clone(), body.clone()));
+            }
+        }
     }
 
     /// Where the package being checked starts (`PackageContext`).
@@ -3070,12 +3229,19 @@ mod tests {
                 .map(|(f, t)| format!("inferred {f} {t:?}"))
                 .collect(),
         );
-        // A library's const that isn't exported, no program sees, so it's
-        // only typed until the libraries are finished (`only_typed`).
+        // A library's const that isn't exported, and whose value the logic
+        // doesn't know, no program sees, so it's only typed until the
+        // libraries are finished (`only_typed`).
         let seen_const = |c: &String| {
             !seen
                 || (cx.fns.iter()).any(|f| {
-                    &f.symbol == c && (f.is_static || f.level == crate::ast::Level::Export)
+                    let known = match &f.scheme.ty {
+                        Type::Fn(sig) => {
+                            matches!(*sig.ret, Type::Int(_) | Type::Char | Type::Bool)
+                        }
+                        _ => false,
+                    };
+                    &f.symbol == c && (f.is_static || f.level == crate::ast::Level::Export || known)
                 })
         };
         sorted(
@@ -3093,10 +3259,10 @@ mod tests {
                     .map(|id| format!("proved {id:?}"))
                     .collect(),
             );
+            // Kept by the checker, or moved to what it tells lowering.
+            let mir = cx.mir.borrow();
             sorted(
-                cx.mir
-                    .borrow()
-                    .iter()
+                (mir.iter().chain(&cx.info.mir))
                     .map(|(k, b)| format!("mir {k:?} {b:?}"))
                     .collect(),
             );

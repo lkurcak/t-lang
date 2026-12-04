@@ -84,35 +84,34 @@ pub(crate) struct Const {
     pub(crate) known: Option<Known>,
 }
 
-/// Works out the value of each of `consts`, of `prog`, which checked, as
-/// far as `info` says, whose structs and enums are `adts`: into
-/// `Info::const_values`, and their MIR bodies, which then give them. Or
-/// says, before it's done, that one needs a function whose body was only
-/// typed (`Checker::only_typed`), which has to be checked in full first.
+/// Works out the value of each of `which`, by symbol, of `consts`, the
+/// consts of `lifted`, a program that checked, lifted
+/// (`crate::lift::lift_program`), as far as `info` says, whose structs and
+/// enums are `adts`, and of those they need: into `Info::const_values`,
+/// and their MIR bodies, which then give them. Or says, before it's done,
+/// that one needs functions whose bodies were only typed
+/// (`Checker::only_typed`), which have to be checked in full first.
 pub(crate) fn evaluate(
-    prog: &Program,
+    lifted: &Program,
     info: &mut Info,
     adts: &Adts,
     consts: &[Const],
+    which: &[String],
 ) -> Result<Evaluated, Error> {
-    if consts
-        .iter()
-        .all(|c| info.const_values.contains_key(&c.symbol))
-    {
+    if which.iter().all(|c| info.const_values.contains_key(c)) {
         return Ok(Evaluated::Done);
     }
-    let lifted = crate::lift::lift_program(prog, info);
     let mut cx = Cx {
-        prog: &lifted,
+        prog: lifted,
         adts,
         consts,
         working: Vec::new(),
-        unchecked: false,
+        unchecked: Default::default(),
     };
-    for c in consts {
-        cx.value(info, &c.symbol)?;
-        if cx.unchecked {
-            return Ok(Evaluated::Unchecked);
+    for c in which {
+        cx.value(info, c)?;
+        if !cx.unchecked.is_empty() {
+            return Ok(Evaluated::Unchecked(cx.unchecked));
         }
     }
     Ok(Evaluated::Done)
@@ -122,8 +121,10 @@ pub(crate) fn evaluate(
 pub(crate) enum Evaluated {
     /// Every const has its value.
     Done,
-    /// One needs a function whose body was only typed.
-    Unchecked,
+    /// One needs these functions, by symbol, whose bodies were only typed:
+    /// as many of them as copying what it reaches comes to before their
+    /// bodies are checked (`mono::rooted`).
+    Unchecked(std::collections::BTreeSet<String>),
 }
 
 struct Cx<'a> {
@@ -132,9 +133,9 @@ struct Cx<'a> {
     consts: &'a [Const],
     /// The consts being worked out, each needed by the one before it.
     working: Vec<String>,
-    /// Whether one needs a function whose body was only typed: then none
-    /// is worked out further.
-    unchecked: bool,
+    /// The functions, by symbol, whose bodies were only typed that one
+    /// needs: if there are any, none is worked out further.
+    unchecked: std::collections::BTreeSet<String>,
 }
 
 impl Cx<'_> {
@@ -152,8 +153,8 @@ impl Cx<'_> {
         self.working.push(symbol.to_string());
         let exe = loop {
             let (exe, missing) = crate::mono::rooted(self.prog, info, symbol);
-            if missing.unchecked {
-                self.unchecked = true;
+            if !missing.unchecked.is_empty() {
+                self.unchecked = missing.unchecked;
                 return Ok(());
             }
             if missing.consts.is_empty() {
@@ -171,7 +172,7 @@ impl Cx<'_> {
                     ));
                 }
                 self.value(info, &m)?;
-                if self.unchecked {
+                if !self.unchecked.is_empty() {
                     return Ok(());
                 }
             }

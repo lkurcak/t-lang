@@ -76,8 +76,8 @@ to the bit, so a change that alters one fails it (`docs/105-float-speed.md`).
 Each step's PR says what `t check` takes, best of 7, of `fn main() {}`, t-chess's `main.t` and
 t-fmt's `main.t`, and what `t build --emit-c` of `fn main() {}` takes, beside the last release's
 `t`. `t check` reads the libraries' bodies only for their types; every `t run`, `t build` and
-`t test` checks them in full, and that went from 0.70 s at 0.110.0 to 1.10 s at 0.126.0 with no
-step measuring it (retrospective 25). Each retrospective takes the same numbers against the
+`t test` checks in full those it reaches (step 120). Checking them all went from 0.70 s at
+0.110.0 to 1.10 s at 0.126.0 with no step measuring it (retrospective 25). Each retrospective takes the same numbers against the
 release before its first step, each program at its commit pinned to that release: what each
 step calls noise adds up (t-fmt's check, 6.0 s at 0.122.1, was 6.4 s at 0.126.0).
 
@@ -106,6 +106,12 @@ it, on stable, whose lints differ from nightly's (retrospective 23: #184's first
 one, and #183's was cancelled for a test that finished after it was opened):
 `rustup run stable cargo clippy --workspace --all-targets --all-features --locked -- -D warnings`.
 And `cargo fmt --all --check` passes: #188's first run failed on it.
+
+Before a pull request is queued to merge, as merging a step's releases it, each program of T's
+passes its own `tests/run.sh` on the branch's `t`, with `target/release` first on `PATH` and
+`T_LANG` the checkout: t-fmt, t-libs, t-life, t-maze, t-metal, t-mnist, t-nonograms, tcalc and
+t-aoc26 (`bash tests/run.sh`). Step 120's tests passed, and t-mnist's trainer on the GPU didn't
+build: its kernels, a dependency's, reached what nothing in the tests did.
 
 ## The process, at each retrospective
 

@@ -53,7 +53,7 @@ pub(crate) fn ptx(
 /// The kernels of the package whose root module is `package`, of
 /// `program`, by their symbols in `lifted`, which is `program` lifted: the
 /// same functions, each still with its name's id, all at the top.
-fn kernels_of(
+pub(crate) fn kernels_of(
     program: &crate::ast::Program,
     lifted: &crate::ast::Program,
     package: usize,
@@ -85,20 +85,32 @@ fn package_ptx(
     sources: &Sources,
     options: cgen::Options,
 ) -> Result<(String, String), Why> {
+    let (c, params) = package_c(program, package, sources, options).map_err(Inside)?;
+    Ok((cgen::compile_ptx(&c).map_err(Failed)?, params))
+}
+
+/// The C of the kernels of the package whose root module is `package`,
+/// for the GPU, and what they take (`params`): or where what they call
+/// calls `core::gpu::ptx`, which would give the PTX they're part of.
+pub(crate) fn package_c(
+    program: &CheckedProgram,
+    package: usize,
+    sources: &Sources,
+    options: cgen::Options,
+) -> Result<(String, String), Span> {
     let lifted = lift::lift(program);
     let kernels = kernels_of(program.program(), &lifted.program, package);
     let exe = crate::mono::kernels(&lifted, kernels.clone());
-    // What it would give is the PTX it's part of.
     if let Some(at) = wanted(&exe).into_values().next() {
-        return Err(Inside(at));
+        return Err(at);
     }
     let options = cgen::Options {
         lines: false,
         target: crate::Target::Freestanding,
         release: options.release,
     };
-    let text = cgen::compile_ptx(&cgen::emit_kernels(&exe, sources, options, &kernels));
-    Ok((text.map_err(Failed)?, params(&exe, &kernels)))
+    let c = cgen::emit_kernels(&exe, sources, options, &kernels);
+    Ok((c, params(&exe, &kernels)))
 }
 
 /// A line for each of `kernels`, of `exe`: its PTX's name, then a word
@@ -135,7 +147,7 @@ fn params(exe: &Executable, kernels: &[String]) -> String {
 
 /// Each package whose `core::gpu::ptx()` a body of `exe` calls, by its root
 /// module, with where it's first called.
-fn wanted(exe: &Executable) -> BTreeMap<usize, Span> {
+pub(crate) fn wanted(exe: &Executable) -> BTreeMap<usize, Span> {
     let mut out = BTreeMap::new();
     let mut names: Vec<&String> = exe.body_names().collect();
     names.sort();

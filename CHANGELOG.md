@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.128.0 (2026-12-04)
+
+Step 120: checking what a build reaches. See
+[docs/120-reached-bodies.md](docs/120-reached-bodies.md).
+
+### Changed
+
+- `t run`, `t build` and `t test` check in full only the libraries' bodies
+  the program reaches, as lowering comes to them, where they checked every
+  body of core, alloc and std: a build of `fn main() {}` takes 0.15 s, from
+  0.49, and 66 MB, from 193, and t-chess's 0.47 s, from 0.74. What's built
+  is the same, to the C, which a test checks of every program of the tests
+  and every example. The libraries' consts are worked out as lowering
+  needs them, too.
+- An editor checks a program as `t check` does, where it checked the
+  libraries' bodies in full the first time.
+
+### Fixed
+
+- A library's const that isn't exported, of an integer type, `char` or
+  `bool`, is checked with the types, as the logic reads its value: `t
+  check` of a program calling an exported function whose predicate named
+  one didn't know its value.
+
 ## 0.127.0 (2026-12-04)
 
 Step 119: checking bodies at once. See
