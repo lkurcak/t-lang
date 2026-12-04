@@ -666,7 +666,10 @@ impl Walk<'_> {
         let l = lent.into_iter().find(|l| !declared.contains(l))?;
         let d = &fr.body.locals[l.0];
         let ty = self.cx.solved(&d.ty);
-        Some((d.name.clone()?, self.implements(&ty, super::items::BOUNDED_ITERATOR)))
+        Some((
+            d.name.clone()?,
+            self.implements(&ty, super::items::BOUNDED_ITERATOR),
+        ))
     }
 
     /// What `blocks` of body `fr` change: each place assigned or lent

@@ -385,7 +385,10 @@ impl Walk<'_> {
     /// a count by hand doesn't, and the invariant that says it.
     fn counted(&self, event: &Invalidation, loop_span: Span, name: &str) -> Option<String> {
         let (it, bounded) = self.for_loops.get(&loop_span)?;
-        if !self.counting || !*bounded || event.cause != "assignment" || !event.place.path.is_empty()
+        if !self.counting
+            || !*bounded
+            || event.cause != "assignment"
+            || !event.place.path.is_empty()
         {
             return None;
         }
@@ -393,8 +396,10 @@ impl Walk<'_> {
             "`{name}` counts in this `for`, but nothing ties the count to what the iterator has \
              left, as `count()` and `enumerate()` do: count with one of those"
         );
-        let usize = Type::Int(crate::types::IntTy::Usize);
-        if self.cx.solved(&self.cx.typed.binds.get(&event.place.root)?.ty) == usize {
+        let ty = self
+            .cx
+            .solved(&self.cx.typed.binds.get(&event.place.root)?.ty);
+        if ty == Type::Int(crate::types::IntTy::Usize) {
             let bound = format!("invariant {name} + {{}}.most() <= core::num::greatest::<usize>()");
             note += &match it.as_str() {
                 crate::check::modules::FOR_ITERATOR => format!(

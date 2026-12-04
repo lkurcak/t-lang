@@ -365,7 +365,10 @@ impl Walk<'_> {
         self.own_impls(t)?;
         let mut tree = self.carried_items(v, t);
         if let Some(e) = self.own_envelope(v, t) {
-            tree.push((Vec::new(), Disj(vec![(Vec::new(), Cand::Gives(Rc::new(e)))])));
+            tree.push((
+                Vec::new(),
+                Disj(vec![(Vec::new(), Cand::Gives(Rc::new(e)))]),
+            ));
         }
         Some(tree).filter(|t| !t.is_empty())
     }
@@ -544,9 +547,10 @@ impl Walk<'_> {
             let mut here: Moves = Vec::new();
             for m in &asked {
                 let s = vec![m.clone()];
-                let (Some(now), Some(was)) =
-                    (self.sum_of(&s, &Val::Obj(after)), self.sum_of(&s, &Val::Obj(before)))
-                else {
+                let (Some(now), Some(was)) = (
+                    self.sum_of(&s, &Val::Obj(after)),
+                    self.sum_of(&s, &Val::Obj(before)),
+                ) else {
                     continue;
                 };
                 let le = holds(self, Formula::le(&now, &was));
@@ -554,16 +558,22 @@ impl Walk<'_> {
                 here.push((s, le, ge));
             }
             let alone = here.clone();
-            let way = |m: &str| alone.iter().find(|(s, ..)| s[0] == m).map(|(_, le, ge)| (*le, *ge));
+            let way = |m: &str| {
+                alone
+                    .iter()
+                    .find(|(s, ..)| s[0] == m)
+                    .map(|(_, le, ge)| (*le, *ge))
+            };
             for (i, a) in asked.iter().enumerate() {
                 for b in &asked[i + 1..] {
                     let (Some(wa), Some(wb)) = (way(a), way(b)) else {
                         continue;
                     };
                     let s = vec![a.clone(), b.clone()];
-                    let (Some(now), Some(was)) =
-                        (self.sum_of(&s, &Val::Obj(after)), self.sum_of(&s, &Val::Obj(before)))
-                    else {
+                    let (Some(now), Some(was)) = (
+                        self.sum_of(&s, &Val::Obj(after)),
+                        self.sum_of(&s, &Val::Obj(before)),
+                    ) else {
                         continue;
                     };
                     // What the two alone say needn't be proved again.
@@ -711,7 +721,10 @@ impl Walk<'_> {
             && let Some(e) = self.own_envelope(result, ty)
             && !e.bounds.is_empty()
         {
-            own.push((Vec::new(), Disj(vec![(Vec::new(), Cand::Gives(Rc::new(e)))])));
+            own.push((
+                Vec::new(),
+                Disj(vec![(Vec::new(), Cand::Gives(Rc::new(e)))]),
+            ));
         }
         if let Some(g) = g.filter(|g| !g.is_empty()) {
             self.items.insert(o, Rc::new(g));

@@ -43,7 +43,12 @@ impl Base {
             Base::ListOwned => ("l: List<u8>", "l.into_iter()", "n", "list()"),
             Base::Copied => ("a: &[u8]", "a.iter().copied()", "a.len()", "&[1, 2, 3, 4]"),
             Base::Rev => ("a: &[u8]", "a.iter().rev()", "a.len()", "&[1, 2, 3, 4]"),
-            Base::Map => ("a: &[u8]", "a.iter().map(|x| *x)", "a.len()", "&[1, 2, 3, 4]"),
+            Base::Map => (
+                "a: &[u8]",
+                "a.iter().map(|x| *x)",
+                "a.len()",
+                "&[1, 2, 3, 4]",
+            ),
             Base::Chars => ("s: &str", "s.chars()", "s.len()", "\"ab c\""),
             Base::Lines => ("s: &str", "s.lines()", "s.len()", "\"ab\\nc\""),
             Base::Words => ("s: &str", "s.split_whitespace()", "s.len()", "\"ab c\""),
@@ -128,7 +133,11 @@ fn program(base: Base, after: &str, form: Form, read: Read, read_by: Option<&str
             "",
             "    let b = [0u8; 4];\n    if n != 4 {\n        return 0;\n    }\n",
         ),
-        (_, Read::Index) => (format!(", b: {{ b: &[u8] | b.len() == {n} }}"), ", &[0; 4]", ""),
+        (_, Read::Index) => (
+            format!(", b: {{ b: &[u8] | b.len() == {n} }}"),
+            ", &[0; 4]",
+            "",
+        ),
         _ => (String::new(), "", ""),
     };
     format!(
