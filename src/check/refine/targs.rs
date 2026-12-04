@@ -644,7 +644,7 @@ impl Walk<'_> {
     }
 
     /// Is the fact `tok == 1`, said where something was learned, known here?
-    fn token_known(&self, tok: super::logic::Var) -> bool {
+    pub(super) fn token_known(&self, tok: super::logic::Var) -> bool {
         self.tokens.get(&tok).is_some_and(|&i| {
             let said = Formula::eq(&Lin::var(tok), &Lin::constant(1));
             said.is_some_and(|f| self.facts.get(i) == Some(&f))
@@ -833,6 +833,15 @@ impl Walk<'_> {
                 cases = self.values_at_depth(&w, &inner, rest, &down, depth + 1, now);
                 false
             }
+            // What a call's shared reference or box points to, one value
+            // (lemma R1 of docs/116-reference-results.md).
+            (&Val::Ref(o, Pointee::Unknown), Type::Ref(_, false, inner) | Type::Box(inner))
+                if k == 0 && self.ref_inner.contains_key(&o) =>
+            {
+                let (w, inner) = (self.pointee_of(o), self.cx.solved(inner));
+                cases = self.values_at_depth(&w, &inner, rest, &down, depth + 1, now);
+                false
+            }
             (Val::Ref(_, Pointee::Place(p)), Type::Ref(_, _, inner) | Type::Box(inner))
                 if k == 0 && !self.no_place_reads =>
             {
@@ -967,6 +976,19 @@ impl Walk<'_> {
                     if k == 0 =>
                 {
                     let (w, inner) = ((**w).clone(), self.cx.solved(inner));
+                    self.assume_tree_depth(
+                        &w,
+                        &inner,
+                        &vec![(rest.to_vec(), d.clone())],
+                        depth + 1,
+                    );
+                }
+                // What a call's shared reference or box points to, one
+                // value (lemma R1 of docs/116-reference-results.md).
+                (&Val::Ref(o, Pointee::Unknown), Type::Ref(_, false, inner) | Type::Box(inner))
+                    if k == 0 && self.ref_inner.contains_key(&o) =>
+                {
+                    let (w, inner) = (self.pointee_of(o), self.cx.solved(inner));
                     self.assume_tree_depth(
                         &w,
                         &inner,

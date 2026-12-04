@@ -3659,7 +3659,19 @@ impl Checker {
         found.dedup();
         match &found[..] {
             [] => Ok(None),
-            [one] => Ok(Some(one.clone())),
+            [one] => {
+                // The trait's `use`, if that's what put it in scope, is used.
+                for tr in &traits {
+                    if self
+                        .traits
+                        .method(tr, &m.name)
+                        .is_some_and(|d| d.symbol == *one)
+                    {
+                        self.modules.use_trait(self.module, tr);
+                    }
+                }
+                Ok(Some(one.clone()))
+            }
             _ => Err(Error::ty(
                 m.span,
                 format!(
@@ -4160,6 +4172,9 @@ impl Checker {
             items: HashMap::new(),
             pred_types: None,
             unfolding: Vec::new(),
+            behind: Vec::new(),
+            ref_inner: HashMap::new(),
+            pointees: HashMap::new(),
             moves_of: HashMap::new(),
             lent_trees: HashMap::new(),
             coerced_args: Vec::new(),
@@ -4780,6 +4795,24 @@ struct Walk<'c> {
     /// `UNFOLD_DEPTH`, as a measure of a field of a type that holds itself
     /// may go on as long as the value does, which the walk doesn't know.
     unfolding: Vec<(String, Option<Obj>)>,
+    /// The types of what references point to that `set` is putting in
+    /// their places, outermost first: a value of one of them isn't put in
+    /// its place again, further in, which in a type that holds a reference
+    /// to itself would never end (lemma R3 of
+    /// docs/116-reference-results.md). It's read when it's read, as a place
+    /// nothing's known of.
+    behind: Vec<Type>,
+    /// What each shared reference or box `unknown` made points to, its type:
+    /// one value, made the first time it's read (`pointee_of`). Made then,
+    /// not with the reference, as a type that holds itself through a box,
+    /// as an `Expr` does, would be made whole, each of its variants' boxes
+    /// to the end of the type.
+    ref_inner: HashMap<Obj, Type>,
+    /// What each of those points to, once it's been read: the same value
+    /// however and wherever it's read next (lemma R1), as a measure of an
+    /// object is (`measured`). And a token (`tokens`) that's known where
+    /// what its type says of it is: elsewhere, that's said again.
+    pointees: HashMap<Obj, (Val, Var)>,
     /// The proofs that failed, which checking goes on past (`failed`).
     errors: Vec<Error>,
     /// What each variable of the logic stands for, by number.
@@ -5249,9 +5282,61 @@ impl Walk<'_> {
                 let a = self.unknown(inner);
                 Val::Ref(self.new_obj(), Pointee::Val(Box::new(a)))
             }
+            // What a shared reference or a box points to: one value, as long
+            // as the reference is, which is made when it's read (lemma R1 of
+            // docs/116-reference-results.md). So what's said of it, by a
+            // call's refinement of its result, is of that value wherever it's
+            // read.
+            Type::Ref(_, false, inner) | Type::Box(inner) if !inner.is_unsized() => {
+                let o = self.new_obj();
+                self.ref_inner.insert(o, self.cx.solved(inner));
+                Val::Ref(o, Pointee::Unknown)
+            }
             Type::Ref(..) | Type::Box(_) => Val::Ref(self.new_obj(), Pointee::Unknown),
             t if has_obj(t) => Val::Obj(self.new_obj()),
             _ => Val::Other,
+        }
+    }
+
+    /// What shared reference or box `o`, of those `unknown` made, points
+    /// to: one value, the same each time it's read (lemma R1 of
+    /// docs/116-reference-results.md). Nothing's known of it but what's
+    /// said of it, by its type, and by the refinements of the call that gave
+    /// it. Of another reference, what isn't known (`Val::Other`).
+    fn pointee_of(&mut self, o: Obj) -> Val {
+        let Some(t) = self.ref_inner.get(&o).cloned() else {
+            return Val::Other;
+        };
+        let v = match self.pointees.get(&o).cloned() {
+            Some((v, tok)) if self.token_known(tok) => return v,
+            // Made on another path, which what's said of it in making it
+            // was a fact of: what its type says of it is said here too.
+            Some((v, _)) => {
+                self.assume_typed(&v, &t);
+                v
+            }
+            None => self.unknown(&t),
+        };
+        if v == Val::Other {
+            return v;
+        }
+        let tok = self.fresh(Kind::Bool);
+        self.tokens.insert(tok, self.facts.len());
+        self.fact(Formula::eq(&Lin::var(tok), &Lin::constant(1)).expect("a small constant"));
+        self.pointees.insert(o, (v.clone(), tok));
+        v
+    }
+
+    /// What `unknown` says of value `v`, of type `t`, it made: of a struct,
+    /// its refinements, and of each struct in it. An enum's are said where
+    /// its parts are made, once (`enum_parts`).
+    fn assume_typed(&mut self, v: &Val, t: &Type) {
+        if let (Val::Struct(_, vals), Some(fields)) = (v, struct_fields(&self.cx.adts, t)) {
+            for (fv, (_, ft)) in vals.iter().zip(fields) {
+                let ft = self.cx.solved(&ft);
+                self.assume_typed(fv, &ft);
+            }
+            self.assume_fields(t, vals);
         }
     }
 
@@ -5354,6 +5439,7 @@ impl Walk<'_> {
         match v {
             Val::Ref(_, Pointee::Place(q)) => self.read_place(&q),
             Val::Ref(_, Pointee::Val(v)) => *v,
+            Val::Ref(o, Pointee::Unknown) => self.pointee_of(o),
             _ => Val::Other,
         }
     }
@@ -6207,14 +6293,33 @@ impl Walk<'_> {
                 }
                 // What a box owns is a place in it, which has its value; and
                 // what a shared reference points to is one that can't change
-                // while it's borrowed.
-                if let (
-                    Type::Box(inner) | Type::Ref(_, false, inner),
-                    Some(Val::Ref(_, Pointee::Val(w))),
-                ) = (t, &val)
-                {
-                    let inner = self.cx.solved(inner);
-                    self.set(&p.then(Proj::Deref), &inner, Some((**w).clone()));
+                // while it's borrowed: a place's, what's there now, and what a
+                // call gave, the one value it is (lemma R1 of
+                // docs/116-reference-results.md). Not of a type it's in
+                // already (R3).
+                let behind = match (t, &val) {
+                    (Type::Box(inner) | Type::Ref(_, false, inner), Some(Val::Ref(o, to))) => {
+                        let inner = self.cx.solved(inner);
+                        let again = self.behind.contains(&inner);
+                        match to {
+                            Pointee::Val(w) => Some(((**w).clone(), inner)),
+                            Pointee::Place(q) if matches!(t, Type::Ref(..)) && !again => {
+                                let q = q.clone();
+                                Some((self.read_place(&q), inner))
+                            }
+                            Pointee::Unknown if !again => match self.pointee_of(*o) {
+                                Val::Other => None,
+                                w => Some((w, inner)),
+                            },
+                            _ => None,
+                        }
+                    }
+                    _ => None,
+                };
+                if let Some((w, inner)) = behind {
+                    self.behind.push(inner.clone());
+                    self.set(&p.then(Proj::Deref), &inner, Some(w));
+                    self.behind.pop();
                 }
                 if let (Some(v), true) = (&val, p.path.is_empty()) {
                     self.assume_invariant(p.root, v);

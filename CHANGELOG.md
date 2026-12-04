@@ -1,5 +1,33 @@
 # Changelog
 
+## 0.124.0 (2026-12-04)
+
+Step 116: what a call says of what its reference points to. See
+[docs/116-reference-results.md](docs/116-reference-results.md).
+
+### Changed
+
+- What a call's result says of what a shared reference or a box it gives
+  points to is known where it's called: `l.weights().rows()`, where
+  `weights` gives `{ w: &Matrix | w.rows() == self.inputs() }`, is known
+  to be `l.inputs()`, kept in a variable or not, and so is a measure of a
+  reference in a struct or an `Option` a call gives, or of a box kept in a
+  variable that's `mut`. Each `*` of such a reference was a new value, so
+  what the call said was lost. Found by t-libs' `nn_gpu`, which checked
+  its layers' shapes again as it ran. A reference in what such a
+  reference points to is known the same way, `n.pair().a.rows()`.
+- Where branches meet, a shared reference each borrowed of a place points
+  to that place's value: after `let w = if c { a } else { b };`, or `w = b`
+  in one branch, `w.r` is known where `a.r` and `b.r` are. The join read no
+  places, so it said nothing of it.
+
+### Fixed
+
+- A trait imported only so that a refinement can call its measure, `use
+  nn::Layer as _;` for `{ l: L | l.inputs() == cpu.inputs() }`, was said
+  to be unused, though the refinement is refused without it. Found by
+  t-maze's agent.
+
 ## 0.123.0 (2026-12-03)
 
 Step 115: a field through a call is a place. See
