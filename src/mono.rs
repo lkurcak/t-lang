@@ -56,7 +56,7 @@ use crate::error::Span;
 use crate::traits::{COPY, DEBUG, DISCARD, EQ, FnKind, ORD};
 use crate::traits::{Projections, Source};
 use crate::types::{Params, Region, Subst, Type};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
 mod glue;
@@ -300,6 +300,65 @@ pub fn monomorphise(prog: crate::lift::Lifted<'_>) -> Executable {
     executable(mono, program)
 }
 
+/// `monomorphise`, of `prog`, lifted from a program whose checking `s`
+/// holds, whose `info` gives what it found, where the libraries' bodies
+/// that checking it saw nothing of were only typed (`check::check_typed`),
+/// and their consts' values not worked out: `finish` checks in full the
+/// bodies of the functions it's given, by symbol, and works out the values
+/// of the consts, as making copies comes to them. Copies are made in the
+/// order they would have been with every body checked and every value
+/// known, each waiting until what it needs is (`Mono::drain`), so what's
+/// made is what `monomorphise` makes of the program checked in full.
+///
+/// But for a const whose value a copy needs that wasn't seen before it was
+/// made, in a type, or in a predicate: then it's all made again, from the
+/// start, with that const's value known. A program's consts, the consts
+/// written as lengths, and those a copy's MIR reads or its signature's
+/// predicates name are seen (`Mono::consts_read`).
+pub(crate) fn lowered<S>(
+    prog: &Program,
+    s: &mut S,
+    info: impl Fn(&S) -> &Info,
+    mut finish: impl FnMut(&mut S, &Needs),
+) -> Executable {
+    let none = Info::default();
+    loop {
+        let mut mono = Mono::new(prog, info(s));
+        mono.blocks = true;
+        let mut run = mono.start();
+        while mono.drain(&mut run) && mono.missing.borrow().is_empty() {
+            let needs = std::mem::take(&mut mono.needs);
+            let waiting = mono.rebind(&none);
+            finish(s, &needs);
+            mono = waiting.rebind(info(s));
+            mono.has(&needs);
+        }
+        let mut missing = mono.missing.take();
+        if missing.is_empty() {
+            let program = mono.end(run);
+            // Working out shapes reads lengths too.
+            match executable_of(mono, program) {
+                Ok(exe) => return exe,
+                Err(m) => missing = m,
+            }
+        }
+        let needs = Needs {
+            consts: missing,
+            ..Needs::default()
+        };
+        finish(s, &needs);
+        Mono::new(prog, info(s)).has(&needs);
+    }
+}
+
+/// What a copy needs before it's made (`lowered`): functions' bodies
+/// checked in full, by symbol, and consts' values worked out.
+#[derive(Default)]
+pub(crate) struct Needs {
+    pub(crate) bodies: BTreeSet<String>,
+    pub(crate) consts: BTreeSet<String>,
+}
+
 /// `prog`, which has been checked and lifted, without generics, as far as
 /// the kernels `roots`, by symbol, need it: the GPU's code of a package
 /// (docs/114-kernels.md), with no `main` and none of the rest.
@@ -311,11 +370,19 @@ pub(crate) fn kernels(prog: &crate::lift::Lifted<'_>, roots: Vec<String>) -> Exe
 }
 
 /// What `mono` made, `program`, ready to run: each body's consts promoted.
-fn executable(mut mono: Mono<'_>, program: Program) -> Executable {
+fn executable(mono: Mono<'_, '_>, program: Program) -> Executable {
+    match executable_of(mono, program) {
+        Ok(exe) => exe,
+        Err(missing) => unreachable!("lowered with consts whose values aren't known: {missing:?}"),
+    }
+}
+
+/// `executable`, or the consts whose values it needed that weren't known.
+fn executable_of(mut mono: Mono<'_, '_>, program: Program) -> Result<Executable, BTreeSet<String>> {
     if let Some(f) = mono.unchecked.first() {
         unreachable!(
             "`{f}` was only typed, not checked in full: a program to lower is checked with \
-             `check::check`, whose libraries are"
+             `check::check`, whose libraries are, or lowered by `check::check_lowered`"
         );
     }
     let consts: HashSet<&str> = (program.fns.iter())
@@ -326,7 +393,11 @@ fn executable(mut mono: Mono<'_>, program: Program) -> Executable {
         promote::promote(body, &|f| consts.contains(f));
     }
     let shapes = mono.shapes();
-    Executable {
+    let missing = mono.missing.take();
+    if !missing.is_empty() {
+        return Err(missing);
+    }
+    Ok(Executable {
         program,
         bodies: mono.bodies,
         reports: mono.reports,
@@ -338,7 +409,7 @@ fn executable(mut mono: Mono<'_>, program: Program) -> Executable {
         intrinsics: mono.intrinsics,
         inherited: mono.inherited,
         laws: mono.laws,
-    }
+    })
 }
 
 /// `prog`, which has been checked and lifted, without generics, as far as
@@ -354,7 +425,7 @@ pub(crate) fn rooted(prog: &Program, info: &Info, root: &str) -> (Executable, Ro
     let shapes = mono.shapes();
     let missing = Rooted {
         consts: mono.missing.take(),
-        unchecked: !mono.unchecked.is_empty(),
+        unchecked: std::mem::take(&mut mono.unchecked),
     };
     let exe = Executable {
         program,
@@ -373,10 +444,10 @@ pub(crate) fn rooted(prog: &Program, info: &Info, root: &str) -> (Executable, Ro
 }
 
 /// What `rooted`'s copy needs first: the consts whose values aren't known
-/// yet, and whether some function's body was only typed.
+/// yet, and the functions it came to whose bodies were only typed.
 pub(crate) struct Rooted {
-    pub(crate) consts: std::collections::BTreeSet<String>,
-    pub(crate) unchecked: bool,
+    pub(crate) consts: BTreeSet<String>,
+    pub(crate) unchecked: BTreeSet<String>,
 }
 
 /// The name of the copy of the closure made by the lambda with node `id`,
@@ -434,9 +505,9 @@ enum Target {
     Cmp(Type),
 }
 
-struct Mono<'p> {
+struct Mono<'p, 'i> {
     prog: &'p Program,
-    info: &'p Info,
+    info: &'i Info,
     arities: HashMap<String, (usize, Vec<crate::ast::ArgKind>)>,
     /// What each type alias stands for, by symbol: a use of one is a use
     /// of that.
@@ -500,14 +571,31 @@ struct Mono<'p> {
     roots: Option<Vec<String>>,
     /// The consts whose values were needed, as lengths or by calls, but
     /// aren't known yet, so that they can be worked out first.
-    missing: std::cell::RefCell<std::collections::BTreeSet<String>>,
+    missing: std::cell::RefCell<BTreeSet<String>>,
     /// The functions needed whose bodies were only typed, as the libraries'
     /// are for `check::check_typed` (`Checker::only_typed`): they have no
     /// MIR to copy until they're checked in full.
-    unchecked: std::collections::BTreeSet<String>,
+    unchecked: BTreeSet<String>,
+    /// Whether making copies stops at the first of those, or of copies
+    /// that need consts whose values aren't known yet (`drain`), rather
+    /// than going on without, as for `rooted`.
+    blocks: bool,
+    /// What the copy it stopped at needs, if it `blocks`.
+    needs: Needs,
 }
 
-impl<'p> Mono<'p> {
+/// What `Mono::start` started, which `drain` adds to and `end` puts
+/// together: the copies made, by name, of functions and of types, the
+/// reports of the entries' errors, and what it was started from, if not
+/// from everything that isn't generic (`Mono::roots`).
+struct Run {
+    fns: HashMap<String, FnDecl>,
+    types: HashMap<String, TypeDecl>,
+    roots: Vec<String>,
+    rooted: Option<Vec<String>>,
+}
+
+impl<'p, 'i> Mono<'p, 'i> {
     /// The shape of every struct, enum and closure type the bodies use,
     /// and those they hold, by copy name (`Executable::shapes`).
     fn shapes(&mut self) -> HashMap<String, Shape> {
@@ -591,7 +679,7 @@ impl<'p> Mono<'p> {
         NodeId(self.next_id - 1)
     }
 
-    fn new(prog: &'p Program, info: &'p Info) -> Mono<'p> {
+    fn new(prog: &'p Program, info: &'i Info) -> Mono<'p, 'i> {
         Mono {
             prog,
             info,
@@ -639,6 +727,8 @@ impl<'p> Mono<'p> {
             roots: None,
             missing: Default::default(),
             unchecked: Default::default(),
+            blocks: false,
+            needs: Needs::default(),
             measure_calls: HashMap::new(),
             measure_bodies: HashMap::new(),
             measure_behind_mut: HashSet::new(),
@@ -647,7 +737,176 @@ impl<'p> Mono<'p> {
         }
     }
 
+    /// This, reading `info` from here on: the same program's, which has
+    /// more of the libraries' bodies checked in full, or none at all while
+    /// they're checked (`lowered`). Every field is named, so that none is
+    /// left behind.
+    fn rebind<'j>(self, info: &'j Info) -> Mono<'p, 'j> {
+        let mut proj = self.proj;
+        // A body checked in full has its closures.
+        proj.closures = info.traits.closures.clone();
+        Mono {
+            prog: self.prog,
+            info,
+            arities: self.arities,
+            aliases: self.aliases,
+            fns: self.fns,
+            types: self.types,
+            copies: self.copies,
+            copy_order: self.copy_order,
+            fn_queue: self.fn_queue,
+            type_queue: self.type_queue,
+            type_copies: self.type_copies,
+            needs_drop: self.needs_drop,
+            glue_made: self.glue_made,
+            entry_drops: self.entry_drops,
+            proj,
+            next_id: self.next_id,
+            reports: self.reports,
+            bodies: self.bodies,
+            closure_bodies: self.closure_bodies,
+            intrinsic_sigs: self.intrinsic_sigs,
+            intrinsic_targs: self.intrinsic_targs,
+            intrinsics: self.intrinsics,
+            measure_calls: self.measure_calls,
+            measure_bodies: self.measure_bodies,
+            measure_behind_mut: self.measure_behind_mut,
+            inherited: self.inherited,
+            laws: self.laws,
+            roots: self.roots,
+            missing: self.missing,
+            unchecked: self.unchecked,
+            blocks: self.blocks,
+            needs: self.needs,
+        }
+    }
+
+    /// Checks `info` has what `needs` said was needed: else asking again
+    /// would go on forever.
+    fn has(&self, needs: &Needs) {
+        let checked =
+            |f: &&String| (self.info.mir).contains_key(&crate::mir::Key::Fn(f.to_string()));
+        if let Some(f) = needs.bodies.iter().find(|f| !checked(f)) {
+            unreachable!("`{f}`'s body was checked in full, but has no MIR");
+        }
+        let known = |c: &&String| self.info.const_values.contains_key(c.as_str());
+        if let Some(c) = needs.consts.iter().find(|c| !known(c)) {
+            unreachable!("const `{c}` was worked out, but has no value");
+        }
+    }
+
+    /// The consts whose values a copy of function `f` reads that aren't
+    /// known yet: its own, if it's one, which its copy is, those its
+    /// signature's predicates name, which a debug build checks, and those
+    /// its MIR reads, or has as lengths in its types, and its closures',
+    /// which it copies with it. Not those its signature has as lengths, nor
+    /// those projections stand for, nor those of predicates in its body:
+    /// for those, `lowered` starts over.
+    fn consts_read(&self, f: &FnDecl) -> BTreeSet<String> {
+        use crate::mir::{Agg, Const, Key, Operand, Rvalue, StmtKind};
+        let unknown = |symbol: &str| {
+            self.fns.get(symbol).is_some_and(|d| d.f.is_const())
+                && !self.info.const_values.contains_key(symbol)
+        };
+        let out = std::cell::RefCell::new(BTreeSet::new());
+        if unknown(&f.name.name) {
+            out.borrow_mut().insert(f.name.name.clone());
+        }
+        fn named(e: &Expr, cx: &Mono, unknown: &dyn Fn(&str) -> bool, out: &mut BTreeSet<String>) {
+            if let Some(symbol) = cx.info.pred_consts.get(&e.id)
+                && unknown(symbol)
+            {
+                out.insert(symbol.clone());
+            }
+            e.each_child(&mut |c| named(c, cx, unknown, out));
+        }
+        let types = (f.params.iter().map(|p| &p.ty)).chain([&f.ret]);
+        for t in types {
+            let t = self.info.written.get(&t.id).unwrap_or(t);
+            for (_, _, pred) in t.refinements() {
+                named(pred, self, &unknown, &mut out.borrow_mut());
+            }
+        }
+        for e in &f.ensures {
+            named(e, self, &unknown, &mut out.borrow_mut());
+        }
+        fn lengths(t: &Type, unknown: &dyn Fn(&str) -> bool, out: &mut BTreeSet<String>) {
+            if let Type::Const(symbol) = t
+                && unknown(symbol)
+            {
+                out.insert(symbol.clone());
+            }
+            t.parts().for_each(|p| lengths(p, unknown, out));
+        }
+        let ty = |t: &Type| lengths(t, &unknown, &mut out.borrow_mut());
+        let mut todo = vec![Key::Fn(f.name.name.clone())];
+        while let Some(key) = todo.pop() {
+            let Some(body) = self.info.mir.get(&key) else {
+                continue;
+            };
+            let read = |o: &Operand| match o {
+                Operand::Const(Const::Fn(symbol, args)) => {
+                    if unknown(symbol) {
+                        out.borrow_mut().insert(symbol.clone());
+                    }
+                    args.iter().for_each(ty);
+                }
+                Operand::Const(Const::Static(symbol)) if unknown(symbol) => {
+                    out.borrow_mut().insert(symbol.clone());
+                }
+                Operand::Const(Const::Int(_, t) | Const::Float(_, t)) => ty(t),
+                _ => {}
+            };
+            body.locals.iter().for_each(|l| ty(&l.ty));
+            for block in &body.blocks {
+                for st in &block.stmts {
+                    let value = match &st.kind {
+                        StmtKind::Assign { value, .. } => value,
+                        StmtKind::Drop(_, t) => {
+                            ty(t);
+                            continue;
+                        }
+                        _ => continue,
+                    };
+                    if let Rvalue::Cast(_, t, _) | Rvalue::Aggregate(_, t, _) = value {
+                        ty(t);
+                    }
+                    match value {
+                        Rvalue::Use(o) | Rvalue::Unary(_, o, _) | Rvalue::Cast(o, ..) => read(o),
+                        Rvalue::Ref(..) => {}
+                        Rvalue::Binary(_, a, b, _) => {
+                            read(a);
+                            read(b);
+                        }
+                        Rvalue::Aggregate(k, _, os) => {
+                            if let Agg::Closure(id) = k {
+                                todo.push(Key::Closure(*id));
+                            }
+                            os.iter().for_each(read);
+                        }
+                        Rvalue::Call(c, args) => {
+                            read(c);
+                            args.iter().for_each(read);
+                        }
+                    }
+                }
+                if let Some(crate::mir::Term::Branch(o, ..)) = &block.term {
+                    read(o);
+                }
+            }
+        }
+        out.into_inner()
+    }
+
     fn run(&mut self) -> Program {
+        let mut run = self.start();
+        let blocked = self.drain(&mut run);
+        debug_assert!(!blocked, "only `lowered` stops for a body");
+        self.end(run)
+    }
+
+    /// The copies to start from, made, and those they need queued.
+    fn start(&mut self) -> Run {
         let prog = self.prog;
         // Non-generic functions and types are where it starts: each is
         // its own one copy, and from them come all the others. But a
@@ -695,11 +954,46 @@ impl<'p> Mono<'p> {
         for d in adts.filter(|d| rooted.is_none() && d.type_params().is_empty()) {
             types.insert(d.name().name.clone(), self.type_decl(d, &[]));
         }
+        Run {
+            fns,
+            types,
+            roots,
+            rooted,
+        }
+    }
+
+    /// Makes the copies queued, and those they need in turn, until none
+    /// is left; or, if it `blocks`, until one needs a function's body that
+    /// was only typed, or the value of a const that isn't known yet
+    /// (`needs`): then it says so, with the copy queued again, to be made
+    /// where it would have been once they are (`lowered`). Or until one
+    /// was made with a const's value it didn't know of (`missing`).
+    fn drain(&mut self, run: &mut Run) -> bool {
+        let Run { fns, types, .. } = run;
         loop {
+            // One made with a const's value it didn't know of first.
+            if self.blocks && !self.missing.borrow().is_empty() {
+                return true;
+            }
             if let Some(name) = self.fn_queue.pop() {
                 let copy = &self.copies[&name];
                 let d = &self.fns[copy.of.as_str()];
                 let (f, params) = (d.f, d.params.clone());
+                let symbol = &f.name.name;
+                if self.blocks {
+                    // What it needs, known before it's made, so it's made
+                    // where it would have been.
+                    if !f.bodiless()
+                        && !(self.info.mir).contains_key(&crate::mir::Key::Fn(symbol.clone()))
+                    {
+                        self.needs.bodies.insert(symbol.clone());
+                    }
+                    self.needs.consts = self.consts_read(f);
+                    if !self.needs.bodies.is_empty() || !self.needs.consts.is_empty() {
+                        self.fn_queue.push(name);
+                        return true;
+                    }
+                }
                 let lifetimes = d.lifetimes.clone();
                 let self_ty = d.self_ty.clone();
                 let mut s = Subst::new(&params, &copy.args.clone());
@@ -738,10 +1032,20 @@ impl<'p> Mono<'p> {
                 let d = self.types[name.as_str()];
                 types.insert(mangle(&name, &args), self.type_decl(d, &args));
             } else {
-                break;
+                return false;
             }
         }
+    }
 
+    /// The program the copies make up, once they're all made.
+    fn end(&mut self, run: Run) -> Program {
+        let prog = self.prog;
+        let Run {
+            mut fns,
+            mut types,
+            mut roots,
+            rooted,
+        } = run;
         // In source order, with each generic one's copies where it was.
         // Doc comments that document nothing don't matter to the program.
         let mut out = Program {
@@ -757,7 +1061,9 @@ impl<'p> Mono<'p> {
             stray_docs: Vec::new(),
             target: prog.target,
             next_id: self.next_id,
-            proved: prog.proved.clone(),
+            // The checker's, rather than what lifting copied of them: the
+            // libraries' bodies `lowered` stopped for were checked since.
+            proved: self.info.proved.clone(),
             measures: self.measures(),
             // It has no libraries, which are all it's asked of.
             flat: Default::default(),
@@ -796,7 +1102,7 @@ impl<'p> Mono<'p> {
     /// The measures of the program, with the copies the copies' predicates
     /// call (`measure_copy`).
     fn measures(&self) -> Measures {
-        let mut m = self.prog.measures.clone();
+        let mut m = self.info.measures.clone();
         m.calls.extend(self.measure_calls.clone());
         m.bodies.extend(self.measure_bodies.clone());
         m.behind_mut.extend(self.measure_behind_mut.iter().copied());
@@ -1385,15 +1691,15 @@ fn lifetimes_only(g: &Generics) -> Generics {
 }
 
 /// Copying one function or type.
-struct Cx<'m, 'p, 's> {
-    m: &'m mut Mono<'p>,
+struct Cx<'m, 'p, 'i, 's> {
+    m: &'m mut Mono<'p, 'i>,
     /// What each type parameter of the one being copied stands for.
     s: &'s Subst,
     /// Its type parameters.
     params: Params,
 }
 
-impl Cx<'_, '_, '_> {
+impl Cx<'_, '_, '_, '_> {
     /// A type written in the original, as written in the copy.
     fn ty(&mut self, t: &TypeExpr) -> TypeExpr {
         // A refinement is kept, for the interpreter to check: each one the
@@ -2564,6 +2870,9 @@ mod used {
 
 #[cfg(test)]
 mod tests {
+    use std::path::Path;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
     /// A copy of a trait's default body is checked against the laws its
     /// type keeps, as an impl's method is (lemma L6 of
     /// docs/88-iterator-laws.md): `Iterator::map`'s, at a slice's
@@ -2582,5 +2891,105 @@ mod tests {
             "no copy of `map` with its law: {:?}",
             exe.laws.keys().collect::<Vec<_>>()
         );
+    }
+
+    /// Every program of the tests, and every example, lowered as it's
+    /// checked (`crate::check_files`), with only the libraries' bodies it
+    /// reaches checked in full, as lowering comes to them, and only the
+    /// libraries' consts it needs worked out (`lowered`), makes what it
+    /// makes lowered once it's checked with every library body checked in
+    /// full and every const worked out: the same copies, and the same C, of
+    /// a debug build and of a release build, which leaves out the checks
+    /// that were proved. And the same error, if it doesn't check.
+    #[test]
+    #[cfg_attr(
+        not(target_os = "linux"),
+        ignore = "lowering is the same everywhere, and this takes a while"
+    )]
+    fn lowering_what_it_reaches_makes_what_lowering_it_all_makes() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let mut paths: Vec<_> = (["tests/t", "examples"].iter())
+            .flat_map(|d| std::fs::read_dir(root.join(d)).unwrap())
+            .map(|e| e.unwrap().path())
+            .filter(|p| p.extension().is_some_and(|e| e == "t"))
+            .collect();
+        paths.sort();
+        let next = AtomicUsize::new(0);
+        let threads = std::thread::available_parallelism().map_or(4, |n| n.get());
+        let failures: Vec<String> = std::thread::scope(|s| {
+            let handles: Vec<_> = (0..threads)
+                .map(|_| {
+                    s.spawn(|| {
+                        let mut failures = Vec::new();
+                        while let Some(path) = paths.get(next.fetch_add(1, Ordering::Relaxed)) {
+                            failures.extend(lowered_both_ways(path));
+                        }
+                        failures
+                    })
+                })
+                .collect();
+            (handles.into_iter())
+                .flat_map(|h| h.join().unwrap())
+                .collect()
+        });
+        assert!(failures.is_empty(), "{}", failures.join("\n\n"));
+    }
+
+    /// How the program at `path`, lowered as it's checked, differs from it
+    /// lowered once it's checked with the libraries in full, each way.
+    fn lowered_both_ways(path: &Path) -> Vec<String> {
+        let src = std::fs::read_to_string(path).unwrap();
+        let read = &crate::load::read_file;
+        let reached = made(&crate::check_files(path, &src, read));
+        let all = crate::check::LibraryBodies::All;
+        let all = made(&crate::check_files_with(
+            path,
+            &src,
+            read,
+            crate::Target::Hosted,
+            all,
+        ));
+        let name = path.file_name().unwrap().to_string_lossy();
+        let (reached, all) = match (reached, all) {
+            (Ok(reached), Ok(all)) => (reached, all),
+            (reached, all) if reached == all => return Vec::new(),
+            (reached, all) => return vec![format!("{name}: {reached:?}\nbut {all:?}")],
+        };
+        let ways = ["the copies", "a debug build's C", "a release build's C"];
+        let differ = (reached.iter().zip(&all).zip(ways)).filter(|((a, b), _)| a != b);
+        differ
+            .map(|((a, b), way)| {
+                let (line, (a, b)) = (a.lines().zip(b.lines()).enumerate())
+                    .find(|(_, (a, b))| a != b)
+                    .unwrap_or((0, ("(longer)", "(longer)")));
+                format!(
+                    "{name}, {way}, line {}:\n  reached: {a}\n  all:     {b}",
+                    line + 1
+                )
+            })
+            .collect()
+    }
+
+    /// What `checked` makes: its copies, and its C, of a debug build and
+    /// of a release build, which leaves out the checks that were proved.
+    fn made(checked: &crate::Checked) -> Result<Vec<String>, String> {
+        let program = match &checked.result {
+            Ok(program) => program,
+            Err(e) => return Err(e.render_in(&checked.sources)),
+        };
+        let exe = program.lower();
+        // What the kernels are compiled to is another check's.
+        let ptx = (crate::gpu::wanted(&exe).into_keys())
+            .map(|p| (p, b"kernels\0".to_vec()))
+            .collect();
+        let c = |release| {
+            let options = crate::cgen::Options {
+                lines: true,
+                target: crate::Target::Hosted,
+                release,
+            };
+            crate::cgen::emit(&exe, &checked.sources, options, &ptx)
+        };
+        Ok(vec![exe.to_string(), c(false), c(true)])
     }
 }

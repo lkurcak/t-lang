@@ -60,10 +60,24 @@ pub struct Checked {
 
 /// A program that passed semantic checking, paired with its semantic
 /// information. Only analysis can construct one; later passes borrow it.
-#[derive(Debug)]
 pub struct CheckedProgram {
     program: ast::Program,
     info: Arc<check::Info>,
+    /// It lifted and monomorphised, if checking it did that too, as
+    /// `check_files` does (`check::check_lowered`): taken by `lower`.
+    lowered: std::sync::Mutex<Option<mono::Executable>>,
+    /// Whether checking it lowered it: then only the libraries' bodies it
+    /// reaches were checked in full, and it can't be lowered again.
+    reached: bool,
+}
+
+impl std::fmt::Debug for CheckedProgram {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        (f.debug_struct("CheckedProgram"))
+            .field("program", &self.program)
+            .field("info", &self.info)
+            .finish_non_exhaustive()
+    }
 }
 
 impl CheckedProgram {
@@ -76,9 +90,16 @@ impl CheckedProgram {
         &self.info
     }
 
-    /// Lifts and monomorphises this program for execution or `t mono`.
+    /// Lifts and monomorphises this program for execution or `t mono`: or
+    /// takes what checking it made of that, which checked in full only the
+    /// libraries' bodies it reaches (`check::check_lowered`), and so is
+    /// taken once.
     pub fn lower(&self) -> mono::Executable {
-        mono::monomorphise(lift::lift(self))
+        match self.lowered.lock().expect("never poisoned").take() {
+            Some(exe) => exe,
+            None if self.reached => panic!("a program `check_files` checked is lowered once"),
+            None => mono::monomorphise(lift::lift(self)),
+        }
     }
 }
 
@@ -95,7 +116,8 @@ pub fn no_files(path: &Path) -> std::io::Result<String> {
 }
 
 /// Analyses the program that starts at `path`, whose text is `src`, reading
-/// the files of its modules with `read` (see `load.rs`).
+/// the files of its modules with `read` (see `load.rs`), and lowers it if
+/// it checks, ready to run (`check::check_lowered`).
 pub fn check_files(path: &Path, src: &str, read: load::Read) -> Checked {
     check_files_for(path, src, read, Target::Hosted)
 }
@@ -103,7 +125,7 @@ pub fn check_files(path: &Path, src: &str, read: load::Read) -> Checked {
 /// `check_files`, for `target`, which says which libraries the program has
 /// (see docs/39-freestanding.md).
 pub fn check_files_for(path: &Path, src: &str, read: load::Read, target: Target) -> Checked {
-    check_files_with(path, src, read, target, true)
+    check_files_with(path, src, read, target, check::LibraryBodies::Reached)
 }
 
 /// `check_files`, for checking alone, as `t check` does: the same errors and
@@ -111,17 +133,24 @@ pub fn check_files_for(path: &Path, src: &str, read: load::Read, target: Target)
 /// bodies a program's checking sees nothing of were only typed (see
 /// `check::check_typed`).
 pub fn check_only_files(path: &Path, src: &str, read: load::Read) -> Checked {
-    check::libraries_for_checking();
-    check_files_with(path, src, read, Target::Hosted, false)
+    check_files_with(path, src, read, Target::Hosted, check::LibraryBodies::Typed)
 }
 
-/// `check_files_for`, with the libraries checked in full (`full`) or not.
+/// `check_source`, with the libraries' bodies all checked in full: what an
+/// editor knows of them, of every body, comes of that.
+pub(crate) fn check_source_in_full(src: &str) -> Checked {
+    let (path, read) = (Path::new("main.t"), &no_files);
+    check_files_with(path, src, read, Target::Hosted, check::LibraryBodies::All)
+}
+
+/// `check_files_for`, with as much of the libraries' bodies checked in full
+/// as `bodies` says, lowering the program for `LibraryBodies::Reached`.
 fn check_files_with(
     path: &Path,
     src: &str,
     read: load::Read,
     target: Target,
-    full: bool,
+    bodies: check::LibraryBodies,
 ) -> Checked {
     let mut warnings = Vec::new();
     let (sources, program) = load::load_for(path, src, read, target);
@@ -136,9 +165,19 @@ fn check_files_with(
             };
         }
     };
-    let (info, result) = match full {
-        true => check::check(&mut program, &mut warnings),
-        false => check::check_typed(&mut program, &mut warnings),
+    let (info, result) = match bodies {
+        check::LibraryBodies::All => {
+            let (info, result) = check::check(&mut program, &mut warnings);
+            (info, result.map(|()| None))
+        }
+        check::LibraryBodies::Typed => {
+            let (info, result) = check::check_typed(&mut program, &mut warnings);
+            (info, result.map(|()| None))
+        }
+        check::LibraryBodies::Reached => {
+            let (info, result) = check::check_lowered(&mut program, &mut warnings);
+            (info, result.map(Some))
+        }
     };
     // Here rather than in `check`, since the fixes check renamed programs.
     let checked = result.is_ok().then_some(&info);
@@ -159,9 +198,11 @@ fn check_files_with(
         e.map_text(&shorten);
     }
     let info = Arc::new(info);
-    let result = result.map(|()| CheckedProgram {
+    let result = result.map(|lowered| CheckedProgram {
         program,
         info: info.clone(),
+        reached: lowered.is_some(),
+        lowered: std::sync::Mutex::new(lowered),
     });
     Checked {
         sources,

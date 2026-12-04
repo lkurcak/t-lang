@@ -170,7 +170,7 @@ pub(crate) fn scalar(t: &Type) -> bool {
     )
 }
 
-impl Cx<'_, '_, '_> {
+impl Cx<'_, '_, '_, '_> {
     /// Does dropping a value of type `t`, with no type parameters left in
     /// it, do anything: free memory, call a `discard`, or throw away what
     /// isn't `Discard` (which the interpreter reports as a leak)?
@@ -894,7 +894,7 @@ struct Dbg {
     join: usize,
 }
 
-impl Cx<'_, '_, '_> {
+impl Cx<'_, '_, '_, '_> {
     /// The name of the `Debug::fmt` glue of `t` into sink `w`, made if it
     /// isn't yet.
     pub(super) fn debug_glue(&mut self, t: &Type, w: &Type) -> String {

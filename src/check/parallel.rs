@@ -768,7 +768,11 @@ mod tests {
             let cx = kept.lock().unwrap();
             cx.library_part(&cx).join("\n")
         };
-        let (info, result) = check_against(libraries, &mut prog, &mut warnings, full);
+        let bodies = match full {
+            true => super::super::LibraryBodies::All,
+            false => super::super::LibraryBodies::Typed,
+        };
+        let (info, result) = check_against(libraries, &mut prog, &mut warnings, bodies);
         let result = result.map_err(|e| e.message);
         format!(
             "{kept}\n{}",

@@ -6,14 +6,17 @@
 //! size. The counts depend only on the program, so the bounds hold on any
 //! machine. `PRINT_WORK=1` prints them.
 
+use std::path::Path;
 use t_lang::check::{Work, work};
 
 /// The work checking `src` takes, which must check: of the program alone,
-/// the libraries being checked first.
+/// the libraries being checked first, and checked as `t check` does, as
+/// lowering it would check the libraries' bodies it reaches.
 fn work_of(src: &str) -> Work {
-    let _ = t_lang::check_source("fn main() {}");
+    let check = |src| t_lang::check_only_files(Path::new("main.t"), src, &t_lang::no_files);
+    let _ = check("fn main() {}");
     let before = work();
-    let checked = t_lang::check_source(src);
+    let checked = check(src);
     if let Err(e) = &checked.result {
         panic!("{}\n{src}", e.render_in(&checked.sources));
     }

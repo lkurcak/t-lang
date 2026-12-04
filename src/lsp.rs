@@ -326,7 +326,7 @@ impl Docs {
                 cache
                     .libraries
                     .get_or_insert_with(|| {
-                        let checked = crate::check_source("fn main() {}\n");
+                        let checked = crate::check_source_in_full("fn main() {}\n");
                         Rc::new(Analysis {
                             root: checked.sources.first().path.clone(),
                             uris: checked
@@ -386,7 +386,8 @@ impl Docs {
             return Some(a.clone());
         }
         let text = inputs.read(&root).ok()?;
-        let checked = crate::check_files(&root, &text, &read);
+        // Checked as `t check` checks it: no editor lowers it.
+        let checked = crate::check_only_files(&root, &text, &read);
         // Recover only the file that strict loading rejected. Tokens keep
         // their program offsets, including those in notes and quick fixes.
         // Loading errors and lexical errors retain the original diagnostic.

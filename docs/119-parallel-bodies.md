@@ -11,7 +11,7 @@ its own for the nodes it makes up.
 checking function bodies: typing them, borrow checking them and proving
 what they say. And `t run`, `t build` and `t test` check the libraries'
 bodies in full, which took 1.1 s of every one, from 0.70 s at 0.110.0
-(`backlog/compile-time.md`). A body's checking reads the signatures of
+(retrospective 25). A body's checking reads the signatures of
 what it calls, not their bodies, so most of that can be done at once, on
 as many threads as the machine has. Now (best of 7, a Ryzen 9 7950X of 16
 cores):
@@ -182,7 +182,8 @@ after it, whose errors may name a closure of it.
 - **Within a body.** t-chess's `main` is borrow checked in 130 ms, alone.
 - **The libraries' bodies once.** `t run` and `t build` still check them
   all, at once; a cache of their check, or checking only those a program
-  reaches, would take that away (`backlog/compile-time.md`).
+  reaches, would take that away: step 120 checks only those
+  (`docs/120-reached-bodies.md`).
 - **Errors at once.** A program with an error is checked one at a time.
   It could be checked at once up to the first body that doesn't check, as
   one at a time stops there; an editor checks programs with errors more

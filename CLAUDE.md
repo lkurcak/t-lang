@@ -76,8 +76,8 @@ to the bit, so a change that alters one fails it (`docs/105-float-speed.md`).
 Each step's PR says what `t check` takes, best of 7, of `fn main() {}`, t-chess's `main.t` and
 t-fmt's `main.t`, and what `t build --emit-c` of `fn main() {}` takes, beside the last release's
 `t`. `t check` reads the libraries' bodies only for their types; every `t run`, `t build` and
-`t test` checks them in full, and that went from 0.70 s at 0.110.0 to 1.10 s at 0.126.0 with no
-step measuring it (retrospective 25). Each retrospective takes the same numbers against the
+`t test` checks in full those it reaches (step 120). Checking them all went from 0.70 s at
+0.110.0 to 1.10 s at 0.126.0 with no step measuring it (retrospective 25). Each retrospective takes the same numbers against the
 release before its first step, each program at its commit pinned to that release: what each
 step calls noise adds up (t-fmt's check, 6.0 s at 0.122.1, was 6.4 s at 0.126.0).
 

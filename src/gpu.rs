@@ -135,7 +135,7 @@ fn params(exe: &Executable, kernels: &[String]) -> String {
 
 /// Each package whose `core::gpu::ptx()` a body of `exe` calls, by its root
 /// module, with where it's first called.
-fn wanted(exe: &Executable) -> BTreeMap<usize, Span> {
+pub(crate) fn wanted(exe: &Executable) -> BTreeMap<usize, Span> {
     let mut out = BTreeMap::new();
     let mut names: Vec<&String> = exe.body_names().collect();
     names.sort();

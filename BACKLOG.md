@@ -2,15 +2,19 @@
 
 ## Now
 
-1. [The libraries' check in every build](backlog/compile-time.md): `t run`, `t build` and
-   `t test` check core, alloc and std in full each time, 0.50 s at 0.127.0 (0.70 at 0.110.0),
-   where a program reaches a tenth of their functions: check only those, or keep the check.
+1. Checking at once up to the first error: a program with an error is checked one body at a
+   time ("What it doesn't do" in `docs/119-parallel-bodies.md`), 6.4 s for t-fmt where it
+   checks at once in 1.5, and an editor checks programs with errors more often than not.
 
 ## Later
 
-- Checking at once up to the first error: a program with an error is checked one body at a
-  time ("What it doesn't do" in `docs/119-parallel-bodies.md`), and an editor checks programs
-  with errors more often than not.
+- The library bodies a build reaches, checked at once: one at a time today, about one each
+  time lowering stops, t-maze's 244 in 241 stops, 0.43 s of its build. Lowering would look
+  past the copy it stopped at, at those queued ("What it doesn't do" in
+  `docs/120-reached-bodies.md`).
+- The libraries' check kept on disk, once for each `t` binary: every `t check` and build types
+  all their bodies, 0.15 s of `t check` of `fn main() {}`. A format for the checker's 130 or
+  so fields, and a cache to keep right (D1 of `docs/120-reached-bodies.md`).
 - Less memory checking at once: each thread copies the checker, so t-fmt's check takes 411 MB
   at most, from 159 (step 119). Most of what's copied no body writes, and could be shared.
 - What's left of checking an empty program (27 ms in the test profile, from 52): the
@@ -235,6 +239,9 @@
 
 ## Done
 
+- Step 120 (0.128.0): `t run`, `t build` and `t test` check in full only the library bodies
+  lowering reaches, making the same C: a build of `fn main() {}` 0.49 → 0.15 s; a
+  library's consts the logic knows checked with the types, as P1 needs (#PR).
 - Step 119 (0.127.0): a package's bodies checked at once, finding what one at a time does, to
   the order of the notes: t-fmt's check 6.4 → 1.5 s, the libraries' in a build 1.10 → 0.50 s;
   the order bodies are checked in no longer changes from run to run (#199).
@@ -267,6 +274,3 @@
   code gave a kernel an address of its own as a buffer and wrote a refined value; `ptx()` now
   says what each kernel takes, `cuda` checks it and hand-written PTX is `unsafe` to load; a
   last bare `\r` is the line's; huge arrays checked at once (t-libs#112, #191).
-- Step 114 (0.122.0): kernels in T on the GPU: `#[kernel]` functions, an element per thread,
-  compiled to PTX by clang from the C backend's C, `core::gpu::ptx()`; t-libs' `cuda` launches
-  them, its matrix product `matrix::mul`'s bits and T's math the CPU's (t-libs#111, #190).
