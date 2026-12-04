@@ -188,7 +188,7 @@ enums! {
         Field(expr, name), Variant(ty, types, name, args, called), Match(expr, arms), Lambda(lambda),
         Assign(op, place, value), While(label, cond, invariant, body),
         WhileLet(label, cond, invariant, body), Loop(label, invariant, body), For(loop_),
-        Range(start, end), Index(expr, index, span, mutable), Try(expr, span), Return(expr),
+        Range(start, end, inclusive), Index(expr, index, span, mutable), Try(expr, span), Return(expr),
         Break(label, expr), Continue(label),
     };
     PatternKind {

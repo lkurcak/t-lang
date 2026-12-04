@@ -2,9 +2,7 @@
 
 ## Now
 
-1. Inclusive ranges, `a..=b`, which t-aoc26's third day wanted: `a..(b + 1)` needs `b + 1`
-   proved, and a loop to the greatest value can't be written.
-1. Retrospective 25, of steps 115 to 117: the design and the process (CI's times, rounds).
+1. Retrospective 25, of steps 115 to 118: the design and the process (CI's times, rounds).
 
 ## Later
 
@@ -127,6 +125,9 @@
   a table's points, as CORE-MATH's, need neither; `pow` takes `ln_core`, the double-double
   `ln`, where a `ln` within 2^-76 by a bigger table would do; `sinh` and `cosh` read two tables
   ("What it doesn't do" in `docs/107-math-speed-rest.md`).
+- Ranges, what step 118 left out (`docs/118-inclusive-ranges.md`): `s.slice(a..=b)`, a
+  second method or a trait both ranges have, as Rust's `RangeBounds`; and open ranges, `a..`,
+  `..b` and `..=b`, as expressions, which patterns have. Once a program needs one.
 - Ranges as bounded iterators, so `(a..b).enumerate()` can't panic: `Range<usize>` needs an
   impl for one type of a generic one (see "What it doesn't do" in
   `docs/92-where-a-bound-holds.md`).
@@ -189,7 +190,7 @@
   though nothing else sees the box (retrospective 23).
 - A type alias as a path in an expression: `type F = f64;` then `F::from_bits(b)` says an
   alias "can only be used as a type". Natural in float code written for one type.
-- Messages: `greatest::<T>()` of a type parameter says "unknown type `T`"; `old(..)` deeper
+- Messages: `greatest::<Self>()` in a signature says "unknown type `Self`"; `old(..)` deeper
   than what's kept says "could not be represented by the supported reasoning" instead of
   that what a parameter pointed to that deep isn't known; a scenario under nested
   projections lists every implied bound, eight times; the orphan error for `impl<T> lib::Tr
@@ -228,6 +229,9 @@
 
 ## Done
 
+- Step 118 (0.126.0): `a..=b`, `core::ops::RangeInclusive`, to the greatest value of a type
+  too, with no flag: having given it, it takes its end down; a `for` knows `a <= x <= b`;
+  `greatest::<T>()` of a type parameter in a signature (t-aoc26's third day).
 - Step 117 (0.125.0): `enumerate`'s index is less than what its iterator had at most, so
   `s.len() - x` is proved (t-aoc26's third day); an iterator's item invariant bounds a sum of
   two of its measures; `chars`, `lines` and `split_whitespace` start at their string's
@@ -261,7 +265,3 @@
   which gained Adam, a model's weights as one list, and an actor's and a critic's losses
   (t-libs#108); after 3000 lessons, 17 s on one core, it gets out of 99 or 100 mazes in 2.65
   to 3.28 times the quickest way's time, where a hand on the wall takes 4.23 (t-maze#62, #186).
-- Retrospective 23 (0.119.1): two holes since 0.78.0 or before, where what's known of a value
-  was taken for what's declared behind a reference (a call's `&mut` given on in an `Option`,
-  a tuple, a temporary or a closure; an array's element taken out by a pattern); the four
-  refusals writing the map met are accepted, and `alloc/map.t` is written as meant (#185).

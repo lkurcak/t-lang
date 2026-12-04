@@ -1,0 +1,10 @@
+// An inclusive range whose start is after its end is empty too (step 118).
+fn main(os: std::Os) -> Result<(), std::io::Error> {
+    let mut out = os.stdout;
+    for i in 5..=0i64 {
+        out.line(&i)?;
+    }
+    out.line(&1i64)?; // expect: 1
+    Ok(())
+}
+// warning: this range is empty: `5` is after `0`, so it never yields anything

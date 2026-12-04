@@ -2686,8 +2686,8 @@ impl Parser {
         })
     }
 
-    /// `a..b`, or just `a`. A range binds less tightly than any operator,
-    /// so `0..n + 1` is `0..(n + 1)`, and doesn't chain.
+    /// `a..b`, `a..=b`, or just `a`. A range binds less tightly than any
+    /// operator, so `0..n + 1` is `0..(n + 1)`, and doesn't chain.
     fn range(&mut self) -> Result<Expr, Error> {
         let lhs = self.binary(0)?;
         self.range_from(lhs)
@@ -2695,21 +2695,19 @@ impl Parser {
 
     /// `range`, from its first operand, `lhs`, parsed already.
     fn range_from(&mut self, lhs: Expr) -> Result<Expr, Error> {
-        match self.peek() {
-            Tok::DotDot => {}
-            Tok::DotDotEq => {
-                return Err(Error::syntax(
-                    self.span(),
-                    "`a..=b` isn't supported (yet); write `a..b + 1`",
-                ));
-            }
-            _ => return Ok(lhs),
+        if !matches!(self.peek(), Tok::DotDot | Tok::DotDotEq) {
+            return Ok(lhs);
         }
-        let dots = self.bump().span;
+        let dots = self.bump();
+        let inclusive = dots.tok == Tok::DotDotEq;
         if !starts_expr(self.peek()) || (self.no_struct && *self.peek() == Tok::LBrace) {
             return Err(Error::syntax(
-                dots,
-                "a range needs an end: `a..b` (ranges with no end aren't supported yet)",
+                dots.span,
+                if inclusive {
+                    "a range needs an end: `a..=b`"
+                } else {
+                    "a range needs an end: `a..b` (ranges with no end aren't supported yet)"
+                },
             ));
         }
         let rhs = self.binary(0)?;
@@ -2721,7 +2719,7 @@ impl Parser {
         }
         let span = lhs.span.to(rhs.span);
         Ok(Expr {
-            kind: ExprKind::Range(Box::new(lhs), Box::new(rhs)),
+            kind: ExprKind::Range(Box::new(lhs), Box::new(rhs), inclusive),
             span,
             id: self.id(),
         })

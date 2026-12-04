@@ -1,6 +1,7 @@
 //! What operators are written with.
 
 use crate::fmt::Debug;
+use crate::num::{greatest, least};
 
 /// What can be called, taking it: `F: FnOnce(i64) -> i64` says a value
 /// of type `F` can be called once with an `i64`, giving an `i64`.
@@ -89,6 +90,102 @@ impl<T: Int> DoubleEndedIterator for Range<T> {
             Some(self.end)
         } else {
             None
+        }
+    }
+}
+
+/// `start..=end`: from `start` up to `end`, both included. It's empty if
+/// `start` is after `end`. What it has left is always `start()..=end()`,
+/// so `0..=255u8` needs no flag to say it's done: having given 255 from
+/// its start, which can't go past it, it takes its end down to 254 (see
+/// docs/118-inclusive-ranges.md). Its fields are private, so only `a..=b`
+/// and `RangeInclusive::new` make one.
+#[derive(
+    Discard where T: Discard,
+    Debug where T: Debug,
+    Eq where T: Eq,
+    Send where T: Send,
+    Sync where T: Sync,
+)]
+export struct RangeInclusive<T> { start: T, end: T }
+
+impl<T: Int> RangeInclusive<T> {
+    /// `start..=end`.
+    export fn new(
+        start: T,
+        end: T,
+    ) -> { r: RangeInclusive<T> | r.start() == start && r.end() == end } {
+        RangeInclusive { start, end }
+    }
+
+    /// The least value it has left, if it has any.
+    #[measure]
+    export fn start(&self) -> T { self.start }
+
+    /// The greatest value it has left, if it has any.
+    #[measure]
+    export fn end(&self) -> T { self.end }
+}
+
+/// Counts up, and can't panic: it gives its start and takes it up by one,
+/// but at the greatest value of its type, which can't go up, it takes its
+/// end down instead, and that was its start too. What it gives is at
+/// least where it started and at most its end, and neither ever goes
+/// back: so `for x in a..=b` knows `a <= x` and `x <= b`. Each value it
+/// gives brings the two one closer, so a count kept by hand and what's
+/// left, `end() - start() + 1`, never grow together.
+impl<T: Int> Iterator for RangeInclusive<T> {
+    type Item = T;
+    effect e = {};
+
+    fn next(&mut self) -> Option<{ v: T | v >= old(self.start()) && v <= old(self.end()) }>
+    ensures
+        self.start() >= old(self.start()),
+        self.end() <= old(self.end()),
+        (self.start() + old(self.end()) == old(self.start()) + self.end() + 1
+            && old(self.start()) <= old(self.end()))
+            || (self.start() == old(self.start())
+                && self.end() == old(self.end())
+                && self.start() > self.end()),
+    {
+        if self.start > self.end {
+            None
+        } else {
+            let n = self.start;
+            if n < greatest::<T>() {
+                self.start = n + 1;
+            } else {
+                self.end = n - 1;
+            }
+            Some(n)
+        }
+    }
+}
+
+/// Counts down from the end, as `next` counts up from the start: it gives
+/// its end and takes it down by one, but at the least value of its type
+/// takes its start up instead.
+impl<T: Int> DoubleEndedIterator for RangeInclusive<T> {
+    fn next_back(&mut self) -> Option<{ v: T | v >= old(self.start()) && v <= old(self.end()) }>
+    ensures
+        self.start() >= old(self.start()),
+        self.end() <= old(self.end()),
+        (self.start() + old(self.end()) == old(self.start()) + self.end() + 1
+            && old(self.start()) <= old(self.end()))
+            || (self.start() == old(self.start())
+                && self.end() == old(self.end())
+                && self.start() > self.end()),
+    {
+        if self.start > self.end {
+            None
+        } else {
+            let n = self.end;
+            if n > least::<T>() {
+                self.end = n - 1;
+            } else {
+                self.start = n + 1;
+            }
+            Some(n)
         }
     }
 }

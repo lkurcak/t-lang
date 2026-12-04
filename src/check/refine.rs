@@ -859,16 +859,24 @@ impl Checker {
                     // parameters an impl's bounds fix of a type a law's
                     // predicates measure, `Map<Self, F>`'s `U`, by `F`'s
                     // (docs/88-iterator-laws.md).
-                    let (env, eqs) = match self.scheme_of(&owner.0) {
-                        Some(scheme) => (scheme.preds.clone(), scheme.eqs.clone()),
-                        None => (Vec::new(), Vec::new()),
+                    // And its type parameters are in scope, as in its
+                    // body, for `greatest::<T>()`.
+                    let (env, eqs, type_params) = match self.scheme_of(&owner.0) {
+                        Some(scheme) => (
+                            scheme.preds.clone(),
+                            scheme.eqs.clone(),
+                            scheme.params.clone(),
+                        ),
+                        None => Default::default(),
                     };
                     self.sig_owner = owner;
                     let outer = std::mem::replace(&mut self.adts.proj.env, env);
                     let outer_eqs = std::mem::replace(&mut self.adts.proj.local, eqs);
+                    let outer_params = std::mem::replace(&mut self.type_params, type_params);
                     let checked = self.sig_refinements(&f, &params, &ret, kind, &consts);
                     self.adts.proj.env = outer;
                     self.adts.proj.local = outer_eqs;
+                    self.type_params = outer_params;
                     checked?;
                 }
                 Pending::Fields { s, symbol } => {

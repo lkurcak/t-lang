@@ -222,7 +222,7 @@ fn ends_in_brace(e: &Expr) -> bool {
         _ if block_like(e) => true,
         ExprKind::StructLit(..) => true,
         ExprKind::Lambda(l) => ends_in_brace(&l.body),
-        ExprKind::Binary(_, _, r) | ExprKind::Assign(_, _, r) | ExprKind::Range(_, r) => {
+        ExprKind::Binary(_, _, r) | ExprKind::Assign(_, _, r) | ExprKind::Range(_, r, _) => {
             ends_in_brace(r)
         }
         ExprKind::Unary(_, x) => ends_in_brace(x),
@@ -1313,8 +1313,9 @@ impl Printer<'_> {
             ),
             // Its ends bind more tightly than it, whatever they are but an
             // assignment or a closure.
-            ExprKind::Range(l, r) => {
-                self.expr(l, 1, ctx.inner()) + ".." + self.expr(r, 1, ctx.inner())
+            ExprKind::Range(l, r, inclusive) => {
+                let dots = if *inclusive { "..=" } else { ".." };
+                self.expr(l, 1, ctx.inner()) + dots + self.expr(r, 1, ctx.inner())
             }
             ExprKind::Return(value) | ExprKind::Break(_, value) => {
                 let mut head = match &e.kind {

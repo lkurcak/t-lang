@@ -1076,10 +1076,10 @@ module.exports = grammar({
       field('body', $.block),
     ),
 
-    // `a..b`, which doesn't chain.
+    // `a..b` or `a..=b`, which doesn't chain.
     range_expression: $ => prec.left(PREC.range, seq(
       field('start', $._expression),
-      '..',
+      choice('..', '..='),
       field('end', $._expression),
     )),
 
