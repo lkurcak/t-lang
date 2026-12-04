@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.126.0 (2026-12-04)
+
+Step 118: inclusive ranges. See
+[docs/118-inclusive-ranges.md](docs/118-inclusive-ranges.md).
+
+### Added
+
+- `a..=b`: from `a` to `b`, both included, of any integer type, as an
+  expression, which only patterns could write before. It's
+  `core::ops::RangeInclusive::new(a, b)`, an iterator from either end
+  whose values a `for` knows are at least `a` and at most `b`, through
+  adapters too: `for i in 0..=n` needs no `n + 1` proved, and `0..=255u8`
+  gives 255 and stops. Found by t-aoc26's third day.
+- `core::ops::RangeInclusive<T>`, with `new` and two measures, `start()`
+  and `end()`: what it has left is always `start()..=end()`. Having given
+  the greatest value of its type, which its start can't go past, it takes
+  its end down instead, so it needs no flag. A count kept by hand and what
+  it has left, `it.end() - it.start() + 1`, never grow together.
+
+### Fixed
+
+- `least::<T>()` and `greatest::<T>()` of a type parameter in a
+  signature's refinement or `ensures` said "unknown type `T`": a
+  signature's type parameters are in scope for its predicates now, as a
+  loop invariant's were. A call learns it of the type it's called at.
+
 ## 0.125.0 (2026-12-04)
 
 Step 117: what `enumerate` counts. See

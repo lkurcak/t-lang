@@ -707,7 +707,9 @@ fn main(os: std::Os) -> Result<(), std::io::Error> {
 ```
 
 Guards, refined signatures, assignments, patterns, and type ranges supply
-facts. In `for x in a..b`, `x < b` is known. A call of a generic function
+facts. In `for x in a..b`, `x < b` is known, and in `for x in a..=b`,
+`x <= b`, which may be the greatest value of its type (see [inclusive
+ranges](118-inclusive-ranges.md)). A call of a generic function
 keeps what's known of its arguments' values of a *free* type parameter,
 one only marker traits (`Copy`, `Discard`, `Send`, `Sync`) bound, in no
 other bound, and only whole or in enums' fields in the signature: each in

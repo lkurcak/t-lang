@@ -1714,7 +1714,7 @@ impl Expr {
             ExprKind::Lambda(l) => f(&l.body),
             ExprKind::Assign(_, l, r)
             | ExprKind::While(_, l, _, r)
-            | ExprKind::Range(l, r)
+            | ExprKind::Range(l, r, _)
             | ExprKind::Index(l, r, ..) => {
                 f(l);
                 f(r);
@@ -1762,7 +1762,7 @@ impl Expr {
             ExprKind::Binary(_, l, r)
             | ExprKind::Assign(_, l, r)
             | ExprKind::While(_, l, _, r)
-            | ExprKind::Range(l, r)
+            | ExprKind::Range(l, r, _)
             | ExprKind::Index(l, r, ..)
             | ExprKind::Repeat(l, r) => {
                 f(l);
@@ -2200,9 +2200,10 @@ pub enum ExprKind {
     /// `for p in it { .. }`. Only until paths are resolved, which rewrites
     /// it as the `loop` it means (see `check/modules.rs`).
     For(Box<ForLoop>),
-    /// `a..b`. Only until paths are resolved, which rewrites it as a call
-    /// of `core::ops::Range::new`.
-    Range(Box<Expr>, Box<Expr>),
+    /// `a..b`, or `a..=b` where the `bool` says so. Only until paths are
+    /// resolved, which rewrites it as a call of `core::ops::Range::new` or
+    /// `core::ops::RangeInclusive::new`.
+    Range(Box<Expr>, Box<Expr>, bool),
     /// `x[i]`, with the span of the `[..]`. Only until paths are resolved,
     /// which rewrites it as `*x.index(i)`, or `*x.index_mut(i)` where the
     /// `bool` says it's written to: as what's assigned, or what's
@@ -2495,7 +2496,7 @@ fn free_vars(e: &Expr, bound: &mut Vec<String>, out: &mut Vec<String>) {
             go(l, bound);
             go(r, bound);
         }
-        ExprKind::Assign(_, l, r) | ExprKind::Range(l, r) | ExprKind::Index(l, r, ..) => {
+        ExprKind::Assign(_, l, r) | ExprKind::Range(l, r, _) | ExprKind::Index(l, r, ..) => {
             go(l, bound);
             go(r, bound);
         }

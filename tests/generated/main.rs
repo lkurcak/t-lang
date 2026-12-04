@@ -24,6 +24,7 @@ mod float_places;
 mod floats;
 mod for_loops;
 mod framed;
+mod inclusive;
 mod inherit;
 mod instantiation;
 mod items;

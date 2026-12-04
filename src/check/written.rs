@@ -318,7 +318,7 @@ impl Checker {
 fn pred_children(e: &mut Expr) -> Vec<&mut Expr> {
     match &mut e.kind {
         ExprKind::Unary(_, x) | ExprKind::As(x, _) | ExprKind::Field(x, _) => vec![&mut **x],
-        ExprKind::Binary(_, l, r) | ExprKind::Index(l, r, ..) | ExprKind::Range(l, r) => {
+        ExprKind::Binary(_, l, r) | ExprKind::Index(l, r, ..) | ExprKind::Range(l, r, _) => {
             vec![&mut **l, &mut **r]
         }
         ExprKind::Call(f, args) | ExprKind::MethodCall(f, _, _, args) => {

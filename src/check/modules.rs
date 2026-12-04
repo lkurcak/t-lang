@@ -49,8 +49,9 @@
 //! Two expressions are only sugar, which this rewrites into what they mean,
 //! naming the core library's items by their symbols, so that a program's
 //! own `Option` can't change them (lemma C4 of the docs): `a..b` is
-//! `core::ops::Range::new(a, b)`, and a `for` loop is a `loop` (see
-//! `Rewrite::for_loop`).
+//! `core::ops::Range::new(a, b)`, `a..=b` is
+//! `core::ops::RangeInclusive::new(a, b)`, and a `for` loop is a `loop`
+//! (see `Rewrite::for_loop`).
 
 use crate::ast::*;
 use crate::error::{Edit, Error, Fix, Lint, Span, Warning};
@@ -2172,7 +2173,7 @@ impl Rewrite<'_> {
                 e.kind = self.format(pieces, e.span);
                 return Ok(());
             }
-            ExprKind::Range(l, r) => {
+            ExprKind::Range(l, r, inclusive) => {
                 self.expr(l)?;
                 self.expr(r)?;
                 if let (Some(a), Some(b)) = (constant(l), constant(r))
@@ -2190,17 +2191,24 @@ impl Rewrite<'_> {
                         fixes: Vec::new(),
                     });
                 }
-                let ExprKind::Range(l, r) = std::mem::replace(&mut e.kind, ExprKind::Unit) else {
+                let range = if *inclusive {
+                    "RangeInclusive"
+                } else {
+                    "Range"
+                };
+                let ExprKind::Range(l, r, _) = std::mem::replace(&mut e.kind, ExprKind::Unit)
+                else {
                     unreachable!("matched above");
                 };
-                // `core::ops::Range::new(l, r)`, its type named where it
-                // can't be by any other path: just after `l`.
+                // `core::ops::Range::new(l, r)`, or `RangeInclusive`'s, its
+                // type named where it can't be by any other path: just
+                // after `l`.
                 let ty = Ident {
-                    name: "core::ops::Range".into(),
+                    name: format!("core::ops::{range}"),
                     span: Span::new(l.span.end, l.span.end),
                     id: self.id(),
                 };
-                self.r.m.paths.insert(ty.id, self.core_item("ops", "Range"));
+                self.r.m.paths.insert(ty.id, self.core_item("ops", range));
                 let new = Ident {
                     name: "new".into(),
                     span: Span::new(r.span.start, r.span.start),
@@ -3805,7 +3813,7 @@ pub(crate) fn children_mut(e: &mut Expr) -> Vec<&mut Expr> {
         ExprKind::Binary(_, l, r)
         | ExprKind::Assign(_, l, r)
         | ExprKind::While(_, l, _, r)
-        | ExprKind::Range(l, r)
+        | ExprKind::Range(l, r, _)
         | ExprKind::Index(l, r, ..) => {
             vec![&mut **l, &mut **r]
         }
