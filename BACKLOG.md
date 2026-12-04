@@ -2,10 +2,9 @@
 
 ## Now
 
-1. `nn` on the GPU, the ML path's next: t-libs' `matrix` products as T kernels through `cuda`,
-   and t-mnist trained on the RTX 5070 with the CPU's bits, measured against its 5.6 s an epoch
-   on one core. Likely needs a tiled product, so shared memory and barriers first (the kernels
-   item below).
+1. [A measure of a reference a call gives](backlog/reference-results.md) isn't known where it's
+   called: `l.weights()` says `{ w: &M | w.rows() == self.inputs() }`, and its caller can't
+   prove `l.weights().rows() == l.inputs()`; t-libs' `nn_gpu` checks it at run time.
 
 ## Later
 
@@ -39,7 +38,14 @@
   typed by its kernel, which proves its refinements and refuses a wrong argument when it's
   checked (since 0.122.1 `cuda` refuses one when it runs, by what `ptx()` says each parameter
   is); shared memory, barriers and atomics, for a sum or a tiled product; 2-D grids; kernels
-  generic in their element type. Each once a kernel needs it.
+  generic in their element type (t-libs' `nn_gpu` is `f32` only). Each once a kernel needs it.
+  `nn` on the GPU didn't need shared memory: its slow kernel was one sum in order over a
+  batch, and summing each image's apart fixed it. Its kernels, a thread an element, keep the
+  GPU busy but use little of it on small layers, which tiles would; LeNet-5 takes 0.68 s an
+  epoch (t-libs' `FRICTION.md`, "`nn` on the GPU").
+- A C library loaded when it's first called, as `dlopen` does, so one program can use a GPU
+  where there is one: `links` links it into every program that depends on the package, so
+  t-mnist's trainer on the GPU is a second program (its `FRICTION.md`).
 - Types too big for memory: `size_of::<[u64; 1 << 61]>()` is 0 built (C's product wraps), and
   the interpreter calls it the checker's mistake; a build that uses such a type fails in the C
   compiler, "array is too large". Refuse a type whose values would take more than the greatest
@@ -214,6 +220,10 @@
 
 ## Done
 
+- `nn` on the GPU: t-libs' `nn_gpu`, `nn`'s layers as kernels of T's giving its bits, and
+  `nn`'s convolution gradients summed image by image; t-mnist's LeNet-5 trains on the RTX
+  5070 at 0.68 s an epoch against 6.9 on a core, its residual net 1.9 against 34, the CPU's
+  bits (t-libs#114, t-mnist#11).
 - Step 115 (0.123.0): a field through a reference or a box a call gives is a place, so
   `module(prog, i).doc = Some(doc)` is accepted and `let r = &mut get(&mut p).a` borrows the
   field, not a copy; a refined field lent through a call's reference is any `&mut` (#192).
@@ -246,8 +256,3 @@
   without them, is the function that makes it, a `fn` type as a function's name is
   (`map_err(E::Io)`, `.map(Some)`); `lines`, `chars` and `split_whitespace` are bounded
   iterators, so numbering them can't panic (#183).
-- Step 109 (0.117.0): what a lend keeps, from MNIST: a place lent straight to a call-scoped
-  `&mut X` proved again after the call, so `Seq`'s fit survives `self.b.forward(h)`; lends framed
-  by the types they write (a concrete `Matrix` of `f32`s says its shape stays), which closed a
-  rule that let a lend-framed field of a written type be named; products of equals as monomials
-  (#181).

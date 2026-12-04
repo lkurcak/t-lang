@@ -58,4 +58,10 @@ writes are a typing rule.
    NVIDIA doesn't fully say how they round or in what order they add) only through a named
    operation that promises a bound on its error, not exact bits.
 
-The GPU came after the CPU versions: MNIST's LeNet takes 5.6 s an epoch on one core.
+9. `nn` on the GPU: done, 2026-12-04. t-libs' `nn_gpu` has `nn`'s layers as kernels of T's, a
+   thread an element, each sum in `nn`'s order, so t-mnist trained on the RTX 5070 prints the
+   CPU's bits: LeNet-5 in 0.68 s an epoch against 6.9 on a core (5.6 built for this machine),
+   the residual net in 1.9 against 34. No shared memory: the slow kernel, a convolution's
+   weight gradient, was one sum in order over the batch, and `nn` now sums each image's apart.
+
+The GPU came after the CPU versions, and gives their bits.
