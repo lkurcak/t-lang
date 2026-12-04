@@ -80,8 +80,10 @@ impl str {
         }
     }
 
-    /// Its characters, front to back.
-    export fn chars(&self) -> Chars { Chars { bytes: self.as_bytes(), at: 0 } }
+    /// Its characters, front to back: no more than it has bytes.
+    export fn chars(&self) -> { c: Chars | c.most() == self.len() } {
+        Chars { bytes: self.as_bytes(), at: 0 }
+    }
 
     /// The pieces between the places `pat` is found, front to back: a
     /// `,` gives `"a"`, `""` and `"b"` of `"a,,b"`, and `""` and `""` of
@@ -91,15 +93,17 @@ impl str {
     }
 
     /// The words between whitespace, front to back, none of them empty:
-    /// `"a"` and `"b"` of `" a\t b\n"`.
-    export fn split_whitespace<'a>(&'a self) -> SplitWhitespace<'a> {
-        SplitWhitespace { rest: self }
-    }
+    /// `"a"` and `"b"` of `" a\t b\n"`: no more than it has bytes.
+    export fn split_whitespace<'a>(
+        &'a self,
+    ) -> { w: SplitWhitespace<'a> | w.most() == self.len() } { SplitWhitespace { rest: self } }
 
     /// Its lines, front to back, without the `\n` that ends each, or the
     /// `\r\n`. A last line needn't end in one, and an empty string has no
-    /// lines.
-    export fn lines<'a>(&'a self) -> Lines<'a> { Lines { rest: self } }
+    /// lines: no more than it has bytes.
+    export fn lines<'a>(&'a self) -> { l: Lines<'a> | l.most() == self.len() } {
+        Lines { rest: self }
+    }
 
     /// Without the whitespace at its start and its end, which
     /// `char::is_whitespace` says.

@@ -16,6 +16,7 @@ mod copies;
 mod counting;
 mod discard_when;
 mod division;
+mod enumerate_index;
 mod entry;
 mod exports;
 mod field_where;

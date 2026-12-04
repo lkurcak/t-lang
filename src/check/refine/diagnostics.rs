@@ -345,12 +345,12 @@ impl Walk<'_> {
                         format!("{} in this loop may change `{name}`", event.cause),
                     ));
                     if loops.insert(span) {
-                        invalidated.push((
-                            span,
+                        let note = self.counted(&event, span, &name).unwrap_or_else(|| {
                             "facts from before this loop are not assumed for every iteration; \
                              an `invariant` on the loop can say what stays true each time round"
-                                .into(),
-                        ));
+                                .into()
+                        });
+                        invalidated.push((span, note));
                     }
                 } else {
                     invalidated.push((
@@ -373,6 +373,38 @@ impl Walk<'_> {
             facts,
             invalidated,
         }
+    }
+}
+
+impl Walk<'_> {
+    /// What to say of a count kept by hand in a `for` over a bounded
+    /// iterator, `n += 1` in `for x in s.lines()`, which can't be proved
+    /// not to overflow, if `event`, a change in the loop at `loop_span`, is
+    /// its assignment to variable `name` (a place of no field), and one is
+    /// being added: what `count()` and `enumerate()` know of the iterator
+    /// a count by hand doesn't, and the invariant that says it.
+    fn counted(&self, event: &Invalidation, loop_span: Span, name: &str) -> Option<String> {
+        let (it, bounded) = self.for_loops.get(&loop_span)?;
+        if !self.counting || !*bounded || event.cause != "assignment" || !event.place.path.is_empty()
+        {
+            return None;
+        }
+        let mut note = format!(
+            "`{name}` counts in this `for`, but nothing ties the count to what the iterator has \
+             left, as `count()` and `enumerate()` do: count with one of those"
+        );
+        let usize = Type::Int(crate::types::IntTy::Usize);
+        if self.cx.solved(&self.cx.typed.binds.get(&event.place.root)?.ty) == usize {
+            let bound = format!("invariant {name} + {{}}.most() <= core::num::greatest::<usize>()");
+            note += &match it.as_str() {
+                crate::check::modules::FOR_ITERATOR => format!(
+                    ", or name the iterator and say it: `for .. in it: .. {}`",
+                    bound.replace("{}", "it")
+                ),
+                it => format!(", or say it: `{}`", bound.replace("{}", it)),
+            };
+        }
+        Some(note)
     }
 }
 
