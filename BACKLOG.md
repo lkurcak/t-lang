@@ -241,7 +241,7 @@
 
 - Step 120 (0.128.0): `t run`, `t build` and `t test` check in full only the library bodies
   lowering reaches, making the same C: a build of `fn main() {}` 0.49 → 0.15 s; a
-  library's consts the logic knows checked with the types, as P1 needs (#PR).
+  library's consts the logic knows checked with the types, as P1 needs (#200).
 - Step 119 (0.127.0): a package's bodies checked at once, finding what one at a time does, to
   the order of the notes: t-fmt's check 6.4 → 1.5 s, the libraries' in a build 1.10 → 0.50 s;
   the order bodies are checked in no longer changes from run to run (#199).
