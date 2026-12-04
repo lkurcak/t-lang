@@ -624,9 +624,52 @@ impl Walk<'_> {
     /// its frame keeps what the calls it's lent to straight, and the
     /// closures it's captured by, keep.
     fn mir_loop_start(&mut self, fr: &Frame, bodies: &Bodies, lp: &LoopNote) -> Result<(), Error> {
+        if let Some(it) = self.for_iterator(fr, lp) {
+            self.for_loops.insert(lp.span, it);
+        }
         let (changed, changes) = self.changes_in(fr, bodies, &lp.blocks);
         let frames = self.frames_of(&changes, &changed);
         self.loop_start(&changed, &frames, fr.invariant(self.cx, lp.head), lp.span)
+    }
+
+    /// The iterator of loop `lp`, if it's a `for`'s: the variable a `for`
+    /// binds its iterator to (`is_for_iterator`) that the loop lends `&mut`
+    /// and doesn't declare, as the iterator of a `for` inside it is; its
+    /// name, and whether it's a `BoundedIterator`. For messages.
+    fn for_iterator(&self, fr: &Frame, lp: &LoopNote) -> Option<(String, bool)> {
+        let mut declared = HashSet::new();
+        let mut lent = Vec::new();
+        for &b in &lp.blocks {
+            if fr.order[b.0] == usize::MAX {
+                continue;
+            }
+            for s in &fr.body.blocks[b.0].stmts {
+                let StmtKind::Assign {
+                    place,
+                    value,
+                    declare,
+                } = &s.kind
+                else {
+                    continue;
+                };
+                if *declare && place.proj.is_empty() {
+                    declared.insert(place.local);
+                }
+                if let Rvalue::Ref(_, true, q) = value
+                    && q.proj.is_empty()
+                    && fr.id(q.local).is_some_and(|id| self.cx.is_for_iterator(id))
+                {
+                    lent.push(q.local);
+                }
+            }
+        }
+        let l = lent.into_iter().find(|l| !declared.contains(l))?;
+        let d = &fr.body.locals[l.0];
+        let ty = self.cx.solved(&d.ty);
+        Some((
+            d.name.clone()?,
+            self.implements(&ty, super::items::BOUNDED_ITERATOR),
+        ))
     }
 
     /// What `blocks` of body `fr` change: each place assigned or lent

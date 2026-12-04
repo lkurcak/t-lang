@@ -44,7 +44,9 @@ export trait Iterator {
     /// Each value with its index, counting from 0: `(0, a)`, `(1, b)`, ..
     /// Counting past the greatest `usize` panics, which one that says how
     /// many it has at most, a `BoundedIterator`, can't.
-    fn enumerate(self) -> Enumerate<Self> { Enumerate { iter: self, next: 0 } }
+    fn enumerate(self) -> { e: Enumerate<Self> | e.index() == 0 } {
+        Enumerate { iter: self, next: 0 }
+    }
 
     /// A value of each, in pairs, `(a, x)`, `(b, y)`, .., until either runs
     /// out. A value of `self`'s with none of `other`'s to go with it is
@@ -319,14 +321,29 @@ export struct Enumerate<I> {
     next: { n: usize | n + iter.most() <= greatest::<usize>() where I: BoundedIterator },
 }
 
+impl<I: Iterator> Enumerate<I> {
+    /// The index of the next value it gives.
+    #[measure]
+    export fn index(&self) -> usize { self.next }
+}
+
 /// Counting past the greatest `usize` panics, which it can't of a bounded
-/// iterator: `next` says so.
+/// iterator: `next` says so. The index it gives is `index()`, which goes
+/// up by one with each value it gives, so of a bounded iterator `index()`
+/// and `most()` together never grow, and every index it gives is less than
+/// what `iter` had at most at the start (docs/117-what-enumerate-counts.md).
 impl<I: Iterator> Iterator for Enumerate<I> {
     type Item = (usize, I::Item);
     effect e = {I::e, panic unless I: BoundedIterator};
 
     #[blame_caller]
-    fn next(&mut self) -> Option<(usize, I::Item)> with {I::e, panic unless I: BoundedIterator} {
+    fn next(
+        &mut self,
+    ) -> { r: Option<{ p: Self::Item | p.0 == old(self.index()) }> | r.is_some() == (self.index() > old(self.index())) }
+    with {I::e, panic unless I: BoundedIterator}
+    ensures
+        self.index() <= old(self.index()) + 1,
+    {
         match self.iter.next() {
             Some(x) => {
                 let i = self.next;

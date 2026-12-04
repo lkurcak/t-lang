@@ -1,5 +1,39 @@
 # Changelog
 
+## 0.125.0 (2026-12-04)
+
+Step 117: what `enumerate` counts. See
+[docs/117-what-enumerate-counts.md](docs/117-what-enumerate-counts.md).
+
+### Added
+
+- `Enumerate::index()`, a measure: the index of the next value it gives.
+  `enumerate` says it starts at 0, and `next` that the index it gives is
+  `old(self.index())`, which goes up by one with each value it gives.
+
+### Changed
+
+- `enumerate`'s index is known to be less than what its iterator had at
+  most when it was made: `for (x, b) in s.iter().enumerate()` knows `x <
+  s.len()`, so `s.len() - x` is proved, and `t[x]` of a slice as long.
+  After `skip` and `filter` too, and in a `while let`, of a slice's, an
+  array's or a list's iterator, `copied`, `rev` or `map` of one, and a
+  string's `chars`, `lines` and `split_whitespace`. Found by t-aoc26's
+  third day.
+- What every value an iterator gives has, its item invariant
+  (docs/82-item-invariants.md), is bounded by a sum of two of its
+  measures, where each of the protocol's methods keeps it one way, as it
+  was by one measure: an iterator of the program's own whose measures are
+  bounded only together, as `Enumerate`'s `index()` and `most()` are, gets
+  it. What `next` says of what it gives is read for it too.
+- `str::chars`, `lines` and `split_whitespace` say they start with as
+  many as the string has bytes: `c.most() == self.len()`.
+- A count kept by hand in a `for` over a bounded iterator, `height += 1`,
+  which can't be proved not to overflow, is told at the `for` that
+  `count()` and `enumerate()` are tied to what the iterator has left, and
+  the invariant that would say it, `invariant height + it.most() <=
+  core::num::greatest::<usize>()`. Found by t-aoc26's third day.
+
 ## 0.124.0 (2026-12-04)
 
 Step 116: what a call says of what its reference points to. See

@@ -17,6 +17,7 @@ mod counting;
 mod discard_when;
 mod division;
 mod entry;
+mod enumerate_index;
 mod exports;
 mod field_where;
 mod float_places;

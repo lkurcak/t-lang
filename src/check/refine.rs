@@ -4176,6 +4176,8 @@ impl Checker {
             ref_inner: HashMap::new(),
             pointees: HashMap::new(),
             moves_of: HashMap::new(),
+            for_loops: HashMap::new(),
+            counting: false,
             lent_trees: HashMap::new(),
             coerced_args: Vec::new(),
             no_place_reads: false,
@@ -4868,7 +4870,14 @@ struct Walk<'c> {
     items: HashMap<Obj, std::rc::Rc<targs::Tree>>,
     /// Which way each measure of each iterator type its protocol keeps may
     /// move (`Walk::moves`).
-    moves_of: HashMap<Type, Vec<(String, bool, bool)>>,
+    moves_of: HashMap<Type, items::Moves>,
+    /// The iterator of each `for` walked, by the loop's span (its `for`):
+    /// its variable's name, and whether it's a `BoundedIterator`. Only
+    /// messages read it (`Walk::counted`).
+    for_loops: HashMap<Span, (String, bool)>,
+    /// Whether the operator being proved adds one: a count, which a
+    /// message about a `for` it's in can say more of (`Walk::counted`).
+    counting: bool,
     /// What the call that last lent each place `&mut` left at its
     /// positions, for when it's read next (`Walk::place_read`).
     lent_trees: HashMap<Place, targs::Tree>,
@@ -5225,7 +5234,7 @@ impl Walk<'_> {
     }
 
     /// Does `t` implement built-in trait `name`, where the function is?
-    fn implements(&self, t: &Type, name: &str) -> bool {
+    pub(super) fn implements(&self, t: &Type, name: &str) -> bool {
         let cx = self.cx;
         (cx.traits
             .implements(t, name, &cx.adts.proj.env, &cx.adts.proj.local))
@@ -7352,7 +7361,10 @@ impl Walk<'_> {
         } else {
             format!("the result of `{op}` must fit in `{ty}`")
         };
+        let one = Some(1);
+        self.counting = op == BinOp::Add && (a.as_constant() == one || b.as_constant() == one);
         self.operator_proof(site, goal, missing, &condition);
+        self.counting = false;
         match value {
             Some(v) => Val::Int(v),
             // By a constant, what a predicate's `/` or `%` is (`divide`).

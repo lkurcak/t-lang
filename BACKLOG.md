@@ -2,10 +2,6 @@
 
 ## Now
 
-1. What Advent of Code's third day found (t-aoc26's `FRICTION.md`): `s.iter().enumerate()`'s
-   index isn't known to be below `s.len()`, so `s.len() - x` may panic; and a count kept by
-   hand in a `for`, `height += 1` over `s.lines()`, may overflow for all the checker knows,
-   where `count()` and `enumerate()` prove it, and the message could say so.
 1. Inclusive ranges, `a..=b`, which t-aoc26's third day wanted: `a..(b + 1)` needs `b + 1`
    proved, and a loop to the greatest value can't be written.
 1. Retrospective 25, of steps 115 to 117: the design and the process (CI's times, rounds).
@@ -36,8 +32,17 @@
 - A lint for an assignment into a box a call gives, `make().a = 2` or `*Box::new(1) = 2`:
   what's assigned goes with the box at the end of the statement, as Rust allows too ("What it
   doesn't do" in `docs/115-places-through-calls.md`).
-- `t fmt` never breaks a long chain of method calls, so it lays one out badly. Any change to
-  `t fmt` is ported to t-fmt in the same change.
+- `t fmt` never breaks a long chain of method calls, nor a long refinement: `Enumerate`'s
+  `next` in `core/iter.t` is a line of 120 characters, and t-libs' `nn` has some of 250. A
+  refinement that doesn't fit could be `{`, then `r: T |`, the predicate broken at `&&` and
+  `||` as an `ensures` is, and `}`. Any change to `t fmt` is ported to t-fmt in the same
+  change.
+- A count kept by hand in a `for`, proved: an invariant inferred for it, `n + it.most() <=`
+  what that was at the start, as Houdini infers one from candidates. Today the message says
+  what to write ("What it doesn't do" in `docs/117-what-enumerate-counts.md`).
+- `enumerate`'s index in code generic in its iterator: `fn f<I: ExactSizeIterator>(it: I)`
+  doesn't know it's less than `it.len()`, as the checker reads an iterator's own signatures
+  only at a type it knows. Once a program needs it (`docs/117-what-enumerate-counts.md`).
 - Keywords that are ordinary words (`sealed`, `law`, `ensures`, `invariant`, `effect`,
   `with`) as names wherever they can't be read as the keyword. t-fmt's `FRICTION.md` says
   they bite constantly; step 100 only makes the message say it's a keyword, and t-libs'
@@ -223,6 +228,10 @@
 
 ## Done
 
+- Step 117 (0.125.0): `enumerate`'s index is less than what its iterator had at most, so
+  `s.len() - x` is proved (t-aoc26's third day); an iterator's item invariant bounds a sum of
+  two of its measures; `chars`, `lines` and `split_whitespace` start at their string's
+  length; a count kept by hand in a `for` is told what would bound it (#195).
 - Step 116 (0.124.0): what a call says of what a shared reference or a box it gives points to
   is known where it's called, made when it's read, two levels down too, and after branches
   that each borrowed a place; so `nn_gpu` checks its layers' shapes no more as it runs; a
@@ -256,6 +265,3 @@
   was taken for what's declared behind a reference (a call's `&mut` given on in an `Option`,
   a tuple, a temporary or a closure; an array's element taken out by a pattern); the four
   refusals writing the map met are accepted, and `alloc/map.t` is written as meant (#185).
-- Step 111 (0.119.0): ordered `Map` and `Set` in alloc, B-trees with no `unsafe`, whose
-  lookups and removals say no effects; `List::insert` and `remove`; the interpreter checked a
-  postcondition's field of a `&mut`'s field against the call (#184).

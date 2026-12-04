@@ -53,10 +53,16 @@ const ITERATOR: &str = crate::check::ITERATOR;
 /// `DoubleEndedIterator`, whose `next_back` is of the protocol too.
 const ITERATOR_DEI: &str = "core::iter::DoubleEndedIterator";
 
+/// `BoundedIterator`, whose `most` a count kept in a `for` can be bounded by.
+pub(super) const BOUNDED_ITERATOR: &str = "core::iter::BoundedIterator";
+
 /// What an iterator's own signatures say of every value it gives (lemma
 /// I2): of each of its methods that gives one, its refinements, at type
 /// arguments; and of each measure its protocol keeps or moves one way, its
-/// value at the object, and which way it may move.
+/// value at the object, and which way it may move. A sum of two measures
+/// is one too: `Enumerate`'s `index()` goes up by one with each value it
+/// gives, and its `most()` down by at least one, so their sum never grows,
+/// though neither alone is bounded above (docs/117-what-enumerate-counts.md).
 #[derive(Debug)]
 pub(super) struct Envelope {
     /// Its type: `Range<usize>`.
@@ -64,14 +70,18 @@ pub(super) struct Envelope {
     /// `next`, and `next_back` if it's double-ended: their names, what
     /// they say, and their impls' type arguments.
     methods: Vec<Method>,
-    /// Each measure, its value at the object, and whether it never grows
-    /// and never shrinks.
-    bounds: Vec<(String, Val, bool, bool)>,
+    /// Each sum of measures, its value at the object, and whether it never
+    /// grows and never shrinks.
+    bounds: Vec<(Sum, Lin, bool, bool)>,
 }
 
-/// Which way each measure a protocol call keeps may move: whether it
-/// never grows, and whether it never shrinks.
-type Moves = Vec<(String, bool, bool)>;
+/// Measures added up: `[index, most]` is `index() + most()`, and one
+/// measure alone is a sum of one.
+pub(super) type Sum = Vec<String>;
+
+/// Which way each sum of measures a protocol call keeps may move: whether
+/// it never grows, and whether it never shrinks.
+pub(super) type Moves = Vec<(Sum, bool, bool)>;
 
 /// A method of an iterator's own that gives a value: its name, what it
 /// says, and its impl's type arguments, by name.
@@ -291,11 +301,7 @@ impl Walk<'_> {
                 let mut all = guards.clone();
                 for v in states {
                     for (m, at, le, ge) in &e.bounds {
-                        let Val::Int(at) = at else {
-                            continue;
-                        };
-                        let recv = Val::Ref(self.new_obj(), Pointee::Val(Box::new(v.clone())));
-                        let Val::Int(x) = self.measure(m, recv) else {
+                        let Some(x) = self.sum_of(m, v) else {
                             continue;
                         };
                         if *le {
@@ -356,8 +362,22 @@ impl Walk<'_> {
     /// `v`, one of it, gives (lemma I2): nothing, if a method that gives
     /// one says nothing of it.
     fn envelope(&mut self, v: &Val, t: &Type) -> Option<Tree> {
-        let own = self.own_impls(t)?;
+        self.own_impls(t)?;
         let mut tree = self.carried_items(v, t);
+        if let Some(e) = self.own_envelope(v, t) {
+            tree.push((
+                Vec::new(),
+                Disj(vec![(Vec::new(), Cand::Gives(Rc::new(e)))]),
+            ));
+        }
+        Some(tree).filter(|t| !t.is_empty())
+    }
+
+    /// What concrete iterator type `t`'s own signatures say of every value
+    /// `v`, one of it, gives (lemma I2), if each method that gives one
+    /// says something of it.
+    fn own_envelope(&mut self, v: &Val, t: &Type) -> Option<Envelope> {
+        let own = self.own_impls(t)?;
         let mut methods = Vec::new();
         for (name, symbol, targs) in own {
             // With the laws its type keeps, which are its signature's too
@@ -366,7 +386,7 @@ impl Walk<'_> {
             let sig = self.with_laws(self.cx.refined.get(&symbol).cloned(), &symbol, &args);
             match sig {
                 Some(sig) if sig.ret.is_some() => methods.push((name, sig, targs)),
-                _ => return Some(tree).filter(|t| !t.is_empty()),
+                _ => return None,
             }
         }
         let moves = self.moves(t, &methods);
@@ -375,20 +395,15 @@ impl Walk<'_> {
             if !le && !ge {
                 continue;
             }
-            let recv = Val::Ref(self.new_obj(), Pointee::Val(Box::new(v.clone())));
-            let at = self.measure(&m, recv);
-            bounds.push((m, at, le, ge));
+            if let Some(at) = self.sum_of(&m, v) {
+                bounds.push((m, at, le, ge));
+            }
         }
-        let e = Envelope {
+        Some(Envelope {
             ty: t.clone(),
             methods,
             bounds,
-        };
-        tree.push((
-            Vec::new(),
-            Disj(vec![(Vec::new(), Cand::Gives(Rc::new(e)))]),
-        ));
-        Some(tree)
+        })
     }
 
     /// What every value iterator `v`, of concrete type `t`, gives has of
@@ -479,15 +494,25 @@ impl Walk<'_> {
         })
     }
 
-    /// Which way each measure of iterator type `t` may move under each of
-    /// `methods`, as their postconditions say, for every value of their
-    /// other arguments (as `keeps_at`, which this generalises): a measure
-    /// never grows if each says it's at most what it was, and so on. One a
-    /// method says nothing of may be anything after it.
+    /// Which way each measure of iterator type `t`, and each sum of two,
+    /// may move under each of `methods`, as their
+    /// postconditions and what they say of what they give say, for every
+    /// value of their other arguments and of what they give (as
+    /// `keeps_at`, which this generalises): a measure never grows if each
+    /// says it's at most what it was, and so on. One a method says nothing
+    /// of may be anything after it. A sum is kept only where its measures
+    /// alone don't already bound it so: `a + b` never grows if neither
+    /// does.
     fn moves(&mut self, t: &Type, methods: &[Method]) -> Moves {
         if let Some(m) = self.moves_of.get(t) {
             return m.clone();
         }
+        let item = self.cx.solved(&Type::Proj(
+            Box::new(t.clone()),
+            ITERATOR.to_string(),
+            "Item".to_string(),
+        ));
+        let opt = Type::Adt(OPTION.to_string(), Vec::new(), vec![item]);
         let mut all: Option<Moves> = None;
         for (_, sig, targs) in methods {
             let (before, after) = (self.new_obj(), self.new_obj());
@@ -502,26 +527,60 @@ impl Walk<'_> {
                     self.fact(f);
                 }
             }
-            let asked: Vec<(String, Val)> = (self.measured.iter())
-                .filter(|((o, _), _)| *o == after)
-                .map(|((_, m), v)| (m.clone(), v.clone()))
-                .collect();
-            let mut here: Moves = Vec::new();
-            for (m, v) in asked {
-                if self.cx.measures[&m].unsized_self {
-                    continue;
+            // What it gives, a new value: `Enumerate`'s says its index went
+            // up by one only if it gave one.
+            if let Some(r) = &sig.ret {
+                let o = self.new_obj();
+                self.enum_parts(o, &opt, None);
+                if let Some(f) = self.pred(r, &Val::Obj(o), Env::Post(&old, Some(&now), targs)) {
+                    self.fact(f);
                 }
-                let recv = behind(self, before);
-                let was = self.measure(&m, recv);
-                let (Val::Int(now), Val::Int(was)) = (&v, &was) else {
+            }
+            let mut asked: Vec<String> = (self.measured.keys())
+                .filter(|(o, m)| *o == after && !self.cx.measures[m].unsized_self)
+                .map(|(_, m)| m.clone())
+                .collect();
+            asked.sort();
+            asked.dedup();
+            let holds =
+                |w: &mut Self, f: Option<Formula>| f.is_some_and(|f| w.proves(Some(&f)).is_ok());
+            let mut here: Moves = Vec::new();
+            for m in &asked {
+                let s = vec![m.clone()];
+                let (Some(now), Some(was)) = (
+                    self.sum_of(&s, &Val::Obj(after)),
+                    self.sum_of(&s, &Val::Obj(before)),
+                ) else {
                     continue;
                 };
-                let holds = |w: &mut Self, f: Option<Formula>| {
-                    f.is_some_and(|f| w.proves(Some(&f)).is_ok())
-                };
-                let le = holds(self, Formula::le(now, was));
-                let ge = holds(self, Formula::le(was, now));
-                here.push((m, le, ge));
+                let le = holds(self, Formula::le(&now, &was));
+                let ge = holds(self, Formula::le(&was, &now));
+                here.push((s, le, ge));
+            }
+            let alone = here.clone();
+            let way = |m: &str| {
+                alone
+                    .iter()
+                    .find(|(s, ..)| s[0] == m)
+                    .map(|(_, le, ge)| (*le, *ge))
+            };
+            for (i, a) in asked.iter().enumerate() {
+                for b in &asked[i + 1..] {
+                    let (Some(wa), Some(wb)) = (way(a), way(b)) else {
+                        continue;
+                    };
+                    let s = vec![a.clone(), b.clone()];
+                    let (Some(now), Some(was)) = (
+                        self.sum_of(&s, &Val::Obj(after)),
+                        self.sum_of(&s, &Val::Obj(before)),
+                    ) else {
+                        continue;
+                    };
+                    // What the two alone say needn't be proved again.
+                    let le = (wa.0 && wb.0) || holds(self, Formula::le(&now, &was));
+                    let ge = (wa.1 && wb.1) || holds(self, Formula::le(&was, &now));
+                    here.push((s, le, ge));
+                }
             }
             self.facts.truncate(start);
             self.reachable = reachable;
@@ -535,10 +594,42 @@ impl Walk<'_> {
                     .collect(),
             });
         }
-        let mut out = all.unwrap_or_default();
+        let all = all.unwrap_or_default();
+        // A sum its measures alone bound the same way says nothing more.
+        let way = |m: &str| {
+            all.iter()
+                .find(|(s, ..)| s.len() == 1 && s[0] == m)
+                .map_or((false, false), |(_, le, ge)| (*le, *ge))
+        };
+        let mut out: Moves = Vec::new();
+        for (s, le, ge) in &all {
+            if let [a, b] = &s[..] {
+                let (wa, wb) = (way(a), way(b));
+                let le = *le && !(wa.0 && wb.0);
+                let ge = *ge && !(wa.1 && wb.1);
+                if le || ge {
+                    out.push((s.clone(), le, ge));
+                }
+                continue;
+            }
+            out.push((s.clone(), *le, *ge));
+        }
         out.sort();
         self.moves_of.insert(t.clone(), out.clone());
         out
+    }
+
+    /// Sum `s` of measures of iterator value `v`.
+    fn sum_of(&mut self, s: &Sum, v: &Val) -> Option<Lin> {
+        let mut total = Lin::constant(0);
+        for m in s {
+            let recv = Val::Ref(self.new_obj(), Pointee::Val(Box::new(v.clone())));
+            let Val::Int(x) = self.measure(m, recv) else {
+                return None;
+            };
+            total = total.add(&x)?;
+        }
+        Some(total)
     }
 
     /// That `v` is a value envelope `e` says its iterator gives (lemma
@@ -563,12 +654,8 @@ impl Walk<'_> {
             let now = vec![behind(self, after)];
             let mut all = Vec::new();
             for (m, at, le, ge) in &e.bounds {
-                let Val::Int(at) = at else {
-                    continue;
-                };
                 for o in [before, after] {
-                    let recv = behind(self, o);
-                    let Val::Int(x) = self.measure(m, recv) else {
+                    let Some(x) = self.sum_of(m, &Val::Obj(o)) else {
                         continue;
                     };
                     if *le {
@@ -619,10 +706,26 @@ impl Walk<'_> {
         if names.len() != targs.len() {
             return;
         }
-        let g = match &*sig.ret {
+        let mut g = match &*sig.ret {
             Type::Param(x, _) => self.given_items(&s, x, targs, vals),
             ret => self.adapter_items(&s, ret, targs, vals, ty),
         };
+        // An adapter's own signatures may bound what it gives too, as
+        // every iterator's do (lemma I2): `Enumerate`'s index is less than
+        // what it had at most when it was made. Only where they bound a
+        // measure: what else they say, `next` says at each call. Where
+        // nothing's known of what it's made of, nothing's kept here, and
+        // `items_of` works out all its signatures say when it's asked.
+        if let Some(own) = g.as_mut()
+            && !own.is_empty()
+            && let Some(e) = self.own_envelope(result, ty)
+            && !e.bounds.is_empty()
+        {
+            own.push((
+                Vec::new(),
+                Disj(vec![(Vec::new(), Cand::Gives(Rc::new(e)))]),
+            ));
+        }
         if let Some(g) = g.filter(|g| !g.is_empty()) {
             self.items.insert(o, Rc::new(g));
         }
