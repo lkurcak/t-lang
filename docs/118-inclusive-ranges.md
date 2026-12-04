@@ -56,7 +56,7 @@ fn need(_x: { x: u8 | x >= 3 && x <= 9 }) {}
 fn spread(a: u32, b: u32) -> u32 with {} {
     let mut m = 0;
     for x in a..=b {
-        m = (x - a) + (b - x);
+        m = x - a + (b - x);
     }
     m
 }
@@ -97,7 +97,7 @@ fn main(os: std::Os) -> Result<(), std::io::Error> {
     let mut it = 254u8..=255;
     let (a, b, c) = (it.next(), it.next(), it.next());
     out.line(&f"{a:?} {b:?} {c:?}")?; // expect: Some(254) Some(255) None
-    out.line(&f"{it:?}")?; // expect: RangeInclusive { start: 255, end: 254 }
+    out.line(&f"{it:?}")?;            // expect: RangeInclusive { start: 255, end: 254 }
     let mut it = 3u8..=5;
     let (p, q, r) = (it.next(), it.next_back(), it.next());
     out.line(&f"{p:?} {q:?} {r:?} {it.next():?}")?; // expect: Some(3) Some(5) Some(4) None
@@ -140,9 +140,7 @@ it.start() + 1`, together never grow, as a slice iterator's count and its
 ```rust
 fn ones(a: &[u8; 64]) -> { m: u8 | m <= 64 } with {} {
     let mut m: u8 = 0;
-    for s in it: 0..=63u8 invariant m + it.end() <= it.start() + 63
-        && it.start() <= it.end() + 1
-    {
+    for s in it: 0..=63u8 invariant m + it.end() <= it.start() + 63 && it.start() <= it.end() + 1 {
         if a[s as usize] == 1 {
             m = m + 1;
         }
@@ -166,7 +164,7 @@ fn main(os: std::Os) -> Result<(), std::io::Error> {
     a[3] = 1;
     a[60] = 1;
     out.line(&ones(&a))?; // expect: 2
-    out.line(&all())?; // expect: 256
+    out.line(&all())?;    // expect: 256
     Ok(())
 }
 ```
@@ -201,7 +199,10 @@ fn main(os: std::Os) -> Result<(), std::io::Error> {
 ```
 
 A call learns it of the type it's called at, `greatest::<u8>()` there, as
-it learned `T` itself.
+it learned `T` itself. The types a signature's predicates name weren't
+resolved either: `greatest::<Byte>()` of an alias, `type Byte = u8`, said
+"unknown type `Byte`" in a signature, and renaming a type
+parameter missed them. Both look inside the predicates now.
 
 ## Why it's sound
 

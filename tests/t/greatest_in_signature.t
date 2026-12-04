@@ -7,6 +7,11 @@ fn room<T: Int>(x: T) -> { r: bool | r == (x < greatest::<T>()) } { x < greatest
 
 fn floor<T: Int>() -> { r: T | r == least::<T>() } { least::<T>() }
 
+// Of an alias, which names a type as any other, in an `ensures` too.
+type Byte = u8;
+
+fn top(x: { x: u8 | x < greatest::<Byte>() }) -> u8 ensures x + 1 <= greatest::<Byte>() { x }
+
 fn main(os: std::Os) -> Result<(), std::io::Error> {
     let mut out = os.stdout;
     let x = 254u8;
@@ -19,5 +24,7 @@ fn main(os: std::Os) -> Result<(), std::io::Error> {
     }
     let z: i8 = floor();
     out.line(&(z + 127))?; // expect: -1
+    let w = top(9);
+    out.line(&(w + 1))?; // expect: 10
     Ok(())
 }

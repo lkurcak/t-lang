@@ -126,6 +126,7 @@ pub(super) fn names(
                     w.bounds(&m.decl.generics);
                     m.decl.params.iter().for_each(|p| w.ty(&p.ty));
                     w.ty(&m.decl.ret);
+                    m.decl.ensures.iter().for_each(|e| w.pred(e));
                     w.effects(m.decl.effects.as_ref());
                     w.leave();
                 }
@@ -137,6 +138,7 @@ pub(super) fn names(
             w.bounds(&l.decl.generics);
             l.decl.params.iter().for_each(|p| w.ty(&p.ty));
             w.ty(&l.decl.ret);
+            l.decl.ensures.iter().for_each(|e| w.pred(e));
             w.effects(l.decl.effects.as_ref());
             w.leave();
         }
@@ -302,6 +304,7 @@ impl Walk<'_> {
             self.ty(&p.ty);
         }
         self.ty(&f.ret);
+        f.ensures.iter().for_each(|e| self.pred(e));
         self.effects(f.effects.as_ref());
         self.expr(&f.body);
         self.leave();
@@ -370,10 +373,7 @@ impl Walk<'_> {
         match &t.kind {
             TypeExprKind::Refined(_, base, pred) => {
                 self.ty(base);
-                // A field's that ends `where I: Trait` names a type.
-                if let ExprKind::Where(_, g) = &pred.kind {
-                    self.ty(&g.subject);
-                }
+                self.pred(pred);
             }
             TypeExprKind::Named(name, args) => {
                 self.name(name, t.id);
@@ -405,6 +405,19 @@ impl Walk<'_> {
                 }
             }
         }
+    }
+
+    /// The types a predicate names: `greatest::<T>()`'s, and that of a
+    /// field's that ends `where I: Trait`.
+    fn pred(&mut self, e: &Expr) {
+        match &e.kind {
+            ExprKind::Where(_, g) => self.ty(&g.subject),
+            ExprKind::Var(_, targs) | ExprKind::MethodCall(_, _, targs, _) => {
+                targs.iter().for_each(|t| self.ty(t))
+            }
+            _ => {}
+        }
+        e.each_child(&mut |c| self.pred(c));
     }
 
     fn expr(&mut self, e: &Expr) {

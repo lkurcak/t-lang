@@ -705,6 +705,9 @@ impl Checker {
                 self.type_expr_notes(&p.ty, params);
             }
             self.type_expr_notes(&f.ret, params);
+            for e in &f.ensures {
+                pred_types(e, &mut |t| self.type_expr_notes(t, params));
+            }
             self.effect_notes(f.effects.as_ref(), params);
             let mut heads = Vec::new();
             each_annotation(
@@ -741,6 +744,9 @@ impl Checker {
                     self.type_expr_notes(&p.ty, params);
                 }
                 self.type_expr_notes(&f.ret, params);
+                for e in &f.ensures {
+                    pred_types(e, &mut |t| self.type_expr_notes(t, params));
+                }
                 self.effect_notes(f.effects.as_ref(), params);
             }
             // A law's name is of the method it's of, where that's declared
@@ -763,6 +769,9 @@ impl Checker {
                     self.type_expr_notes(&p.ty, params);
                 }
                 self.type_expr_notes(&f.ret, params);
+                for e in &f.ensures {
+                    pred_types(e, &mut |t| self.type_expr_notes(t, params));
+                }
                 self.effect_notes(f.effects.as_ref(), params);
             }
         }
@@ -861,10 +870,7 @@ impl Checker {
         match &t.kind {
             TypeExprKind::Refined(_, base, pred) => {
                 self.type_expr_notes(base, params);
-                // A field's that ends `where I: Trait` names a type.
-                if let ExprKind::Where(_, g) = &pred.kind {
-                    self.type_expr_notes(&g.subject, params);
-                }
+                pred_types(pred, &mut |t| self.type_expr_notes(t, params));
             }
             TypeExprKind::Proj(inner, tr, _) => {
                 self.type_expr_notes(inner, params);
@@ -961,6 +967,19 @@ pub(super) fn module_def(prog: &Program, m: usize) -> Span {
 /// can't be resolves to nothing either way.
 fn names(params: &[Ident]) -> crate::types::Params {
     crate::types::Params::types(params.iter().map(|p| p.name.clone()).collect())
+}
+
+/// Calls `f` on every type a predicate names: `greatest::<T>()`'s, and
+/// that of a field's that ends `where I: Trait`.
+fn pred_types(e: &Expr, f: &mut impl FnMut(&TypeExpr)) {
+    match &e.kind {
+        ExprKind::Where(_, g) => f(&g.subject),
+        ExprKind::Var(_, targs) | ExprKind::MethodCall(_, _, targs, _) => {
+            targs.iter().for_each(&mut *f)
+        }
+        _ => {}
+    }
+    e.each_child(&mut |c| pred_types(c, f));
 }
 
 /// Calls `f` on every type written inside `e`: annotations on `let`s and

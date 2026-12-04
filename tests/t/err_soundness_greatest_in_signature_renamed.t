@@ -20,5 +20,5 @@ fn main() {
     let a = A {};
     need(a.top(3u8));
 }
-// error: can't prove `r == greatest::<T>()` for the result of `top`
 // error: can't prove `x == 255` for argument `_x` of `need`
+// error: can't prove `r == greatest::<T>()` for the result of `top`

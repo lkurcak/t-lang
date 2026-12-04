@@ -25,6 +25,9 @@ Step 118: inclusive ranges. See
   signature's refinement or `ensures` said "unknown type `T`": a
   signature's type parameters are in scope for its predicates now, as a
   loop invariant's were. A call learns it of the type it's called at.
+- A type named in a signature's predicate, `greatest::<Byte>()` of an
+  alias, said "unknown type `Byte`", and renaming a type parameter left
+  it out of a signature's predicates.
 
 ## 0.125.0 (2026-12-04)
 
