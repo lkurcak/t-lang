@@ -143,7 +143,7 @@ fn program(base: Base, after: &str, form: Form, read: Read, read_by: Option<&str
     format!(
         "use alloc::list::List;
 
-fn list() -> List<u8> with alloc {{
+fn list() -> {{ l: List<u8> | l.len() == 4 }} with alloc {{
     let mut l = List::new();
     l.push(1);
     l.push(2);

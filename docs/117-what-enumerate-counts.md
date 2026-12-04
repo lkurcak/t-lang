@@ -93,7 +93,9 @@ impl Iterator for Count {
     type Item = usize;
     effect e = {};
 
-    fn next(&mut self) -> { r: Option<{ v: usize | v < self.up() }> | r.is_some() || self.up() == old(self.up()) }
+    fn next(
+        &mut self,
+    ) -> { r: Option<{ v: usize | v < self.up() }> | r.is_some() || self.up() == old(self.up()) }
     ensures
         self.up() <= old(self.up()) + 1,
     {
