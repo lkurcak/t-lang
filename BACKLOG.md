@@ -2,7 +2,11 @@
 
 ## Now
 
-1. Retrospective 25, of steps 115 to 118: the design and the process (CI's times, rounds).
+1. t-aoc26's day 3, "Indexing a validated rectangle": say that a refinement names only earlier
+   parameters, and that `List::new()` with no written type is unrefined, so rows checked in a
+   loop keep their width only as `List<{ r: &[u8] | r.len() == width }>`; mark it explained.
+1. [Checking faster](backlog/compile-time.md), now due: t-fmt takes 6.4 s to check, and every
+   `t run`, `t build` and `t test` spends 1.1 s checking the libraries (0.70 at 0.110.0).
 
 ## Later
 
@@ -10,10 +14,6 @@
   checker's copy of the libraries' types of every expression (`Typed`) and type variables,
   `no_polymorphic_recursion` working out the libraries' calls again for each program, and
   the parsed libraries copied when a program is read.
-- [Checking faster](backlog/compile-time.md): a cache of each package's check on disk, then
-  function bodies checked in parallel. Due at the first program over about 10,000 lines or a
-  check over a few seconds, and t-fmt is 9,600 lines that take 6 seconds to check. Every
-  `t check` pays for the libraries' lines too: step 103's 1,570 added 8 ms, to 115.
 - [Checking time still doubles](backlog/joins-by-reference.md) with each `if let` in a row
   that sets the same variable (fourteen take 15 seconds): where branches meet, name a
   branch's value rather than copy what's known of it (#150; "What it doesn't do" in
@@ -208,9 +208,10 @@
   ("What it doesn't do" in `docs/111-maps.md`).
 - Doctests: the code in doc comments checked and run (`README.md`, Tests, calls them the
   natural next step).
-- The test suite's speed. A pull request now waits 15 to 17 minutes, for macOS (13 to 17: 4
-  to build, then `compiled` 3.7 to 4.8 and the unit tests 2.3) and Windows (9 to 17.6: 4.6 to
-  build, the unit tests 3.5); at retrospective 23, #184 waited 20.5, macOS's 16.3 of it. Linux's
+- The test suite's speed. A pull request waits 16.6 to 19.5 minutes (#192 to #196, one round
+  each, retrospective 25), for macOS (#196's 17.7: 4.4 to build, then `compiled` 4.9, the unit
+  tests 2.9, `cli`, `lsp` and `golden` a minute each) and Windows (13.9: 4 to build, the unit
+  tests 4.4); at retrospective 23, #184 waited 20.5, macOS's 16.3 of it. Linux's
   longest job, `generated`'s, took 7.6 to 14.1 on main from step 108 to 111 (its slowest
   test is the math vectors', `math_f64_as_mpfr`, 102 s on four cores, whose hardest inputs
   the interpreter takes to the fixed-point tier). Profile what the compiled and golden tests
@@ -229,6 +230,10 @@
 
 ## Done
 
+- Retrospective 25 (0.126.1): a box moved, or a shared reference copied, out of a variable
+  into a tuple, an argument or a struct being made was read as what the variable held after
+  it was given a new value (boxes since 0.78.0 or before, references since 0.124.0); what's
+  known of a box goes with it when it's moved; steps now time `t build` too (#197).
 - Step 118 (0.126.0): `a..=b`, `core::ops::RangeInclusive`, to the greatest value of a type
   too, with no flag: having given it, it takes its end down; a `for` knows `a <= x <= b`;
   `greatest::<T>()` of a type parameter in a signature (t-aoc26's third day).
@@ -261,7 +266,3 @@
   references and slices for the call, `core::ffi::Ptr` for what C keeps, `CStr` and `c"..."`,
   libraries may import, `links` in `t.toml`; sqlite, and a vector add on the RTX 5070 through
   CUDA's driver API (#187).
-- An RL agent: t-maze's learns to walk mazes it hasn't seen, by A2C with GAE on t-libs' `nn`,
-  which gained Adam, a model's weights as one list, and an actor's and a critic's losses
-  (t-libs#108); after 3000 lessons, 17 s on one core, it gets out of 99 or 100 mazes in 2.65
-  to 3.28 times the quickest way's time, where a hand on the wall takes 4.23 (t-maze#62, #186).

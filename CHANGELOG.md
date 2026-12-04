@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.126.1 (2026-12-04)
+
+Retrospective 25, of steps 115 to 118. See
+[docs/116-reference-results.md](docs/116-reference-results.md), lemma R6.
+
+### Fixed
+
+- A soundness hole: a box moved out of a variable into a value being made,
+  a tuple, a struct, an array or a call's arguments, was read as the box
+  the variable held after, where the variable was given a new one before
+  the value was read: `(b, { b = Box::new(M { r: 3 }); 1u8 }).0.r` was
+  proved 3 of a box holding 5. The same of a struct holding a box, since
+  0.78.0 or before, and, since 0.124.0, of a shared reference copied out,
+  or a struct holding one. What's behind such a place is read before the
+  variable is written, and is what the value points to from then on.
+
+### Changed
+
+- What's known of what a box holds goes with it when it's moved on from a
+  variable, to another, into a struct, or out of a parameter: `let c = b;
+  c.rows()` knows what `b.rows()` did, as `b` given straight to a call did.
+
 ## 0.126.0 (2026-12-04)
 
 Step 118: inclusive ranges. See

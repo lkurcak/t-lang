@@ -194,6 +194,17 @@ fn outer_text(text: &str, n: usize) -> &str {
     t
 }
 
+/// Does a reference or a box in `v` point to a place behind a reference or
+/// a box at `p` or in it (`Walk::detach`)?
+fn points_behind(v: &Val, p: &Place) -> bool {
+    match v {
+        Val::Ref(_, Pointee::Place(q)) => q.behind(p),
+        Val::Ref(_, Pointee::Val(w)) => points_behind(w, p),
+        Val::Struct(_, vals) => vals.iter().any(|v| points_behind(v, p)),
+        _ => false,
+    }
+}
+
 /// The blocks of `body` control gets to, in reverse postorder: each
 /// before those it goes on to, but along an edge back to a loop's head;
 /// of a block's successors, the first first (an `if`'s `then` before its
@@ -3037,6 +3048,81 @@ impl Walk<'_> {
             }
             (0, _) => {}
             _ => slot.spent = Some(span),
+        }
+    }
+
+    /// Place `p` is about to have a new value. A value the walk keeps
+    /// outside places, a temporary's, a scrutinee's pinned as it was
+    /// matched or a capture of a closure walked at its call, may point to a
+    /// place behind a reference or a box at `p` or in it: a box moved out
+    /// of `p`, or a shared reference copied from it. Once `p` is written,
+    /// that place is in the new value, while the box moved out still holds
+    /// what it held and the reference points where it did. So what's there
+    /// now is read, and is what it points to from then on (retrospective
+    /// 25: `(b, { b = Box::new(M { r: 3 }); 1 }).0.r` was read in the new
+    /// box, though it's the old one's). Below `ENTRY_DEPTH` references
+    /// it's unknown, as in `settled`.
+    pub(super) fn detach(&mut self, p: &Place) {
+        let mut locals: Vec<Local> = (self.slots.iter())
+            .filter(|(_, s)| points_behind(&s.val, p))
+            .map(|(l, _)| *l)
+            .collect();
+        locals.sort();
+        for l in locals {
+            let v = self.slots[&l].val.clone();
+            let v = self.detached(v, p, ENTRY_DEPTH);
+            if let Some(slot) = self.slots.get_mut(&l) {
+                slot.val = v;
+            }
+        }
+        for i in 0..self.pinned.len() {
+            if points_behind(&self.pinned[i].1, p) {
+                let v = self.pinned[i].1.clone();
+                self.pinned[i].1 = self.detached(v, p, ENTRY_DEPTH);
+            }
+        }
+        let mut closures: Vec<Local> = (self.deferred.iter())
+            .filter(|(_, (_, _, captured))| captured.iter().any(|v| points_behind(v, p)))
+            .map(|(l, _)| *l)
+            .collect();
+        closures.sort();
+        for l in closures {
+            let captured = self.deferred[&l].2.clone();
+            let captured = (captured.into_iter())
+                .map(|v| self.detached(v, p, ENTRY_DEPTH))
+                .collect();
+            if let Some(d) = self.deferred.get_mut(&l) {
+                d.2 = captured;
+            }
+        }
+    }
+
+    /// `v`, with what each reference or box in it points to behind `p`
+    /// read now (`detach`), `depth` references deep.
+    fn detached(&mut self, v: Val, p: &Place, depth: usize) -> Val {
+        match v {
+            Val::Ref(o, Pointee::Place(q)) if q.behind(p) => match depth {
+                0 => {
+                    self.pointees.remove(&o);
+                    Val::Ref(o, Pointee::Unknown)
+                }
+                _ => {
+                    let to = self.read_place(&q);
+                    let to = self.detached(to, p, depth - 1);
+                    Val::Ref(o, Pointee::Val(Box::new(to)))
+                }
+            },
+            Val::Ref(o, Pointee::Val(w)) => {
+                Val::Ref(o, Pointee::Val(Box::new(self.detached(*w, p, depth))))
+            }
+            Val::Struct(o, vals) => {
+                let vals = vals
+                    .into_iter()
+                    .map(|v| self.detached(v, p, depth))
+                    .collect();
+                Val::Struct(o, vals)
+            }
+            v => v,
         }
     }
 
