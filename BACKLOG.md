@@ -2,9 +2,6 @@
 
 ## Now
 
-1. t-aoc26's day 3, "Indexing a validated rectangle": say that a refinement names only earlier
-   parameters, and that `List::new()` with no written type is unrefined, so rows checked in a
-   loop keep their width only as `List<{ r: &[u8] | r.len() == width }>`; mark it explained.
 1. [Checking faster](backlog/compile-time.md), now due: t-fmt takes 6.4 s to check, and every
    `t run`, `t build` and `t test` spends 1.1 s checking the libraries (0.70 at 0.110.0).
 
@@ -198,7 +195,9 @@
   in a`, says "non-exhaustive `match`: `Option::Some(_)` not covered"; a function that says
   `with panic if n == 0` and calls an open bound's `F` is told to say `with {panic if n == 0,
   F::e}`, which is refused (a condition beside an effect parameter); `t check` with no file
-  says "cannot read `check`".
+  says "cannot read `check`"; a parameter's refinement naming a later parameter says "cannot
+  find value `width` in this refinement", not that it names only the ones before it (t-aoc26's
+  third day).
 - A closure whose body only panics gives `!`, so where nothing says its result it doesn't meet
   `Fn()`: `S { f: || panic("x") }` then `s.go()` says "`S<{closure}>` doesn't implement `Go`"
   (0.111.0 too). Its result could be `()` where a bound wants one, and the message could say.
@@ -230,6 +229,9 @@
 
 ## Done
 
+- t-aoc26's day 3, "Indexing a validated rectangle", explained: the width goes in the rows'
+  type, `&[{ r: &[u8] | r.len() == width }]`, `width` before them, and a `List` written so
+  (t-aoc26#7).
 - Retrospective 25 (0.126.1): a box moved, or a shared reference copied, out of a variable
   into a tuple, an argument or a struct being made was read as what the variable held after
   it was given a new value (boxes since 0.78.0 or before, references since 0.124.0); what's
@@ -262,7 +264,3 @@
 - Step 113 (0.121.0): plain data for C: `core::mem::Plain` (the integers, the floats and
   arrays of them), imports generic in it, `size_of` and `byte_len`; t-libs' `cuda`, safe to
   use, whose PTX matrix product on the RTX 5070 gives `matrix::mul`'s bits (t-libs#110, #188).
-- Step 112 (0.120.0): FFI with pointers, C strings and C libraries: an import is lent
-  references and slices for the call, `core::ffi::Ptr` for what C keeps, `CStr` and `c"..."`,
-  libraries may import, `links` in `t.toml`; sqlite, and a vector add on the RTX 5070 through
-  CUDA's driver API (#187).
