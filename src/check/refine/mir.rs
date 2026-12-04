@@ -49,6 +49,11 @@ use crate::mir::{
 pub(super) struct Slot {
     val: Val,
     borrows: Option<(bool, Place)>,
+    /// Where something was written or lent `&mut` through a reference or a
+    /// box in what it holds, if it was (`Walk::spend`): then what's known
+    /// of what that points to is of the value before, and reading it again
+    /// fails (lemma R2 of docs/116-reference-results.md).
+    spent: Option<Span>,
 }
 
 /// The bodies of the function being walked and of its closures.
@@ -221,7 +226,7 @@ fn reverse_postorder(body: &Body) -> Vec<Bb> {
 }
 
 /// What's known on one path to a point: what the walk's state is, there.
-#[derive(Clone)]
+#[derive(Clone, Default)]
 struct State {
     facts: Vec<Formula>,
     cur: HashMap<Place, Var>,
@@ -458,6 +463,11 @@ impl Walk<'_> {
     /// Where paths `states` meet: as `join_with` says, from the facts
     /// they all share, where they parted.
     fn join_states(&mut self, fr: &Frame, mut states: Vec<State>) -> State {
+        // Before what's out of scope goes: a reference through a variable
+        // that's out of scope may still point to what's in scope.
+        if states.len() > 1 {
+            self.settle_shared(fr, &mut states);
+        }
         // What's out of scope on any path is out of scope here, even where
         // only one path gets here.
         let dead: HashSet<NodeId> = states.iter().flat_map(|s| s.dead.iter().copied()).collect();
@@ -495,11 +505,13 @@ impl Walk<'_> {
                         true => each[0].borrows.clone(),
                         false => None,
                     };
+                    let spent = each.iter().find_map(|s| s.spent);
                     slots.insert(
                         *l,
                         Slot {
                             val: Val::Other,
                             borrows,
+                            spent,
                         },
                     );
                     differ.push(*l);
@@ -547,6 +559,64 @@ impl Walk<'_> {
         state.slots = slots;
         state.pinned = pinned;
         state
+    }
+
+    /// Where paths `states` meet: what a shared reference a temporary holds
+    /// points to, where the paths differ in it and it's a place, is that
+    /// place's value on its path, read there. The join reads no places,
+    /// which it has only as the paths left them merged (`join_values`), and
+    /// the reference keeps that value while it lives (lemma R1 of
+    /// docs/116-reference-results.md).
+    fn settle_shared(&mut self, fr: &Frame, states: &mut [State]) {
+        let shared = |l: &Local| {
+            matches!(
+                fr.body.locals.get(l.0).map(|d| self.cx.solved(&d.ty)),
+                Some(Type::Ref(_, false, _))
+            )
+        };
+        let reached: Vec<&State> = states.iter().filter(|s| s.reachable).collect();
+        let Some(first) = reached.first() else {
+            return;
+        };
+        let mut locals: Vec<Local> = (first.slots.keys())
+            .filter(|l| shared(l))
+            .filter(|l| {
+                let each: Vec<Option<&Slot>> = reached.iter().map(|s| s.slots.get(l)).collect();
+                each.iter().any(|s| *s != each[0])
+                    && (each.iter()).any(|s| {
+                        matches!(
+                            s,
+                            Some(Slot {
+                                val: Val::Ref(_, Pointee::Place(_)),
+                                ..
+                            })
+                        )
+                    })
+            })
+            .copied()
+            .collect();
+        if locals.is_empty() {
+            return;
+        }
+        locals.sort();
+        let here = self.take_state();
+        for s in states.iter_mut().filter(|s| s.reachable) {
+            self.put_state(std::mem::take(s));
+            for l in &locals {
+                if let Some(Slot {
+                    val: Val::Ref(o, Pointee::Place(p)),
+                    ..
+                }) = self.slots.get(l).cloned()
+                {
+                    let v = self.read_place(&p);
+                    if let Some(slot) = self.slots.get_mut(l) {
+                        slot.val = Val::Ref(o, Pointee::Val(Box::new(v)));
+                    }
+                }
+            }
+            *s = self.take_state();
+        }
+        self.put_state(here);
     }
 
     /// The head of loop `lp`, from outside it (`loop_start`): what it
@@ -943,7 +1013,12 @@ impl Walk<'_> {
                 }
                 _ => None,
             };
-            self.slots.insert(place.local, Slot { val: v, borrows });
+            let slot = Slot {
+                val: v,
+                borrows,
+                spent: None,
+            };
+            self.slots.insert(place.local, slot);
             return Ok(());
         }
         self.mir_write(fr, at, span, place, v)
@@ -1048,6 +1123,7 @@ impl Walk<'_> {
             // element's too (`lvalue_mir`).
             (true, loc) => {
                 let (_, decl, _) = self.lvalue_mir(fr, q);
+                self.spend(fr, q, span);
                 let o = self.new_obj();
                 let tree = targs::under(&decl, 0);
                 if !tree.is_empty() {
@@ -1096,6 +1172,20 @@ impl Walk<'_> {
     /// written must have what's declared there, and keep the refinements of
     /// what it's in.
     fn mir_write(
+        &mut self,
+        fr: &Frame,
+        at: Point,
+        span: Span,
+        place: &crate::mir::Place,
+        new: Val,
+    ) -> Result<(), Error> {
+        self.write_checked(fr, at, span, place, new)?;
+        self.spend(fr, place, span);
+        Ok(())
+    }
+
+    /// `mir_write`'s checks, and the write.
+    fn write_checked(
         &mut self,
         fr: &Frame,
         at: Point,
@@ -1591,6 +1681,9 @@ impl Walk<'_> {
             self.no_mut_borrow_mir(fr, q, text, span, scoped)?;
         }
         let v = self.borrow_mir(fr, q);
+        if m {
+            self.spend(fr, q, span);
+        }
         // Lent to a call, it's the call that forgets it, after; but if the
         // walk can't name it, only a place it's in, it's forgotten here.
         let by_call = lent_to.is_some() && self.static_place(fr, q).is_some();
@@ -2874,6 +2967,36 @@ impl Walk<'_> {
         p
     }
 
+    /// Something was written or lent `&mut` through MIR place `mp`, at
+    /// `span`. If that's through a temporary's reference or box, what it
+    /// points to may be another value now, which the walk's value of the
+    /// temporary doesn't say (lemma R2 of docs/116-reference-results.md):
+    /// of the temporary itself, a reference or a box, what it points to is
+    /// forgotten, as of one nothing's known of, keeping its object, which
+    /// says what's declared behind it; one in a value the temporary holds,
+    /// as a tuple's field, spends the temporary, which then isn't read
+    /// again. A variable's is followed at its place, which the write or the
+    /// loan forgets.
+    fn spend(&mut self, fr: &Frame, mp: &crate::mir::Place, span: Span) {
+        let Some(k) = (mp.proj.iter()).position(|p| *p == crate::mir::Proj::Deref) else {
+            return;
+        };
+        if self.root_place(fr, mp).is_some() {
+            return;
+        }
+        let Some(slot) = self.slots.get_mut(&mp.local) else {
+            return;
+        };
+        match (k, &slot.val) {
+            (0, &Val::Ref(o, _)) => {
+                slot.val = Val::Ref(o, Pointee::Unknown);
+                self.pointees.remove(&o);
+            }
+            (0, _) => {}
+            _ => slot.spent = Some(span),
+        }
+    }
+
     /// Where the value at MIR place `mp` is (see `Loc`), reading what it
     /// must to find it: an enum's value, for a variant's field, and the
     /// value of a temporary.
@@ -2889,7 +3012,16 @@ impl Walk<'_> {
             None => match self.root_place(fr, mp) {
                 Some((p, k)) => (Loc::Place(p), k),
                 None => {
-                    let v = (self.slots.get(&mp.local)).map_or(Val::Other, |s| s.val.clone());
+                    let slot = self.slots.get(&mp.local);
+                    let v = slot.map_or(Val::Other, |s| s.val.clone());
+                    if let Some(at) = slot.and_then(|s| s.spent) {
+                        self.failed(Error::ty(
+                            at,
+                            "internal error: a temporary is read after something was written \
+                             or lent `&mut` through a reference in it, which the walk would \
+                             read as it was before (lemma R2 of docs/116-reference-results.md)",
+                        ));
+                    }
                     let t = self.cx.solved(&fr.body.locals[mp.local.0].ty);
                     (Loc::Val(v, t), 0)
                 }
@@ -2929,7 +3061,10 @@ impl Walk<'_> {
                 let (o, got) = match v {
                     Val::Ref(_, Pointee::Place(q)) => return Loc::Place(q),
                     Val::Ref(o, Pointee::Val(w)) => (Some(o), *w),
-                    Val::Ref(o, Pointee::Unknown) => (Some(o), self.unknown(&inner)),
+                    Val::Ref(o, Pointee::Unknown) => match self.pointee_of(o) {
+                        Val::Other => (Some(o), self.unknown(&inner)),
+                        w => (Some(o), w),
+                    },
                     _ => (None, self.unknown(&inner)),
                 };
                 if let Some(o) = o

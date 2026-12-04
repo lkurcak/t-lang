@@ -1,18 +1,10 @@
 # What the maze agent found
 
 Writing t-maze's agent, which learns to walk mazes by A2C on t-libs' `nn`
-(0.119.1, 2026-12-03), found no checker bugs, and the gaps below. The
-evidence is in t-maze's `FRICTION.md` ("The agent") and t-libs' ("For
-reinforcement learning").
-
-## `unused_imports` doesn't see refinements
-
-`use nn::Layer;` is needed for `{ n: Net | n.inputs() == FEATURES }`, a
-trait's measures in a refinement ("`inputs` isn't a measure" without it),
-and then the lint says it's unused. An `#[allow(..)]` can't go on a `use`,
-so two of t-maze's modules allow unused imports throughout. The lint
-should count a name used in a refinement, and `#[allow]` could go on a
-`use`.
+(0.119.1, 2026-12-03), found no checker bugs, and the gaps below (the lint
+that didn't count a trait a refinement needs as used was fixed in step
+116). The evidence is in t-maze's `FRICTION.md` ("The agent") and t-libs'
+("For reinforcement learning").
 
 ## 400 constraints per case
 

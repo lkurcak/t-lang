@@ -2,9 +2,13 @@
 
 ## Now
 
-1. [A measure of a reference a call gives](backlog/reference-results.md) isn't known where it's
-   called: `l.weights()` says `{ w: &M | w.rows() == self.inputs() }`, and its caller can't
-   prove `l.weights().rows() == l.inputs()`; t-libs' `nn_gpu` checks it at run time.
+1. What Advent of Code's third day found (t-aoc26's `FRICTION.md`): `s.iter().enumerate()`'s
+   index isn't known to be below `s.len()`, so `s.len() - x` may panic; and a count kept by
+   hand in a `for`, `height += 1` over `s.lines()`, may overflow for all the checker knows,
+   where `count()` and `enumerate()` prove it, and the message could say so.
+1. Inclusive ranges, `a..=b`, which t-aoc26's third day wanted: `a..(b + 1)` needs `b + 1`
+   proved, and a loop to the greatest value can't be written.
+1. Retrospective 25, of steps 115 to 117: the design and the process (CI's times, rounds).
 
 ## Later
 
@@ -25,6 +29,10 @@
 - `usize::MAX`: today it's `core::num::greatest::<usize>()`, which is hard to find. Make it
   findable, or add associated consts.
 - `join` and `map().collect()` in the libraries: t-fmt wrote both by hand.
+- What a `&mut` a call gives points to: `{ r: &mut M | r.rows() == 3 }` can't be proved
+  where its function gives back its `&mut` parameter (that lends `*m`, which forgets it), nor
+  is it known where it's called. Once a program needs one ("What it doesn't do" in
+  `docs/116-reference-results.md`).
 - A lint for an assignment into a box a call gives, `make().a = 2` or `*Box::new(1) = 2`:
   what's assigned goes with the box at the end of the statement, as Rust allows too ("What it
   doesn't do" in `docs/115-places-through-calls.md`).
@@ -50,11 +58,6 @@
   the interpreter calls it the checker's mistake; a build that uses such a type fails in the C
   compiler, "array is too large". Refuse a type whose values would take more than the greatest
   `isize` of bytes once it's concrete, as Rust does (retrospective 24).
-- What Advent of Code's third day found (t-aoc26's `FRICTION.md`): a count kept by hand in a
-  `for`, `height += 1` over `s.lines()`, may overflow for all the checker knows, where
-  `count()` and `enumerate()` prove it, and the message could say so; `s.iter().enumerate()`'s
-  index isn't known to be below `s.len()`; and there's no `a..=b`, whose `a..(b + 1)` needs
-  `b + 1` proved.
 - FFI for graphics and windowing: `#[repr(C)]` structs, `Plain` where every field is and
   nothing pads them (vertices), and C function pointers, called and given (GL's functions are
   looked up at run time; GLFW's callbacks are exports by address). Once a graphical program
@@ -73,9 +76,9 @@
 - [What else MNIST found](backlog/mnist-findings.md): equality bounds between projections
   (`B: Layer<Num = A::Num>`), `panic` of a formatted message, `for` with an `invariant`, and
   `String`s beside `&str`s.
-- [What the maze agent found](backlog/agent-findings.md): `unused_imports` blind to
-  refinements, the solver's 400 constraints per case with a struct's invariants in scope,
-  `sort`, `saturating_mul`, an array literal's refined elements, and `0..50`'s type.
+- [What the maze agent found](backlog/agent-findings.md): the solver's 400 constraints per
+  case with a struct's invariants in scope, `sort`, `saturating_mul`, an array literal's
+  refined elements, and `0..50`'s type.
 - An index into a slice in three nested `for` loops, `a[i * n + k]`, isn't proved, though in
   two it is ("the proof exceeded the solver's checked integer arithmetic range"); a function
   whose parameters say the bounds is (`at` in `docs/105-float-speed.md`).
@@ -220,6 +223,10 @@
 
 ## Done
 
+- Step 116 (0.124.0): what a call says of what a shared reference or a box it gives points to
+  is known where it's called, made when it's read, two levels down too, and after branches
+  that each borrowed a place; so `nn_gpu` checks its layers' shapes no more as it runs; a
+  trait imported only for a refinement's measure is used (#194).
 - `nn` on the GPU: t-libs' `nn_gpu`, `nn`'s layers as kernels of T's giving its bits, and
   `nn`'s convolution gradients summed image by image; t-mnist's LeNet-5 trains on the RTX
   5070 at 0.68 s an epoch against 6.9 on a core, its residual net 1.9 against 34, the CPU's
@@ -252,7 +259,3 @@
 - Step 111 (0.119.0): ordered `Map` and `Set` in alloc, B-trees with no `unsafe`, whose
   lookups and removals say no effects; `List::insert` and `remove`; the interpreter checked a
   postcondition's field of a `&mut`'s field against the call (#184).
-- Step 110 (0.118.0): what Advent of Code's first day found: a variant with fields, written
-  without them, is the function that makes it, a `fn` type as a function's name is
-  (`map_err(E::Io)`, `.map(Some)`); `lines`, `chars` and `split_whitespace` are bounded
-  iterators, so numbering them can't panic (#183).
