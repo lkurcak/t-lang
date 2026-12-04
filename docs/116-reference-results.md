@@ -116,8 +116,8 @@ fn main(os: std::Os) -> Result<(), std::io::Error> {
 A box owns what it points to, which is part of its value: written only
 through the box. So a box nothing's known of, as a call gives, has a value
 in it too, which a variable or a field it's moved to keeps at the place
-`*b`. A write through it, or a `&mut` lent of it, forgets it there, as of
-any place:
+`*b`, and one it's moved to from there (since 0.126.1). A write through
+it, or a `&mut` lent of it, forgets it there, as of any place:
 
 ```rust,error
 use alloc::boxed::Box;
@@ -140,6 +140,41 @@ fn main() with alloc {
     let _ = (k, j);
 }
 ```
+
+## What's moved out of a variable
+
+A box moved out of a variable `b`, or a shared reference copied from one,
+into a value the walk holds that isn't a variable's, as a tuple being made
+or a call's argument, points to the place `*b` while it's held: what `b`
+owns, until `b` is given a new value. Then `*b` is in the new box, and the
+one moved out still holds what it held. So before `b` is written, what's
+at `*b` is read and is what the value held points to from then on. Until
+0.126.1 it wasn't, and the old box was read as the new one
+(retrospective 25):
+
+```rust,error
+use alloc::boxed::Box;
+
+#[derive(Discard)]
+struct M { r: usize }
+
+fn need3(k: { k: usize | k == 3 }) -> usize with {} { k }
+
+fn main() with alloc {
+    let mut b = Box::new(M { r: 5 });
+    let k = (
+        b,
+        {
+            b = Box::new(M { r: 3 });
+            1u8
+        },
+    ).0.r;
+    let _ = need3(k); // error: can't prove `k == 3`
+    let _ = b;
+}
+```
+
+What's known is the old box's, so a `need5` there would be proved.
 
 ## Not through a `&mut`
 
@@ -200,6 +235,26 @@ Both wait for a program that needs them.
   reference's object (`Walk::trees`) as well as said of the value behind
   it, so a write through it, as through a box a call gave, is still
   checked against it (lemma W2 of docs/63-what-is-declared.md).
+- **Lemma R6 (what's moved out points where it did).** A place behind a
+  reference or a box at a variable or in it, `*b` or `*w.a`, is the
+  variable's while it holds that reference or box, and another place once
+  the variable, or the field the reference is in, is written. A value the
+  walk holds outside places, a temporary's (docs/65), a scrutinee's pinned
+  as it was matched (docs/70), or a capture of a closure walked at its
+  call, may name such a place, as a box moved out or a reference copied
+  does. Before any place `p` is written or lent `&mut` (`kill`), each place
+  such a value names behind a reference or a box at `p` or in it is read,
+  and that value is what it points to from then on (`Walk::detach`), as
+  many references deep as `old(..)` keeps (`ENTRY_DEPTH`; below, what
+  isn't known). That's what a box moved out holds, which only it can write
+  (R2), and what a shared reference points to, which can't change while
+  it's borrowed (R1); a `&mut` moved out is written only through itself.
+  A place the value names that isn't behind a reference or a box at `p`,
+  `x` of a temporary's `&mut x`, or `(*b).r` when `(*b).r` is written, is
+  still the place written. And no variable's value names a place: what's
+  behind a reference or a box it's given is put at its own place, `*w`,
+  read when it's given, a box's too since 0.126.1, which is what the box
+  holds then (R6 makes it so until it's read).
 
 The tests are `tests/t/reference_result_measure.t`,
 `reference_result_module.t`, `reference_result_box.t` and
@@ -214,6 +269,17 @@ box written or lent between, refused; and
 and a reference a call gives in one branch and not in the other, or
 replaced in one, or borrowed in one of a place nothing's known of. Each was
 checked accepted without the write or with both branches alike.
+Retrospective 25 added `tests/t/err_soundness_moved_then_rebound.t`, a box
+moved into a tuple, an argument and an `if`'s operand, a struct holding
+one, a shared reference and a struct holding one, each accepted on 0.126.0
+and wrong when run; `moved_box_keeps.t`; and `tests/generated/rebound.rs`,
+six such values × six ways of holding one (a tuple's field, a struct's, an
+array's element, an argument, a scrutinee, a closure's capture) × three
+ways of giving the variable its new value (in a block, in both arms of an
+`if`, in a loop), each printing the old value under the oracle, refused
+where it needs the new one and, where the walk follows what's held,
+accepted where it needs the old. With `detach` taken out, all three of its
+tests fail, the oracle firing in some.
 
 ## And a `use` a refinement reads
 
@@ -255,7 +321,10 @@ the `use` used. It marks it now (`tests/t/import_used_by_refinement.t`).
 2. A box in a temporary is spent once something's written through it.
    Write the MIR that would read through it after, and say which part of
    the language would have to produce it.
-3. `enum Expr { Num(i64), Neg(Box<Expr>), Add(Box<Expr>, Box<Expr>) }`:
+3. R6 reads what a value held points to before its variable is written.
+   Why not when it's moved out instead? Find a value held that points
+   behind a variable it wasn't moved out of, which moving would miss.
+4. `enum Expr { Num(i64), Neg(Box<Expr>), Add(Box<Expr>, Box<Expr>) }`:
    how many values would making what a call's `Box<Expr>` points to make,
    if every box in it were made too, down to where `Expr` repeats? With
    `Stmt` holding `Box<Expr>` and `Expr` holding `Box<Stmt>`? Which does

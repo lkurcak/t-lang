@@ -4756,6 +4756,13 @@ impl Place {
         self.root == outer.root && self.path.starts_with(&outer.path)
     }
 
+    /// Is it behind a reference or a box that's `outer` or inside it, so
+    /// that it's another place once `outer` has a new value: `*b` of `b`,
+    /// `*w.r` of `w`, but not `(*b).r` of `*b`?
+    fn behind(&self, outer: &Place) -> bool {
+        self.within(outer) && self.path[outer.path.len()..].contains(&Proj::Deref)
+    }
+
     /// The field it is of the place it's in, if it's one.
     fn field_of(&self) -> Option<(Place, usize)> {
         match self.path.last()? {
@@ -6255,6 +6262,7 @@ impl Walk<'_> {
     /// What it's in changes with it, up to a `*`: a reference is the same
     /// one whatever's written through it.
     fn kill(&mut self, p: &Place) {
+        self.detach(p);
         self.cur.retain(|q, _| !q.within(p));
         self.lent_trees.retain(|q, _| !q.within(p));
         // What a box owns is part of its value, as a field is: so the box,
@@ -6312,15 +6320,16 @@ impl Walk<'_> {
                 // what a shared reference points to is one that can't change
                 // while it's borrowed: a place's, what's there now, and what a
                 // call gave, the one value it is (lemma R1 of
-                // docs/116-reference-results.md). Not of a type it's in
-                // already (R3).
+                // docs/116-reference-results.md). A box moved out of a place
+                // owns what's at the place behind it, until that's another
+                // place (`detach`). Not of a type it's in already (R3).
                 let behind = match (t, &val) {
                     (Type::Box(inner) | Type::Ref(_, false, inner), Some(Val::Ref(o, to))) => {
                         let inner = self.cx.solved(inner);
                         let again = self.behind.contains(&inner);
                         match to {
                             Pointee::Val(w) => Some(((**w).clone(), inner)),
-                            Pointee::Place(q) if matches!(t, Type::Ref(..)) && !again => {
+                            Pointee::Place(q) if !again => {
                                 let q = q.clone();
                                 Some((self.read_place(&q), inner))
                             }
