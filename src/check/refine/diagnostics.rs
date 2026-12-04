@@ -345,7 +345,7 @@ impl Walk<'_> {
                         format!("{} in this loop may change `{name}`", event.cause),
                     ));
                     if loops.insert(span) {
-                        let note = self.counted(&event, span, &name).unwrap_or_else(|| {
+                        let note = self.counted(event, span, &name).unwrap_or_else(|| {
                             "facts from before this loop are not assumed for every iteration; \
                              an `invariant` on the loop can say what stays true each time round"
                                 .into()
