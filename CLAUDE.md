@@ -107,6 +107,12 @@ one, and #183's was cancelled for a test that finished after it was opened):
 `rustup run stable cargo clippy --workspace --all-targets --all-features --locked -- -D warnings`.
 And `cargo fmt --all --check` passes: #188's first run failed on it.
 
+Before a pull request is queued to merge, as merging a step's releases it, each program of T's
+passes its own `tests/run.sh` on the branch's `t`, with `target/release` first on `PATH` and
+`T_LANG` the checkout: t-fmt, t-libs, t-life, t-maze, t-metal, t-mnist, t-nonograms, tcalc and
+t-aoc26 (`bash tests/run.sh`). Step 120's tests passed, and t-mnist's trainer on the GPU didn't
+build: its kernels, a dependency's, reached what nothing in the tests did.
+
 ## The process, at each retrospective
 
 Each retrospective looks at how the work goes as well as at the design: CI's times

@@ -315,16 +315,21 @@ pub fn monomorphise(prog: crate::lift::Lifted<'_>) -> Executable {
 /// start, with that const's value known. A program's consts, the consts
 /// written as lengths, and those a copy's MIR reads or its signature's
 /// predicates name are seen (`Mono::consts_read`).
+///
+/// From `roots`, by symbol, if it's given, as `kernels` makes the GPU's
+/// code, rather than from all that isn't generic.
 pub(crate) fn lowered<S>(
     prog: &Program,
     s: &mut S,
     info: impl Fn(&S) -> &Info,
     mut finish: impl FnMut(&mut S, &Needs),
+    roots: Option<Vec<String>>,
 ) -> Executable {
     let none = Info::default();
     loop {
         let mut mono = Mono::new(prog, info(s));
         mono.blocks = true;
+        mono.roots = roots.clone();
         let mut run = mono.start();
         while mono.drain(&mut run) && mono.missing.borrow().is_empty() {
             let needs = std::mem::take(&mut mono.needs);
@@ -2900,7 +2905,11 @@ mod tests {
     /// makes lowered once it's checked with every library body checked in
     /// full and every const worked out: the same copies, and the same C, of
     /// a debug build and of a release build, which leaves out the checks
-    /// that were proved. And the same error, if it doesn't check.
+    /// that were proved, and of the GPU's kernels, which are lowered on
+    /// their own (`crate::gpu::package_c`). And the same error, if it
+    /// doesn't check. With a program whose kernels, a dependency's, reach a
+    /// library function the rest of it doesn't: none of the tests' compiles
+    /// its kernels.
     #[test]
     #[cfg_attr(
         not(target_os = "linux"),
@@ -2922,7 +2931,8 @@ mod tests {
                     s.spawn(|| {
                         let mut failures = Vec::new();
                         while let Some(path) = paths.get(next.fetch_add(1, Ordering::Relaxed)) {
-                            failures.extend(lowered_both_ways(path));
+                            let src = std::fs::read_to_string(path).unwrap();
+                            failures.extend(lowered_both_ways(path, &src, &crate::load::read_file));
                         }
                         failures
                     })
@@ -2932,19 +2942,49 @@ mod tests {
                 .flat_map(|h| h.join().unwrap())
                 .collect()
         });
+        // A dependency's functions are copied only as they're used, so its
+        // kernels are reached only as they're lowered on their own.
+        let dir = std::env::temp_dir().join(format!("t-lang-kernels-{}", std::process::id()));
+        let files = [
+            (
+                "p/t.toml",
+                "libraries = [\"std\"]\n\n[dependencies]\nk = { path = \"../k\" }\n",
+            ),
+            (
+                "p/main.t",
+                "fn main(os: std::Os) -> Result<(), std::io::Error> {\n    \
+                 let mut out = os.stdout;\n    out.line(&k::ptx_len())\n}\n",
+            ),
+            (
+                "k/lib.t",
+                "#[kernel]\nexport fn grow(_: usize, o: &mut f32, x: &f32) with {} {\n    \
+                 *o = x.exp();\n}\n\nexport fn ptx_len() -> usize {\n    \
+                 core::gpu::ptx().text().to_bytes().len()\n}\n",
+            ),
+        ];
+        for (f, text) in files {
+            let path = dir.join(f);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, text).unwrap();
+        }
+        let (main, src) = (dir.join("p/main.t"), files[1].1);
+        let checked = crate::check_only_files(&main, src, &crate::load::read_file);
+        assert!(checked.result.is_ok(), "{:?}", checked.result.err());
+        let mut failures = failures;
+        failures.extend(lowered_both_ways(&main, src, &crate::load::read_file));
+        let _ = std::fs::remove_dir_all(&dir);
         assert!(failures.is_empty(), "{}", failures.join("\n\n"));
     }
 
-    /// How the program at `path`, lowered as it's checked, differs from it
-    /// lowered once it's checked with the libraries in full, each way.
-    fn lowered_both_ways(path: &Path) -> Vec<String> {
-        let src = std::fs::read_to_string(path).unwrap();
-        let read = &crate::load::read_file;
-        let reached = made(&crate::check_files(path, &src, read));
+    /// How the program at `path`, whose text is `src`, whose files `read`
+    /// reads, lowered as it's checked, differs from it lowered once it's
+    /// checked with the libraries in full, each way.
+    fn lowered_both_ways(path: &Path, src: &str, read: crate::load::Read) -> Vec<String> {
+        let reached = made(&crate::check_files(path, src, read));
         let all = crate::check::LibraryBodies::All;
         let all = made(&crate::check_files_with(
             path,
-            &src,
+            src,
             read,
             crate::Target::Hosted,
             all,
@@ -2955,7 +2995,12 @@ mod tests {
             (reached, all) if reached == all => return Vec::new(),
             (reached, all) => return vec![format!("{name}: {reached:?}\nbut {all:?}")],
         };
-        let ways = ["the copies", "a debug build's C", "a release build's C"];
+        let ways = [
+            "the copies",
+            "a debug build's C",
+            "a release build's C",
+            "the kernels' C",
+        ];
         let differ = (reached.iter().zip(&all).zip(ways)).filter(|((a, b), _)| a != b);
         differ
             .map(|((a, b), way)| {
@@ -2982,14 +3027,21 @@ mod tests {
         let ptx = (crate::gpu::wanted(&exe).into_keys())
             .map(|p| (p, b"kernels\0".to_vec()))
             .collect();
-        let c = |release| {
-            let options = crate::cgen::Options {
-                lines: true,
-                target: crate::Target::Hosted,
-                release,
-            };
-            crate::cgen::emit(&exe, &checked.sources, options, &ptx)
+        let options = |release| crate::cgen::Options {
+            lines: true,
+            target: crate::Target::Hosted,
+            release,
         };
-        Ok(vec![exe.to_string(), c(false), c(true)])
+        let c = |release| crate::cgen::emit(&exe, &checked.sources, options(release), &ptx);
+        let kernels: String = (crate::gpu::wanted(&exe).into_keys())
+            .flat_map(|p| [false, true].map(|r| (p, r)))
+            .map(|(p, release)| {
+                match crate::gpu::package_c(program, p, &checked.sources, options(release)) {
+                    Ok((c, params)) => format!("{c}\n{params}\n"),
+                    Err(at) => format!("calls `core::gpu::ptx` at {at:?}\n"),
+                }
+            })
+            .collect();
+        Ok(vec![exe.to_string(), c(false), c(true), kernels])
     }
 }

@@ -319,22 +319,26 @@ pub fn check_lowered(
             !cx.modules.in_library(f.module) || lengths.contains(&f.symbol)
         });
         cx.work_out(prog, &lifted, &which)?;
-        let exe = crate::mono::lowered(
-            &lifted,
-            &mut cx,
-            |cx| &cx.info,
-            |cx, needs| {
-                if let Err(e) = cx.finish_library_fns(prog, &needs.bodies) {
-                    unreachable!("the libraries don't check: {}", e.message);
-                }
-                let consts: Vec<String> = needs.consts.iter().cloned().collect();
-                // A program's own were worked out as it was checked: these
-                // are a library's, which never fail.
-                if let Err(e) = cx.work_out(prog, &lifted, &consts) {
-                    unreachable!("a library's const fails: {}", e.message);
-                }
-            },
-        );
+        let prog = &*prog;
+        let mut finish = |cx: &mut Checker, needs: &crate::mono::Needs| {
+            if let Err(e) = cx.finish_library_fns(prog, &needs.bodies) {
+                unreachable!("the libraries don't check: {}", e.message);
+            }
+            let consts: Vec<String> = needs.consts.iter().cloned().collect();
+            // A program's own were worked out as it was checked: these are
+            // a library's, which never fail.
+            if let Err(e) = cx.work_out(prog, &lifted, &consts) {
+                unreachable!("a library's const fails: {}", e.message);
+            }
+        };
+        let exe = crate::mono::lowered(&lifted, &mut cx, |cx| &cx.info, &mut finish, None);
+        // The kernels of each package whose PTX it wants are lowered on
+        // their own as it's built (`crate::gpu::ptx`), and may reach what
+        // the rest doesn't: what they reach is checked in full here.
+        for package in crate::gpu::wanted(&exe).into_keys() {
+            let kernels = crate::gpu::kernels_of(prog, &lifted, package);
+            crate::mono::lowered(&lifted, &mut cx, |cx| &cx.info, &mut finish, Some(kernels));
+        }
         Ok(exe)
     });
     (cx.info, result)

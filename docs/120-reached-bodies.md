@@ -83,6 +83,15 @@ it ends. Of the programs of the tests and the examples, one starts over,
 once (`core::time::MAX_SECS`); of t-chess, t-fmt, t-life, t-maze,
 t-nonograms and tcalc, none.
 
+The kernels of a package whose PTX a program wants are lowered on their
+own as it's built (`gpu::ptx`), from the kernels. A dependency's functions
+are copied only where they're used, as the libraries' are, so what its
+kernels reach the rest of the program may not. `check_lowered` lowers
+them too, the same way, after the rest, so what they reach is checked in
+full before they're built. t-mnist's trainer on the GPU found it, as the
+step was being finished: its kernels, t-libs' `nn_gpu`'s, call `f32::exp`,
+and nothing else of it does.
+
 ## What P1 left out
 
 Step 119's P1 lists a const's value, as the logic knows it, among what a
@@ -131,8 +140,12 @@ in full, 58 times for t-fmt as this step was first written.
 `lowering_what_it_reaches_makes_what_lowering_it_all_makes` lowers every
 program of `tests/t` and every example both ways, as `check_files` does and
 checked with every library body in full, and compares the copies (what
-`t mono` prints) and the C of a debug build and of a release build, which
-leaves out the checks that were proved: or the error, if it doesn't check.
+`t mono` prints), the C of a debug build and of a release build, which
+leaves out the checks that were proved, and the C of their kernels: or the
+error, if it doesn't check. And of a program whose kernels, a
+dependency's, call `f32::exp`, which nothing else of it does: no program
+of the tests made PTX of a kernel that reaches what the rest doesn't.
+Without lowering the kernels as it's checked, it fails.
 
 Breaking it fails it: lowering with what was proved as lifting found it,
 before the bodies the copies stopped for were checked (a debug build's C
