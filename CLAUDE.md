@@ -81,6 +81,15 @@ step measuring it (retrospective 25). Each retrospective takes the same numbers 
 release before its first step, each program at its commit pinned to that release: what each
 step calls noise adds up (t-fmt's check, 6.0 s at 0.122.1, was 6.4 s at 0.126.0).
 
+## Checking bodies at once
+
+A package's function bodies are checked on several threads, each with a copy of the checker
+(`src/check/parallel.rs`, `docs/119-parallel-bodies.md`). What a body's checking adds to the
+checker is taken in from the threads, by key (`absorb`) or in order (`Done`), and what one
+body's checking reads of another's is sent to them (`Update`): a new field of the checker that
+bodies write or read across goes there too. `programs_check_the_same_every_way` and
+`libraries_check_the_same_every_way` compare all of it with checking one at a time.
+
 ## Tests
 
 A new generated family is a module of `tests/generated/` (see its `main.rs`), not a test

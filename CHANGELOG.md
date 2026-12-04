@@ -1,5 +1,30 @@
 # Changelog
 
+## 0.127.0 (2026-12-04)
+
+Step 119: checking bodies at once. See
+[docs/119-parallel-bodies.md](docs/119-parallel-bodies.md).
+
+### Changed
+
+- A package's function bodies are checked at once, on as many threads as
+  they're worth, up to 16 or as many as the machine has: `t check` of
+  t-fmt takes 1.5 s, from 6.4, and `t run`, `t build` and `t test`, which
+  check the libraries' bodies in full, take 0.6 s less, 0.50 s of a build
+  of `fn main() {}` against 1.10. What's found is the same as checking them
+  one at a time, to the order of warnings and an editor's notes, which a
+  test checks of every program of the tests. A program with an error is
+  checked one at a time, as before. `T_LANG_THREADS` says how many threads:
+  `T_LANG_THREADS=1` checks one body at a time. Each thread has a copy of
+  the checker: t-fmt's check takes 411 MB at most, from 159.
+
+### Fixed
+
+- The order a package's bodies were checked in changed from run to run,
+  and with it the order of an editor's notes, and which of two failed
+  proofs was said first. What each function calls is gone through in the
+  order it's written, where it was a hash set's order.
+
 ## 0.126.1 (2026-12-04)
 
 Retrospective 25, of steps 115 to 118. See

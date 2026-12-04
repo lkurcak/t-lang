@@ -81,24 +81,35 @@ pub(super) fn root(fns: &[(&FnDecl, Option<usize>, Option<MethodOf>)], mut i: us
 /// be, whether they name it in a body, a type or through what they call
 /// (see `refine::Known`): that only adds facts, never removes any.
 ///
+/// A function that returns an opaque type, one of `opaque`, comes before
+/// its callers too: what its type stands for is known once its body is,
+/// and the borrow checker of a body that has one of its values looks
+/// through it (`moves::reaches_own_discard`). So no body's checking sees
+/// it as unknown, or not, as the order happens to fall.
+///
 /// Which may call which is only what the names in their bodies suggest:
 /// each name of a function, method or variant there is taken to be a call
 /// of every inferred function with that name. That's more than calls, so
 /// a group may be bigger than it needs to be, which only makes more wait
 /// for it: it's never less, which would leave a callee's effects unknown
 /// after its group (which `solve_group` copes with too, by waiting).
+///
+/// Each group comes with the groups before it it calls, by where they are
+/// in the order, which checking bodies at once waits for
+/// (`check/parallel.rs`).
 pub(super) fn body_groups(
     prog: &Program,
     fns: &[(&FnDecl, Option<usize>, Option<MethodOf>)],
     from: usize,
-) -> Vec<Vec<usize>> {
+    opaque: &HashSet<usize>,
+) -> Vec<Group> {
     let own: Vec<usize> = (from..fns.len()).collect();
     let mut by_name: HashMap<&str, HashSet<usize>> = HashMap::new();
     for &i in &own {
         let (f, _, method) = fns[i];
         // A const's users come after it too, so that what's known of its
         // value is known where they're checked (see `refine.rs`).
-        if infers(prog, f, method) || f.is_const() {
+        if infers(prog, f, method) || f.is_const() || opaque.contains(&i) {
             by_name
                 .entry(&f.name.name)
                 .or_default()
@@ -122,6 +133,11 @@ pub(super) fn body_groups(
             }
         }
     }
+    // In an order of their own, not the sets': so are the groups below.
+    for e in &mut edges {
+        e.sort_unstable();
+        e.dedup();
+    }
     let components = sccs(&edges);
     let mut of = vec![0; tops.len()];
     for (c, g) in components.iter().enumerate() {
@@ -139,7 +155,9 @@ pub(super) fn body_groups(
         .collect();
     let has = |g: &[usize], what: fn(&FnDecl) -> bool| g.iter().any(|&i| what(fns[i].0));
     // Callees first, and of those that can be next, a measure's group, or
-    // else a const's, or else the first.
+    // else a const's, or else the first `sccs` found: a function's callees
+    // just before it, and the same order every time, as what's found is in
+    // it.
     let mut done = vec![false; groups.len()];
     let mut order = Vec::with_capacity(groups.len());
     while order.len() < groups.len() {
@@ -154,10 +172,41 @@ pub(super) fn body_groups(
         done[c] = true;
         order.push(c);
     }
+    let mut at = vec![0; groups.len()];
+    for (k, &c) in order.iter().enumerate() {
+        at[c] = k;
+    }
     let mut groups: Vec<Option<Vec<usize>>> = groups.into_iter().map(Some).collect();
     (order.into_iter())
-        .map(|c| groups[c].take().expect("each once"))
+        .map(|c| {
+            let members = groups[c].take().expect("each once");
+            let mut callees: Vec<usize> = needs[c].iter().map(|&d| at[d]).collect();
+            callees.sort_unstable();
+            let special = members.iter().any(|&i| {
+                let f = fns[i].0;
+                f.measure.is_some() || f.is_const() || opaque.contains(&i)
+            });
+            Group {
+                members,
+                callees,
+                special,
+            }
+        })
         .collect()
+}
+
+/// A group of `body_groups`: functions that may call each other.
+pub(super) struct Group {
+    /// Its top-level functions, by index in `Program::all_fns`.
+    pub(super) members: Vec<usize>,
+    /// The groups before it that it may call, by where they are in the
+    /// order.
+    pub(super) callees: Vec<usize>,
+    /// Whether what checking it learns is read by bodies that don't call
+    /// it, or by its callers other than through its effects: it has a
+    /// measure, whose body is in the logic, a const, whose value the logic
+    /// learns, or a function that returns an opaque type.
+    pub(super) special: bool,
 }
 
 /// The last segment of each name in `e` that may name a function or
@@ -315,7 +364,13 @@ impl Checker {
     /// A group whose sites have a placeholder of a function not in it nor
     /// done waits for it: that's only for a call the names didn't show
     /// (see `body_groups`), and every body's done at the end.
-    pub(super) fn solve_group(&mut self, group: Vec<FnId>, last: bool) -> Result<(), Error> {
+    ///
+    /// Gives the symbols of the functions whose effects it worked out.
+    pub(super) fn solve_group(
+        &mut self,
+        group: Vec<FnId>,
+        last: bool,
+    ) -> Result<Vec<String>, Error> {
         self.waiting.extend(group);
         let members: HashSet<String> = (self.waiting.iter())
             .map(|f| self.fns[f.0].symbol.clone())
@@ -333,7 +388,7 @@ impl Checker {
             .flat_map(|f| self.infer_sites[&f.0].iter().map(move |s| (*f, s)))
             .collect();
         if !last && sites.iter().any(|(_, s)| open(&s.effects)) {
-            return Ok(());
+            return Ok(Vec::new());
         }
         let mut solution: HashMap<String, Vec<Type>> =
             members.iter().map(|s| (s.clone(), Vec::new())).collect();
@@ -438,7 +493,7 @@ impl Checker {
             }
             self.check_deferred(&d)?;
         }
-        Ok(())
+        Ok(solution.into_keys().collect())
     }
 
     /// Replaces every placeholder left in what's kept of the package being

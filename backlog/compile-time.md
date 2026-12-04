@@ -14,14 +14,10 @@ Baseline (2026-11-22, `t` 0.106.0), check and build times:
 That's ≈2–3k lines/s checked; a build spends about half its time on C generation and half
 in `cc`. Estimated (not measured): 10–30× slower per line than `cargo check`.
 
-The plan, in order:
-
-1. a per-package check cache on disk (libraries and dependencies checked once);
-2. checking fn bodies in parallel. Proofs are per fn, against signatures only.
-
-Trigger: the first program over ~10k lines, or a check over a few seconds. t-fmt is
-close on both. Related: the Q4 work (typed-only library bodies, 0.94.2) brought an empty
-`t check` from 285 ms down to 88 ms.
+Step 119 (0.127.0) checks a package's bodies at once, which took t-fmt's check from 6.4 s to
+1.5 and a build of `fn main() {}` from 1.10 s to 0.50 (`docs/119-parallel-bodies.md`). What's
+left is the libraries' check in every `t run`, `t build` and `t test`, below. Related: the Q4
+work (typed-only library bodies, 0.94.2) brought an empty `t check` from 285 ms down to 88 ms.
 
 ## A build's fixed cost (retrospective 25)
 
@@ -36,10 +32,30 @@ alloc and std in full, borrow checking and proofs, every time. `t build --emit-c
 | 0.119.1 | 0.14 s | 1.05 s |
 | 0.122.1 | 0.14 s | 1.06 s |
 | 0.126.0 | 0.14 s | 1.10 s |
+| 0.127.0 | 0.14 s | 0.50 s (at once, step 119) |
 
 So a second of every run and test of every program goes to proving the same libraries again,
 and it grows with them (floats and their math from 0.109.0, maps at 0.119.0). The libraries are
 fixed per binary: a cache of their check (step 1 above) takes it away from all but the first
 run, and nothing else needs to change; proving less of them where a build doesn't need it (a
 debug build keeps every check, so what's proved of a library's body decides nothing there) would
-be a trust change, as Q4's first plan was. t-fmt's own check, 6.4 s at 0.126.0, wants step 2.
+be a trust change, as Q4's first plan was. t-fmt's own check, 6.4 s at 0.126.0, wanted its
+bodies checked at once, which step 119 did.
+
+## What's left: the libraries' bodies a program reaches
+
+A program reaches a tenth of the libraries' functions: monomorphising t-fmt reaches about 140
+of them, t-chess about 100, of about 1,080. `t check` already only types the rest (Q4), and
+checks one in full when a const needs it (`Evaluated::Unchecked`, which today finishes them
+all). Two ways to stop checking the rest in a build, each without proving less of what's run:
+
+1. Check in full only what lowering reaches: mono asks for a library function's MIR, which is
+   checked then, with what it reaches in turn. What's proved of a body is what it was, so a
+   release build elides the same checks. Needs `finish_library_bodies` per function, and
+   whatever it reads of the others' (effects inferred, measures, consts) checked before it.
+2. Keep the libraries' check on disk, once per `t` binary: nothing else changes, but it's a
+   format for all the checker keeps (about 130 fields), and a cache to keep right.
+
+The first costs nothing per binary and is the same work Q4 began; the second would also take
+`t check`'s 0.15 s down. Measure what each leaves first: what checking t-fmt's 140 takes, and
+what reading the full check back would.
