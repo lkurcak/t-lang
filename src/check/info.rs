@@ -477,14 +477,34 @@ impl Checker {
         }
     }
 
-    /// At the end of a function, checked or not: solves the variables in
-    /// the notes made since `notes` and in the pending instances, as far as
-    /// they're known, and files the instances in `info`.
-    pub(super) fn finish_notes(&mut self, notes: usize) {
+    /// At the end of a function, checked or not (`checked`): solves the
+    /// variables in the notes made since `notes` and in the pending
+    /// instances, as far as they're known, and files the instances in
+    /// `info`. Of a body that didn't check, what's still not known is
+    /// numbered by where it's first noted, as a note outlives the body's
+    /// variables, whose numbers hang on what was checked before it (an
+    /// editor shows each as `_`).
+    pub(super) fn finish_notes(&mut self, notes: usize, checked: bool) {
+        /// `t`, each variable in it renumbered by `seen`, in the order
+        /// they're first come to.
+        fn renumbered(t: &Type, seen: &mut HashMap<u32, u32>) -> Type {
+            match t {
+                Type::Var(v) => {
+                    let next = u32::try_from(seen.len()).expect("fewer variables than that");
+                    Type::Var(*seen.entry(*v).or_insert(next))
+                }
+                t => t.map(|p| renumbered(p, seen)),
+            }
+        }
+        let mut seen = HashMap::new();
         for i in notes..self.info.own_notes.len() {
             let n = &self.info.own_notes[i];
-            let ty = n.ty.as_ref().map(|t| self.solved(t));
-            let args = n.args.iter().map(|t| self.solved(t)).collect();
+            let mut ty = n.ty.as_ref().map(|t| self.solved(t));
+            let mut args: Vec<Type> = n.args.iter().map(|t| self.solved(t)).collect();
+            if !checked {
+                ty = ty.map(|t| renumbered(&t, &mut seen));
+                args = args.iter().map(|t| renumbered(t, &mut seen)).collect();
+            }
             let n = &mut self.info.own_notes[i];
             n.ty = ty;
             n.args = args;
@@ -520,8 +540,20 @@ impl Checker {
 
     /// Notes every type written in the program, and every declaration of a
     /// type, type parameter, field or variant. None of that needs inference,
-    /// so it's done for the whole program, even past an error.
+    /// so it's done for the whole program, even past an error. What a
+    /// function writes is resolved with its bounds in scope, as in its
+    /// signature (`T::Out`), the rest with none: never with those in scope
+    /// where checking stopped, which hang on which body didn't check.
     pub(super) fn type_notes(&mut self, prog: &Program) {
+        let env = std::mem::take(&mut self.adts.proj.env);
+        let local = std::mem::take(&mut self.adts.proj.local);
+        self.declaration_notes(prog);
+        self.adts.proj.env = env;
+        self.adts.proj.local = local;
+    }
+
+    /// `type_notes`, with no bounds in scope.
+    fn declaration_notes(&mut self, prog: &Program) {
         let from = self.from;
         let types = prog.all_types().into_iter().enumerate();
         for (i, (d, _)) in types.skip(from.all_types) {
@@ -695,7 +727,13 @@ impl Checker {
                 outer.insert(f.name.id, params.clone());
             }
         }
-        for (f, ..) in prog.all_fns().into_iter().skip(from.all_fns) {
+        for (i, (f, ..)) in prog.all_fns().into_iter().enumerate().skip(from.all_fns) {
+            // Not known if checking stopped before signatures.
+            let bounds = self
+                .fns
+                .get(i)
+                .map(|d| (d.scheme.preds.clone(), d.scheme.eqs.clone()));
+            (self.adts.proj.env, self.adts.proj.local) = bounds.unwrap_or_default();
             let mut params = outer.get(&f.name.id).cloned().unwrap_or_default();
             params.extend(f.generics.types.iter().cloned());
             let params = &params;
@@ -726,6 +764,8 @@ impl Checker {
                 }
             }
         }
+        self.adts.proj.env.clear();
+        self.adts.proj.local.clear();
         for t in &prog.traits[from.traits..] {
             let kind = NoteKind::Trait(t.name.name.clone());
             self.note(t.name.span, kind, None, Some(t.name.span));
@@ -733,10 +773,11 @@ impl Checker {
                 let f = &m.decl;
                 let params = &f.generics.types;
                 self.param_notes(&f.generics);
-                let ty = self
-                    .traits
-                    .method(&t.name.name, &f.name.name)
-                    .map(|m| m.scheme.ty.clone());
+                let scheme =
+                    (self.traits.method(&t.name.name, &f.name.name)).map(|m| m.scheme.clone());
+                let ty = scheme.as_ref().map(|s| s.ty.clone());
+                let bounds = scheme.map(|s| (s.preds, s.eqs));
+                (self.adts.proj.env, self.adts.proj.local) = bounds.unwrap_or_default();
                 let kind = NoteKind::Fn(f.name.name.clone());
                 self.note(f.name.span, kind, ty, Some(f.name.span));
                 self.bound_notes(&f.generics, params);
@@ -759,6 +800,10 @@ impl Checker {
                     .and_then(|d| d.laws.iter().find(|d| d.name == f.name.name))
                     .cloned();
                 let ty = law.as_ref().map(|d| d.scheme.ty.clone());
+                let bounds = law
+                    .as_ref()
+                    .map(|d| (d.scheme.preds.clone(), d.scheme.eqs.clone()));
+                (self.adts.proj.env, self.adts.proj.local) = bounds.unwrap_or_default();
                 let def = (law.as_ref())
                     .and_then(|d| self.traits.method(&d.of, &d.name))
                     .and_then(|m| m.span);
@@ -774,6 +819,8 @@ impl Checker {
                 }
                 self.effect_notes(f.effects.as_ref(), params);
             }
+            self.adts.proj.env.clear();
+            self.adts.proj.local.clear();
         }
     }
 

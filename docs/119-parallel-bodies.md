@@ -119,7 +119,10 @@ or a group's effects can't be worked out, the bodies are all checked one
 at a time from the base instead. A program with an error costs what it
 did, and a check more; what's said of it is what was said. A failed proof
 is an error too, but checking goes on after it, and with 5 of P1, the
-bodies after it in the order are checked knowing of it.
+bodies after it in the order are checked knowing of it. Since step 121,
+only a body that takes ids from the counter does that: the replay stops
+at the first body that doesn't check, and goes on past a failed proof
+(`docs/121-errors-at-once.md`).
 
 The bodies are checked at once only if they're worth it: about 8 KB of
 bodies for each thread, a body only typed (a library's, for `t check`)
@@ -187,7 +190,7 @@ after it, whose errors may name a closure of it.
 - **Errors at once.** A program with an error is checked one at a time.
   It could be checked at once up to the first body that doesn't check, as
   one at a time stops there; an editor checks programs with errors more
-  often than not.
+  often than not. Step 121 does (`docs/121-errors-at-once.md`).
 
 ## Decisions
 

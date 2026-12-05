@@ -1,3 +1,5 @@
+[← Backlog](../BACKLOG.md)
+
 # What MNIST found
 
 Writing t-libs' `matrix` and `nn` and training them on MNIST (t-mnist,

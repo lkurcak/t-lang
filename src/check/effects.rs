@@ -995,7 +995,9 @@ impl Checker {
             return Ok(());
         };
         // Nor once a proof has failed, which is assumed after: what's left
-        // to panic, say, may be what follows from it.
+        // to panic, say, may be what follows from it. Of a body checked at
+        // once, one that failed before it in the order isn't known here:
+        // what's said is in `unless_failed`, for the replay.
         if !self.proof_errors.is_empty() {
             return Ok(());
         }
@@ -1057,6 +1059,7 @@ impl Checker {
                     text,
                 }],
             );
+            self.unless_failed.push(self.warnings.len());
             self.warnings.push(Warning {
                 notes: Vec::new(),
                 lint: Lint::UnusedEffects,
