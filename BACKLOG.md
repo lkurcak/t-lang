@@ -2,8 +2,12 @@
 
 ## Now
 
-1. Retrospective 26, of steps 119 to 121: the design and the process (CI's times, rounds), and
-   why auto-merge didn't fire on t-lang#201 and t-maze#75 once `ci / ok` passed (merged by hand).
+1. Checking a long body: a body's check grows faster than its length, and since step 119 a
+   program's check waits for its slowest body (t-fmt's `parser::items::impl_decl`, 0.7 s of its
+   1.4). A body of `n` lets, each adding to a parameter, takes 0.04 s at 100, 0.15 at 200, 0.76 at
+   400 and 4.65 at 800; a `main` of 4,129 lines of `show(&mut out, "..")?;` took 38 GB and over
+   five minutes before it was stopped, and an array literal 0.4 s at 2,000 elements, 1 s at 4,000
+   and 16 s at 11,000 (step 101). Profile where it goes first (retrospective 26).
 
 ## Later
 
@@ -125,10 +129,6 @@
 - The logic can't bound `2 * i * (2 * i + 1)` from `i < 1000`, a product of two linear terms
   in one variable, though it bounds `i * i`; and the message's "known here" leaves out the
   range it did know. Found in step 102 (`sincos` in `core/float/fix.t` works around it).
-- Checking long functions: a `main` of 4,129 lines of `show(&mut out, "..")?;` took 38 GB and
-  over five minutes before it was stopped, and an array literal's check grows faster than its
-  length (2,000 elements 0.4 s, 4,000 1 s, 11,000 16 s). Found writing step 101's generated
-  tests, which now make their values in T instead.
 - The math functions of `f64`, quicker still: since step 107 they're 1.1 to 5.9 times glibc's.
   `asin` and `acos` take a square root and a division in a row, where Taylor polynomials around
   a table's points, as CORE-MATH's, need neither; `pow` takes `ln_core`, the double-double
@@ -241,6 +241,11 @@
 
 ## Done
 
+- Retrospective 26 (0.129.1): a thread that panicked checking a body was given another, and
+  checking waited for it for ever; now its panic is said at once. No hole found in steps 119 to
+  121 by T's programs or 3,548 mutants of them. The PR title check cancels no run
+  (lkurcak/forge#57), which had held #200's auto-merge, and a queued pull request still open 90 s
+  after its checks is merged by hand (#203).
 - Step 121 (0.129.0): a program with an error checked at once, as far as one at a time goes:
   `t check` of t-fmt with an error in its parser 4.1 → 0.9 s, with a failed proof or an error
   in `main` 7.9 → 1.4 s; a hover of `Result<(), W::Error>` in a generic signature shows it
@@ -273,6 +278,3 @@
   `nn`'s convolution gradients summed image by image; t-mnist's LeNet-5 trains on the RTX
   5070 at 0.68 s an epoch against 6.9 on a core, its residual net 1.9 against 34, the CPU's
   bits (t-libs#114, t-mnist#11).
-- Step 115 (0.123.0): a field through a reference or a box a call gives is a place, so
-  `module(prog, i).doc = Some(doc)` is accepted and `let r = &mut get(&mut p).a` borrows the
-  field, not a copy; a refined field lent through a call's reference is any `&mut` (#192).

@@ -106,6 +106,13 @@ At the end, what each thread found by key is taken in. No two bodies
 write the same key, but for what a special group's bodies write, which
 every thread wrote the same.
 
+A thread that panics, checking a body or learning what's before it,
+which is T's mistake, stops there, and the replay panics with what it
+did as soon as it's said. Until retrospective 26 the replay only did so
+when it came to the body in the order, and gave the thread, which was
+gone, the next body ready: one before it in the order, given out once
+what it called was checked, then waited for it for ever.
+
 Some bodies make up nodes, for a refined alias's predicate where the
 alias is used, say. Their ids came from one counter, so they hung on the
 order the bodies were checked in. Each body now has ids of its own for
@@ -179,6 +186,15 @@ and not taking in why each closure is what it is. Only an error's notes
 read either, and a program with an error is checked one at a time. So
 the first isn't sent; the second is still taken in, for the packages
 after it, whose errors may name a closure of it.
+
+Two paths no program of the tests takes have a test each, by a function
+whose name the tests give: a body that panics as it's checked, of which
+the replay must say the panic, not wait
+(`a_thread_that_panics_is_given_nothing_more`); and a body with no ids
+of its own, which takes them from the counter, so that the bodies are
+checked one at a time instead, which must find all that checking them so
+finds (`a_body_out_of_ids_has_them_checked_one_at_a_time`). Not putting
+the base back first fails the second.
 
 ## What it doesn't do
 

@@ -114,6 +114,12 @@ passes its own `tests/run.sh` on the branch's `t`, with `target/release` first o
 t-aoc26 (`bash tests/run.sh`). Step 120's tests passed, and t-mnist's trainer on the GPU didn't
 build: its kernels, a dependency's, reached what nothing in the tests did.
 
+Once one is queued, watch it to the merge, a pin bump's too: GitHub's auto-merge misses about one
+merge in 250 and says nothing (retrospective 26: t-lang#201 and t-maze#75 sat `CLEAN`, every check
+green, for 10 and 20 minutes until merged by hand). If it's still open a minute and a half after its
+required checks pass, merge it with `gh pr merge N --squash`: that merges as the owner, so the
+release still starts, and fails harmlessly if auto-merge got there first.
+
 ## The process, at each retrospective
 
 Each retrospective looks at how the work goes as well as at the design: CI's times

@@ -22,10 +22,13 @@
 //! the end (`absorb`). What it then has is what checking the bodies one at
 //! a time would have left.
 //!
-//! Unless a body doesn't check, a proof fails, or a body makes up more
-//! nodes than it has ids of its own for, whose ids would then hang on the
-//! order: then the bodies are checked one at a time from the base instead,
-//! as before, which finds the same errors in the same order.
+//! A body that doesn't check stops the replay there, as it stops checking
+//! one at a time, with what's said of it and of those before it taken in;
+//! a failed proof doesn't (docs/121-errors-at-once.md). Only a body that
+//! makes up more nodes than it has ids of its own for, whose ids would then
+//! hang on the order, has the bodies checked one at a time from the base
+//! instead. And a thread that panics checking a body is never given
+//! another: the replay panics with it as soon as it's said.
 
 use super::Checker;
 use super::infer::Group;
@@ -113,9 +116,10 @@ struct Done {
     hole_sites: Vec<super::effects::Site>,
     typed_only: Vec<usize>,
     untyped: Vec<usize>,
-    /// What it panicked with, if it did: the replay panics with it.
-    panic: Option<Box<dyn std::any::Any + Send>>,
 }
+
+/// What a thread panicked with, which the replay panics with.
+type Panic = Box<dyn std::any::Any + Send>;
 
 /// What a thread is to do next.
 enum Job {
@@ -204,7 +208,7 @@ impl Checker {
         let mut outputs = Outputs::take(self);
         let base = self.clone();
         let done = std::thread::scope(|s| {
-            let (tx, rx) = mpsc::channel::<Done>();
+            let (tx, rx) = mpsc::channel::<Result<Done, Panic>>();
             let mut workers = Vec::with_capacity(threads);
             let mut handles = Vec::with_capacity(threads);
             for w in 0..threads {
@@ -268,15 +272,16 @@ impl Checker {
     /// It stops at the first that doesn't check, as one at a time would,
     /// with what's in order of it taken in, or that took ids past its own,
     /// which leaves nothing of use. Or it gives what a thread panicked
-    /// with. A thread whose body didn't check goes on from `base` again.
+    /// with, as soon as it's said. A thread whose body didn't check goes on
+    /// from `base` again.
     fn replay(
         &mut self,
         jobs: &Jobs,
         base: &Checker,
         workers: &[mpsc::Sender<Job>],
-        done: &mpsc::Receiver<Done>,
+        done: &mpsc::Receiver<Result<Done, Panic>>,
         reversed: bool,
-    ) -> Result<Replayed, Box<dyn std::any::Any + Send>> {
+    ) -> Result<Replayed, Panic> {
         let groups = jobs.groups;
         // From where in the order each group can be checked: once what it
         // calls is solved, and every special group before it is done.
@@ -355,9 +360,6 @@ impl Checker {
                     let Some(mut d) = found.remove(&i) else {
                         break;
                     };
-                    if let Some(p) = d.panic {
-                        return Err(p);
-                    }
                     if d.minted {
                         return Ok(Replayed::Again);
                     }
@@ -372,13 +374,18 @@ impl Checker {
                     member += 1;
                 }
                 if member < g.members.len() {
-                    // Wait for a thread to be done with a body.
-                    let Ok(d) = done.recv() else {
-                        unreachable!(
+                    // Wait for a thread to be done with a body. One that
+                    // panicked is gone, and a body given to it would never
+                    // be checked, so its panic is said now (retrospective
+                    // 26: the replay waited for one, for ever).
+                    let d = match done.recv() {
+                        Ok(Ok(d)) => d,
+                        Ok(Err(p)) => return Err(p),
+                        Err(_) => unreachable!(
                             "a thread stops only when told to, or panicking, which it says"
-                        )
+                        ),
                     };
-                    if d.result.is_err() && d.panic.is_none() {
+                    if d.result.is_err() {
                         let at = place[&d.index];
                         first_error = Some(first_error.map_or(at, |e| e.min(at)));
                         let fresh = Box::new(base.clone());
@@ -408,39 +415,43 @@ impl Checker {
     /// told to go on afresh. What's kept of those before is gone, but a
     /// thread is only told to when one of its bodies doesn't check, and
     /// then the program doesn't, and nothing's kept of what threads found.
+    /// If it panics, checking a body or learning what's before it, it says
+    /// so on `done` and stops: its copy is left halfway.
     fn work(
         mut self,
         jobs: &Jobs,
         me: usize,
         todo: &mpsc::Receiver<Job>,
-        done: &mpsc::Sender<Done>,
+        done: &mpsc::Sender<Result<Done, Panic>>,
     ) -> (Checker, Vec<usize>) {
         let mut checked = Vec::new();
         while let Ok(job) = todo.recv() {
-            match job {
-                Job::Update(u) => self.learn(jobs, &u),
+            let found = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| match job {
+                Job::Update(u) => {
+                    self.learn(jobs, &u);
+                    None
+                }
                 Job::Afresh(base, learned) => {
                     self = *base;
                     for u in &learned {
                         self.learn(jobs, u);
                     }
                     checked.clear();
+                    None
                 }
-                Job::Body(i) => {
-                    let found = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                        self.check_alone(jobs, i, me)
-                    }));
-                    let d = match found {
-                        Ok(d) => d,
-                        Err(p) => {
-                            let _ = done.send(Done::panicked(i, me, p));
-                            break;
-                        }
-                    };
-                    checked.push(i);
-                    if done.send(d).is_err() {
+                Job::Body(i) => Some(self.check_alone(jobs, i, me)),
+            }));
+            match found {
+                Ok(None) => {}
+                Ok(Some(d)) => {
+                    checked.push(d.index);
+                    if done.send(Ok(d)).is_err() {
                         break;
                     }
+                }
+                Err(p) => {
+                    let _ = done.send(Err(p));
+                    break;
                 }
             }
         }
@@ -481,7 +492,6 @@ impl Checker {
             hole_sites: self.hole_sites.split_off(marks.hole_sites),
             typed_only: self.typed_only.split_off(marks.typed_only),
             untyped: self.untyped.split_off(marks.untyped),
-            panic: None,
         }
     }
 
@@ -739,28 +749,6 @@ impl Marks {
     }
 }
 
-impl Done {
-    fn panicked(index: usize, worker: usize, p: Box<dyn std::any::Any + Send>) -> Done {
-        Done {
-            index,
-            worker,
-            result: Ok(()),
-            minted: false,
-            warnings: Vec::new(),
-            notes: Vec::new(),
-            proof_errors: Vec::new(),
-            unless_failed: Vec::new(),
-            proof_failures: HashMap::new(),
-            deferred: Vec::new(),
-            infer_sites: Vec::new(),
-            hole_sites: Vec::new(),
-            typed_only: Vec::new(),
-            untyped: Vec::new(),
-            panic: Some(p),
-        }
-    }
-}
-
 /// What the bodies only add to, which their checking never reads: the
 /// MIR, where each use of something generic is, and what `Info` keeps of
 /// each node for later.
@@ -830,7 +818,7 @@ impl Outputs {
 #[cfg(test)]
 mod tests {
     use super::super::info::Info;
-    use super::super::{BODIES, Bodies, Libraries, check_against};
+    use super::super::{BODIES, Bodies, Libraries, MINTS, PANICS, check_against};
     use super::FELL_BACK;
     use std::collections::{HashMap, HashSet};
     use std::fmt::Debug;
@@ -1024,6 +1012,72 @@ mod tests {
                 .collect()
         });
         assert!(failures.is_empty(), "{}", failures.join("\n\n"));
+    }
+
+    /// A thread that panics checking a body is never given another, which
+    /// it would never check while the replay waited for it: its panic is
+    /// said. `slow`, first in the order, takes longest, and `quick` panics
+    /// as it's checked, on the other thread; `a` and `b`, which call
+    /// `slow`, are given out once it's checked, one to each thread, the one
+    /// that panicked too (retrospective 26: it waited for ever).
+    #[test]
+    fn a_thread_that_panics_is_given_nothing_more() {
+        let lets: String = (0..150)
+            .map(|i| format!("    let _a{i} = x % 1000 + {i};\n"))
+            .collect();
+        let source = format!(
+            "fn slow(x: u64) -> u64 {{\n{lets}    x\n}}\n\n\
+             fn a(x: u64) -> u64 {{ slow(x) % 7 }}\n\n\
+             fn b(x: u64) -> u64 {{ slow(x) % 9 }}\n\n\
+             fn {PANICS}(x: u64) -> u64 {{ x }}\n\n\
+             fn main() {{\n    let _ = a(1) + b(2) + {PANICS}(3);\n}}\n"
+        );
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let checked = std::panic::catch_unwind(|| {
+                checking(Bodies::AtOnce(2), || crate::check_source(&source))
+            });
+            let _ = tx.send(checked.is_err());
+        });
+        let panicked = rx.recv_timeout(std::time::Duration::from_secs(600));
+        assert_eq!(panicked, Ok(true), "checking at once didn't say the panic");
+    }
+
+    /// A body that takes ids from the counter, which hang on the order,
+    /// has the package's bodies checked one at a time instead, from what
+    /// was there before them: which finds what checking them one at a time
+    /// does, of everything. No program of the tests does it, as each body
+    /// has 4,096 ids of its own, so this one's body has none.
+    #[test]
+    fn a_body_out_of_ids_has_them_checked_one_at_a_time() {
+        let source = format!(
+            "type Small = {{ x: u8 | x < 10 }};\n\n\
+             fn first(x: u8) -> u8 {{ x / 2 }}\n\n\
+             fn {MINTS}(x: Small) -> u8 {{\n    let y: Small = x;\n    first(y) + 1\n}}\n\n\
+             fn last(x: Small) -> u8 {{ {MINTS}(x) }}\n\n\
+             fn main() {{\n    let _ = last(3);\n}}\n"
+        );
+        let (base, _) = checking(Bodies::InOrder, || crate::check_source("fn main() {}"));
+        let found = |c: &crate::Checked| {
+            let (keyed, ordered) = own(&c.info, &base.info);
+            let shown = crate::error::Warning::render_all_in(&c.warnings, &c.sources);
+            let error = c.result.as_ref().err().map(|e| e.render_in(&c.sources));
+            (shown, error, ordered, keyed)
+        };
+        let (in_order, _) = checking(Bodies::InOrder, || crate::check_source(&source));
+        assert!(
+            in_order.result.is_ok(),
+            "{:?}",
+            in_order.result.as_ref().err()
+        );
+        for way in AT_ONCE {
+            let (at_once, fell_back) = checking(way, || crate::check_source(&source));
+            assert!(fell_back, "{way:?}: no body took ids from the counter");
+            assert!(
+                found(&at_once) == found(&in_order),
+                "{way:?}: found something else"
+            );
+        }
     }
 
     /// What `info` has that `base`, what checking `fn main() {}` found,
