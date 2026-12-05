@@ -1009,13 +1009,13 @@ fn liveness_by_point(body: &Body) -> HashMap<Point, Vec<bool>> {
         }
     }
     let mut out = HashMap::new();
-    for (b, block) in body.blocks.iter().enumerate() {
-        for index in 0..=block.stmts.len() {
+    for (b, at) in live_in.into_iter().enumerate() {
+        for (index, live) in at.into_iter().enumerate() {
             let p = Point {
                 block: crate::mir::Bb(b),
                 index,
             };
-            out.insert(p, live_in[b][index].clone());
+            out.insert(p, live);
         }
     }
     out

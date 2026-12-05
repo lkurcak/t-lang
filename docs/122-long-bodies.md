@@ -158,8 +158,9 @@ MUTATIONS
 - **Joins by reference.** Sequential `if let`s that each set one `Option`
   still double what's known at each (`backlog/joins-by-reference.md`).
 - **The states of every block.** Each block's start keeps a set of every
-  move path, loan and local, as bits now: a body of `n` lines keeps about
-  `n²/16` bytes of them.
+  move path, loan and local, as bits now, and a body of more lines has
+  more blocks and more of each: what they take still grows as the square
+  of its length, in an eighth of the bytes.
 
 ## Decisions
 

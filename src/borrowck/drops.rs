@@ -423,7 +423,7 @@ impl<'b, 'a> Elaborator<'b, 'a> {
                 let after = &*st;
                 let behind = self.behind(place);
                 let drops = !self.is_copy(&self.place_ty(place))
-                    && (behind || self.maybe_there(&after, self.path(place)));
+                    && (behind || self.maybe_there(after, self.path(place)));
                 if drops && matches!(value, Rvalue::Call(..)) {
                     // The call may do what can be seen, which comes before
                     // the old value is dropped: its result waits in a
