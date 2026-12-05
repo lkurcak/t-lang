@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.129.1 (2026-12-05)
+
+Retrospective 26, of steps 119 to 121. See
+[docs/119-parallel-bodies.md](docs/119-parallel-bodies.md), "Checking at
+once".
+
+### Fixed
+
+- A thread that panicked checking a body, which is T's mistake, was given
+  another body when one was ready, and checking waited for it for ever:
+  `t check` of a program whose first body took longest, with a body that
+  panicked on another thread while the rest waited for the first, hung
+  where it would have said the panic, and an editor stopped answering.
+  Now the panic is said as soon as a thread says it.
+
 ## 0.129.0 (2026-12-05)
 
 Step 121: checking at once up to the first error. See

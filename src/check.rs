@@ -657,6 +657,17 @@ fn body_ids(i: usize) -> Option<(u32, u32)> {
     Some((u32::try_from(start).ok()?, u32::try_from(end).ok()?))
 }
 
+/// A function whose body panics as it's checked, for the tests of what
+/// checking does with a panic (`check/parallel.rs`).
+#[cfg(test)]
+pub(crate) const PANICS: &str = "panics_as_its_checked";
+
+/// A function with no ids of its own for the nodes its body makes up, which
+/// takes them from the counter: checking at once then checks the package's
+/// bodies one at a time (`check/parallel.rs`), as a test asks.
+#[cfg(test)]
+pub(crate) const MINTS: &str = "makes_up_nodes_from_the_counter";
+
 /// Where the ids of the nodes made up checking library bodies late start
 /// (`Checker::finish_library_bodies`), in the libraries' checking: past any
 /// program's, which go on from the libraries' parsed nodes'.
@@ -1391,6 +1402,12 @@ impl Checker {
         i: usize,
     ) -> Result<(), Error> {
         self.body_ids = body_ids(i);
+        #[cfg(test)]
+        match f.0.name.name.as_str() {
+            PANICS => panic!("checking `{PANICS}`, as a test asks"),
+            MINTS => self.body_ids = None,
+            _ => {}
+        }
         let result = self.fn_body(prog, f, i);
         self.body_ids = None;
         result
