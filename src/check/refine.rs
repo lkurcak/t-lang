@@ -5394,14 +5394,14 @@ impl Walk<'_> {
         let n = variants.len();
         let mut fields = Vec::new();
         let mut known = known;
-        for v in 0..n {
+        let all = crate::types::variants_fields(&self.cx.adts, t);
+        for (v, types) in all.iter().enumerate() {
             if let Some((k, vals)) = &mut known
                 && *k == v
             {
                 fields.push(std::mem::take(vals));
                 continue;
             }
-            let types = crate::types::variant_fields(&self.cx.adts, t, v);
             let vals = (types.iter())
                 .map(|ft| {
                     let ft = self.cx.solved(ft);
@@ -5419,8 +5419,9 @@ impl Walk<'_> {
                 // It's never a variant that can't hold a value, as `Err` of a
                 // `Result<T, !>` can't, whatever the path (lemma C4 of
                 // docs/90-conditional-effects.md).
-                for v in 0..n {
-                    if !crate::exhaust::variant_inhabited(&self.cx.adts, t, v)
+                let inhabited = crate::exhaust::variants_inhabited(&self.cx.adts, &all);
+                for (v, inhabited) in inhabited.into_iter().enumerate() {
+                    if !inhabited
                         && let Some(f) =
                             Formula::eq(&tag, &Lin::constant(i128::try_from(v).expect("few")))
                     {

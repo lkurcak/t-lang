@@ -482,6 +482,18 @@ pub fn variant_fields(adts: &Adts, ty: &Type, i: usize) -> Vec<Type> {
     }
 }
 
+/// The fields of each variant of `ty`, which must be an enum: as
+/// `variant_fields` gives each, worked out at once.
+pub fn variants_fields(adts: &Adts, ty: &Type) -> Vec<Vec<Type>> {
+    match ty {
+        Type::Adt(name, regions, args) => match instantiate(adts, name, regions, args) {
+            AdtKind::Enum(variants) => variants.into_iter().map(|(_, ts)| ts).collect(),
+            AdtKind::Struct(_) => unreachable!("variants of struct `{name}`"),
+        },
+        _ => unreachable!("variants of `{ty}`"),
+    }
+}
+
 /// The types of every field of every variant of `ty`. None, unless it's a
 /// struct or enum.
 pub fn all_fields(adts: &Adts, ty: &Type) -> Vec<Type> {
