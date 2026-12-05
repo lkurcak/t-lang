@@ -2,8 +2,6 @@
 
 ## Now
 
-1. [Ranges as bounded iterators](backlog/ranges-bounded.md) (step 124, on branch `step-124`):
-   what's left is a slowdown of nested range loops, three failing tests, and the release.
 1. Retrospective 27, of steps 122 to 124 (0.130.0 to 0.132.0): what each step's soundness
    argument rests on, probed with programs that would break it, and the process, as `CLAUDE.md`
    says ("The process, at each retrospective").
@@ -250,7 +248,8 @@
 - Step 124 (0.132.0): a range of `usize`s is an `ExactSizeIterator`: `(a..b).enumerate()` and
   `count` can't panic, `(a..b).len()` is `b - a`, and a count kept by hand in a `for` over one
   is guessed; a law at one type of a generic impl is proved from what the method says there; a
-  measure's `if` is one value, where two nested loops over ranges ran out of cases (#206).
+  measure's `if` is one value, and a call doesn't learn a law its signature says already: two
+  nested loops over ranges check in 217 ms, from 312 (#206).
 - Step 123 (0.131.0): a count kept by hand in a `for` over a bounded iterator is proved with
   no invariant: each variable the loop changes is guessed to move by at most one a value, up or
   down, and the guesses that hold are kept, as Houdini does; t-aoc26's day-3 count, and 27 of

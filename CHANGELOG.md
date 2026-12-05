@@ -24,7 +24,9 @@ Step 124: ranges as bounded iterators. See
 - A measure's integer `if`, worked out again of the same values, is the
   same value, where each time it was a new one, with two cases for a proof
   to split: `most()` of a range is one, and two nested loops over ranges,
-  or a `zip` of two, ran out of cases.
+  or a `zip` of two, ran out of cases. A call of a range's `next` doesn't
+  learn the laws its signature says already: `t check` of two nested
+  loops over ranges takes 217 ms, where it took 312 on 0.131.0.
 
 ## 0.131.0 (2026-12-05)
 

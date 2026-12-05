@@ -6,7 +6,8 @@ they give a value; `Checker::keep_law_at` and `Checker::law_instance`
 (`src/check/refine/laws.rs`), which prove a law at one type of a generic
 impl from what the method says there; `Walk::instance`, the types a
 walk reads its parameters at; and `Walk::choose`, a measure's integer `if`
-as one variable.
+as one variable; and `laws::from_contract`, the laws a call of a method
+doesn't learn, as its signature says them.
 
 A range was an iterator that knew how much it had left, `end() - start()`,
 but not a `BoundedIterator`, so nothing generic in one could count on it:
@@ -40,7 +41,7 @@ fn evens(n: { n: usize | n <= 255 }) -> u8 with {} {
 fn main(os: std::Os) -> Result<(), std::io::Error> {
     let mut out = os.stdout;
     out.line(&after(3, 10, 5))?; // expect: 4
-    out.line(&evens(9))?; // expect: 5
+    out.line(&evens(9))?;        // expect: 5
     let n: { n: usize | n == 7 } = (2..9).len();
     out.line(&n)?; // expect: 7
     Ok(())
@@ -155,7 +156,7 @@ impl ExactSizeIterator for Repeat<u8> {}
 fn main(os: std::Os) -> Result<(), std::io::Error> with {} {
     let mut out = os.stdout;
     let n: { n: usize | n == 4 } = Repeat::new(4, 1u8).len();
-    out.line(&n)?; // expect: 4
+    out.line(&n)?;                           // expect: 4
     out.line(&Repeat::new(3, 7u8).count())?; // expect: 3
     Ok(())
 }
@@ -238,7 +239,7 @@ fn main(os: std::Os) -> Result<(), std::io::Error> with {} {
 }
 ```
 
-## A measure's `if`, once
+## Checking past a range
 
 `most()` is an `if`, and the logic has no `if` of integers: each time a
 walk worked out a measure with one, it was a new variable, with two facts,
@@ -258,6 +259,18 @@ variable, and what defines it is there once. A closure's summary keeps it,
 or makes it again of its own values, as it does a quotient.
 `tests/t/range_most_once.t` has both programs, and without the one
 variable gives up on the first.
+
+And a call of a range's `next` learns none of the laws (`laws::from_contract`).
+Each is a disjunction of what `most()` or `len()` was and is, which a proof
+past the call splits, and each was proved from what `next` says at
+`usize`, which the call learns too: so a law says nothing the call
+doesn't know already. A law of a method whose impl of the law's trait is
+for the same types, renamed, is still learned, as it was proved from the
+body, and its signature may say less. Two nested loops over ranges in
+`tests/proof_work.rs` took 9,132 runs of Fourier–Motzkin with the laws,
+and take 2,077 without (about 4,000 on 0.131.0). `t check` of the
+program with four parameters more takes 217 ms: 539 with them, and 312
+on 0.131.0.
 
 ## Why it's sound
 
@@ -293,6 +306,11 @@ variable gives up on the first.
   `b` are there, as a quotient's do (lemma Q2 of docs/72-division.md). And
   where `c`, `a` and `b` are the same, so is what it is: one variable for
   each says no more than one for each time it's worked out.
+- **A call learns no law proved from the method's contract.** Leaving a
+  fact out proves less, never more. And it proves no less here, in the
+  logic: what the call learns is the method's signature at its types,
+  which the walk of L7 proved implies the law, at every instance the law's
+  trait's impl is for.
 
 ## Tests
 

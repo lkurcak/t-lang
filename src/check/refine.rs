@@ -7632,7 +7632,9 @@ impl Walk<'_> {
         let this = self.cx.solved(&this);
         let mut sig = sig;
         for p in posts {
-            if !self.implements(&this, &p.tr) {
+            if !self.implements(&this, &p.tr)
+                || laws::from_contract(&self.cx.traits, &this, &p.tr, symbol)
+            {
                 continue;
             }
             let s = sig.get_or_insert_with(|| self.cx.fresh_sig(symbol));

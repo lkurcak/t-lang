@@ -263,26 +263,7 @@ impl Checker {
                         "its impl of `{of}` is for more types than this one, or for others"
                     ));
                 };
-                // Each of `p`'s parameters one of `s`'s, a different one,
-                // and each of `s`'s one of them: the same types, renamed.
-                let mut back: Vec<(String, Type)> = Vec::new();
-                for (q, a) in p.params.iter().zip(&args) {
-                    // An effect parameter's argument is the set of it.
-                    let a = match a {
-                        Type::Effects(items) if p.params.is_effect(q) && items.len() == 1 => {
-                            &items[0]
-                        }
-                        a => a,
-                    };
-                    if let Type::Param(name, _) = a
-                        && !back.iter().any(|(n, _)| n == name)
-                    {
-                        back.push((name.clone(), p.params.arg(q)));
-                    }
-                }
-                let renamed = back.len() == args.len()
-                    && (s.params.iter()).all(|q| back.iter().any(|(n, _)| n == q));
-                let (preds, eqs, at) = if renamed {
+                let (preds, eqs, at) = if let Some(back) = renaming(p, s, &args) {
                     let (names, tys): (Vec<String>, Vec<Type>) = back.into_iter().unzip();
                     let to_p = Subst::new(&names, &tys);
                     let preds = (s.preds.iter())
@@ -628,3 +609,63 @@ impl Checker {
 }
 
 use crate::ast::Expr;
+
+/// If impl `s` is for the same types as impl `p`, renamed, where `p`'s
+/// parameters are `args` at `s`'s type: what each of `p`'s parameters is
+/// there, each one of `s`'s, a different one, and each of `s`'s one of
+/// them. `None` if `s` is for some of the types `p` is for, as `impl
+/// BoundedIterator for Range<usize>` is of `impl<T: Int> Iterator for
+/// Range<T>`.
+fn renaming(
+    p: &crate::traits::ImplDef,
+    s: &crate::traits::ImplDef,
+    args: &[Type],
+) -> Option<Vec<(String, Type)>> {
+    let mut back: Vec<(String, Type)> = Vec::new();
+    for (q, a) in p.params.iter().zip(args) {
+        // An effect parameter's argument is the set of it.
+        let a = match a {
+            Type::Effects(items) if p.params.is_effect(q) && items.len() == 1 => &items[0],
+            a => a,
+        };
+        if let Type::Param(name, _) = a
+            && !back.iter().any(|(n, _)| n == name)
+        {
+            back.push((name.clone(), p.params.arg(q)));
+        }
+    }
+    let renamed =
+        back.len() == args.len() && (s.params.iter()).all(|q| back.iter().any(|(n, _)| n == q));
+    renamed.then_some(back)
+}
+
+/// Is a law of `tr` of method `symbol`, at a call where `Self` is `this`,
+/// one that was proved from what the method says (lemma L7 of
+/// docs/124-ranges-bounded.md): is the impl of `tr` for `this` for some of
+/// the types the method's impl is for? Then what the call learns of the
+/// method's signature implies the law, and it isn't learned again: each
+/// law of a range's `next` is a disjunction of what its measures were and
+/// are, which proofs past the call had to split to no end.
+pub(super) fn from_contract(
+    traits: &crate::traits::Traits,
+    this: &Type,
+    tr: &str,
+    symbol: &str,
+) -> bool {
+    let Some((pi, p)) =
+        (traits.impls.iter().enumerate()).find(|(_, d)| d.methods.iter().any(|(_, m)| m == symbol))
+    else {
+        return false;
+    };
+    let Some(of) = p.trait_name.as_deref() else {
+        return false;
+    };
+    let Some((si, _)) = traits.select(this, Some(tr), &[]) else {
+        return false;
+    };
+    let s = &traits.impls[si];
+    match traits.select(&s.self_ty, Some(of), &s.local_eqs()) {
+        Some((i, args)) if i == pi => renaming(p, s, &args).is_none(),
+        _ => false,
+    }
+}
