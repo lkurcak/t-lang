@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.130.0 (2026-12-05)
+
+Step 122: checking a long body. See
+[docs/122-long-bodies.md](docs/122-long-bodies.md).
+
+### Changed
+
+- A body's check grows about as fast as its length, where it grew as its
+  square or faster: a `main` of 4,129 lines of `show(&mut out, "..")?;`
+  takes QMAIN, where it took 38 GB and over five minutes before it was
+  stopped; an array literal of 8,000 elements ARR8000; a body of 800 lets,
+  each of the one before, LETS800. `t check` of t-fmt takes FMT, from
+  FMTBASE, and of t-chess CHESS, from CHESSBASE. What's said, and the C a
+  build makes, are the same, to the byte.
+
 ## 0.129.1 (2026-12-05)
 
 Retrospective 26, of steps 119 to 121. See

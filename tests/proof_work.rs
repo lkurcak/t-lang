@@ -402,9 +402,7 @@ fn nested_branches_joined() {
 /// asked again of the same facts at each call (step 122).
 fn probes(k: usize) -> String {
     let params: String = (0..k).map(|i| format!(", x{i}: u8")).collect();
-    let calls: String = (0..k)
-        .map(|i| format!("    let _ = g(x{i});\n"))
-        .collect();
+    let calls: String = (0..k).map(|i| format!("    let _ = g(x{i});\n")).collect();
     format!(
         "fn g(x: u8) -> u8 with panic if x == 0 {{
     if x == 0 {{

@@ -45,6 +45,7 @@
 //! copy's types.
 
 use super::build::{Builder, project};
+use super::regions::Set;
 use crate::mir::*;
 use crate::types::{AdtKind, Type};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -61,18 +62,14 @@ struct Paths {
 /// a value; `uninit`, it may not.
 #[derive(Clone, PartialEq)]
 struct State {
-    init: Vec<bool>,
-    uninit: Vec<bool>,
+    init: Set,
+    uninit: Set,
 }
 
 impl State {
     fn join(&mut self, other: &State) {
-        for (a, b) in self.init.iter_mut().zip(&other.init) {
-            *a |= b;
-        }
-        for (a, b) in self.uninit.iter_mut().zip(&other.uninit) {
-            *a |= b;
-        }
+        self.init.union(&other.init);
+        self.uninit.union(&other.uninit);
     }
 }
 
@@ -112,9 +109,10 @@ pub(crate) fn may_drop(b: &Builder, body: &Body) -> HashMap<Point, Vec<Place>> {
         for (index, s) in block.stmts.iter().enumerate() {
             let dropped = match &s.kind {
                 StmtKind::Assign { place, value, .. } => {
-                    let mut after = st.clone();
-                    e.moves(&mut after, value);
-                    let there = e.behind(place) || e.maybe_there(&after, e.path(place));
+                    // Its moves come first, as `effect` does them, again,
+                    // which changes nothing.
+                    e.moves(&mut st, value);
+                    let there = e.behind(place) || e.maybe_there(&st, e.path(place));
                     (there && !e.is_copy(&e.place_ty(place))).then(|| place.clone())
                 }
                 StmtKind::Dead(l) => {
@@ -148,6 +146,9 @@ struct Elaborator<'b, 'a> {
     flags: BTreeMap<usize, Local>,
     /// The move paths found to need flags.
     wanted: BTreeSet<usize>,
+    /// Whether each type asked of is `Copy`, as the bounds in scope, which
+    /// don't change, say.
+    copy: std::cell::RefCell<HashMap<Type, bool>>,
     /// Is this a `discard` of a type's own: then its `self`, local 1, is
     /// dropped part by part, as that's what's running (lemma D3 of
     /// docs/20-destructors.md).
@@ -197,6 +198,7 @@ impl<'b, 'a> Elaborator<'b, 'a> {
             ins: Vec::new(),
             flags: BTreeMap::new(),
             wanted: BTreeSet::new(),
+            copy: Default::default(),
             own_discard,
         };
         e.find_paths(body);
@@ -227,7 +229,12 @@ impl<'b, 'a> Elaborator<'b, 'a> {
     }
 
     fn is_copy(&self, t: &Type) -> bool {
-        self.b.cx.is_copy(t)
+        if let Some(&copy) = self.copy.borrow().get(t) {
+            return copy;
+        }
+        let copy = self.b.cx.is_copy(t);
+        self.copy.borrow_mut().insert(t.clone(), copy);
+        copy
     }
 
     // Move paths.
@@ -285,8 +292,8 @@ impl<'b, 'a> Elaborator<'b, 'a> {
 
     fn set(&self, st: &mut State, m: usize, init: bool) {
         for &d in &self.paths.subtree[m] {
-            st.init[d] = init;
-            st.uninit[d] = !init;
+            st.init.set(d, init);
+            st.uninit.set(d, !init);
         }
     }
 
@@ -317,8 +324,12 @@ impl<'b, 'a> Elaborator<'b, 'a> {
     fn entry(&self, body: &Body) -> State {
         let n = self.paths.places.len();
         let mut st = State {
-            init: vec![false; n],
-            uninit: vec![true; n],
+            init: Set::new(n),
+            uninit: {
+                let mut all = Set::new(n);
+                (0..n).for_each(|i| all.set(i, true));
+                all
+            },
         };
         for (i, l) in body.locals.iter().enumerate() {
             if matches!(l.kind, LocalKind::Param | LocalKind::Env) {
@@ -406,8 +417,10 @@ impl<'b, 'a> Elaborator<'b, 'a> {
                 value,
                 declare,
             } => {
-                let mut after = st.clone();
-                self.moves(&mut after, value);
+                // Its moves come first, as `effect` does them, again, which
+                // changes nothing.
+                self.moves(st, value);
+                let after = &*st;
                 let behind = self.behind(place);
                 let drops = !self.is_copy(&self.place_ty(place))
                     && (behind || self.maybe_there(&after, self.path(place)));
@@ -435,7 +448,7 @@ impl<'b, 'a> Elaborator<'b, 'a> {
                     };
                     out.push(kind, span);
                     self.flag_moves(out, value, span);
-                    self.drop_at(out, &after, place, behind, span);
+                    self.drop_at(out, after, place, behind, span);
                     let kind = StmtKind::Assign {
                         place: place.clone(),
                         value: Rvalue::Use(Operand::Move(Place::local(tmp))),
@@ -445,7 +458,7 @@ impl<'b, 'a> Elaborator<'b, 'a> {
                     out.push(StmtKind::Dead(tmp), span);
                 } else {
                     if drops {
-                        self.drop_at(out, &after, place, behind, span);
+                        self.drop_at(out, after, place, behind, span);
                     }
                     out.push(s.kind.clone(), span);
                     self.flag_moves(out, value, span);
@@ -518,7 +531,7 @@ impl<'b, 'a> Elaborator<'b, 'a> {
 
     /// May some of what's at move path `m` be there?
     fn maybe_there(&self, st: &State, m: usize) -> bool {
-        self.paths.subtree[m].iter().any(|&d| st.init[d])
+        self.paths.subtree[m].iter().any(|&d| st.init.contains(d))
     }
 
     /// Writes `then`, run only if `cond`.
@@ -538,10 +551,10 @@ impl<'b, 'a> Elaborator<'b, 'a> {
             return;
         }
         let inside = &self.paths.subtree[m][1..];
-        let partly = inside.iter().any(|&d| st.uninit[d]);
+        let partly = inside.iter().any(|&d| st.uninit.contains(d));
         let own_self = self.own_discard && place == Place::local(Local(1));
         if !partly && !own_self {
-            match st.uninit[m] {
+            match st.uninit.contains(m) {
                 false => self.drop_whole(out, &place, span),
                 true => {
                     let f = self.flag(m);
@@ -554,9 +567,9 @@ impl<'b, 'a> Elaborator<'b, 'a> {
             true => e.open(out, st, m, None, span),
             false => e.open_or_whole(out, st, m, span),
         };
-        match st.uninit[m] {
+        match st.uninit.contains(m) {
             false => open(self, out),
-            true if !st.init[m] => {}
+            true if !st.init.contains(m) => {}
             true => {
                 let f = self.flag(m);
                 self.guarded(out, f, open);
@@ -575,10 +588,13 @@ impl<'b, 'a> Elaborator<'b, 'a> {
         };
         let inside: Vec<usize> = self.paths.subtree[m][1..].to_vec();
         // Definitely taken apart: nothing calls its `discard`.
-        if !own || inside.iter().any(|&d| !st.init[d]) {
+        if !own || inside.iter().any(|&d| !st.init.contains(d)) {
             return self.open(out, st, m, None, span);
         }
-        let maybe: Vec<usize> = inside.into_iter().filter(|&d| st.uninit[d]).collect();
+        let maybe: Vec<usize> = inside
+            .into_iter()
+            .filter(|&d| st.uninit.contains(d))
+            .collect();
         let (open, join) = (out.new_block(), out.new_block());
         for d in maybe {
             let next = out.new_block();
@@ -680,7 +696,7 @@ impl<'b, 'a> Elaborator<'b, 'a> {
             .map(|(&m, &f)| Statement {
                 kind: StmtKind::Assign {
                     place: Place::local(f),
-                    value: Rvalue::Use(Operand::Const(Const::Bool(entry.init[m]))),
+                    value: Rvalue::Use(Operand::Const(Const::Bool(entry.init.contains(m)))),
                     declare: false,
                 },
                 span: Span::new(0, 0),

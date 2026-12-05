@@ -665,7 +665,8 @@ const MAX_CONSTRAINTS: usize = 400;
 /// Only `Ok(())` establishes it; an error never establishes its negation.
 #[cfg(test)]
 pub(crate) fn valid(facts: &[Formula], goal: &Formula, kinds: &[Kind]) -> Result<(), Failure> {
-    valid_in(facts, goal, kinds, &mut Contradictions::default())
+    let facts: Vec<&Formula> = facts.iter().collect();
+    valid_in(&facts, goal, kinds, &mut Contradictions::default())
 }
 
 /// `valid`, asking `contradictory` of each group of facts only once while
@@ -673,7 +674,7 @@ pub(crate) fn valid(facts: &[Formula], goal: &Formula, kinds: &[Kind]) -> Result
 /// has so far, which grow along a path and are mostly the same from one
 /// proof to the next.
 pub(crate) fn valid_in(
-    facts: &[Formula],
+    facts: &[&Formula],
     goal: &Formula,
     kinds: &[Kind],
     known: &mut Contradictions,
@@ -692,7 +693,7 @@ pub(crate) fn valid_in(
     // wherever it was found then.
     let rest: Vec<&Formula> = (facts.iter().zip(&taken))
         .filter(|&(_, &t)| !t)
-        .map(|(f, _)| f)
+        .map(|(&f, _)| f)
         .collect();
     known.products_now(kinds);
     for group in components(&rest, kinds) {
@@ -882,13 +883,14 @@ fn connected<'a>(
     goal: &Formula,
     kinds: &[Kind],
 ) -> (Vec<&'a Formula>, HashMap<Var, usize>) {
-    let (facts, layer, _) = connected_taken(facts, goal, kinds);
+    let facts: Vec<&Formula> = facts.iter().collect();
+    let (facts, layer, _) = connected_taken(&facts, goal, kinds);
     (facts, layer)
 }
 
 /// `connected`, and which of `facts` it took.
 fn connected_taken<'a>(
-    facts: &'a [Formula],
+    facts: &[&'a Formula],
     goal: &Formula,
     kinds: &[Kind],
 ) -> (Vec<&'a Formula>, HashMap<Var, usize>, Vec<bool>) {
@@ -957,7 +959,7 @@ fn connected_taken<'a>(
         .iter()
         .zip(&taken)
         .filter(|&(_, &t)| t)
-        .map(|(f, _)| f)
+        .map(|(&f, _)| f)
         .collect();
     (kept, layer, taken)
 }

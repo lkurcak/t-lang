@@ -768,16 +768,16 @@ fn var(r: &Region) -> usize {
     }
 }
 
-/// A set of points and universal ends, as bits; or of locals.
+/// A set of points and universal ends, as bits; or of locals, or loans.
 #[derive(Clone, PartialEq, Eq)]
 pub(crate) struct Set(Vec<u64>);
 
 impl Set {
-    fn new(n: usize) -> Set {
+    pub(crate) fn new(n: usize) -> Set {
         Set(vec![0; n.div_ceil(64)])
     }
 
-    fn set(&mut self, i: usize, to: bool) {
+    pub(crate) fn set(&mut self, i: usize, to: bool) {
         match to {
             true => self.0[i / 64] |= 1 << (i % 64),
             false => self.0[i / 64] &= !(1 << (i % 64)),
@@ -790,7 +790,7 @@ impl Set {
     }
 
     /// What's in it, in order.
-    fn iter(&self) -> impl Iterator<Item = usize> + '_ {
+    pub(crate) fn iter(&self) -> impl Iterator<Item = usize> + '_ {
         (self.0.iter().enumerate()).flat_map(|(w, &bits)| {
             let mut bits = bits;
             std::iter::from_fn(move || {
@@ -814,7 +814,7 @@ impl Set {
     }
 
     /// Adds everything in `other`; says whether that was anything new.
-    fn union(&mut self, other: &Set) -> bool {
+    pub(crate) fn union(&mut self, other: &Set) -> bool {
         let mut changed = false;
         for (a, b) in self.0.iter_mut().zip(&other.0) {
             let new = *a | *b;
