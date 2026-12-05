@@ -62,6 +62,11 @@ impl Invalidation {
     pub(super) fn place(&self) -> &Place {
         &self.place
     }
+
+    /// Is it an assignment, not a `&mut` lent?
+    pub(super) fn is_assignment(&self) -> bool {
+        self.cause == "assignment"
+    }
 }
 
 impl Checker {
@@ -301,8 +306,16 @@ impl Walk<'_> {
         vars.sort();
         vars.dedup();
         let mut facts = Vec::new();
+        // A `for`'s iterator it gives no name has one no program can write,
+        // which a message can't say.
+        let unnamed = crate::check::modules::FOR_ITERATOR;
         let mut include = |text: String| {
-            if text != "true" && text.len() <= 180 && facts.len() < 6 && !facts.contains(&text) {
+            if text != "true"
+                && text.len() <= 180
+                && facts.len() < 6
+                && !facts.contains(&text)
+                && !text.contains(unnamed)
+            {
                 facts.push(text);
             }
         };
@@ -325,6 +338,26 @@ impl Walk<'_> {
                 }
             }
         }
+        let related = |event: &Invalidation| {
+            (vars.iter())
+                .filter_map(|v| places.get(v))
+                .any(|p| p.within(&event.place) || event.place.within(p))
+        };
+        // Whether a guess may prove it: it's of a variable that a `for`
+        // over a bounded iterator gives a new value (`guesses.rs`).
+        if !self.guesses.on
+            && !self.guesses.wanted.get()
+            && (self.invalidated.iter()).any(|event| {
+                event.is_assignment()
+                    && event.place.path.is_empty()
+                    && (event.loop_span)
+                        .and_then(|s| self.for_loops.get(&s))
+                        .is_some_and(|(_, bounded)| *bounded)
+                    && related(event)
+            })
+        {
+            self.guesses.wanted.set(true);
+        }
         let mut invalidated = Vec::new();
         let mut seen = HashSet::new();
         let mut loops = HashSet::new();
@@ -333,11 +366,9 @@ impl Walk<'_> {
             if !seen.insert(&event.place) {
                 continue;
             }
-            if vars
-                .iter()
-                .filter_map(|v| places.get(v))
-                .any(|p| p.within(&event.place) || event.place.within(p))
+            if related(event)
                 && let Some(name) = self.place_name(&event.place)
+                && !name.contains(unnamed)
             {
                 if let Some(span) = event.loop_span {
                     invalidated.push((
@@ -345,12 +376,14 @@ impl Walk<'_> {
                         format!("{} in this loop may change `{name}`", event.cause),
                     ));
                     if loops.insert(span) {
-                        let note = self.counted(event, span, &name).unwrap_or_else(|| {
-                            "facts from before this loop are not assumed for every iteration; \
-                             an `invariant` on the loop can say what stays true each time round"
-                                .into()
+                        let (note, at) = self.counted(event, span, &name).unwrap_or_else(|| {
+                            let note = "facts from before this loop are not assumed for every \
+                                        iteration; an `invariant` on the loop can say what stays \
+                                        true each time round";
+                            (note.into(), None)
                         });
                         invalidated.push((span, note));
+                        invalidated.extend(at);
                     }
                 } else {
                     invalidated.push((
@@ -381,24 +414,63 @@ impl Walk<'_> {
     /// iterator, `n += 1` in `for x in s.lines()`, which can't be proved
     /// not to overflow, if `event`, a change in the loop at `loop_span`, is
     /// its assignment to variable `name` (a place of no field), and one is
-    /// being added: what `count()` and `enumerate()` know of the iterator
-    /// a count by hand doesn't, and the invariant that says it.
-    fn counted(&self, event: &Invalidation, loop_span: Span, name: &str) -> Option<String> {
+    /// being added or taken away: what was guessed of it (`guesses.rs`),
+    /// and if it didn't hold, where; or, where nothing was guessed, what
+    /// `count()` and `enumerate()` know of the iterator a count by hand
+    /// doesn't, and the invariant that says it.
+    fn counted(
+        &self,
+        event: &Invalidation,
+        loop_span: Span,
+        name: &str,
+    ) -> Option<(String, Option<(Span, String)>)> {
         let (it, bounded) = self.for_loops.get(&loop_span)?;
-        if !self.counting
-            || !*bounded
-            || event.cause != "assignment"
-            || !event.place.path.is_empty()
-        {
+        let up = self.counting?;
+        if !*bounded || !event.is_assignment() || !event.place.path.is_empty() {
+            return None;
+        }
+        let ty = self
+            .cx
+            .solved(&self.cx.typed.binds.get(&event.place.root)?.ty);
+        let way = if up { "up" } else { "down" };
+        let key = guesses::Key {
+            span: loop_span,
+            var: event.place.root,
+            up,
+        };
+        let iter = match it.as_str() {
+            crate::check::modules::FOR_ITERATOR => "the iterator".to_string(),
+            it => format!("`{it}`"),
+        };
+        if let Some(at) = self.guesses.refuted.get(&key) {
+            let note = format!(
+                "`{name}` counts {way} in this `for`, but may go {way} by more than one with each \
+                 value {iter} gives, so what {iter} has left doesn't bound it: an `invariant` on \
+                 the loop can say what does"
+            );
+            let here =
+                format!("here `{name}` may have gone {way} by more than one since the loop's head");
+            return Some((note, Some((*at, here))));
+        }
+        if self.guesses.active.contains_key(&key) {
+            let (side, by) = match up {
+                true => ("at most", "plus"),
+                false => ("at least", "less"),
+            };
+            let note = format!(
+                "`{name}` goes {way} by at most one with each value of this `for`, so it's {side} \
+                 what it was as the loop started {by} what {iter} had at most then, which isn't \
+                 known to keep it in `{ty}`"
+            );
+            return Some((note, None));
+        }
+        if !up {
             return None;
         }
         let mut note = format!(
             "`{name}` counts in this `for`, but nothing ties the count to what the iterator has \
              left, as `count()` and `enumerate()` do: count with one of those"
         );
-        let ty = self
-            .cx
-            .solved(&self.cx.typed.binds.get(&event.place.root)?.ty);
         if ty == Type::Int(crate::types::IntTy::Usize) {
             let bound = format!("invariant {name} + {{}}.most() <= core::num::greatest::<usize>()");
             note += &match it.as_str() {
@@ -409,7 +481,7 @@ impl Walk<'_> {
                 it => format!(", or say it: `{}`", bound.replace("{}", it)),
             };
         }
-        Some(note)
+        Some((note, None))
     }
 }
 

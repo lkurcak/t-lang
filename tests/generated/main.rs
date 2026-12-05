@@ -14,6 +14,7 @@ mod contracts;
 mod contradictions;
 mod copies;
 mod counting;
+mod counts_inferred;
 mod discard_when;
 mod division;
 mod entry;

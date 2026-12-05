@@ -192,18 +192,24 @@ fn main(os: std::Os) -> Result<(), std::io::Error> {
 The same day counted a grid's rows by hand, and couldn't prove the count
 didn't overflow:
 
-```rust,error
+```rust
 fn count_lines(s: &str) -> usize with {} {
     let mut height: usize = 0;
     for _line in s.lines() {
-        height += 1;
+        height += 1; // on 0.130: `+=` may panic
     }
     height
 }
 
-fn main() {}
-// error: `+=` may panic, but `count_lines` doesn't say `with panic`
+fn main(os: std::Os) -> Result<(), std::io::Error> {
+    let mut out = os.stdout;
+    out.line(&count_lines("a\nb\n"))?; // expect: 2
+    Ok(())
+}
 ```
+
+(Step 123: accepted, as the checker infers the invariant below,
+docs/123-counts-inferred.md.)
 
 `s.lines().count()` is accepted, and so is `enumerate`'s index: each is
 tied to what the iterator has left. A count in the loop's body isn't, and
@@ -294,7 +300,8 @@ unbounded iterator or a sum that isn't a count.
 - **A count kept by hand** is explained, not proved. An invariant
   inferred for it, as Houdini infers one from candidates, `n + it.most()
   <= ` what that was at the start, would prove it; that's for when loops
-  need more than counts.
+  need more than counts. (Step 123: it's inferred,
+  docs/123-counts-inferred.md.)
 - **A difference of two measures, or a sum of three,** isn't bounded:
   nothing needs one, and each is more to prove, once for each iterator
   type a program uses.

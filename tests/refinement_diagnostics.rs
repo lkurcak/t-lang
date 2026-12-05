@@ -1,7 +1,7 @@
 //! Failed proofs retain their conservative meaning and explain what the
 //! programmer would need to establish, using current source values.
 
-use t_lang::error::Error;
+use t_lang::error::{Error, Span};
 
 fn rejected(src: &str) -> (Error, String) {
     let checked = t_lang::check_source(src);
@@ -415,25 +415,60 @@ fn what_is_known_names_only_what_is_in_scope() {
 }
 
 #[test]
-fn a_count_kept_in_a_for_says_what_would_bound_it() {
-    // A count kept by hand in a `for` over a bounded iterator isn't tied to
-    // what the iterator has left, as `count()` and `enumerate()` are: the
-    // note at the `for` says so, and the invariant that would say it, of
-    // the name the `for` gives its iterator, or `it` if it gives none
-    // (step 117, t-aoc26's third day).
+fn a_count_kept_in_a_for_says_what_was_guessed_of_it() {
+    // A count kept by hand in a `for` over a bounded iterator that can't be
+    // proved: the note at the `for` says what the checker guessed of it
+    // (docs/123-counts-inferred.md), whether it held, and if it didn't,
+    // where; and if no guess was kept, the invariant that would tie it to
+    // what the iterator has left (step 117, t-aoc26's third day).
     let note = |src: &str| {
         let (error, rendered) = rejected(src);
-        let notes: Vec<&String> = error.notes.iter().map(|(_, n)| n).collect();
-        (
-            notes
-                .iter()
-                .find(|n| n.contains("counts in this `for`"))
-                .map(|n| n.to_string()),
-            rendered,
-        )
+        let notes: Vec<(Span, String)> = error.notes.clone();
+        let count = (notes.iter()).find(|(_, n)| n.contains("this `for`"));
+        (count.map(|(_, n)| n.clone()), notes.len(), rendered)
     };
-    let (n, rendered) = note(
-        "fn count(s: &str) -> usize with {} {\n    let mut height: usize = 0;\n    for _line in s.lines() { height += 1; }\n    height\n}\nfn main() {}",
+    // It may go up by two: the guess didn't hold, at the body's `}`.
+    let src = "fn count(s: &str) -> usize with {} {\n    let mut n: usize = 0;\n    for x in s.lines() {\n        n += 1;\n        if x.len() > 2 { n += 1; }\n    }\n    n\n}\nfn main() {}";
+    let (n, _, rendered) = note(src);
+    let n = n.unwrap_or_else(|| panic!("{rendered}"));
+    for text in [
+        "`n` counts up in this `for`",
+        "may go up by more than one with each value the iterator gives",
+        "an `invariant` on the loop can say what does",
+    ] {
+        assert!(n.contains(text), "missing {text:?}:\n{rendered}");
+    }
+    // At the `}` of the body, on the sixth line.
+    let here = (rendered.split("note: here `n` may have gone up").nth(1))
+        .unwrap_or_else(|| panic!("{rendered}"));
+    let at = here.lines().nth(1).unwrap_or_default();
+    assert!(at.ends_with(":6:5"), "{rendered}");
+    // It held, of the iterator's name, but a `u32` may not hold what the
+    // iterator had.
+    let (n, _, rendered) = note(
+        "fn count(s: &str) -> u32 with {} {\n    let mut h: u32 = 0;\n    for _l in lines: s.lines() { h += 1; }\n    h\n}\nfn main() {}",
+    );
+    let n = n.unwrap_or_else(|| panic!("{rendered}"));
+    for text in [
+        "`h` goes up by at most one with each value of this `for`",
+        "at most what it was as the loop started plus what `lines` had at most then",
+        "isn't known to keep it in `u32`",
+    ] {
+        assert!(n.contains(text), "missing {text:?}:\n{rendered}");
+    }
+    // Down from one less than the length.
+    let (n, _, rendered) = note(
+        "fn left(a: &[u8]) -> usize with {} {\n    if a.len() == 0 { return 0; }\n    let mut left = a.len() - 1;\n    for _x in a { left -= 1; }\n    left\n}\nfn main() {}",
+    );
+    let n = n.unwrap_or_else(|| panic!("{rendered}"));
+    assert!(
+        n.contains("at least what it was as the loop started less what the iterator had"),
+        "{rendered}"
+    );
+    // Past the walks it takes (`err_soundness_counts_chain.t`), none is
+    // kept: the note is what it was, the invariant to write.
+    let (n, _, rendered) = note(
+        "fn f(a: &[u8]) -> usize with {} {\n    let mut i: usize = 0;\n    let mut j1: usize = 0;\n    let mut j2: usize = 0;\n    let mut j3: usize = 0;\n    let mut j4: usize = 0;\n    let mut height: usize = 0;\n    for _x in a {\n        j4 = j3;\n        j3 = j2;\n        j2 = j1;\n        j1 = i;\n        if i < 1000 { i = i + 2; }\n        height += 1;\n    }\n    height + j4 % 2\n}\nfn main() {}",
     );
     let n = n.unwrap_or_else(|| panic!("{rendered}"));
     for text in [
@@ -443,24 +478,9 @@ fn a_count_kept_in_a_for_says_what_would_bound_it() {
     ] {
         assert!(n.contains(text), "missing {text:?}:\n{rendered}");
     }
-    // The name it's given, and no invariant for a `u32`, which `most()`
-    // isn't.
-    let (n, rendered) = note(
-        "fn count(s: &str) -> usize with {} {\n    let mut h: usize = 0;\n    for _l in lines: s.lines() { h = h + 1; }\n    h\n}\nfn main() {}",
-    );
-    let n = n.unwrap_or_else(|| panic!("{rendered}"));
-    assert!(
-        n.contains("say it: `invariant h + lines.most() <="),
-        "{rendered}"
-    );
-    let (n, rendered) = note(
-        "fn count(s: &str) -> u32 with {} {\n    let mut h: u32 = 0;\n    for _l in s.lines() { h += 1; }\n    h\n}\nfn main() {}",
-    );
-    let n = n.unwrap_or_else(|| panic!("{rendered}"));
-    assert!(!n.contains("invariant"), "{rendered}");
     // Of an iterator that isn't bounded, `count()` would panic too: the
     // note is the one any loop has.
-    let (n, rendered) = note(
+    let (n, _, rendered) = note(
         "#[derive(Discard)]\nstruct Ones {}\nimpl Iterator for Ones {\n    type Item = u8;\n    effect e = {};\n    fn next(&mut self) -> Option<u8> { Some(1) }\n}\nfn count() -> usize with {} {\n    let mut n: usize = 0;\n    for _x in (Ones {}) { n += 1; }\n    n\n}\nfn main() {}",
     );
     assert!(n.is_none(), "{rendered}");
@@ -469,8 +489,11 @@ fn a_count_kept_in_a_for_says_what_would_bound_it() {
         "{rendered}"
     );
     // Nor of a sum that isn't a count.
-    let (n, rendered) = note(
+    let (n, _, rendered) = note(
         "fn total(s: &[u64]) -> u64 with {} {\n    let mut t: u64 = 0;\n    for x in s { t += *x; }\n    t\n}\nfn main() {}",
     );
     assert!(n.is_none(), "{rendered}");
+    // And the hidden name of an iterator a `for` doesn't name is in none of
+    // them.
+    assert!(!rendered.contains("{for}"), "{rendered}");
 }
