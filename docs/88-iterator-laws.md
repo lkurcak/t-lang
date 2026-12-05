@@ -164,9 +164,10 @@ See docs/92-where-a-bound-holds.md.)
 Two impls are paired only if what they're for is the same up to the
 names of their type parameters, and the method's body is this package's,
 so that it's walked here. Otherwise the law can't be checked, and that's
-an error, not a promise taken on trust: an impl of `ExactSizeIterator`
-for `Once<u8>` alone, where `Iterator`'s is for every `Once<T>`, would need
-that body walked at `T = u8`, which isn't done yet.
+an error, not a promise taken on trust. (Since step 124, an impl of
+`ExactSizeIterator` for `Once<u8>` alone, where `Iterator`'s is for every
+`Once<T>`, is checked from what `next` says at `T = u8`, rather than its
+body: docs/124-ranges-bounded.md.)
 
 What a law promises of a parameter is of its value as passed, so the
 method it's of can't make that parameter `mut`, as an impl's method can't
@@ -334,7 +335,9 @@ fn main(os: std::Os) -> Result<(), std::io::Error> {
   that have none. `Filter` could only ever have an upper bound.
 - **`Range` has no `len`.** Its `Iterator` impl is for every `Range<T>`
   of an integer type, and a `len` that's a `usize` is only of some of
-  those: the law would need the body walked at `T = usize`.
+  those: the law would need the body walked at `T = usize`. (Until step
+  124, where a range of `usize`s is exact, the laws proved from what
+  `next` says at `usize`: docs/124-ranges-bounded.md.)
 - **`zip` has no law of its result's `len`**: its other iterator needn't
   be exact.
 - **`&mut I` isn't exact**, as a measure can't read through a `&mut`

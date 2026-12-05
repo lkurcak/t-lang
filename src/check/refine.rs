@@ -140,6 +140,7 @@ use crate::traits::{INT, SIGNED, UNSIGNED};
 use crate::types::{IntTy, Subst, Type, all_fields, struct_fields};
 use diagnostics::Invalidation;
 pub(super) use diagnostics::ProofFailure;
+use laws::LawInstance;
 pub(super) use laws::{LawCheck, LawPost};
 use logic::{Failure, Formula, Kind, Lin, Var};
 use std::collections::{HashMap, HashSet};
@@ -4171,6 +4172,7 @@ impl Checker {
             pat_consts: Vec::new(),
             laws: Vec::new(),
             quotients: HashMap::new(),
+            choices: HashMap::new(),
             reachable: true,
             cur: HashMap::new(),
             objs: HashMap::new(),
@@ -4184,6 +4186,7 @@ impl Checker {
             decl: HashMap::new(),
             items: HashMap::new(),
             pred_types: None,
+            instance: None,
             unfolding: Vec::new(),
             behind: Vec::new(),
             ref_inner: HashMap::new(),
@@ -4826,6 +4829,13 @@ struct Walk<'c> {
     /// worked out: what the types written in it are in the impl's
     /// (`Part::scope`).
     pred_types: Option<std::sync::Arc<Subst>>,
+    /// Of a walk keeping a law at one type of a generic impl
+    /// (`Checker::keep_law_at`): what the impl's type parameters are
+    /// there, which the types of the function's parameters are read at, as
+    /// its body's locals are, so a parameter's place has the type its value
+    /// has (read at the generic type, the walk would know less of it, never
+    /// more). Its one call learns no law, as it's one of them it proves.
+    instance: Option<Subst>,
     /// The measures whose bodies are being unfolded (`measure_with`), and
     /// the values they're of: one that would be again, of the same value,
     /// isn't, as it would never end, which `Checker::measure_loops`
@@ -5024,8 +5034,8 @@ struct Walk<'c> {
     /// a `usize` the caller picks, the same all through.
     consts: HashMap<String, Val>,
     /// What's true everywhere in the function, of the variables of
-    /// `size`, `bounds` and `quotients`, which no path forgets, as those
-    /// are made once, on whichever path first needs them; and that a
+    /// `size`, `bounds`, `quotients` and `choices`, which no path forgets,
+    /// as those are made once, on whichever path first needs them; and that a
     /// character's value is a scalar value. Only what holds in every state
     /// may be one: what defines a new variable (lemma Q2 of
     /// docs/72-division.md), or what holds of a value whatever the path.
@@ -5033,6 +5043,10 @@ struct Walk<'c> {
     /// The variable for the quotient of each sum by each constant greater
     /// than 1, whose law (`truncated`) is in `laws` (`Walk::divide`).
     quotients: HashMap<(Lin, i128), Var>,
+    /// The variable for each integer `if c { a } else { b }` of a measure's
+    /// body, by its condition and its two values, whose definition is in
+    /// `laws` (`Walk::choose`).
+    choices: HashMap<(Formula, Lin, Lin), Var>,
     /// Explanations saved at the point each operator's proof failed.
     failures: HashMap<NodeId, ProofFailure>,
     /// Source events that changed a place's value along this path.
@@ -5169,6 +5183,34 @@ impl Walk<'_> {
             BinOp::Div => q.scale(-1),
             _ => a.sub(&q.scale(m)?),
         }
+    }
+
+    /// The integer that's `a` where `c` holds and `b` where it doesn't: a
+    /// variable, one for each `c`, `a` and `b`, which two laws define. It's
+    /// a function of them, as a quotient is (`divide`), so it's the same
+    /// wherever it's said, on any path, and what defines it holds in every
+    /// state (lemma Q2 of docs/72-division.md). Made anew each time, each
+    /// would add two disjunctions for a proof to split, so a measure with an
+    /// `if` worked out at each turn of two nested loops, or of a zip of two
+    /// ranges, made the proofs past them take minutes (step 124). `None` if
+    /// a number gets too big.
+    pub(super) fn choose(&mut self, c: Formula, a: Lin, b: Lin) -> Option<Var> {
+        let key = (c, a, b);
+        if let Some(&r) = self.choices.get(&key) {
+            return Some(r);
+        }
+        let (c, a, b) = key.clone();
+        let v = self.fresh(Kind::Int(
+            Lin::constant(i128::from(i64::MIN)),
+            Lin::constant(i128::from(u64::MAX)),
+        ));
+        let r = Lin::var(v);
+        let then = Formula::or([c.clone().not(), Formula::eq(&r, &a)?]);
+        let otherwise = Formula::or([c, Formula::eq(&r, &b)?]);
+        self.laws.push(then);
+        self.laws.push(otherwise);
+        self.choices.insert(key, v);
+        Some(v)
     }
 
     /// `a op b`, in a predicate or a measure's body, if it's in the logic
@@ -5818,17 +5860,7 @@ impl Walk<'_> {
                         Formula::and([c.clone(), a]),
                         Formula::and([c.not(), b]),
                     ])),
-                    (Val::Int(a), Val::Int(b)) => {
-                        let r = Lin::var(self.fresh(Kind::Int(
-                            Lin::constant(i128::from(i64::MIN)),
-                            Lin::constant(i128::from(u64::MAX)),
-                        )));
-                        let f = Formula::or([c.clone().not(), Formula::eq(&r, &a)?]);
-                        self.fact(f);
-                        let f = Formula::or([c, Formula::eq(&r, &b)?]);
-                        self.fact(f);
-                        Val::Int(r)
-                    }
+                    (Val::Int(a), Val::Int(b)) => Val::Int(Lin::var(self.choose(c, a, b)?)),
                     _ => return None,
                 }
             }
@@ -6048,9 +6080,10 @@ impl Walk<'_> {
     }
 
     fn ty_of_bind(&self, id: NodeId) -> Type {
-        match self.cx.typed.binds.get(&id) {
-            Some(b) => self.cx.solved(&b.ty),
-            None => Type::Unit,
+        match (self.cx.typed.binds.get(&id), &self.instance) {
+            (Some(b), None) => self.cx.solved(&b.ty),
+            (Some(b), Some(at)) => self.cx.solved(&at.apply(&self.cx.solved(&b.ty))),
+            (None, _) => Type::Unit,
         }
     }
 
@@ -7582,6 +7615,9 @@ impl Walk<'_> {
         let Some(posts) = self.cx.law_posts.get(symbol) else {
             return sig;
         };
+        if self.instance.is_some() {
+            return sig;
+        }
         // What `Self` is: the first type argument of a trait's method, or
         // an impl's type at its type arguments.
         let this = match (self.cx.traits.impls.iter())
@@ -7596,7 +7632,9 @@ impl Walk<'_> {
         let this = self.cx.solved(&this);
         let mut sig = sig;
         for p in posts {
-            if !self.implements(&this, &p.tr) {
+            if !self.implements(&this, &p.tr)
+                || laws::from_contract(&self.cx.traits, &this, &p.tr, symbol)
+            {
                 continue;
             }
             let s = sig.get_or_insert_with(|| self.cx.fresh_sig(symbol));

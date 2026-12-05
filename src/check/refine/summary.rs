@@ -137,8 +137,8 @@ impl Walk<'_> {
 
     /// The variables and objects made from `vars` and `objs` on that are
     /// the same in every run: constants of the function, and the measures
-    /// and parts of values from before, at any depth; and the quotients
-    /// and products of those.
+    /// and parts of values from before, at any depth; and the quotients,
+    /// choices and products of those.
     fn kept(&self, vars: Var, objs: Obj) -> (HashSet<Var>, HashSet<Obj>) {
         let mut keep: HashSet<Var> = HashSet::new();
         let mut keep_objs: HashSet<Obj> = HashSet::new();
@@ -188,15 +188,27 @@ impl Walk<'_> {
                 }
             }
         }
-        // Quotients of sums of those.
+        // Quotients of sums of those, and choices between them.
         loop {
             let mut more = false;
+            let of_kept =
+                |l: &Lin, keep: &HashSet<Var>| l.vars().all(|v| v < vars || keep.contains(&v));
             for ((a, _), &q) in &self.quotients {
-                if q >= vars
-                    && !keep.contains(&q)
-                    && a.vars().all(|v| v < vars || keep.contains(&v))
-                {
+                if q >= vars && !keep.contains(&q) && of_kept(a, &keep) {
                     keep.insert(q);
+                    more = true;
+                }
+            }
+            for ((c, a, b), &r) in &self.choices {
+                let mut cs = Vec::new();
+                c.vars(&mut cs);
+                if r >= vars
+                    && !keep.contains(&r)
+                    && cs.iter().all(|&v| v < vars || keep.contains(&v))
+                    && of_kept(a, &keep)
+                    && of_kept(b, &keep)
+                {
+                    keep.insert(r);
                     more = true;
                 }
             }
@@ -292,6 +304,22 @@ impl Walk<'_> {
         if let Some((a, m)) = quotient {
             let a = self.freshen_lin(s, fresh, &a);
             if let Some(y) = self.divide(BinOp::Div, &a, m).and_then(|q| q.as_var()) {
+                fresh.vars.insert(x, y);
+                return y;
+            }
+        }
+        // And a choice is between the values, whichever they are: the new
+        // ones', whose laws say what it is (`Walk::choose`).
+        let choice = (self.choices.iter())
+            .find(|(_, r)| **r == x)
+            .map(|(k, _)| k.clone());
+        if let Some((c, a, b)) = choice {
+            let c = c.rename(&mut |v| self.freshen_var(s, fresh, v));
+            let (a, b) = (
+                self.freshen_lin(s, fresh, &a),
+                self.freshen_lin(s, fresh, &b),
+            );
+            if let Some(y) = self.choose(c, a, b) {
                 fresh.vars.insert(x, y);
                 return y;
             }

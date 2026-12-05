@@ -568,7 +568,7 @@ export fn <[u32; 2]>::index(&self, i: { i: usize | i < self.len() }) -> &u32 {
 
 fn <core::ops::Range::<usize> as core::iter::Iterator>::next(
     &mut self,
-) -> { v: core::option::Option::<usize> | v >= old(self.start()) && v < self.end() }
+) -> { r: { v: core::option::Option::<usize> | v >= old(self.start()) && v < self.end() } | r.is_some() == (old(self.start()) < self.end()) }
 ensures
     self.end() == old(self.end()),
     self.start() >= old(self.start()),

@@ -257,7 +257,9 @@ interpreted, and each loop checking `x - a` and `b - x`.
 - **A count by `enumerate`.** Neither range is a `BoundedIterator`, so
   `(a..=b).enumerate()` says it may panic, as `(a..b).enumerate()` does
   (the backlog's "ranges as bounded iterators"). An inclusive range of all
-  of `usize` has more values than a `usize` can count.
+  of `usize` has more values than a `usize` can count. (Since step 124, a
+  `Range` of `usize`s is one, and an inclusive range still isn't:
+  docs/124-ranges-bounded.md.)
 
 ## Decisions
 

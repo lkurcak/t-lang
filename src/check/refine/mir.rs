@@ -293,6 +293,13 @@ impl Checker {
         first
     }
 
+    /// A walk of the body `at` has in place of `f`'s, of a law at one type
+    /// of `f`'s impl, against `sig`, the law's (`Checker::keep_law_at`).
+    /// It has no loops, so nothing to guess.
+    pub(super) fn walk_law_at(&self, f: &FnDecl, sig: RefinedSig, at: &LawInstance) -> Walked {
+        self.walk_in(f, Some(sig), None, Some(at))
+    }
+
     /// A walk of the body of `f`, as `walk_mir_as`: with guesses if
     /// `refuted` is given, but not those in it.
     fn walk_guessing(
@@ -301,10 +308,21 @@ impl Checker {
         sig: Option<RefinedSig>,
         refuted: Option<&HashMap<super::guesses::Key, Span>>,
     ) -> Walked {
+        self.walk_in(f, sig, refuted, None)
+    }
+
+    /// `walk_guessing`, of the body `at` has if it's given.
+    fn walk_in(
+        &self,
+        f: &FnDecl,
+        sig: Option<RefinedSig>,
+        refuted: Option<&HashMap<super::guesses::Key, Span>>,
+        at: Option<&LawInstance>,
+    ) -> Walked {
         let mut failed = Vec::new();
         let mut known = None;
         let mut guessed = (Vec::new(), false);
-        let found = self.mir_walk(f, sig, refuted, &mut failed, &mut known, &mut guessed);
+        let found = self.mir_walk(f, sig, refuted, at, &mut failed, &mut known, &mut guessed);
         let (result, (proved, failures, cut)) = match found {
             Ok(found) => (Ok(()), found),
             Err(e) => (Err(e), Default::default()),
@@ -326,20 +344,31 @@ impl Checker {
     /// whose value it worked out, and in `guessed` the guesses it found
     /// don't hold and whether it wanted them (with guesses if `refuted` is
     /// given, but not those in it); giving the operators proved not to
-    /// panic, and why each other one wasn't.
+    /// panic, and why each other one wasn't. Of the body `at` has, if it's
+    /// given, rather than `f`'s.
+    #[allow(clippy::too_many_arguments)]
     fn mir_walk(
         &self,
         f: &FnDecl,
         sig: Option<RefinedSig>,
         refuted: Option<&HashMap<super::guesses::Key, Span>>,
+        at: Option<&LawInstance>,
         failed: &mut Vec<Error>,
         known_value: &mut Option<Known>,
         guessed: &mut (Vec<(super::guesses::Key, Span)>, bool),
     ) -> Result<Found, Error> {
         let id = self.current.expect("in a function");
         let symbol = self.fns[id.0].symbol.clone();
-        let bodies = self.refine_mir.borrow();
         let key = Key::Fn(symbol.clone());
+        let stored = self.refine_mir.borrow();
+        let own;
+        let bodies: &Bodies = match at {
+            Some(at) => {
+                own = [(key.clone(), at.body.clone(), at.notes.clone())];
+                &own
+            }
+            None => &stored,
+        };
         let Some((_, body, notes)) = bodies.iter().find(|(k, ..)| *k == key) else {
             unreachable!("the borrow checker keeps the MIR of each body it passes")
         };
@@ -349,6 +378,7 @@ impl Checker {
             failed.append(&mut self.asks_no_more(f, sig, asked));
         }
         let mut w = self.new_walk(f);
+        w.instance = at.map(|at| at.subst.clone());
         for (i, p) in f.params.iter().enumerate() {
             if let Some(r) = sig.as_ref().and_then(|s| s.params[i].clone()) {
                 w.declare(p.name.id, &r, &p.name.name);
@@ -408,7 +438,7 @@ impl Checker {
             w.guesses.on = true;
             w.guesses.refuted = refuted.clone();
         }
-        let done = w.walk_cfg(&fr, &bodies, f.is_const());
+        let done = w.walk_cfg(&fr, bodies, f.is_const());
         failed.append(&mut w.errors);
         *guessed = (std::mem::take(&mut w.guesses.found), w.guesses.wanted.get());
         done?;
