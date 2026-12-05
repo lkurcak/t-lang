@@ -985,9 +985,11 @@ pub(crate) fn linear(
         Ok(_) if !cfg!(debug_assertions) => return found,
         _ => used_up(b, &gone_states(b, true)),
     };
+    // Not what it says: without where each part may have gone, it can't
+    // say it was used up on some paths.
     debug_assert_eq!(
-        found.as_ref().map_err(|e| (e.span, &e.message)),
-        said.as_ref().map_err(|e| (e.span, &e.message)),
+        found.as_ref().map_err(|e| e.span),
+        said.as_ref().map_err(|e| e.span),
         "what must be gone differs with where each may have"
     );
     said
@@ -1466,4 +1468,116 @@ fn dropped(
         }
     };
     Err(e)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A set of places as `must` was, before `Places`: added to by `add`,
+    /// asked of by `covered`, met by `meet`.
+    #[derive(Clone, Default)]
+    struct Plain(BTreeSet<Place>);
+
+    impl Plain {
+        fn covered(&self, p: &Place) -> bool {
+            self.0.iter().any(|m| p.within(m))
+        }
+
+        fn add(&mut self, p: Place) {
+            if !self.covered(&p) {
+                self.0.retain(|m| !m.within(&p));
+                self.0.insert(p);
+            }
+        }
+
+        fn remove(&mut self, p: &Place) {
+            self.0.retain(|m| !m.within(p));
+        }
+
+        fn meet(&self, other: &Plain) -> Plain {
+            let mut out = Plain::default();
+            for (x, y) in [(self, other), (other, self)] {
+                for p in x.0.iter().filter(|p| y.covered(p)) {
+                    out.add(p.clone());
+                }
+            }
+            out
+        }
+
+        fn join(&mut self, other: &Plain) {
+            for p in &other.0 {
+                self.add(p.clone());
+            }
+        }
+    }
+
+    /// What `places` has, as a plain set: its whole locals, then its parts.
+    fn plain(places: &Places, locals: usize) -> BTreeSet<Place> {
+        let whole = (0..locals).filter(|&l| places.whole(Local(l)));
+        (whole.map(|l| Place::local(Local(l))))
+            .chain(places.parts.iter().cloned())
+            .collect()
+    }
+
+    /// Places of three locals, a field or two deep, or into a variant.
+    fn place(r: &mut impl FnMut() -> u64) -> Place {
+        let projs = [
+            Proj::Deref,
+            Proj::Field(0),
+            Proj::Field(1),
+            Proj::Variant(1, 0),
+        ];
+        let depth = r() % 3;
+        Place {
+            local: Local((r() % 3) as usize),
+            proj: (0..depth).map(|_| projs[(r() % 4) as usize]).collect(),
+        }
+    }
+
+    #[test]
+    fn places_have_what_a_set_of_places_has() {
+        let mut seed = 0x9e37_79b9_7f4a_7c15u64;
+        let mut r = move || {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            seed
+        };
+        for _ in 0..2000 {
+            let (mut a, mut b) = (Places::new(3), Places::new(3));
+            let (mut pa, mut pb) = (Plain::default(), Plain::default());
+            for _ in 0..12 {
+                let p = place(&mut r);
+                let (x, px) = match r() % 2 {
+                    0 => (&mut a, &mut pa),
+                    _ => (&mut b, &mut pb),
+                };
+                match r() % 3 {
+                    0 | 1 => {
+                        x.add(p.clone());
+                        px.add(p);
+                    }
+                    _ => {
+                        x.remove(&p);
+                        px.remove(&p);
+                    }
+                }
+                assert_eq!(plain(&a, 3), pa.0);
+                assert_eq!(plain(&b, 3), pb.0);
+                let q = place(&mut r);
+                assert_eq!(a.covered(&q), pa.covered(&q), "{q:?} in {:?}", pa.0);
+                let within: Vec<&Place> = a.within(&q).collect();
+                let plain_within: Vec<&Place> = (pa.0.iter())
+                    .filter(|m| m.within(&q) && !m.proj.is_empty())
+                    .collect();
+                assert_eq!(within, plain_within);
+            }
+            assert_eq!(plain(&a.meet(&b), 3), pa.meet(&pb).0);
+            let mut joined = a.clone();
+            joined.join(&b);
+            pa.join(&pb);
+            assert_eq!(plain(&joined, 3), pa.0);
+        }
+    }
 }

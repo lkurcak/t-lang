@@ -2576,10 +2576,14 @@ impl Walk<'_> {
                     Val::Bool(f) => f,
                     _ => Formula::holds(self.fresh(Kind::Bool)),
                 };
-                let base = self.take_state();
+                // The last edge takes what's known here, the others a copy.
+                let mut base = Some(self.take_state());
                 let mut out = Vec::new();
                 for (to, holds) in [(*yes, true), (*no, false)] {
-                    let mut s = base.clone();
+                    let mut s = match holds {
+                        true => base.clone().expect("before the last"),
+                        false => base.take().expect("the last"),
+                    };
                     let f = if holds { c.clone() } else { c.clone().not() };
                     if f != Formula::True {
                         s.facts.push(f);
@@ -2611,10 +2615,15 @@ impl Walk<'_> {
                     before.extend(this);
                 }
                 self.pat_consts.clear();
-                let base = self.take_state();
+                // The last arm takes what's known here, the others a copy.
+                let mut base = Some(self.take_state());
                 let mut out = Vec::new();
-                for (b, assume) in bbs.iter().zip(assumed) {
-                    let mut st = base.clone();
+                let arms = bbs.len().min(assumed.len());
+                for (i, (b, assume)) in bbs.iter().zip(assumed).enumerate() {
+                    let mut st = match i + 1 == arms {
+                        true => base.take().expect("the last"),
+                        false => base.clone().expect("before the last"),
+                    };
                     if assume != Formula::True {
                         st.facts.push(assume);
                     }

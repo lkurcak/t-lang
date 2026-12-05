@@ -561,16 +561,6 @@ impl Body {
         }
     }
 
-    /// Every point, in order: each block's statements and terminator.
-    pub(crate) fn points(&self) -> impl Iterator<Item = Point> + '_ {
-        self.blocks.iter().enumerate().flat_map(|(b, block)| {
-            (0..=block.stmts.len()).map(move |index| Point {
-                block: Bb(b),
-                index,
-            })
-        })
-    }
-
     /// The blocks control can go to after `b`.
     pub(crate) fn successors(&self, b: Bb) -> Vec<Bb> {
         match &self.blocks[b.0].term {
