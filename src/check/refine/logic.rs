@@ -663,7 +663,21 @@ const MAX_CONSTRAINTS: usize = 400;
 
 /// Proves `goal` from `facts`, where variable `v` is of kind `kinds[v]`.
 /// Only `Ok(())` establishes it; an error never establishes its negation.
+#[cfg(test)]
 pub(crate) fn valid(facts: &[Formula], goal: &Formula, kinds: &[Kind]) -> Result<(), Failure> {
+    valid_in(facts, goal, kinds, &mut Contradictions::default())
+}
+
+/// `valid`, asking `contradictory` of each group of facts only once while
+/// `known` knows its answer: a walk keeps one, and asks of the facts it
+/// has so far, which grow along a path and are mostly the same from one
+/// proof to the next.
+pub(crate) fn valid_in(
+    facts: &[Formula],
+    goal: &Formula,
+    kinds: &[Kind],
+    known: &mut Contradictions,
+) -> Result<(), Failure> {
     let (parts, layer, taken) = connected_taken(facts, goal, kinds);
     let failed = match from_connected(parts, layer, goal, kinds) {
         Ok(()) => return Ok(()),
@@ -680,12 +694,62 @@ pub(crate) fn valid(facts: &[Formula], goal: &Formula, kinds: &[Kind]) -> Result
         .filter(|&(_, &t)| !t)
         .map(|(f, _)| f)
         .collect();
+    known.products_now(kinds);
     for group in components(&rest, kinds) {
-        if contradictory(&group, kinds) {
+        if known.contradictory(&group, kinds) {
             return Ok(());
         }
     }
     Err(failed)
+}
+
+/// What `contradictory` said of each group of facts it was asked of, by
+/// what the group says. Each answer is what it would say again, while
+/// `kinds` has the same products: what it says depends only on the
+/// group's facts, the kinds of their variables, which never change, and
+/// which products there are, as a lemma names the product of two
+/// variables by the one `kinds` has if it has one (`product`), and a
+/// product is a variable whose number may order the elimination. A
+/// variable made since is greater than every one before, as one
+/// `contradictory` makes for a product is, so no other order changes.
+#[derive(Default, Clone)]
+pub(crate) struct Contradictions {
+    /// How many products `kinds` had when these were said.
+    products: usize,
+    /// Each group, by its hash, with what was said of it.
+    said: HashMap<u64, Vec<(Vec<Formula>, bool)>>,
+}
+
+impl Contradictions {
+    /// Forgets what was said, if `kinds` has another number of products
+    /// than when it was. Products are only ever added.
+    fn products_now(&mut self, kinds: &[Kind]) {
+        let n = (kinds.iter())
+            .filter(|k| matches!(k, Kind::Product(..)))
+            .count();
+        if n != self.products {
+            self.products = n;
+            self.said.clear();
+        }
+    }
+
+    /// `contradictory(group, kinds)`, said once of each group.
+    fn contradictory(&mut self, group: &[&Formula], kinds: &[Kind]) -> bool {
+        use std::hash::{Hash, Hasher};
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        group.hash(&mut h);
+        let key = h.finish();
+        let same =
+            |g: &[Formula]| g.len() == group.len() && g.iter().zip(group).all(|(a, b)| a == *b);
+        let found = (self.said.get(&key)).and_then(|gs| gs.iter().find(|(g, _)| same(g)));
+        if let Some(&(_, said)) = found {
+            return said;
+        }
+        let said = contradictory(group, kinds);
+        let owned = group.iter().map(|&f| f.clone()).collect();
+        self.said.entry(key).or_default().push((owned, said));
+        said
+    }
 }
 
 /// Is the conjunction of `facts` false, whatever its variables are? Only
@@ -847,24 +911,46 @@ fn connected_taken<'a>(
         })
         .collect();
     let mut taken = vec![false; facts.len()];
-    let mut layer: HashMap<Var, usize> = wanted.iter().map(|&v| (v, 0)).collect();
+    let mut layer: HashMap<Var, usize> = HashMap::new();
     // Layer by layer: the facts that mention a variable of the layers so
-    // far give the next one.
+    // far give the next one. A fact is taken at the depth after its
+    // nearest variable's, so the facts of each new variable are looked at
+    // once, when it's in a layer, and each fact once it's taken; one with
+    // no variables is in the first.
+    let mut mention: HashMap<Var, Vec<usize>> = HashMap::new();
+    for (i, vs) in vars_of.iter().enumerate() {
+        for &v in vs {
+            mention.entry(v).or_default().push(i);
+        }
+    }
+    let mut frontier = Vec::new();
+    for &v in &wanted {
+        if layer.insert(v, 0).is_none() {
+            frontier.push(v);
+        }
+    }
+    for (i, vs) in vars_of.iter().enumerate() {
+        taken[i] = vs.is_empty();
+    }
     for depth in 1.. {
         let mut next = Vec::new();
-        let mut took = false;
-        for (i, vs) in vars_of.iter().enumerate() {
-            if !taken[i] && (vs.is_empty() || vs.iter().any(|v| layer.contains_key(v))) {
-                taken[i] = true;
-                took = true;
-                next.extend(vs.iter().copied());
+        for v in &frontier {
+            for &i in mention.get(v).into_iter().flatten() {
+                if !taken[i] {
+                    taken[i] = true;
+                    next.extend(vars_of[i].iter().copied());
+                }
             }
         }
-        if !took {
-            break;
-        }
+        frontier.clear();
         for v in next {
-            layer.entry(v).or_insert(depth);
+            if let std::collections::hash_map::Entry::Vacant(e) = layer.entry(v) {
+                e.insert(depth);
+                frontier.push(v);
+            }
+        }
+        if frontier.is_empty() {
+            break;
         }
     }
     let kept = facts
@@ -1212,12 +1298,15 @@ fn refuted(
     lemmas_added: bool,
 ) -> Result<Option<Deps>, Failure> {
     // Atoms and `&&` first, so a case is as narrow as can be before it's
-    // split.
-    while let Some(i) = todo.iter().position(|(f, _)| !matches!(f, Formula::Or(_))) {
-        match todo.remove(i) {
+    // split: in order, what a `&&` says after the rest, and the `||`s left
+    // in theirs.
+    let mut queue: std::collections::VecDeque<(Formula, Deps)> = todo.drain(..).collect();
+    while let Some(item) = queue.pop_front() {
+        match item {
+            (Formula::Or(_), _) => todo.push(item),
             (Formula::True, _) => {}
             (Formula::False, d) => return Ok(Some(d)),
-            (Formula::And(fs), d) => todo.extend(fs.into_iter().map(|f| (f, d))),
+            (Formula::And(fs), d) => queue.extend(fs.into_iter().map(|f| (f, d))),
             atom => atoms.push(atom),
         }
     }
@@ -1286,11 +1375,12 @@ fn impossible(atoms: &[(Formula, Deps)], kinds: &[Kind]) -> Result<Option<Deps>,
     for (l, _) in les.iter().chain(&eqs) {
         vars.extend(l.vars());
     }
+    let mut seen = std::collections::HashSet::new();
     let mut i = 0;
     while i < vars.len() {
         let v = vars[i];
         i += 1;
-        if vars[..i - 1].contains(&v) {
+        if !seen.insert(v) {
             continue;
         }
         let (lo, hi) = match &kinds[v as usize] {
@@ -1313,8 +1403,25 @@ fn impossible(atoms: &[(Formula, Deps)], kinds: &[Kind]) -> Result<Option<Deps>,
         }
     }
     // Equations: one with a variable of coefficient ±1 says what that
-    // variable is, everywhere. Others become two inequalities.
-    while let Some((e, d)) = eqs.pop() {
+    // variable is, everywhere. Others become two inequalities. Each
+    // constraint, by its place in `les` or `eqs`, under each variable it
+    // may mention (`at`): what mentions the variable said is rewritten, and
+    // no other; one left out leaves its place empty, so the rest keep
+    // theirs, and their order.
+    let mut les: Vec<Option<(Lin, Deps)>> = les.into_iter().map(Some).collect();
+    let mut eqs: Vec<Option<(Lin, Deps)>> = eqs.into_iter().map(Some).collect();
+    let mut at: HashMap<Var, Vec<(bool, usize)>> = HashMap::new();
+    for (eq, xs) in [(false, &les), (true, &eqs)] {
+        for (i, x) in xs.iter().enumerate() {
+            for v in x.as_ref().map(|(l, _)| l.vars()).into_iter().flatten() {
+                at.entry(v).or_default().push((eq, i));
+            }
+        }
+    }
+    while let Some(slot) = eqs.pop() {
+        let Some((e, d)) = slot else {
+            continue;
+        };
         let Some(e) = tighten_eq(e) else {
             dropped = true;
             continue;
@@ -1340,36 +1447,48 @@ fn impossible(atoms: &[(Formula, Deps)], kinds: &[Kind]) -> Result<Option<Deps>,
                     continue;
                 };
                 // What mentions `v` is said of `by` instead, or left out.
-                let subst = |xs: &mut Vec<(Lin, Deps)>, dropped: &mut bool| {
-                    xs.retain_mut(|(l, ld)| {
-                        if l.coeff(v) == 0 {
-                            return true;
-                        }
-                        *ld |= d;
-                        match l.substitute(v, &by) {
-                            Some(m) => {
-                                *l = m;
-                                true
+                // Nothing mentions `v` after: not `by`, nor what's left of
+                // `eqs`, from which every `by` after this one comes.
+                for (eq, i) in at.remove(&v).unwrap_or_default() {
+                    let xs = match eq {
+                        true => &mut eqs,
+                        false => &mut les,
+                    };
+                    let Some(Some((l, ld))) = xs.get_mut(i) else {
+                        continue;
+                    };
+                    if l.coeff(v) == 0 {
+                        continue;
+                    }
+                    *ld |= d;
+                    match l.substitute(v, &by) {
+                        Some(m) => {
+                            *l = m;
+                            for w in by.vars() {
+                                at.entry(w).or_default().push((eq, i));
                             }
-                            None => {
-                                *dropped = true;
-                                false
-                            }
                         }
-                    })
-                };
-                subst(&mut les, &mut dropped);
-                subst(&mut eqs, &mut dropped);
+                        None => {
+                            dropped = true;
+                            xs[i] = None;
+                        }
+                    }
+                }
             }
             None => match e.scale(-1) {
                 Some(neg) => {
-                    les.push((e, d));
-                    les.push((neg, d));
+                    for l in [e, neg] {
+                        for v in l.vars() {
+                            at.entry(v).or_default().push((false, les.len()));
+                        }
+                        les.push(Some((l, d)));
+                    }
                 }
                 None => dropped = true,
             },
         }
     }
+    let les: Vec<(Lin, Deps)> = les.into_iter().flatten().collect();
     match eliminate(les)? {
         (Some(d), _) => Ok(Some(d)),
         (None, more) if dropped || more => Err(Failure::ArithmeticLimit),

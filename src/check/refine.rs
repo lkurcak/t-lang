@@ -4228,6 +4228,7 @@ impl Checker {
             fn_objs: HashMap::new(),
             known: None,
             dead: HashSet::new(),
+            contradictions: Default::default(),
         }
     }
 
@@ -4838,6 +4839,14 @@ struct Walk<'c> {
     kinds: Vec<Kind>,
     /// What's known here, on this path.
     facts: Vec<Formula>,
+    /// Which groups of facts `logic::contradictory` refuted and which it
+    /// didn't, asked by `proves` once a goal's own facts fail. Not the
+    /// path's own, and needn't be: each answer is of the facts it was asked
+    /// of, by what they say, wherever they came from, and it's what asking
+    /// again would say (`logic::Contradictions`). So what one path learns
+    /// it learns of facts, not of the path, and another path with the same
+    /// facts would learn the same.
+    contradictions: std::cell::RefCell<logic::Contradictions>,
     /// While a `match`'s patterns are worked out, what each const pattern
     /// in them compares with, by the local it's in (`Pat::Eq`): read at
     /// the `match`, on its path, and gone after it, so nothing of it is
@@ -6118,11 +6127,12 @@ impl Walk<'_> {
         let Some(g) = goal else {
             return Err(Failure::Unsupported);
         };
+        let known = &mut self.contradictions.borrow_mut();
         if self.laws.is_empty() {
-            return logic::valid(&self.facts, g, &self.kinds);
+            return logic::valid_in(&self.facts, g, &self.kinds, known);
         }
         let all: Vec<Formula> = self.facts.iter().chain(&self.laws).cloned().collect();
-        logic::valid(&all, g, &self.kinds)
+        logic::valid_in(&all, g, &self.kinds, known)
     }
 
     /// The value at place `p`.
