@@ -437,36 +437,29 @@ impl Checker {
     /// (lemma L7 of docs/124-ranges-bounded.md). The call learns no law,
     /// as it's one of them that's being proved.
     fn keep_law_at(&mut self, symbol: &str, f: &FnDecl, c: &LawCheck, args: &[Type]) {
-        let Some((names, generic, of)) = (self.traits.impls.iter())
-            .find(|d| d.methods.iter().any(|(_, m)| m == symbol))
-            .map(|d| {
-                (
-                    d.params.as_slice().to_vec(),
-                    d.self_ty.clone(),
-                    d.trait_name.clone(),
-                )
-            })
-        else {
+        // A law that promises nothing has nothing to prove.
+        let Some(law) = self.refined.get(&c.law).cloned() else {
             return;
         };
-        let (Some(law), Some(theirs), Some(mine)) = (
-            self.refined.get(&c.law).cloned(),
-            self.scheme_of(&c.law).cloned(),
-            self.fn_def(symbol).map(|d| d.scheme.clone()),
-        ) else {
+        if law.ret.is_none() && law.ensures.is_empty() {
             return;
-        };
-        let Some(t) = self.translated(&law, &theirs, &mine, &c.self_ty, names.len()) else {
-            return;
-        };
-        let mut sig = match self.refined.get(symbol) {
-            Some(sig) => sig.clone(),
-            None => self.fresh_sig(symbol),
-        };
-        sig.ret = t.ret;
-        sig.ensures = t.ensures;
-        sig.asked = None;
-        let Some(at) = self.law_instance(f, symbol, &mine, &names, args) else {
+        }
+        let name = c.law.rsplit("::").next().unwrap_or(&c.law).to_string();
+        let tr = source_name(&c.tr);
+        let note = format!(
+            "`{tr}`'s law of `{name}`, which `{}` keeps, as it implements `{tr}`",
+            c.self_ty
+        );
+        let Some((generic, of, sig, at)) = self.law_at(symbol, f, c, &law, args) else {
+            // What can't be checked is refused, as `law_pairs` refuses it.
+            let e = Error::ty(
+                c.span,
+                format!(
+                    "can't check that `{}` keeps `{tr}`'s law of `{name}` from what `{}` says",
+                    c.self_ty, f.name.name
+                ),
+            );
+            self.proof_errors.push(e.with_note(f.name.span, note));
             return;
         };
         let env = self.adts.proj.env.clone();
@@ -476,12 +469,6 @@ impl Checker {
         let done = self.walk_law_at(f, sig, &at);
         self.adts.proj.env = env;
         self.adts.proj.local = local;
-        let name = c.law.rsplit("::").next().unwrap_or(&c.law).to_string();
-        let tr = source_name(&c.tr);
-        let note = format!(
-            "`{tr}`'s law of `{name}`, which `{}` keeps, as it implements `{tr}`",
-            c.self_ty
-        );
         let of = source_name(of.as_deref().unwrap_or_default());
         let why = format!(
             "its impl of `{of}` is for every `{generic}`, so at `{}` the law follows from what \
@@ -498,6 +485,42 @@ impl Checker {
                 .with_note(f.name.span, why.clone());
             self.proof_errors.push(e);
         }
+    }
+
+    /// What `keep_law_at` walks, of law check `c` of impl method `f`,
+    /// `symbol`, with signature `law`, where its impl's type parameters are
+    /// `args`: the impl's type and trait, the signature the law gives the
+    /// method there, and the body that calls it there; or nothing, if one
+    /// can't be made.
+    fn law_at(
+        &mut self,
+        symbol: &str,
+        f: &FnDecl,
+        c: &LawCheck,
+        law: &RefinedSig,
+        args: &[Type],
+    ) -> Option<(Type, Option<String>, RefinedSig, LawInstance)> {
+        let d = (self.traits.impls.iter()).find(|d| d.methods.iter().any(|(_, m)| m == symbol))?;
+        let (names, generic, of) = (
+            d.params.as_slice().to_vec(),
+            d.self_ty.clone(),
+            d.trait_name.clone(),
+        );
+        if names.len() != args.len() {
+            return None;
+        }
+        let theirs = self.scheme_of(&c.law)?.clone();
+        let mine = self.fn_def(symbol)?.scheme.clone();
+        let t = self.translated(law, &theirs, &mine, &c.self_ty, names.len())?;
+        let mut sig = match self.refined.get(symbol) {
+            Some(sig) => sig.clone(),
+            None => self.fresh_sig(symbol),
+        };
+        sig.ret = t.ret;
+        sig.ensures = t.ensures;
+        sig.asked = None;
+        let at = self.law_instance(f, symbol, &mine, &names, args)?;
+        Some((generic, of, sig, at))
     }
 
     /// The body a law at one type of method `symbol`'s impl is walked as

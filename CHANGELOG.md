@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.132.0 (2026-12-05)
+
+Step 124: ranges as bounded iterators. See
+[docs/124-ranges-bounded.md](docs/124-ranges-bounded.md).
+
+### Added
+
+- A range of `usize`s is an `ExactSizeIterator`: `(a..b).len()` is what
+  it has left, `b - a` or 0. So `(a..b).enumerate()` and `count` of one
+  can't panic, the index `enumerate` gives is less than the range's
+  length, a count kept by hand in a `for` over one is guessed as over a
+  slice (step 123), and `rev`, `map` and `zip` of one have a `len`.
+- An impl of a trait with laws for one type of a generic impl of the
+  method's trait, as `impl BoundedIterator for Once<u8>` beside `impl<T>
+  Iterator for Once<T>`, where it was refused: the laws are proved from
+  what the method says at that type, not from its body.
+
+### Changed
+
+- `Range`'s `next` and `next_back` say they give a value exactly when the
+  range isn't empty.
+- A measure's integer `if`, worked out again of the same values, is the
+  same value, where each time it was a new one, with two cases for a proof
+  to split: `most()` of a range is one, and two nested loops over ranges,
+  or a `zip` of two, ran out of cases.
+
 ## 0.131.0 (2026-12-05)
 
 Step 123: counts the checker guesses. See

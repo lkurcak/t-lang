@@ -100,16 +100,18 @@ impl<T: Int> DoubleEndedIterator for Range<T> {
 }
 
 /// A range of `usize`s knows how many it has left: what's from its start
-/// to its end, or none if it's empty. Its `Iterator` impl is for every
-/// integer type, so the laws are proved from what `next` says, at `usize`
-/// (docs/124-ranges-bounded.md).
+/// to its end, or none if it's empty. Said by `start()` and `end()`, which
+/// are exported, so a program's proofs see what it is. Its `Iterator` impl
+/// is for every integer type, so the laws are proved from what `next`
+/// says, at `usize` (docs/124-ranges-bounded.md).
 impl BoundedIterator for Range<usize> {
     #[measure]
     fn most(&self) -> usize {
-        if self.start < self.end { self.end - self.start } else { 0 }
+        if self.start() < self.end() { self.end() - self.start() } else { 0 }
     }
 }
 
+/// And exactly as many.
 impl ExactSizeIterator for Range<usize> {}
 
 /// `start..=end`: from `start` up to `end`, both included. It's empty if

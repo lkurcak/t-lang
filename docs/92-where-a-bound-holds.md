@@ -370,7 +370,8 @@ what the rest of the signature is there.
   (docs/96-associated-effects-unless.md).
 - **`chars` isn't bounded yet**, nor a range: `Chars`'s `next` needs an
   invariant of its own, and `Range<usize>` an impl for one type of a
-  generic one (docs/88-iterator-laws.md).
+  generic one (docs/88-iterator-laws.md). (`chars` is since step 110,
+  and a range of `usize`s since step 124: docs/124-ranges-bounded.md.)
 - **`count` has no law yet.** That it's at most `most`, and `len` of an
   exact iterator, needs the loop to say what it was given, which `old`
   now can: when a use wants it.

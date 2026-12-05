@@ -264,10 +264,10 @@ not proved at a `continue`.
   measure where these are of a variable.
 - **Fields and what's lent**: `self.n += 1`, and a variable changed
   through a `&mut` a call or a closure is given, are guessed nothing of.
-- **Other loops**: a `while`, a `while let`, a `loop`, and a `for` over a
-  range, which isn't a `BoundedIterator` yet ("Ranges as bounded
-  iterators" on the backlog), get no guesses. A range's `start()` goes up
-  by one with each value, which would do as `most()` does.
+- **Other loops**: a `while`, a `while let` and a `loop` get no guesses,
+  nor, until step 124, a `for` over a range, which wasn't a
+  `BoundedIterator`: one of `usize`s is now (docs/124-ranges-bounded.md),
+  and one of another type still isn't.
 - **`skip`** says nothing of what it starts with, so a count of what it
   gives isn't bounded.
 - **More than one a value**: `n += 2` with each value is bounded by twice

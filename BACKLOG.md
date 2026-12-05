@@ -2,10 +2,11 @@
 
 ## Now
 
-1. Ranges as bounded iterators, so `(a..b).enumerate()` can't panic and a count kept by hand
-   in `for i in a..b` is guessed as one over a slice is (step 123): `Range<usize>` needs an impl
-   for one type of a generic one, its laws checked at that type ("What it doesn't do" in
-   `docs/92-where-a-bound-holds.md`).
+1. [Ranges as bounded iterators](backlog/ranges-bounded.md) (step 124, on branch `step-124`):
+   what's left is a slowdown of nested range loops, three failing tests, and the release.
+1. Retrospective 27, of steps 122 to 124 (0.130.0 to 0.132.0): what each step's soundness
+   argument rests on, probed with programs that would break it, and the process, as `CLAUDE.md`
+   says ("The process, at each retrospective").
 
 ## Later
 
@@ -159,6 +160,12 @@
   it checks written ones: today it sees only what follows from them (step 123).
 - Laws for `count`: at most what a bounded iterator has left, and the `len` of an exact one
   (the same section).
+- Ranges of other integer types as bounded iterators: of `u8`s, `u16`s, `u32`s, their signed
+  types' and `isize`s, and a `RangeInclusive` of 8 or 16 bits, each an impl like
+  `Range<usize>`'s, once a program needs one ("What it doesn't do" in
+  `docs/124-ranges-bounded.md`).
+- A law at one type of another package's generic impl: proved from what the method says, it
+  needs no body, so it could be checked in any package that sees both impls (the same section).
 - An effect a function has unless a bound holds, `with panic unless T: Small`: a closure in
   its body has its effects whatever the bound, an impl's own method in place of such a default
   is refused the effect rather than checked under the bound, and there's one bound, of a type
@@ -240,6 +247,10 @@
 
 ## Done
 
+- Step 124 (0.132.0): a range of `usize`s is an `ExactSizeIterator`: `(a..b).enumerate()` and
+  `count` can't panic, `(a..b).len()` is `b - a`, and a count kept by hand in a `for` over one
+  is guessed; a law at one type of a generic impl is proved from what the method says there; a
+  measure's `if` is one value, where two nested loops over ranges ran out of cases (#206).
 - Step 123 (0.131.0): a count kept by hand in a `for` over a bounded iterator is proved with
   no invariant: each variable the loop changes is guessed to move by at most one a value, up or
   down, and the guesses that hold are kept, as Houdini does; t-aoc26's day-3 count, and 27 of
@@ -273,7 +284,3 @@
 - Step 118 (0.126.0): `a..=b`, `core::ops::RangeInclusive`, to the greatest value of a type
   too, with no flag: having given it, it takes its end down; a `for` knows `a <= x <= b`;
   `greatest::<T>()` of a type parameter in a signature (t-aoc26's third day).
-- Step 117 (0.125.0): `enumerate`'s index is less than what its iterator had at most, so
-  `s.len() - x` is proved (t-aoc26's third day); an iterator's item invariant bounds a sum of
-  two of its measures; `chars`, `lines` and `split_whitespace` start at their string's
-  length; a count kept by hand in a `for` is told what would bound it (#195).

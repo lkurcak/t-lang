@@ -8,7 +8,7 @@ fn half(v: &u32) -> { r: u32 | r <= 50 } { *v % 100 / 2 }
 
 fn need50(r: { r: u32 | r <= 50 }) -> u32 { r }
 
-fn main(os: std::Os) -> Result<(), std::io::Error> with {alloc, panic} {
+fn main(os: std::Os) -> Result<(), std::io::Error> with alloc {
     let mut out = os.stdout;
     let mut l: List<u32> = List::new();
     l.push(7);
