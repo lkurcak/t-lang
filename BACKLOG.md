@@ -2,9 +2,7 @@
 
 ## Now
 
-1. Checking at once up to the first error: a program with an error is checked one body at a
-   time ("What it doesn't do" in `docs/119-parallel-bodies.md`), 6.4 s for t-fmt where it
-   checks at once in 1.5, and an editor checks programs with errors more often than not.
+1. Retrospective 26, of steps 119 to 121: the design and the process (CI's times, rounds).
 
 ## Later
 
@@ -239,6 +237,10 @@
 
 ## Done
 
+- Step 121 (0.129.0): a program with an error checked at once, as far as one at a time goes:
+  `t check` of t-fmt with an error in its parser 4.2 → 1.0 s, with a failed proof or an error
+  in `main` 8.0 → 1.4 s; a hover of `Result<(), W::Error>` in a generic signature shows it
+  (#201).
 - Step 120 (0.128.0): `t run`, `t build` and `t test` check in full only the library bodies
   lowering reaches, making the same C: a build of `fn main() {}` 0.49 → 0.15 s; a
   library's consts the logic knows checked with the types, as P1 needs (#200).
@@ -270,7 +272,3 @@
 - Step 115 (0.123.0): a field through a reference or a box a call gives is a place, so
   `module(prog, i).doc = Some(doc)` is accepted and `let r = &mut get(&mut p).a` borrows the
   field, not a copy; a refined field lent through a call's reference is any `&mut` (#192).
-- Retrospective 24 (0.122.1): a GPU reaches the host's memory (HMM on this machine), so safe
-  code gave a kernel an address of its own as a buffer and wrote a refined value; `ptx()` now
-  says what each kernel takes, `cuda` checks it and hand-written PTX is `unsafe` to load; a
-  last bare `\r` is the line's; huge arrays checked at once (t-libs#112, #191).

@@ -729,7 +729,10 @@ impl Checker {
         }
         for (i, (f, ..)) in prog.all_fns().into_iter().enumerate().skip(from.all_fns) {
             // Not known if checking stopped before signatures.
-            let bounds = self.fns.get(i).map(|d| (d.scheme.preds.clone(), d.scheme.eqs.clone()));
+            let bounds = self
+                .fns
+                .get(i)
+                .map(|d| (d.scheme.preds.clone(), d.scheme.eqs.clone()));
             (self.adts.proj.env, self.adts.proj.local) = bounds.unwrap_or_default();
             let mut params = outer.get(&f.name.id).cloned().unwrap_or_default();
             params.extend(f.generics.types.iter().cloned());
@@ -770,8 +773,8 @@ impl Checker {
                 let f = &m.decl;
                 let params = &f.generics.types;
                 self.param_notes(&f.generics);
-                let scheme = (self.traits.method(&t.name.name, &f.name.name))
-                    .map(|m| m.scheme.clone());
+                let scheme =
+                    (self.traits.method(&t.name.name, &f.name.name)).map(|m| m.scheme.clone());
                 let ty = scheme.as_ref().map(|s| s.ty.clone());
                 let bounds = scheme.map(|s| (s.preds, s.eqs));
                 (self.adts.proj.env, self.adts.proj.local) = bounds.unwrap_or_default();
@@ -797,7 +800,9 @@ impl Checker {
                     .and_then(|d| d.laws.iter().find(|d| d.name == f.name.name))
                     .cloned();
                 let ty = law.as_ref().map(|d| d.scheme.ty.clone());
-                let bounds = law.as_ref().map(|d| (d.scheme.preds.clone(), d.scheme.eqs.clone()));
+                let bounds = law
+                    .as_ref()
+                    .map(|d| (d.scheme.preds.clone(), d.scheme.eqs.clone()));
                 (self.adts.proj.env, self.adts.proj.local) = bounds.unwrap_or_default();
                 let def = (law.as_ref())
                     .and_then(|d| self.traits.method(&d.of, &d.name))

@@ -10,7 +10,8 @@ default branch, so it has to be true there.
   may be numbered `1.`, so that removing one doesn't renumber the rest.
 - An item is one list item of a line or two, and something that can be finished. If it needs
   more, it links to a details file as a plain Markdown link
-  (`1. [Jump and fast fall](backlog/jump.md)`), deleted when the item is done. A standing
+  (`1. [Jump and fast fall](backlog/jump.md)`), deleted when the item is done. A details
+  file starts with a link back, `[← Backlog](../BACKLOG.md)`, above its title. A standing
   practice (read the feedback first, audit the data) isn't an item: it goes in the repo's
   `CLAUDE.md`.
 - An item that can't start before a date starts with it: "From 17 Dec: …". An item only the

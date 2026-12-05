@@ -456,9 +456,12 @@ impl Checker {
         let kept = std::mem::take(&mut self.proof_failures);
         let result = self.own_body(jobs.prog, jobs.all[i], i);
         let proof_failures = std::mem::replace(&mut self.proof_failures, kept);
-        let unless_failed = (self.unless_failed.split_off(marks.unless_failed).into_iter())
-            .map(|w| w - marks.warnings)
-            .collect();
+        let unless_failed = (self
+            .unless_failed
+            .split_off(marks.unless_failed)
+            .into_iter())
+        .map(|w| w - marks.warnings)
+        .collect();
         let infer_sites = (i..jobs.all.len())
             .filter(|&j| jobs.roots[j] == i)
             .filter_map(|j| Some((j, self.infer_sites.remove(&j)?)))
