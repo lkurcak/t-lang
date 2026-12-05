@@ -584,6 +584,31 @@ fn hovers_and_hints_show_opaque_types_as_written() {
 }
 
 #[test]
+fn hovers_show_types_written_with_their_functions_bounds() {
+    let (child, mut c) = start();
+    let uri = "file:///tmp/bounds.t";
+    let src = "use core::fmt::Write;\n#[allow(dead_code)]\nfn greet<W: Write>(w: &mut W) -> Result<(), W::Error> with W::e {\n    w.write_str(\"hi\")\n}\nfn main() {}\n";
+    c.send(
+        json!({"jsonrpc": "2.0", "method": "textDocument/didOpen", "params": {
+            "textDocument": {"uri": uri, "languageId": "t", "version": 1, "text": src}
+        }}),
+    );
+    assert_eq!(c.diagnostics(), Vec::<Value>::new());
+    let at = |line: u32, character: u32| json!({"textDocument": {"uri": uri}, "position": {"line": line, "character": character}});
+
+    // `W::Error` is resolved with `W: Write` in scope, as in the signature.
+    c.send(json!({"jsonrpc": "2.0", "id": 2, "method": "textDocument/hover", "params": at(2, 36)}));
+    let hover = c.response(2)["result"].clone();
+    let value = hover["contents"]["value"].as_str().unwrap();
+    assert!(
+        value.starts_with("```t\nenum Result<(), W::Error>\n```"),
+        "{hover}"
+    );
+
+    stop(child, c);
+}
+
+#[test]
 fn hovers_show_doc_comments() {
     let (child, mut c) = start();
     let uri = "file:///tmp/docs.t";
