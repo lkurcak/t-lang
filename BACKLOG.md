@@ -31,7 +31,7 @@
   t-fmt's slowest takes 0.3 s. A generated test's loop with forty `if`s in a row,
   each setting the same variable, took 74 seconds.
 - Proofs in a body of lets each of the one before read every fact: 800 such lets take 1.2 s
-  to check, 1,600 take 4.6 ("What it doesn't do" in `docs/122-long-bodies.md`). Which facts
+  to check, 1,600 take 4.5 ("What it doesn't do" in `docs/122-long-bodies.md`). Which facts
   mention each variable, kept by the walk as facts come and go, rather than made for each proof.
 - `usize::MAX`: today it's `core::num::greatest::<usize>()`, which is hard to find. Make it
   findable, or add associated consts.
@@ -239,9 +239,9 @@
 ## Done
 
 - Step 122 (0.130.0): a body's check grows about as fast as its length: a `main` of 4,129 lines
-  of `?` 38 GB and over five minutes → 2 s, an array literal of 8,000 elements 3.7 → 0.3 s;
-  `t check` of t-fmt 1.39 → 0.84 s, its slowest body 0.7 → 0.3 s; what's said and the C the
-  same (#PRNUM).
+  of `?` 38 GB and over five minutes → 2.1 s, an array literal of 8,000 elements 3.6 → 0.3 s;
+  `t check` of t-fmt 1.44 → 0.81 s, its slowest body 0.7 → 0.3 s; what's said and the C the
+  same (#204).
 - Retrospective 26 (0.129.1): a thread that panicked checking a body was given another, and
   checking waited for it for ever; now its panic is said at once. No hole found in steps 119 to
   121 by T's programs or 3,548 mutants of them. The PR title check cancels no run

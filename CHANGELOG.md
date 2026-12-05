@@ -9,11 +9,11 @@ Step 122: checking a long body. See
 
 - A body's check grows about as fast as its length, where it grew as its
   square or faster: a `main` of 4,129 lines of `show(&mut out, "..")?;`
-  takes QMAIN, where it took 38 GB and over five minutes before it was
-  stopped; an array literal of 8,000 elements ARR8000; a body of 800 lets,
-  each of the one before, LETS800. `t check` of t-fmt takes FMT, from
-  FMTBASE, and of t-chess CHESS, from CHESSBASE. What's said, and the C a
-  build makes, are the same, to the byte.
+  takes 2.1 s and 756 MB, where it took 38 GB and over five minutes
+  before it was stopped; an array literal of 8,000 elements 0.30 s, from
+  3.6; a body of 800 lets, each of the one before, 1.2 s, from 6.4. `t
+  check` of t-fmt takes 0.81 s, from 1.44, and of t-chess 0.25 s, from
+  0.41. What's said, and the C a build makes, are the same, to the byte.
 
 ## 0.129.1 (2026-12-05)
 

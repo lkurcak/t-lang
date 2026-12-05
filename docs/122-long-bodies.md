@@ -13,14 +13,35 @@ check grew faster than its length. A body of `n` lets, each of the one
 before, took 0.04 s at 100, 0.15 at 200, 0.76 at 400 and 4.65 at 800; a
 `main` of 4,129 lines of `show(&mut out, "..")?;` took 38 GB and over five
 minutes before it was stopped, and an array literal 1 s at 4,000 elements
-and 16 s at 11,000 (step 101). Now (best of 3, a Ryzen 9 7950X):
+and 16 s at 11,000 (step 101). Now (`t check`, best of 3, a Ryzen 9 7950X
+of 16 cores; the most memory it took beside):
 
-TABLE
+| | 0.129.1 | 0.130.0 |
+|---|---|---|
+| 400 lets, each of the one before | 1.08 s | 0.40 s |
+| 800 such lets | 6.37 s | 1.23 s |
+| 1,600 such lets | | 4.48 s |
+| 400 lines of `show(&mut out, "..")?;` | 1.95 s, 590 MB | 0.28 s, 89 MB |
+| 800 such lines | 8.41 s, 2.2 GB | 0.48 s, 154 MB |
+| 1,600 such lines | | 0.84 s, 244 MB |
+| 4,129 such lines | over 5 minutes, 38 GB (step 101) | 2.14 s, 756 MB |
+| an array literal of 4,000 elements | 1.00 s, 148 MB | 0.20 s, 99 MB |
+| of 8,000 | 3.63 s, 361 MB | 0.30 s, 137 MB |
+| of 11,000 | 16 s (step 101) | 0.40 s, 181 MB |
+| of 16,000 | | 0.63 s, 228 MB |
+
+Of 0.129.1, the longer ones weren't run.
 
 `t check` of t-fmt, of t-chess, of `fn main() {}`, and `t build
---emit-c` of `fn main() {}`, best of 7:
+--emit-c` of `fn main() {}`, best of 7, each beside the other in turn:
 
-TABLE2
+| | 0.129.1 | 0.130.0 |
+|---|---|---|
+| `t check` of t-fmt | 1.44 s, 414 MB | 0.81 s, 397 MB |
+| its slowest body | 0.7 s (`parser::items::impl_decl`) | 0.29 s (`parser::exprs::block_inner`) |
+| `t check` of t-chess | 0.41 s, 106 MB | 0.25 s, 95 MB |
+| `t check` of `fn main() {}` | 146 ms | 143 ms |
+| `t build --emit-c` of `fn main() {}` | 151 ms | 152 ms |
 
 What's said of every program of the tests and the examples, and of every
 program of T's, is 0.129.1's, to the byte, as is the C a build of each
@@ -56,9 +77,10 @@ own, not kept), the time went to four places, each growing with the body:
   gets to its block, after all the `?`s after it. 4,129 `?`s held 4,129
   copies of a list that grew by about 3.5 facts a line.
 
-And once those went, the borrow checker's liveness, its regions and its
-loans in scope, each kept as a `Vec<bool>` over all the locals or loans at
-every point, and the drops' state of every move path, copied at each
+And once those went, the borrow checker: its liveness, a `Vec<bool>` of
+every local at every point; its regions, solved by going over every
+constraint until none changed; every loan looked at, at every statement;
+and the drops' state of every move path, a `Vec<bool>` copied at each
 assignment.
 
 ## What's asked once
@@ -143,18 +165,32 @@ debug build, so every program of the tests is checked both ways.
 
 And by hand, not kept: `t check` of 3,131 programs, every one of the tests,
 the examples and T's programs, said the same as 0.129.1, to the byte, and
-`t build --emit-c` of 3,109 made the same C or said the same.
+`t build --emit-c` of 3,109 made the same C or said the same; and each of
+T's programs passes its own tests.
 
 Breaking each part fails them:
 
-MUTATIONS
+| Broken | What fails |
+|---|---|
+| a group asked of before not looked up | `failed_proofs_ask_of_the_same_facts_once`: 123 and 483 refutations |
+| a part of a place, of `Places`, not covered by a prefix of it; a meet of one side only; a join that keeps the parts a whole has | `places_have_what_a_set_of_places_has` |
+| what's moved without where: a part of what's used not looked for | three programs, by the debug check |
+| liveness at a `dead` that drops | the debug check, in over half of the 93 programs named for drops or `discard` |
+| regions: a change not taken on | every program, by the debug check |
+| loans made at a point not put in scope | the golden tests, which overflow the stack |
+| pins not looked at where they start | one program |
+| an enum's variants kept by its name, not its type | the golden tests, which overflow the stack |
+| how many facts paths have alike: only as far as the chunks they share | `facts_read_as_the_list_they_are` |
+| a copy's facts not shared | nothing but what it takes |
+| what `contradictory` said kept when a product is added | nothing |
+| an assignment's moves not first, in the drops' state | nothing, and the C of all 3,109 programs is the same: the builder moves a value into a temporary before the assignment, so none moves out of the place it gives a value |
 
 ## What it doesn't do
 
 - **Proofs that read every fact.** Each proof reads all the facts that
   share variables with its goal, which in a body of lets each of the one
   before is all of them: a body of 800 such lets still takes 1.2 s, and
-  of 1,600, 4.6.
+  of 1,600, 4.5.
 - **Joins by reference.** Sequential `if let`s that each set one `Option`
   still double what's known at each (`backlog/joins-by-reference.md`).
 - **The states of every block.** Each block's start keeps a set of every
