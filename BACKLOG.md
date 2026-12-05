@@ -2,7 +2,8 @@
 
 ## Now
 
-1. Retrospective 26, of steps 119 to 121: the design and the process (CI's times, rounds).
+1. Retrospective 26, of steps 119 to 121: the design and the process (CI's times, rounds), and
+   why auto-merge didn't fire on t-lang#201 and t-maze#75 once `ci / ok` passed (merged by hand).
 
 ## Later
 
