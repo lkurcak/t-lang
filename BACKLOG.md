@@ -245,7 +245,7 @@
   checking waited for it for ever; now its panic is said at once. No hole found in steps 119 to
   121 by T's programs or 3,548 mutants of them. The PR title check cancels no run
   (lkurcak/forge#57), which had held #200's auto-merge, and a queued pull request still open 90 s
-  after its checks is merged by hand (PR_NUMBER).
+  after its checks is merged by hand (#203).
 - Step 121 (0.129.0): a program with an error checked at once, as far as one at a time goes:
   `t check` of t-fmt with an error in its parser 4.1 → 0.9 s, with a failed proof or an error
   in `main` 7.9 → 1.4 s; a hover of `Result<(), W::Error>` in a generic signature shows it
