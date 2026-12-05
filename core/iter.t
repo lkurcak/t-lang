@@ -167,6 +167,12 @@ export trait BoundedIterator: Iterator {
         f: F,
     ) -> { m: Map<Self, F> | m.most() == self.most() };
 
+    /// Those `p` keeps: at most as many as it has.
+    law fn filter<P: FnMut(&Self::Item) -> bool>(
+        self,
+        p: P,
+    ) -> { f: Filter<Self, P> | f.most() == self.most() } where Self::Item: Discard;
+
     /// Each with its index: as many.
     law fn enumerate(self) -> { e: Enumerate<Self> | e.most() == self.most() };
 

@@ -6,7 +6,7 @@ fn show(out: &mut std::io::Stdout, o: Option<&str>) -> Result<(), std::io::Error
     }
 }
 
-fn main(os: std::Os) -> Result<(), std::io::Error> with panic {
+fn main(os: std::Os) -> Result<(), std::io::Error> {
     let mut out = os.stdout;
     let s = "añb€";
     out.line(&s.len())?; // expect: 7

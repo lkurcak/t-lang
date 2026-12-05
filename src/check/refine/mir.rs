@@ -265,11 +265,47 @@ impl Checker {
 
     /// `walk_mir`, with `sig` for the function's signature's refinements:
     /// a law's promises, say, for an impl's method keeping it (`keep_laws`).
+    ///
+    /// If the walk leaves a proof undone that guesses of its `for`s' loops
+    /// may do (`guesses.rs`), the body is walked again with every guess,
+    /// and again without each one found not to hold, until each assumed is
+    /// proved: then that walk is what was found, if it's no worse than the
+    /// first; or, past `GUESS_WALKS`, the first is.
     pub(super) fn walk_mir_as(&self, f: &FnDecl, sig: Option<RefinedSig>) -> Walked {
+        let first = self.walk_guessing(f, sig.clone(), None);
+        if !first.wanted {
+            return first;
+        }
+        let mut refuted = HashMap::new();
+        for _ in 0..super::guesses::GUESS_WALKS {
+            let walked = self.walk_guessing(f, sig.clone(), Some(&refuted));
+            if walked.result.is_err() {
+                break;
+            }
+            if walked.refuted.is_empty() {
+                return match walked.no_worse_than(&first) {
+                    true => walked,
+                    false => first,
+                };
+            }
+            refuted.extend(walked.refuted);
+        }
+        first
+    }
+
+    /// A walk of the body of `f`, as `walk_mir_as`: with guesses if
+    /// `refuted` is given, but not those in it.
+    fn walk_guessing(
+        &self,
+        f: &FnDecl,
+        sig: Option<RefinedSig>,
+        refuted: Option<&HashMap<super::guesses::Key, Span>>,
+    ) -> Walked {
         let mut failed = Vec::new();
         let mut known = None;
-        let (result, (proved, failures, cut)) = match self.mir_walk(f, sig, &mut failed, &mut known)
-        {
+        let mut guessed = (Vec::new(), false);
+        let found = self.mir_walk(f, sig, refuted, &mut failed, &mut known, &mut guessed);
+        let (result, (proved, failures, cut)) = match found {
             Ok(found) => (Ok(()), found),
             Err(e) => (Err(e), Default::default()),
         };
@@ -280,19 +316,25 @@ impl Checker {
             proved,
             failures,
             cut,
+            refuted: guessed.0,
+            wanted: guessed.1,
         }
     }
 
     /// The walk, leaving in `failed` the proofs that failed, which don't
-    /// stop it (`Walk::failed`), and in `known` the const's value, if it's
-    /// one whose value it worked out; giving the operators proved not to
+    /// stop it (`Walk::failed`), in `known` the const's value, if it's one
+    /// whose value it worked out, and in `guessed` the guesses it found
+    /// don't hold and whether it wanted them (with guesses if `refuted` is
+    /// given, but not those in it); giving the operators proved not to
     /// panic, and why each other one wasn't.
     fn mir_walk(
         &self,
         f: &FnDecl,
         sig: Option<RefinedSig>,
+        refuted: Option<&HashMap<super::guesses::Key, Span>>,
         failed: &mut Vec<Error>,
         known_value: &mut Option<Known>,
+        guessed: &mut (Vec<(super::guesses::Key, Span)>, bool),
     ) -> Result<Found, Error> {
         let id = self.current.expect("in a function");
         let symbol = self.fns[id.0].symbol.clone();
@@ -362,8 +404,13 @@ impl Checker {
         {
             w.ensures = Some((sig.ensures.clone(), sig.name.clone()));
         }
+        if let Some(refuted) = refuted {
+            w.guesses.on = true;
+            w.guesses.refuted = refuted.clone();
+        }
         let done = w.walk_cfg(&fr, &bodies, f.is_const());
         failed.append(&mut w.errors);
+        *guessed = (std::mem::take(&mut w.guesses.found), w.guesses.wanted.get());
         done?;
         *known_value = w.known.take();
         let proved = std::mem::take(&mut w.proved);
@@ -640,19 +687,30 @@ impl Walk<'_> {
     /// its frame keeps what the calls it's lent to straight, and the
     /// closures it's captured by, keep.
     fn mir_loop_start(&mut self, fr: &Frame, bodies: &Bodies, lp: &LoopNote) -> Result<(), Error> {
-        if let Some(it) = self.for_iterator(fr, lp) {
-            self.for_loops.insert(lp.span, it);
+        let it = self.for_iterator(fr, lp);
+        if let Some(it) = &it {
+            self.for_loops
+                .insert(lp.span, (it.name.clone(), it.bounded));
         }
         let (changed, changes) = self.changes_in(fr, bodies, &lp.blocks);
         let frames = self.frames_of(&changes, &changed);
-        self.loop_start(&changed, &frames, fr.invariant(self.cx, lp.head), lp.span)
+        // What a guess of the loop's is of, from as it starts
+        // (`guesses.rs`).
+        let starts = match &it {
+            Some(it) => self.guesses_at(lp.span, it, &changed),
+            None => Vec::new(),
+        };
+        self.loop_start(&changed, &frames, fr.invariant(self.cx, lp.head), lp.span)?;
+        self.assume_guesses(starts);
+        Ok(())
     }
 
     /// The iterator of loop `lp`, if it's a `for`'s: the variable a `for`
     /// binds its iterator to (`is_for_iterator`) that the loop lends `&mut`
-    /// and doesn't declare, as the iterator of a `for` inside it is; its
-    /// name, and whether it's a `BoundedIterator`. For messages.
-    fn for_iterator(&self, fr: &Frame, lp: &LoopNote) -> Option<(String, bool)> {
+    /// and doesn't declare, as the iterator of a `for` inside it is; with
+    /// whether it's a `BoundedIterator`, and the variables the loop
+    /// declares. For messages, and guesses.
+    fn for_iterator(&self, fr: &Frame, lp: &LoopNote) -> Option<super::guesses::ForIter> {
         let mut declared = HashSet::new();
         let mut lent = Vec::new();
         for &b in &lp.blocks {
@@ -682,10 +740,12 @@ impl Walk<'_> {
         let l = lent.into_iter().find(|l| !declared.contains(l))?;
         let d = &fr.body.locals[l.0];
         let ty = self.cx.solved(&d.ty);
-        Some((
-            d.name.clone()?,
-            self.implements(&ty, super::items::BOUNDED_ITERATOR),
-        ))
+        Some(super::guesses::ForIter {
+            name: d.name.clone()?,
+            id: fr.id(l)?,
+            bounded: self.implements(&ty, super::items::BOUNDED_ITERATOR),
+            declared: declared.iter().filter_map(|l| fr.id(*l)).collect(),
+        })
     }
 
     /// What `blocks` of body `fr` change: each place assigned or lent
@@ -836,6 +896,7 @@ impl Walk<'_> {
             let r = Refinement::whole(inv);
             self.need(&r, &Val::Other, Env::Here, span, what.to_string())?;
         }
+        self.check_guesses(lp.span, span);
         Ok(())
     }
 

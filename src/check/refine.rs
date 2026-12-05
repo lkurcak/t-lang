@@ -122,6 +122,7 @@
 mod diagnostics;
 mod facts;
 mod free;
+mod guesses;
 mod items;
 mod laws;
 mod logic;
@@ -4089,6 +4090,7 @@ impl Checker {
             proved,
             failures,
             cut,
+            ..
         } = done;
         self.proof_errors.append(&mut failed);
         result?;
@@ -4188,7 +4190,8 @@ impl Checker {
             pointees: HashMap::new(),
             moves_of: HashMap::new(),
             for_loops: HashMap::new(),
-            counting: false,
+            counting: None,
+            guesses: Default::default(),
             lent_trees: HashMap::new(),
             coerced_args: Vec::new(),
             no_place_reads: false,
@@ -4273,6 +4276,12 @@ struct Walked {
     proved: HashSet<NodeId>,
     failures: HashMap<NodeId, ProofFailure>,
     cut: Cut,
+    /// The guesses it assumed that it found don't hold, each with where
+    /// (`guesses::Guesses::found`).
+    refuted: Vec<(guesses::Key, Span)>,
+    /// Whether guesses may prove what it couldn't
+    /// (`guesses::Guesses::wanted`).
+    wanted: bool,
 }
 
 /// The operators a walk proved can't panic, and why each other one
@@ -4911,11 +4920,18 @@ struct Walk<'c> {
     moves_of: HashMap<Type, items::Moves>,
     /// The iterator of each `for` walked, by the loop's span (its `for`):
     /// its variable's name, and whether it's a `BoundedIterator`. Only
-    /// messages read it (`Walk::counted`).
+    /// messages read it (`Walk::counted`), and what a failed proof says of
+    /// whether guesses may help (`guesses::Guesses::wanted`).
     for_loops: HashMap<Span, (String, bool)>,
-    /// Whether the operator being proved adds one: a count, which a
-    /// message about a `for` it's in can say more of (`Walk::counted`).
-    counting: bool,
+    /// Whether the operator being proved adds one, or takes one away (`Some(false)`): a count,
+    /// which a message about a `for` it's in can say more of
+    /// (`Walk::counted`).
+    counting: Option<bool>,
+    /// The invariants guessed for `for`s' loops (`guesses.rs`): which are
+    /// assumed, and which were found not to hold, this walk and before.
+    /// Not the path's own: each is of a loop, and holds on every path or
+    /// is refuted (and the walk not kept).
+    guesses: guesses::Guesses,
     /// What the call that last lent each place `&mut` left at its
     /// positions, for when it's read next (`Walk::place_read`).
     lent_trees: HashMap<Place, targs::Tree>,
@@ -7414,9 +7430,13 @@ impl Walk<'_> {
             format!("the result of `{op}` must fit in `{ty}`")
         };
         let one = Some(1);
-        self.counting = op == BinOp::Add && (a.as_constant() == one || b.as_constant() == one);
+        self.counting = match op {
+            BinOp::Add if a.as_constant() == one || b.as_constant() == one => Some(true),
+            BinOp::Sub if b.as_constant() == one => Some(false),
+            _ => None,
+        };
         self.operator_proof(site, goal, missing, &condition);
-        self.counting = false;
+        self.counting = None;
         match value {
             Some(v) => Val::Int(v),
             // By a constant, what a predicate's `/` or `%` is (`divide`).

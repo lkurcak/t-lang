@@ -11,20 +11,30 @@ A count kept in a `for` couldn't be proved not to overflow. t-chess
 counts how many times a position has stood on the board, and wrote
 `saturating_add`, which never saturates there:
 
-```rust,error
+```rust
 use alloc::list::List;
 
 fn repetitions(history: &List<u64>, g: u64) -> usize with {} {
     let mut count: usize = 0;
     for old in history.iter() {
         if *old == g {
-            count = count + 1;
+            count = count + 1; // on 0.98: `+` may panic
         }
     }
     count
 }
-// error: `+` may panic, but `repetitions` doesn't say `with panic`
+
+fn main(os: std::Os) -> Result<(), std::io::Error> with alloc {
+    let mut out = os.stdout;
+    let mut h: List<u64> = List::new();
+    h.push(3);
+    out.line(&repetitions(&h, 3))?; // expect: 1
+    Ok(())
+}
 ```
+
+(Step 123: accepted with no invariant, which the checker infers,
+docs/123-counts-inferred.md.)
 
 A count of a list's values can't be more than its length, but nothing
 said so. A `for`'s invariant (docs/54) is checked at the loop's head,

@@ -1161,7 +1161,7 @@ impl<'a> Builder<'a> {
             head,
             span,
             blocks: Vec::new(),
-            end: Span::new(body.span.end.saturating_sub(1), body.span.end),
+            end: body_end(body),
             continues: Default::default(),
         });
         self.goto(head);
@@ -2344,4 +2344,20 @@ fn calls_in(e: &Expr) -> bool {
         ExprKind::Field(x, _) | ExprKind::Unary(UnOp::Deref, x) => calls_in(x),
         _ => false,
     }
+}
+
+/// The `}` of loop body `body`. A `for`'s, as its rewrite goes round it
+/// (docs/06e), is a block of one character, of a `match` of the iterator's
+/// `next` whose first arm is the body the program wrote: that one's.
+fn body_end(body: &Expr) -> Span {
+    let mut body = body;
+    if body.span.end - body.span.start == 1
+        && let ExprKind::Block(stmts, None) = &body.kind
+        && let [Stmt::BlockLike(step)] = stmts.as_slice()
+        && let ExprKind::Match(_, arms) = &step.kind
+        && let Some(first) = arms.first()
+    {
+        body = &first.body;
+    }
+    Span::new(body.span.end.saturating_sub(1), body.span.end)
 }

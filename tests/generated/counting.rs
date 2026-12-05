@@ -103,9 +103,19 @@ fn bodies() -> Vec<Body> {
             expected: || Ok(VALUES.iter().filter(|v| **v != 1).count() as u64),
             empty: false,
         },
+        // Not an invariant alone: at the end of the body, `n` may be one
+        // more than `{len}`, but for the one the checker guesses, `n +
+        // it.len()` at most `{len}` (docs/123-counts-inferred.md).
+        Body {
+            name: "counts with room it guesses",
+            invariant: "n <= {len}",
+            code: "n = n + 1;",
+            expected: || Ok(5),
+            empty: false,
+        },
         Body {
             name: "counts with no room",
-            invariant: "n <= {len}",
+            invariant: "n + 1 <= {len}",
             code: "n = n + 1;",
             expected: || Err(INVARIANT),
             empty: false,
