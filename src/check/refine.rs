@@ -140,6 +140,7 @@ use crate::traits::{INT, SIGNED, UNSIGNED};
 use crate::types::{IntTy, Subst, Type, all_fields, struct_fields};
 use diagnostics::Invalidation;
 pub(super) use diagnostics::ProofFailure;
+use laws::LawInstance;
 pub(super) use laws::{LawCheck, LawPost};
 use logic::{Failure, Formula, Kind, Lin, Var};
 use std::collections::{HashMap, HashSet};
@@ -4184,6 +4185,7 @@ impl Checker {
             decl: HashMap::new(),
             items: HashMap::new(),
             pred_types: None,
+            instance: None,
             unfolding: Vec::new(),
             behind: Vec::new(),
             ref_inner: HashMap::new(),
@@ -4826,6 +4828,11 @@ struct Walk<'c> {
     /// worked out: what the types written in it are in the impl's
     /// (`Part::scope`).
     pred_types: Option<std::sync::Arc<Subst>>,
+    /// Of a walk keeping a law at one type of a generic impl
+    /// (`Checker::keep_law_at`): what the impl's type parameters are
+    /// there, which the types of the function's parameters are read at.
+    /// Its one call learns no law, as it's one of them it proves.
+    instance: Option<Subst>,
     /// The measures whose bodies are being unfolded (`measure_with`), and
     /// the values they're of: one that would be again, of the same value,
     /// isn't, as it would never end, which `Checker::measure_loops`
@@ -6048,9 +6055,10 @@ impl Walk<'_> {
     }
 
     fn ty_of_bind(&self, id: NodeId) -> Type {
-        match self.cx.typed.binds.get(&id) {
-            Some(b) => self.cx.solved(&b.ty),
-            None => Type::Unit,
+        match (self.cx.typed.binds.get(&id), &self.instance) {
+            (Some(b), None) => self.cx.solved(&b.ty),
+            (Some(b), Some(at)) => self.cx.solved(&at.apply(&self.cx.solved(&b.ty))),
+            (None, _) => Type::Unit,
         }
     }
 
@@ -7582,6 +7590,9 @@ impl Walk<'_> {
         let Some(posts) = self.cx.law_posts.get(symbol) else {
             return sig;
         };
+        if self.instance.is_some() {
+            return sig;
+        }
         // What `Self` is: the first type argument of a trait's method, or
         // an impl's type at its type arguments.
         let this = match (self.cx.traits.impls.iter())

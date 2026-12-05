@@ -45,9 +45,27 @@ pub(in crate::check) struct LawCheck {
     /// The impl of the law's trait, for messages.
     span: Span,
     self_ty: Type,
-    /// Its bounds, and equalities, in the method's impl's names.
+    /// Its bounds, and equalities, in the method's impl's names; or, of
+    /// one at an instance (`at`), in its own.
     preds: Vec<Pred>,
     eqs: Vec<(Type, Type)>,
+    /// Of an impl of the law's trait for one type of the method's impl's:
+    /// what the method's impl's type parameters are, in order, there, in
+    /// the names of the law's trait's impl. Then the law is proved from
+    /// what the method says at those types, not from its body (lemma L7 of
+    /// docs/124-ranges-bounded.md).
+    at: Option<Vec<Type>>,
+}
+
+/// A law kept at one type of a generic impl of its method's trait
+/// (`LawCheck::at`), proved from what the method says there: a body that
+/// only calls the method, at those types, with what it's given, walked
+/// against what the law promises (lemma L7 of docs/124-ranges-bounded.md).
+pub(super) struct LawInstance {
+    /// The method's impl's type parameters, as they are there.
+    pub(super) subst: Subst,
+    pub(super) body: crate::mir::Body,
+    pub(super) notes: crate::mir::Notes,
 }
 
 impl Checker {
@@ -163,6 +181,7 @@ impl Checker {
                 trait_name: tr.to_string(),
             }],
             eqs: Vec::new(),
+            at: None,
         };
         self.law_checks
             .entry(l.method.clone())
@@ -244,6 +263,8 @@ impl Checker {
                         "its impl of `{of}` is for more types than this one, or for others"
                     ));
                 };
+                // Each of `p`'s parameters one of `s`'s, a different one,
+                // and each of `s`'s one of them: the same types, renamed.
                 let mut back: Vec<(String, Type)> = Vec::new();
                 for (q, a) in p.params.iter().zip(&args) {
                     // An effect parameter's argument is the set of it.
@@ -253,33 +274,32 @@ impl Checker {
                         }
                         a => a,
                     };
-                    match a {
-                        Type::Param(name, _) if !back.iter().any(|(n, _)| n == name) => {
-                            back.push((name.clone(), p.params.arg(q)))
-                        }
-                        _ => {
-                            return fail(format!(
-                                "its impl of `{of}` is for more types than this one"
-                            ));
-                        }
+                    if let Type::Param(name, _) = a
+                        && !back.iter().any(|(n, _)| n == name)
+                    {
+                        back.push((name.clone(), p.params.arg(q)));
                     }
                 }
-                if let Some(q) = s.params.iter().find(|q| !back.iter().any(|(n, _)| n == *q)) {
-                    return fail(format!(
-                        "its type parameter `{q}` isn't one of its impl of `{of}`'s"
-                    ));
-                }
-                let (names, tys): (Vec<String>, Vec<Type>) = back.into_iter().unzip();
-                let to_p = Subst::new(&names, &tys);
-                let preds = (s.preds.iter())
-                    .map(|q| Pred {
-                        ty: to_p.apply(&q.ty),
-                        trait_name: q.trait_name.clone(),
-                    })
-                    .collect();
-                let eqs = (s.local_eqs().iter())
-                    .map(|(a, b)| (to_p.apply(a), to_p.apply(b)))
-                    .collect();
+                let renamed = back.len() == args.len()
+                    && (s.params.iter()).all(|q| back.iter().any(|(n, _)| n == q));
+                let (preds, eqs, at) = if renamed {
+                    let (names, tys): (Vec<String>, Vec<Type>) = back.into_iter().unzip();
+                    let to_p = Subst::new(&names, &tys);
+                    let preds = (s.preds.iter())
+                        .map(|q| Pred {
+                            ty: to_p.apply(&q.ty),
+                            trait_name: q.trait_name.clone(),
+                        })
+                        .collect();
+                    let eqs = (s.local_eqs().iter())
+                        .map(|(a, b)| (to_p.apply(a), to_p.apply(b)))
+                        .collect();
+                    (preds, eqs, None)
+                } else {
+                    // `s` is for some of the types `p` is for: the law is
+                    // proved there from what the method says (L7).
+                    (s.preds.clone(), s.local_eqs(), Some(args))
+                };
 
                 if let Some(sig) = &sig {
                     self.law_keepable(tr, l, sig, symbol)?;
@@ -291,6 +311,7 @@ impl Checker {
                     self_ty: s.self_ty.clone(),
                     preds,
                     eqs,
+                    at,
                 };
                 self.law_checks
                     .entry(symbol.clone())
@@ -369,6 +390,10 @@ impl Checker {
             return;
         };
         for c in checks {
+            if let Some(args) = &c.at {
+                self.keep_law_at(symbol, f, &c, args);
+                continue;
+            }
             let Some(post) = (self.law_posts.get(symbol))
                 .and_then(|ps| ps.iter().find(|p| p.law == c.law))
                 .cloned()
@@ -403,6 +428,179 @@ impl Checker {
                 self.proof_errors.push(e.with_note(c.span, note.clone()));
             }
         }
+    }
+
+    /// Keeps law check `c` of impl method `f`, `symbol`, at one type of
+    /// its impl, where the impl's type parameters are `args`: from what the
+    /// method says there, by walking a body that only calls it at those
+    /// types against what the law promises of the law's trait's impl's type
+    /// (lemma L7 of docs/124-ranges-bounded.md). The call learns no law,
+    /// as it's one of them that's being proved.
+    fn keep_law_at(&mut self, symbol: &str, f: &FnDecl, c: &LawCheck, args: &[Type]) {
+        let Some((names, generic, of)) = (self.traits.impls.iter())
+            .find(|d| d.methods.iter().any(|(_, m)| m == symbol))
+            .map(|d| {
+                (
+                    d.params.as_slice().to_vec(),
+                    d.self_ty.clone(),
+                    d.trait_name.clone(),
+                )
+            })
+        else {
+            return;
+        };
+        let (Some(law), Some(theirs), Some(mine)) = (
+            self.refined.get(&c.law).cloned(),
+            self.scheme_of(&c.law).cloned(),
+            self.fn_def(symbol).map(|d| d.scheme.clone()),
+        ) else {
+            return;
+        };
+        let Some(t) = self.translated(&law, &theirs, &mine, &c.self_ty, names.len()) else {
+            return;
+        };
+        let mut sig = match self.refined.get(symbol) {
+            Some(sig) => sig.clone(),
+            None => self.fresh_sig(symbol),
+        };
+        sig.ret = t.ret;
+        sig.ensures = t.ensures;
+        sig.asked = None;
+        let Some(at) = self.law_instance(f, symbol, &mine, &names, args) else {
+            return;
+        };
+        let env = self.adts.proj.env.clone();
+        let local = self.adts.proj.local.clone();
+        self.adts.proj.env.extend(c.preds.iter().cloned());
+        self.adts.proj.local.extend(c.eqs.iter().cloned());
+        let done = self.walk_law_at(f, sig, &at);
+        self.adts.proj.env = env;
+        self.adts.proj.local = local;
+        let name = c.law.rsplit("::").next().unwrap_or(&c.law).to_string();
+        let tr = source_name(&c.tr);
+        let note = format!(
+            "`{tr}`'s law of `{name}`, which `{}` keeps, as it implements `{tr}`",
+            c.self_ty
+        );
+        let of = source_name(of.as_deref().unwrap_or_default());
+        let why = format!(
+            "its impl of `{of}` is for every `{generic}`, so at `{}` the law follows from what \
+             `{}` says, not from its body: its signature must say enough",
+            c.self_ty, f.name.name
+        );
+        let mut errors = done.failed;
+        if let Err(e) = done.result {
+            errors.push(e);
+        }
+        for e in errors {
+            let e = e
+                .with_note(c.span, note.clone())
+                .with_note(f.name.span, why.clone());
+            self.proof_errors.push(e);
+        }
+    }
+
+    /// The body a law at one type of method `symbol`'s impl is walked as
+    /// (`keep_law_at`): it gives what a call of the method gives, at the
+    /// impl's type parameters `names` being `args`, and its own as they are,
+    /// with its parameters, each `&mut` lent to the call as a method's
+    /// receiver is.
+    fn law_instance(
+        &self,
+        f: &FnDecl,
+        symbol: &str,
+        mine: &crate::types::Scheme,
+        names: &[String],
+        args: &[Type],
+    ) -> Option<LawInstance> {
+        use crate::mir::{
+            Bb, Block, Body, Const, Local, LocalDecl, LocalKind, Notes, Operand, Place, Proj,
+            RETURN, Rvalue, Statement, StmtKind, Term,
+        };
+        let Type::Fn(fs) = &mine.ty else {
+            return None;
+        };
+        if fs.params.len() != f.params.len() {
+            return None;
+        }
+        let subst = Subst::new(names, args);
+        let mut targs = args.to_vec();
+        let own = mine.params.as_slice().get(names.len()..)?;
+        targs.extend(own.iter().map(|q| mine.params.arg(q)));
+        let span = f.name.span;
+        let decl = |ty: Type, kind: LocalKind, name: Option<String>| LocalDecl {
+            ty,
+            kind,
+            mutable: false,
+            name,
+            span,
+            mut_span: None,
+            by_ref: None,
+            deferred: false,
+            of_static: None,
+        };
+        let mut locals = vec![decl(subst.apply(&fs.ret), LocalKind::Return, None)];
+        let mut ids = vec![None];
+        for (p, ty) in f.params.iter().zip(&fs.params) {
+            let name = Some(p.name.name.clone());
+            locals.push(decl(subst.apply(ty), LocalKind::Param, name));
+            ids.push(Some(p.name.id));
+        }
+        let mut stmts = Vec::new();
+        let mut ops = Vec::new();
+        for i in 1..=f.params.len() {
+            let ty = locals[i].ty.clone();
+            if !matches!(ty, Type::Ref(_, true, _)) {
+                ops.push(Operand::Move(Place::local(Local(i))));
+                continue;
+            }
+            let temp = Local(locals.len());
+            locals.push(decl(ty, LocalKind::Temp, None));
+            ids.push(None);
+            let deref = Place {
+                local: Local(i),
+                proj: vec![Proj::Deref],
+            };
+            stmts.push(Statement {
+                kind: StmtKind::Assign {
+                    place: Place::local(temp),
+                    value: Rvalue::Ref(0, true, deref),
+                    declare: false,
+                },
+                span,
+            });
+            ops.push(Operand::Move(Place::local(temp)));
+        }
+        let callee = Operand::Const(Const::Fn(symbol.to_string(), targs));
+        stmts.push(Statement {
+            kind: StmtKind::Assign {
+                place: Place::local(RETURN),
+                value: Rvalue::Call(callee, ops),
+                declare: false,
+            },
+            span,
+        });
+        let body = Body {
+            locals,
+            blocks: vec![Block {
+                stmts,
+                term: Some(Term::Return),
+            }],
+            params: f.params.len(),
+            env: Vec::new(),
+            changed_by_closures: Vec::new(),
+            unique_by_closures: Vec::new(),
+            heads: Vec::new(),
+            drop_uses: Default::default(),
+            refinements: Vec::new(),
+            unsafe_blocks: Vec::new(),
+        };
+        let mut notes = Notes {
+            ids,
+            ..Notes::default()
+        };
+        notes.returns.insert(Bb(0), (span, true));
+        Some(LawInstance { subst, body, notes })
     }
 }
 

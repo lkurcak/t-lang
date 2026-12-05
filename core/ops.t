@@ -1,6 +1,7 @@
 //! What operators are written with.
 
 use crate::fmt::Debug;
+use crate::iter::{BoundedIterator, ExactSizeIterator};
 use crate::num::{greatest, least};
 
 /// What can be called, taking it: `F: FnOnce(i64) -> i64` says a value
@@ -56,7 +57,9 @@ impl<T: Int> Iterator for Range<T> {
     type Item = T;
     effect e = {};
 
-    fn next(&mut self) -> Option<{ v: T | v >= old(self.start()) && v < self.end() }>
+    fn next(
+        &mut self,
+    ) -> { r: Option<{ v: T | v >= old(self.start()) && v < self.end() }> | r.is_some() == (old(self.start()) < self.end()) }
     ensures
         self.end() == old(self.end()),
         self.start() >= old(self.start()),
@@ -78,7 +81,9 @@ impl<T: Int> Iterator for Range<T> {
 /// had, which only comes down. Neither can panic: it takes one only from
 /// what's more than the start.
 impl<T: Int> DoubleEndedIterator for Range<T> {
-    fn next_back(&mut self) -> Option<{ v: T | v >= self.start() && v < old(self.end()) }>
+    fn next_back(
+        &mut self,
+    ) -> { r: Option<{ v: T | v >= self.start() && v < old(self.end()) }> | r.is_some() == (self.start() < old(self.end())) }
     ensures
         self.start() == old(self.start()),
         self.end() <= old(self.end()),
@@ -93,6 +98,19 @@ impl<T: Int> DoubleEndedIterator for Range<T> {
         }
     }
 }
+
+/// A range of `usize`s knows how many it has left: what's from its start
+/// to its end, or none if it's empty. Its `Iterator` impl is for every
+/// integer type, so the laws are proved from what `next` says, at `usize`
+/// (docs/124-ranges-bounded.md).
+impl BoundedIterator for Range<usize> {
+    #[measure]
+    fn most(&self) -> usize {
+        if self.start < self.end { self.end - self.start } else { 0 }
+    }
+}
+
+impl ExactSizeIterator for Range<usize> {}
 
 /// `start..=end`: from `start` up to `end`, both included. It's empty if
 /// `start` is after `end`. What it has left is always `start()..=end()`,
