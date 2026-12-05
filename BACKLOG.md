@@ -2,9 +2,10 @@
 
 ## Now
 
-1. A count kept by hand in a `for`, proved: an invariant inferred for it, `n + it.most() <=`
-   what that was at the start, as Houdini infers one from candidates. Today the message says
-   what to write ("What it doesn't do" in `docs/117-what-enumerate-counts.md`; t-aoc26's day 3).
+1. Ranges as bounded iterators, so `(a..b).enumerate()` can't panic and a count kept by hand
+   in `for i in a..b` is guessed as one over a slice is (step 123): `Range<usize>` needs an impl
+   for one type of a generic one, its laws checked at that type ("What it doesn't do" in
+   `docs/92-where-a-bound-holds.md`).
 
 ## Later
 
@@ -134,9 +135,6 @@
 - Ranges, what step 118 left out (`docs/118-inclusive-ranges.md`): `s.slice(a..=b)`, a
   second method or a trait both ranges have, as Rust's `RangeBounds`; and open ranges, `a..`,
   `..b` and `..=b`, as expressions, which patterns have. Once a program needs one.
-- Ranges as bounded iterators, so `(a..b).enumerate()` can't panic: `Range<usize>` needs an
-  impl for one type of a generic one (see "What it doesn't do" in
-  `docs/92-where-a-bound-holds.md`).
 - `split` as a bounded iterator: it gives one piece more than it finds separators, two more of
   an empty one, so its bound is what's left plus two, which could pass the greatest `usize` for
   all the checker knows. Owner: a string's length at most the greatest `isize`, Rust's rule
@@ -153,6 +151,12 @@
   package, as Cargo's `[[bin]]`, wouldn't need one each (t-aoc26's `FRICTION.md`).
 - `t test` of a program: run `main` with arguments and a file as its stdin, and compare what
   it prints, as t-aoc26's `tests/run.sh` does in bash.
+- Invariants the checker guesses, of other shapes, once a program needs one ("What it doesn't
+  do" in `docs/123-counts-inferred.md`): a count across nested loops, bounded by the sum of the
+  inner iterators' `most()`; a list pushed one value a value, `out.len() + it.most() == m₀`; a
+  field, or a variable a `&mut` changes; two a value; and `skip`'s law, what it starts with.
+- The interpreter's oracle checking the invariants the checker guessed, at each loop's head, as
+  it checks written ones: today it sees only what follows from them (step 123).
 - Laws for `count`: at most what a bounded iterator has left, and the `len` of an exact one
   (the same section).
 - An effect a function has unless a bound holds, `with panic unless T: Small`: a closure in
@@ -165,8 +169,6 @@
 - Second walks only where they're needed: a body that only reads a struct with a conditional
   invariant needn't be walked again under the bound (perf; needs a sound split of reads from
   writes).
-- Laws checked at an instance: an impl of the stronger trait for fewer types than the weaker
-  one's (`Range<usize>: ExactSizeIterator`) needs the generic body walked at that type.
 - More iterator laws: `zip`'s length (needs `J: ExactSizeIterator` in the law), `&mut I` as
   an `ExactSizeIterator` (measures through `&mut` are refused, `docs/86-trait-contracts.md`),
   laws of derived and built-in `Eq` (derive would write bodies that can be checked), and
@@ -238,6 +240,10 @@
 
 ## Done
 
+- Step 123 (0.131.0): a count kept by hand in a `for` over a bounded iterator is proved with
+  no invariant: each variable the loop changes is guessed to move by at most one a value, up or
+  down, and the guesses that hold are kept, as Houdini does; t-aoc26's day-3 count, and 27 of
+  t-fmt's panic sites and 8 of t-nonograms' (#205).
 - Step 122 (0.130.0): a body's check grows about as fast as its length: a `main` of 4,129 lines
   of `?` 38 GB and over five minutes → 2.1 s, an array literal of 8,000 elements 3.6 → 0.3 s;
   `t check` of t-fmt 1.44 → 0.81 s, its slowest body 0.7 → 0.3 s; what's said and the C the
@@ -271,7 +277,3 @@
   `s.len() - x` is proved (t-aoc26's third day); an iterator's item invariant bounds a sum of
   two of its measures; `chars`, `lines` and `split_whitespace` start at their string's
   length; a count kept by hand in a `for` is told what would bound it (#195).
-- Step 116 (0.124.0): what a call says of what a shared reference or a box it gives points to
-  is known where it's called, made when it's read, two levels down too, and after branches
-  that each borrowed a place; so `nn_gpu` checks its layers' shapes no more as it runs; a
-  trait imported only for a refinement's measure is used (#194).

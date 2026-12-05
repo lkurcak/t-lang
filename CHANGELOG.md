@@ -1,5 +1,36 @@
 # Changelog
 
+## 0.131.0 (2026-12-05)
+
+Step 123: counts the checker guesses. See
+[docs/123-counts-inferred.md](docs/123-counts-inferred.md).
+
+### Added
+
+- In a `for` over a `BoundedIterator`, a variable of an integer type the
+  loop changes by at most one with each value, up or down, is known to be
+  bounded by what the iterator had at most as the loop started, with no
+  invariant written: the checker guesses `v + it.most() <= v₀ + m₀` and
+  `v - it.most() >= v₀ - m₀` of each, keeps those that hold wherever the
+  loop goes round, and walks the body again without those that don't, as
+  Houdini does. So `height += 1` in `for _line in s.lines()` can't
+  overflow (t-aoc26's third day), a count is at most the length after the
+  loop, an index kept by hand indexes a slice as long, and a countdown
+  from the length never passes 0. A body is walked again only where its
+  first walk left a proof undone that names such a variable.
+- `BoundedIterator`'s law of `filter`: it starts with what its iterator
+  had, as `map`'s, `enumerate`'s and `rev`'s do.
+
+### Changed
+
+- A count that still can't be proved says what was guessed of it: that
+  it may go up by more than one with each value, and where, or that what
+  the iterator had may not fit its type.
+- A `for`'s "the loop's invariant, at the end of its body" points at the
+  body's `}`, where it pointed at the `for`.
+- A message's notes no longer name the iterator of a `for` that gives it
+  no name, `{for}`, which no program can write.
+
 ## 0.130.0 (2026-12-05)
 
 Step 122: checking a long body. See

@@ -240,6 +240,13 @@ fn bodies() -> Vec<Body> {
             "n += 1; if {read} > 1 { n += 1; continue; }",
             false,
         ),
+        // Each `+=` fits, but the guess doesn't hold along the `continue`:
+        // after 50 values `n` is 100, and the other 205 take it past 255.
+        up(
+            "counts two at a continue while there's room",
+            "if n < 100 { n += 2; continue; } n += 1;",
+            false,
+        ),
         up("adds the value", "n = n + {read};", false),
         up(
             "starts it again",
