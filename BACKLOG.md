@@ -6,6 +6,9 @@
 
 ## Later
 
+- Stopping the bodies the threads are checking once the replay has an error: each finishes the
+  one it's on, up to t-fmt's slowest, 0.7 s ("What it doesn't do" in
+  `docs/121-errors-at-once.md`). Measure the wait first.
 - The library bodies a build reaches, checked at once: one at a time today, about one each
   time lowering stops, t-maze's 244 in 241 stops, 0.43 s of its build. Lowering would look
   past the copy it stopped at, at those queued ("What it doesn't do" in
@@ -238,8 +241,8 @@
 ## Done
 
 - Step 121 (0.129.0): a program with an error checked at once, as far as one at a time goes:
-  `t check` of t-fmt with an error in its parser 4.2 → 1.0 s, with a failed proof or an error
-  in `main` 8.0 → 1.4 s; a hover of `Result<(), W::Error>` in a generic signature shows it
+  `t check` of t-fmt with an error in its parser 4.1 → 0.9 s, with a failed proof or an error
+  in `main` 7.9 → 1.4 s; a hover of `Result<(), W::Error>` in a generic signature shows it
   (#201).
 - Step 120 (0.128.0): `t run`, `t build` and `t test` check in full only the library bodies
   lowering reaches, making the same C: a build of `fn main() {}` 0.49 → 0.15 s; a

@@ -11,18 +11,19 @@ Step 119 checked a package's bodies at once, but a program with an error
 one at a time: it checked it at once up to the error, then again from the
 start, one body at a time. And an editor checks programs with errors more
 often than not. Now a program with an error is checked at once too, as
-far as one at a time would go. `t check` of t-fmt, best of 5, on a Ryzen 9
+far as one at a time would go. `t check` of t-fmt, best of 7, on a Ryzen 9
 7950X of 16 cores:
 
 | t-fmt | 0.128.0 | 0.129.0 |
 |---|---|---|
-| as it is, which checks | 1.54 s | 1.47 s |
-| a type error in a function nothing else calls first | 0.46 s | 0.35 s |
-| a type error in its parser | 4.21 s | 0.97 s |
-| a proof that fails in its parser | 7.99 s | 1.43 s |
-| a type error in `main` | 7.98 s | 1.36 s |
+| as it is, which checks | 1.48 s | 1.44 s |
+| a type error in a function nothing else calls first | 0.43 s | 0.35 s |
+| a type error in its parser | 4.10 s | 0.90 s |
+| a proof that fails in its parser | 7.87 s | 1.39 s |
+| a type error in `main` | 7.83 s | 1.35 s |
 
-What's said is the same as before, to the byte.
+What's said is the same as before, to the byte, and it takes as much
+memory, about 400 MB.
 
 ## What one at a time does with an error
 
@@ -174,7 +175,8 @@ Breaking each part fails them:
 
 - **Stop a body being checked.** Once the replay has the error, each
   thread finishes the body it's on: the program's slowest bodies decide
-  how long that takes, a few tenths of a second in t-fmt.
+  how long that takes, up to 0.7 s in t-fmt (`parser::items::impl_decl`,
+  at step 119).
 - **Keep what's kept by key**, of a program with an error, of the bodies
   the threads checked before it.
 

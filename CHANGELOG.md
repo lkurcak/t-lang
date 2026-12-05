@@ -9,9 +9,9 @@ Step 121: checking at once up to the first error. See
 
 - A program with an error is checked at once, as far as checking it one
   body at a time goes, where it was then checked again one body at a
-  time: `t check` of t-fmt with a type error in its parser takes 1.0 s,
-  from 4.2, and with a proof that fails there, or an error in `main`, 1.4
-  s, from 8.0. What's said is the same, which a test checks of every
+  time: `t check` of t-fmt with a type error in its parser takes 0.9 s,
+  from 4.1, and with a proof that fails there, or an error in `main`, 1.4
+  s, from 7.9. What's said is the same, which a test checks of every
   program of the tests.
 
 ### Fixed
