@@ -31,7 +31,7 @@ use super::Checker;
 use super::infer::Group;
 use super::scope::FnId;
 use crate::ast::{FnDecl, MethodOf, Program};
-use crate::error::{Error, Warning};
+use crate::error::{Error, Span, Warning};
 use crate::types::Type;
 use std::collections::{BinaryHeap, HashMap};
 use std::sync::{Arc, mpsc};
@@ -102,6 +102,12 @@ struct Done {
     warnings: Vec<Warning>,
     notes: Vec<super::info::Note>,
     proof_errors: Vec<Error>,
+    /// Of `warnings`, by index, those said only if no proof failed before
+    /// the body in the order (`Checker::unless_failed`).
+    unless_failed: Vec<usize>,
+    /// Why each operator it has could not be proved total, which an error
+    /// about its effects says, made once its group's are worked out.
+    proof_failures: HashMap<Span, super::refine::ProofFailure>,
     deferred: Vec<super::effects::Deferred>,
     infer_sites: Vec<(usize, Vec<super::effects::Site>)>,
     hole_sites: Vec<super::effects::Site>,
@@ -117,18 +123,22 @@ enum Job {
     Body(usize),
     /// Learn what a body before them in the order said.
     Update(Arc<Update>),
+    /// Go on from this copy of the base instead, having learned these
+    /// updates: a body that didn't check stopped halfway, and left the
+    /// checker as it was then, which checking another would start from.
+    Afresh(Box<Checker>, Vec<Arc<Update>>),
 }
 
 /// What the bodies before a body in the order say that its checking reads
 /// (lemma P1 of docs/119-parallel-bodies.md).
 enum Update {
-    /// A group's effects, worked out: each function's, by index, and what
-    /// the inferring has of it. Not why each has them, which only an
-    /// error's notes say, and a body that doesn't check isn't checked at
-    /// once.
+    /// A group's effects, worked out: each function's, by index, what the
+    /// inferring has of it, and why each has each of them, which an error
+    /// in a caller says.
     Solved {
         effects: Vec<(usize, Type)>,
         inferred: Vec<(String, Type)>,
+        witnesses: Vec<((String, Type), super::infer::Witness)>,
     },
     /// What checking a const's body learned: its value, as the logic
     /// knows it.
@@ -143,13 +153,31 @@ enum Update {
     Check(Vec<usize>),
 }
 
+/// How checking a package's bodies at once ended (`Checker::replay`).
+enum Replayed {
+    /// They all checked.
+    Checked,
+    /// The first in the order that doesn't check gave this error, or its
+    /// group's effects couldn't be worked out: what's said of it, and of
+    /// those before it, is taken in.
+    Failed(Error),
+    /// A body took ids from the counter, which hang on the order: they're
+    /// to be checked one at a time.
+    Again,
+}
+
 impl Checker {
     /// Checks the bodies of `jobs` at once, on as many threads as they're
-    /// worth: if they all check, it leaves what checking them one at a time
-    /// in order would have, but for the effects of the last groups, if they
-    /// wait (`solve_group`), and says so. Else, or if they're worth one
-    /// thread, it leaves things as they were, for that to be done.
-    pub(super) fn bodies_at_once(&mut self, jobs: &Jobs) -> bool {
+    /// worth, as far as checking them one at a time in order would go. If
+    /// they all check, it leaves what that would have, but for the effects
+    /// of the last groups, if they wait (`solve_group`). If one doesn't, it
+    /// gives its error, having taken in what's said of it and of the
+    /// bodies before it, as that would have: their warnings, notes and
+    /// failed proofs. Not what's kept of them by key, for lowering, which
+    /// a program that doesn't check never is. `None` if they're worth one
+    /// thread, or a body took ids from the counter: then it leaves things
+    /// as they were, for them to be checked one at a time.
+    pub(super) fn bodies_at_once(&mut self, jobs: &Jobs) -> Option<Result<(), Error>> {
         // What's only typed takes a tenth of the time or less.
         let bytes: usize = (jobs.groups.iter())
             .flat_map(|g| &g.members)
@@ -163,13 +191,13 @@ impl Checker {
             })
             .sum();
         let (threads, reversed) = match self.bodies {
-            Some(super::Bodies::InOrder) => return false,
+            Some(super::Bodies::InOrder) => return None,
             Some(super::Bodies::AtOnce(n)) => (n, false),
             Some(super::Bodies::Reversed) => (1, true),
             None => (threads(bytes), false),
         };
         if threads < 2 && !reversed {
-            return false;
+            return None;
         }
         // What the bodies only add to, which their checking never reads:
         // the threads' copies start without it, and each adds its own.
@@ -189,7 +217,7 @@ impl Checker {
                 workers.push(job_tx);
             }
             drop(tx);
-            let replayed = self.replay(jobs, &workers, &rx, reversed);
+            let replayed = self.replay(jobs, &base, &workers, &rx, reversed);
             // Each thread stops once it's done what it was given.
             drop(workers);
             let mut panicked = None;
@@ -204,23 +232,32 @@ impl Checker {
                 std::panic::resume_unwind(p);
             }
             match replayed {
-                Ok(true) => Some(copies),
-                Ok(false) => None,
+                Ok(Replayed::Checked) => Some(Ok(copies)),
+                Ok(Replayed::Failed(e)) => Some(Err(e)),
+                Ok(Replayed::Again) => None,
                 Err(p) => std::panic::resume_unwind(p),
             }
         });
-        let Some(copies) = done else {
-            *self = base;
-            outputs.put(self);
-            #[cfg(test)]
-            FELL_BACK.set(FELL_BACK.get() + 1);
-            return false;
-        };
-        outputs.put(self);
-        for (cx, done) in copies {
-            self.absorb(cx, &done, jobs);
+        match done {
+            Some(Ok(copies)) => {
+                outputs.put(self);
+                for (cx, done) in copies {
+                    self.absorb(cx, &done, jobs);
+                }
+                Some(Ok(()))
+            }
+            Some(Err(e)) => {
+                outputs.put(self);
+                Some(Err(e))
+            }
+            None => {
+                *self = base;
+                outputs.put(self);
+                #[cfg(test)]
+                FELL_BACK.set(FELL_BACK.get() + 1);
+                None
+            }
         }
-        true
     }
 
     /// Goes through the bodies of `jobs` in order, as checking them one at
@@ -228,16 +265,18 @@ impl Checker {
     /// special as soon as what they need is known, first in order first,
     /// or last first if `reversed` (for the tests: what a thread checks
     /// can't depend on what it checked before), and saying so on `done`.
-    /// Whether they all checked, with no proof failed and no ids taken past
-    /// their own: if not, it stops at the first that didn't, and what it
-    /// leaves is of no use. Or what a thread panicked with.
+    /// It stops at the first that doesn't check, as one at a time would,
+    /// with what's in order of it taken in, or that took ids past its own,
+    /// which leaves nothing of use. Or it gives what a thread panicked
+    /// with. A thread whose body didn't check goes on from `base` again.
     fn replay(
         &mut self,
         jobs: &Jobs,
+        base: &Checker,
         workers: &[mpsc::Sender<Job>],
         done: &mpsc::Receiver<Done>,
         reversed: bool,
-    ) -> Result<bool, Box<dyn std::any::Any + Send>> {
+    ) -> Result<Replayed, Box<dyn std::any::Any + Send>> {
         let groups = jobs.groups;
         // From where in the order each group can be checked: once what it
         // calls is solved, and every special group before it is done.
@@ -252,16 +291,26 @@ impl Checker {
         }
         let mut waiting: Vec<usize> = (0..groups.len()).filter(|&k| !groups[k].special).collect();
         waiting.sort_by_key(|&k| std::cmp::Reverse(ready_at[k]));
+        // Where each body is in the order, by its function.
+        let place: HashMap<usize, (usize, usize)> = (groups.iter().enumerate())
+            .flat_map(|(k, g)| g.members.iter().enumerate().map(move |(m, &i)| (i, (k, m))))
+            .collect();
         // The bodies ready to check, first in order first.
         let mut ready: BinaryHeap<(std::cmp::Reverse<(usize, usize)>, usize)> = BinaryHeap::new();
         let mut idle: Vec<usize> = (0..workers.len()).rev().collect();
         let mut found: HashMap<usize, Done> = HashMap::new();
-        let send_all = |u: Update| {
+        // Where the first body found not to check is: what's after it is
+        // never taken in, so not checked.
+        let mut first_error: Option<(usize, usize)> = None;
+        // Every update sent, for a thread that goes on afresh.
+        let mut sent: Vec<Arc<Update>> = Vec::new();
+        let send_all = |sent: &mut Vec<Arc<Update>>, u: Update| {
             let u = Arc::new(u);
             for w in workers {
                 // A thread that's gone has panicked, which `done` says.
                 let _ = w.send(Job::Update(Arc::clone(&u)));
             }
+            sent.push(u);
         };
         let (mut at, mut member) = (0, 0);
         while at < groups.len() {
@@ -280,6 +329,9 @@ impl Checker {
             while !idle.is_empty()
                 && let Some((_, i)) = ready.pop()
             {
+                if first_error.is_some_and(|e| place[&i] > e) {
+                    continue;
+                }
                 let w = idle.pop().expect("one idle");
                 let _ = workers[w].send(Job::Body(i));
             }
@@ -287,32 +339,36 @@ impl Checker {
             if g.special {
                 for &i in &g.members {
                     let marks = Marks::of(self);
-                    if self.own_body(jobs.prog, jobs.all[i], i).is_err() {
-                        return Ok(false);
-                    }
+                    let result = self.own_body(jobs.prog, jobs.all[i], i);
                     // The threads check it again: ids past its own would
                     // be others there.
-                    if self.next_id != marks.next_id
-                        || self.proof_errors.len() != marks.proof_errors
-                    {
-                        return Ok(false);
+                    if self.next_id != marks.next_id {
+                        return Ok(Replayed::Again);
+                    }
+                    if let Err(e) = result {
+                        return Ok(Replayed::Failed(e));
                     }
                 }
-                send_all(self.known(g, jobs));
+                send_all(&mut sent, self.known(g, jobs));
             } else {
                 while let Some(&i) = g.members.get(member) {
-                    let Some(d) = found.remove(&i) else {
+                    let Some(mut d) = found.remove(&i) else {
                         break;
                     };
                     if let Some(p) = d.panic {
                         return Err(p);
                     }
-                    // A failed proof is an error, but checking goes on,
-                    // with what's after it in the order knowing.
-                    if d.result.is_err() || d.minted || !d.proof_errors.is_empty() {
-                        return Ok(false);
+                    if d.minted {
+                        return Ok(Replayed::Again);
                     }
+                    // A failed proof is an error, but checking goes on,
+                    // with what's after it in the order knowing: what
+                    // that changes is what `take_in` drops.
+                    let result = std::mem::replace(&mut d.result, Ok(()));
                     self.take_in(d);
+                    if let Err(e) = result {
+                        return Ok(Replayed::Failed(e));
+                    }
                     member += 1;
                 }
                 if member < g.members.len() {
@@ -322,27 +378,36 @@ impl Checker {
                             "a thread stops only when told to, or panicking, which it says"
                         )
                     };
+                    if d.result.is_err() && d.panic.is_none() {
+                        let at = place[&d.index];
+                        first_error = Some(first_error.map_or(at, |e| e.min(at)));
+                        let fresh = Box::new(base.clone());
+                        let _ = workers[d.worker].send(Job::Afresh(fresh, sent.clone()));
+                    }
                     idle.push(d.worker);
                     found.insert(d.index, d);
                     continue;
                 }
             }
-            let proof_errors = self.proof_errors.len();
             match self.solve_group(jobs.solving[at].clone(), false) {
-                Ok(_) if self.proof_errors.len() != proof_errors => return Ok(false),
-                Ok(solved) if !solved.is_empty() => send_all(self.solved_update(&solved)),
+                Ok(solved) if !solved.is_empty() => {
+                    send_all(&mut sent, self.solved_update(&solved));
+                }
                 Ok(_) => {}
-                Err(_) => return Ok(false),
+                Err(e) => return Ok(Replayed::Failed(e)),
             }
             at += 1;
             member = 0;
         }
-        Ok(true)
+        Ok(Replayed::Checked)
     }
 
     /// Checks the bodies `jobs` says as they come, as thread `me`, saying
     /// what each found on `done`; then gives back what's left of the copy
-    /// it checked them in, with the bodies it checked.
+    /// it checked them in, with the bodies it checked since it was last
+    /// told to go on afresh. What's kept of those before is gone, but a
+    /// thread is only told to when one of its bodies doesn't check, and
+    /// then the program doesn't, and nothing's kept of what threads found.
     fn work(
         mut self,
         jobs: &Jobs,
@@ -354,6 +419,13 @@ impl Checker {
         while let Ok(job) = todo.recv() {
             match job {
                 Job::Update(u) => self.learn(jobs, &u),
+                Job::Afresh(base, learned) => {
+                    self = *base;
+                    for u in &learned {
+                        self.learn(jobs, u);
+                    }
+                    checked.clear();
+                }
                 Job::Body(i) => {
                     let found = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                         self.check_alone(jobs, i, me)
@@ -379,7 +451,14 @@ impl Checker {
     /// found that order matters to is taken out, for the replay.
     fn check_alone(&mut self, jobs: &Jobs, i: usize, me: usize) -> Done {
         let marks = Marks::of(self);
+        // Each is at an operator of the body's, where no other body's
+        // checking looks.
+        let kept = std::mem::take(&mut self.proof_failures);
         let result = self.own_body(jobs.prog, jobs.all[i], i);
+        let proof_failures = std::mem::replace(&mut self.proof_failures, kept);
+        let unless_failed = (self.unless_failed.split_off(marks.unless_failed).into_iter())
+            .map(|w| w - marks.warnings)
+            .collect();
         let infer_sites = (i..jobs.all.len())
             .filter(|&j| jobs.roots[j] == i)
             .filter_map(|j| Some((j, self.infer_sites.remove(&j)?)))
@@ -392,6 +471,8 @@ impl Checker {
             warnings: self.warnings.split_off(marks.warnings),
             notes: self.info.own_notes.split_off(marks.notes),
             proof_errors: self.proof_errors.split_off(marks.proof_errors),
+            unless_failed,
+            proof_failures,
             deferred: self.deferred.split_off(marks.deferred),
             infer_sites,
             hole_sites: self.hole_sites.split_off(marks.hole_sites),
@@ -402,11 +483,20 @@ impl Checker {
     }
 
     /// Takes in what a thread found of one body that order matters to,
-    /// after what the bodies before it found.
+    /// after what the bodies before it found: but for what it says only if
+    /// no proof failed before it, if one did.
     fn take_in(&mut self, d: Done) {
-        self.warnings.extend(d.warnings);
+        let failed = !self.proof_errors.is_empty();
+        let mut unless_failed = d.unless_failed.into_iter().peekable();
+        for (k, w) in d.warnings.into_iter().enumerate() {
+            if unless_failed.next_if_eq(&k).is_some() && failed {
+                continue;
+            }
+            self.warnings.push(w);
+        }
         self.info.own_notes.extend(d.notes);
         self.proof_errors.extend(d.proof_errors);
+        self.proof_failures.extend(d.proof_failures);
         self.deferred.extend(d.deferred);
         self.infer_sites.extend(d.infer_sites);
         self.hole_sites.extend(d.hole_sites);
@@ -434,6 +524,11 @@ impl Checker {
 
     /// What `solve_group` worked out of the functions `solved`, by symbol.
     fn solved_update(&self, solved: &[String]) -> Update {
+        let of: std::collections::HashSet<&String> = solved.iter().collect();
+        let witnesses = (self.witnesses.iter())
+            .filter(|((s, _), _)| of.contains(s))
+            .map(|(k, w)| (k.clone(), w.clone()))
+            .collect();
         let effects = (solved.iter())
             .filter_map(|s| {
                 let i = *self.fn_index.get(s)?;
@@ -446,19 +541,28 @@ impl Checker {
         let inferred = (solved.iter())
             .filter_map(|s| Some((s.clone(), self.inferred.get(s)?.clone())))
             .collect();
-        Update::Solved { effects, inferred }
+        Update::Solved {
+            effects,
+            inferred,
+            witnesses,
+        }
     }
 
     /// Learns what an update says, as a thread checking bodies.
     fn learn(&mut self, jobs: &Jobs, u: &Update) {
         match u {
-            Update::Solved { effects, inferred } => {
+            Update::Solved {
+                effects,
+                inferred,
+                witnesses,
+            } => {
                 for (i, t) in effects {
                     if let Type::Fn(sig) = &mut self.fns[*i].scheme.ty {
                         *sig.effects = t.clone();
                     }
                 }
                 self.inferred.extend(inferred.iter().cloned());
+                self.witnesses.extend(witnesses.iter().cloned());
             }
             Update::Known { const_values } => {
                 self.const_values.extend(const_values.iter().cloned());
@@ -474,6 +578,7 @@ impl Checker {
                     self.warnings.truncate(marks.warnings);
                     self.info.own_notes.truncate(marks.notes);
                     self.proof_errors.truncate(marks.proof_errors);
+                    self.unless_failed.truncate(marks.unless_failed);
                     self.deferred.truncate(marks.deferred);
                     self.hole_sites.truncate(marks.hole_sites);
                     self.typed_only.truncate(marks.typed_only);
@@ -511,7 +616,6 @@ impl Checker {
             compares,
             equalities,
             opaque_at,
-            proof_failures,
             traits,
             adts,
             mut uses,
@@ -536,7 +640,6 @@ impl Checker {
         map(&mut self.compares, compares);
         map(&mut self.equalities, equalities);
         map(&mut self.opaque_at, opaque_at);
-        map(&mut self.proof_failures, proof_failures);
         map(&mut self.traits.closures, traits.closures);
         // A closure's type, which its body adds.
         let new: Vec<_> = (adts.iter())
@@ -609,6 +712,7 @@ struct Marks {
     warnings: usize,
     notes: usize,
     proof_errors: usize,
+    unless_failed: usize,
     deferred: usize,
     hole_sites: usize,
     typed_only: usize,
@@ -622,6 +726,7 @@ impl Marks {
             warnings: cx.warnings.len(),
             notes: cx.info.own_notes.len(),
             proof_errors: cx.proof_errors.len(),
+            unless_failed: cx.unless_failed.len(),
             deferred: cx.deferred.len(),
             hole_sites: cx.hole_sites.len(),
             typed_only: cx.typed_only.len(),
@@ -641,6 +746,8 @@ impl Done {
             warnings: Vec::new(),
             notes: Vec::new(),
             proof_errors: Vec::new(),
+            unless_failed: Vec::new(),
+            proof_failures: HashMap::new(),
             deferred: Vec::new(),
             infer_sites: Vec::new(),
             hole_sites: Vec::new(),
@@ -816,9 +923,12 @@ mod tests {
 
     /// Every program of the tests checks the same whichever way its bodies
     /// are: the same errors and warnings, in the same order, and all else
-    /// it finds of its own. And `check_typed` finds the same errors and
-    /// warnings as `check` does, with its bodies checked at once too. Each
-    /// program's bodies are checked at once one of the ways, by turns.
+    /// it finds of its own. Of one that doesn't check, all that's said, to
+    /// the editor's notes; what's kept by key, which nothing reads of it,
+    /// checking at once keeps less of, and nothing else. And `check_typed`
+    /// finds the same errors and warnings as `check` does, with its bodies
+    /// checked at once too. Each program's bodies are checked at once one
+    /// of the ways, by turns, and never one at a time instead.
     #[test]
     #[cfg_attr(
         not(target_os = "linux"),
@@ -863,21 +973,35 @@ mod tests {
                             let name = path.file_name().unwrap().to_string_lossy();
                             let way = AT_ONCE[i % AT_ONCE.len()];
                             let (full, _) = check(path, Bodies::InOrder, true);
+                            let (keyed, ordered) = own(&full.info, &base.info);
                             let mut in_order = shown(&full);
-                            in_order.extend(own(&full.info, &base.info));
+                            in_order.extend(ordered);
                             let (at_once, fell_back) = check(path, way, true);
+                            let (found_keyed, ordered) = own(&at_once.info, &base.info);
                             let mut found = shown(&at_once);
-                            found.extend(own(&at_once.info, &base.info));
+                            found.extend(ordered);
+                            if full.result.is_ok() {
+                                found.extend(found_keyed);
+                                in_order.extend(keyed);
+                            } else {
+                                let keyed: HashSet<&String> = keyed.iter().collect();
+                                let more = found_keyed.iter().find(|k| !keyed.contains(k));
+                                if let Some(more) = more {
+                                    failures.push(format!(
+                                        "{name}, {way:?}: keeps what one at a time doesn't: {more}"
+                                    ));
+                                }
+                            }
                             if found != in_order {
                                 let (a, b) = (in_order.join("\n"), found.join("\n"));
                                 failures
                                     .push(format!("{name}, {way:?}: {}", first_difference(&a, &b)));
                             }
-                            // Which it does only for a body that doesn't
-                            // check, as one at a time finds too.
+                            // Which it does only for a body that takes ids
+                            // from the counter, which no test's does.
                             let (typed, typed_fell_back) = check(path, way, false);
-                            if (fell_back || typed_fell_back) && full.result.is_ok() {
-                                failures.push(format!("{name}, {way:?}: fell back, but checks"));
+                            if fell_back || typed_fell_back {
+                                failures.push(format!("{name}, {way:?}: fell back"));
                             }
                             let (full, typed) = (shown(&full), shown(&typed));
                             if typed != full {
@@ -901,9 +1025,9 @@ mod tests {
 
     /// What `info` has that `base`, what checking `fn main() {}` found,
     /// hasn't: each entry of a map or a set that's new, as a line, in an
-    /// order of their own, and what's in order as it is. Every field is
+    /// order of their own; then what's in order as it is. Every field is
     /// named, for one added to be added here too.
-    fn own(info: &Info, base: &Info) -> Vec<String> {
+    fn own(info: &Info, base: &Info) -> (Vec<String>, Vec<String>) {
         let mut out = Vec::new();
         let Info {
             proved,
@@ -1011,11 +1135,13 @@ mod tests {
         sets!(sealed = b.sealed);
         out.extend((impls.iter().skip(b.impls.len())).map(|d| format!("impl {d:?}")));
         out.sort();
-        out.push(format!("own_notes {own_notes:?}"));
-        out.push(format!("main_error {main_error:?}"));
-        out.push(format!("tests {tests:?}"));
-        out.push(format!("inferred_fixes {inferred_fixes:?}"));
-        out
+        let ordered = vec![
+            format!("own_notes {own_notes:?}"),
+            format!("main_error {main_error:?}"),
+            format!("tests {tests:?}"),
+            format!("inferred_fixes {inferred_fixes:?}"),
+        ];
+        (out, ordered)
     }
 
     /// Each entry of `map` whose key `base` hasn't, as a line.

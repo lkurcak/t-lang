@@ -936,6 +936,11 @@ pub(crate) struct Checker {
     /// The refinements that couldn't be proved, in the order they were
     /// found: checking goes on as if they had been (`Walk::failed`).
     proof_errors: Vec<Error>,
+    /// The warnings, by index, that are said only if no proof failed
+    /// before them, which `body_effects` gives: a thread checking bodies at
+    /// once doesn't know whether one failed in a body before in the order,
+    /// and the replay drops them if one did (`check/parallel.rs`).
+    unless_failed: Vec<usize>,
     /// Calls of `Result`'s methods for an `Err`, with the error type, to
     /// see once it's solved whether there can be one (see
     /// `lints::unwrap_infallible`).
@@ -1464,6 +1469,7 @@ impl Checker {
             effect_sites: Vec::new(),
             proof_failures: HashMap::new(),
             proof_errors: Vec::new(),
+            unless_failed: Vec::new(),
             unwraps: Vec::new(),
             dropped: Vec::new(),
             withins: Vec::new(),
@@ -2037,14 +2043,19 @@ impl Checker {
             groups: &groups,
             solving: &solving,
         };
-        if !self.bodies_at_once(&jobs) {
-            for (group, members) in groups.iter().zip(&solving) {
-                for &i in &group.members {
-                    self.own_body(prog, all[i], i)?;
+        match self.bodies_at_once(&jobs) {
+            Some(result) => result?,
+            None => {
+                for (group, members) in groups.iter().zip(&solving) {
+                    for &i in &group.members {
+                        self.own_body(prog, all[i], i)?;
+                    }
+                    self.solve_group(members.clone(), false)?;
                 }
-                self.solve_group(members.clone(), false)?;
             }
         }
+        // Read only of a body checked at once, by the replay.
+        self.unless_failed.clear();
         self.solve_group(Vec::new(), true)?;
         self.inferring.clear();
         self.set_scratch(kept);
@@ -2162,7 +2173,7 @@ impl Checker {
             }
             let result = self.body(f, FnId(i), full);
             self.solve_recvs();
-            self.finish_notes(notes);
+            self.finish_notes(notes, result.is_ok());
             // What's known of its nodes is its own, which no other body
             // reads, but for a measure's, whose body is in the logic
             // (`refine::measure_term`): kept no longer than it's checked.
