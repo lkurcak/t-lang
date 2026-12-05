@@ -346,6 +346,18 @@ pub fn variant_inhabited(adts: &Adts, ty: &Type, v: usize) -> bool {
     Cx { adts }.inhabited_ctor(Ctor::Variant(v), ty)
 }
 
+/// `variant_inhabited` of each variant of the enum `ty`, whose fields are
+/// `fields`, each variant's, as `variants_fields` gives them.
+pub fn variants_inhabited(adts: &Adts, fields: &[Vec<Type>]) -> Vec<bool> {
+    let cx = Cx { adts };
+    (fields.iter())
+        .map(|ts| {
+            let mut building = Vec::new();
+            ts.iter().all(|t| cx.inhabited_in(t, &mut building, false))
+        })
+        .collect()
+}
+
 struct Cx<'a> {
     adts: &'a Adts,
 }

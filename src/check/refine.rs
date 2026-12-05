@@ -120,6 +120,7 @@
 //! (`summary.rs`, docs/74-refined-instantiation.md).
 
 mod diagnostics;
+mod facts;
 mod free;
 mod items;
 mod laws;
@@ -4164,7 +4165,7 @@ impl Checker {
         Walk {
             cx: self,
             kinds: Vec::new(),
-            facts: Vec::new(),
+            facts: Default::default(),
             pat_consts: Vec::new(),
             laws: Vec::new(),
             quotients: HashMap::new(),
@@ -4228,6 +4229,8 @@ impl Checker {
             fn_objs: HashMap::new(),
             known: None,
             dead: HashSet::new(),
+            contradictions: Default::default(),
+            variants: HashMap::new(),
         }
     }
 
@@ -4800,6 +4803,13 @@ struct Outcome {
     invalidated: Vec<Invalidation>,
 }
 
+/// The fields of each variant of an enum type, and whether each can hold
+/// a value (`Walk::variants_of`).
+struct Variants {
+    fields: Vec<Vec<Type>>,
+    inhabited: Vec<bool>,
+}
+
 /// The pass over one body (see `Checker::refine`).
 struct Walk<'c> {
     cx: &'c Checker,
@@ -4837,7 +4847,18 @@ struct Walk<'c> {
     /// What each variable of the logic stands for, by number.
     kinds: Vec<Kind>,
     /// What's known here, on this path.
-    facts: Vec<Formula>,
+    facts: facts::Facts,
+    /// Which groups of facts `logic::contradictory` refuted and which it
+    /// didn't, asked by `proves` once a goal's own facts fail. Not the
+    /// path's own, and needn't be: each answer is of the facts it was asked
+    /// of, by what they say, wherever they came from, and it's what asking
+    /// again would say (`logic::Contradictions`). So what one path learns
+    /// it learns of facts, not of the path, and another path with the same
+    /// facts would learn the same.
+    contradictions: std::cell::RefCell<logic::Contradictions>,
+    /// Each enum type's variants, as `variants_of` worked them out. Not the
+    /// path's own: what's in it is of the type alone.
+    variants: HashMap<Type, std::rc::Rc<Variants>>,
     /// While a `match`'s patterns are worked out, what each const pattern
     /// in them compares with, by the local it's in (`Pat::Eq`): read at
     /// the `match`, on its path, and gone after it, so nothing of it is
@@ -5385,14 +5406,14 @@ impl Walk<'_> {
         let n = variants.len();
         let mut fields = Vec::new();
         let mut known = known;
-        for v in 0..n {
+        let all = self.variants_of(t);
+        for (v, types) in all.fields.iter().enumerate() {
             if let Some((k, vals)) = &mut known
                 && *k == v
             {
                 fields.push(std::mem::take(vals));
                 continue;
             }
-            let types = crate::types::variant_fields(&self.cx.adts, t, v);
             let vals = (types.iter())
                 .map(|ft| {
                     let ft = self.cx.solved(ft);
@@ -5410,8 +5431,8 @@ impl Walk<'_> {
                 // It's never a variant that can't hold a value, as `Err` of a
                 // `Result<T, !>` can't, whatever the path (lemma C4 of
                 // docs/90-conditional-effects.md).
-                for v in 0..n {
-                    if !crate::exhaust::variant_inhabited(&self.cx.adts, t, v)
+                for (v, &inhabited) in all.inhabited.iter().enumerate() {
+                    if !inhabited
                         && let Some(f) =
                             Formula::eq(&tag, &Lin::constant(i128::try_from(v).expect("few")))
                     {
@@ -5433,6 +5454,20 @@ impl Walk<'_> {
                 fields,
             },
         );
+    }
+
+    /// The fields of each variant of the enum `t`, and whether each can
+    /// hold a value: worked out once for each type the walk meets, as
+    /// they're of the type alone.
+    fn variants_of(&mut self, t: &Type) -> std::rc::Rc<Variants> {
+        if let Some(v) = self.variants.get(t) {
+            return v.clone();
+        }
+        let fields = crate::types::variants_fields(&self.cx.adts, t);
+        let inhabited = crate::exhaust::variants_inhabited(&self.cx.adts, &fields);
+        let v = std::rc::Rc::new(Variants { fields, inhabited });
+        self.variants.insert(t.clone(), v.clone());
+        v
     }
 
     /// The index of variant `name` of the enum `symbol`.
@@ -6118,11 +6153,9 @@ impl Walk<'_> {
         let Some(g) = goal else {
             return Err(Failure::Unsupported);
         };
-        if self.laws.is_empty() {
-            return logic::valid(&self.facts, g, &self.kinds);
-        }
-        let all: Vec<Formula> = self.facts.iter().chain(&self.laws).cloned().collect();
-        logic::valid(&all, g, &self.kinds)
+        let known = &mut self.contradictions.borrow_mut();
+        let all: Vec<&Formula> = self.facts.iter().chain(&self.laws).collect();
+        logic::valid_in(&all, g, &self.kinds, known)
     }
 
     /// The value at place `p`.

@@ -23,7 +23,7 @@
 //! in a way that clashes with it while its region lasts (`loans.rs`).
 
 use crate::error::Span;
-use crate::mir::{Body, Point, StmtKind, Term};
+use crate::mir::{Body, Point, Statement, StmtKind, Term};
 use crate::types::{AdtKind, Adts, Bound, FnType, Region, Subst, Type};
 use std::collections::HashMap;
 
@@ -768,13 +768,39 @@ fn var(r: &Region) -> usize {
     }
 }
 
-/// A set of points and universal ends, as bits.
+/// A set of points and universal ends, as bits; or of locals, or loans.
 #[derive(Clone, PartialEq, Eq)]
 pub(crate) struct Set(Vec<u64>);
 
 impl Set {
-    fn new(n: usize) -> Set {
+    pub(crate) fn new(n: usize) -> Set {
         Set(vec![0; n.div_ceil(64)])
+    }
+
+    pub(crate) fn set(&mut self, i: usize, to: bool) {
+        match to {
+            true => self.0[i / 64] |= 1 << (i % 64),
+            false => self.0[i / 64] &= !(1 << (i % 64)),
+        }
+    }
+
+    /// What's in both.
+    fn and(&self, other: &Set) -> Set {
+        Set(self.0.iter().zip(&other.0).map(|(a, b)| a & b).collect())
+    }
+
+    /// What's in it, in order.
+    pub(crate) fn iter(&self) -> impl Iterator<Item = usize> + '_ {
+        (self.0.iter().enumerate()).flat_map(|(w, &bits)| {
+            let mut bits = bits;
+            std::iter::from_fn(move || {
+                (bits != 0).then(|| {
+                    let i = bits.trailing_zeros() as usize;
+                    bits &= bits - 1;
+                    w * 64 + i
+                })
+            })
+        })
     }
 
     pub(crate) fn contains(&self, i: usize) -> bool {
@@ -788,7 +814,7 @@ impl Set {
     }
 
     /// Adds everything in `other`; says whether that was anything new.
-    fn union(&mut self, other: &Set) -> bool {
+    pub(crate) fn union(&mut self, other: &Set) -> bool {
         let mut changed = false;
         for (a, b) in self.0.iter_mut().zip(&other.0) {
             let new = *a | *b;
@@ -830,18 +856,110 @@ impl Solution {
 /// as used then, nor one given a new value, unless dropping what it held
 /// may call a `discard` of its own, which may look at the references in
 /// it (`Body::drop_uses`, lemma D1 of docs/20-destructors.md).
-pub(crate) fn liveness(body: &Body) -> HashMap<Point, Vec<bool>> {
+///
+/// Kept for the start of each block only, by a bit for each local: what's
+/// live at each point of a block follows from what's live at its end,
+/// which `each` works out again, point by point, to give them. In a long
+/// body most locals are live nowhere near most points, so a set for each
+/// point, of every local, would grow with the square of its length.
+pub(crate) struct Liveness<'b> {
+    body: &'b Body,
+    /// What's live at the start of each block.
+    starts: Vec<Set>,
+}
+
+/// What a statement at `point` does to the locals `live` after it, making
+/// them those live before it.
+fn live_before(body: &Body, live: &mut Set, s: &Statement, point: Point) {
+    match &s.kind {
+        StmtKind::Assign { place, value, .. } => {
+            // Giving a local a whole new value ends its old one's life.
+            // Writing to part of it, or through it, doesn't, and is taken
+            // as using it.
+            live.set(
+                place.local.0,
+                !place.proj.is_empty() || body.drop_uses.contains(&point),
+            );
+            for o in value.operands() {
+                if let Some(p) = o.place() {
+                    live.insert(p.local.0);
+                }
+            }
+            if let crate::mir::Rvalue::Ref(_, _, p) = value {
+                live.insert(p.local.0);
+            }
+        }
+        StmtKind::Inspect(p) | StmtKind::Consume(p, _) => {
+            live.insert(p.local.0);
+        }
+        StmtKind::Refine(..)
+        | StmtKind::Holds(_)
+        | StmtKind::Kept(_)
+        | StmtKind::Drop(..)
+        | StmtKind::Free(_) => {}
+        StmtKind::Dead(l) => live.set(l.0, body.drop_uses.contains(&point)),
+    }
+}
+
+impl<'b> Liveness<'b> {
+    /// What's live at the end of block `b`: what's live at the start of
+    /// any block it goes to, and what its terminator reads.
+    fn end(&self, b: usize) -> Set {
+        let mut live = Set::new(self.body.locals.len());
+        for s in self.body.successors(crate::mir::Bb(b)) {
+            live.union(&self.starts[s.0]);
+        }
+        match &self.body.blocks[b].term {
+            Some(Term::Branch(o, ..)) => {
+                if let Some(p) = o.place() {
+                    live.insert(p.local.0);
+                }
+            }
+            Some(Term::Return) => {
+                live.insert(0);
+            }
+            _ => {}
+        }
+        live
+    }
+
+    /// Calls `f` with each point of block `b`, and what's live before it,
+    /// from its terminator back.
+    fn each_of(&self, b: usize, f: &mut impl FnMut(Point, &Set)) {
+        let block = &self.body.blocks[b];
+        let mut live = self.end(b);
+        let at = |index| Point {
+            block: crate::mir::Bb(b),
+            index,
+        };
+        f(at(block.stmts.len()), &live);
+        for (i, s) in block.stmts.iter().enumerate().rev() {
+            live_before(self.body, &mut live, s, at(i));
+            f(at(i), &live);
+        }
+    }
+
+    /// Calls `f` with each point of the body, and what's live before it.
+    pub(crate) fn each(&self, mut f: impl FnMut(Point, &Set)) {
+        for b in 0..self.body.blocks.len() {
+            self.each_of(b, &mut f);
+        }
+    }
+}
+
+/// `liveness`, as a set of every local at each point, worked out as it was
+/// before `Liveness` kept each block's start only: to check, in a debug
+/// build, that it gives the same.
+#[cfg(debug_assertions)]
+fn liveness_by_point(body: &Body) -> HashMap<Point, Vec<bool>> {
     let n = body.locals.len();
     let preds = body.predecessors();
-    let mut live_in: Vec<Vec<Vec<bool>>> = body
-        .blocks
-        .iter()
+    let mut live_in: Vec<Vec<Vec<bool>>> = (body.blocks.iter())
         .map(|b| vec![vec![false; n]; b.stmts.len() + 1])
         .collect();
     let mut todo: Vec<usize> = (0..body.blocks.len()).collect();
     while let Some(b) = todo.pop() {
         let block = &body.blocks[b];
-        // Live at the end: live at the start of any successor.
         let mut live = vec![false; n];
         for s in body.successors(crate::mir::Bb(b)) {
             for (l, x) in live_in[s.0][0].iter().enumerate() {
@@ -859,15 +977,12 @@ pub(crate) fn liveness(body: &Body) -> HashMap<Point, Vec<bool>> {
         let mut changed = live_in[b][block.stmts.len()] != live;
         live_in[b][block.stmts.len()] = live.clone();
         for (i, s) in block.stmts.iter().enumerate().rev() {
+            let point = Point {
+                block: crate::mir::Bb(b),
+                index: i,
+            };
             match &s.kind {
                 StmtKind::Assign { place, value, .. } => {
-                    // Giving a local a whole new value ends its old one's
-                    // life. Writing to part of it, or through it, doesn't,
-                    // and is taken as using it.
-                    let point = Point {
-                        block: crate::mir::Bb(b),
-                        index: i,
-                    };
                     live[place.local.0] = !place.proj.is_empty() || body.drop_uses.contains(&point);
                     for o in value.operands() {
                         if let Some(p) = o.place() {
@@ -884,13 +999,7 @@ pub(crate) fn liveness(body: &Body) -> HashMap<Point, Vec<bool>> {
                 | StmtKind::Kept(_)
                 | StmtKind::Drop(..)
                 | StmtKind::Free(_) => {}
-                StmtKind::Dead(l) => {
-                    let point = Point {
-                        block: crate::mir::Bb(b),
-                        index: i,
-                    };
-                    live[l.0] = body.drop_uses.contains(&point);
-                }
+                StmtKind::Dead(l) => live[l.0] = body.drop_uses.contains(&point),
             }
             changed |= live_in[b][i] != live;
             live_in[b][i] = live.clone();
@@ -900,10 +1009,41 @@ pub(crate) fn liveness(body: &Body) -> HashMap<Point, Vec<bool>> {
         }
     }
     let mut out = HashMap::new();
-    for p in body.points() {
-        out.insert(p, live_in[p.block.0][p.index].clone());
+    for (b, at) in live_in.into_iter().enumerate() {
+        for (index, live) in at.into_iter().enumerate() {
+            let p = Point {
+                block: crate::mir::Bb(b),
+                index,
+            };
+            out.insert(p, live);
+        }
     }
     out
+}
+
+pub(crate) fn liveness(body: &Body) -> Liveness<'_> {
+    let n = body.locals.len();
+    let preds = body.predecessors();
+    let mut live = Liveness {
+        body,
+        starts: vec![Set::new(n); body.blocks.len()],
+    };
+    let mut todo: Vec<usize> = (0..body.blocks.len()).collect();
+    while let Some(b) = todo.pop() {
+        let mut start = None;
+        live.each_of(b, &mut |p, set| {
+            if p.index == 0 {
+                start = Some(set.clone());
+            }
+        });
+        // A block with no statements starts where it ends.
+        let start = start.expect("a block has a point");
+        if start != live.starts[b] {
+            live.starts[b] = start;
+            todo.extend(preds[b].iter().map(|p| p.0));
+        }
+    }
+    live
 }
 
 impl Regions {
@@ -932,29 +1072,81 @@ impl Regions {
                 }
             }
         }
-        let live = liveness(body);
-        for p in body.points() {
+        // Each region in a live local's type holds where it's live: the
+        // locals with none are left out first.
+        let regions: Vec<Vec<usize>> = (body.locals.iter())
+            .map(|l| l.ty.regions().into_iter().map(var).collect())
+            .collect();
+        let mut with = Set::new(body.locals.len());
+        for (l, rs) in regions.iter().enumerate() {
+            if !rs.is_empty() {
+                with.insert(l);
+            }
+        }
+        #[cfg(debug_assertions)]
+        let by_point = liveness_by_point(body);
+        liveness(body).each(|p, live| {
+            #[cfg(debug_assertions)]
+            {
+                let each: Vec<bool> = (0..body.locals.len()).map(|l| live.contains(l)).collect();
+                debug_assert_eq!(each, by_point[&p], "what's live before {p:?}");
+            }
             let i = starts[p.block.0] + p.index;
-            for (l, is_live) in live[&p].iter().enumerate() {
-                if *is_live {
-                    for r in body.locals[l].ty.regions() {
-                        values[var(r)].insert(i);
+            for l in live.and(&with).iter() {
+                for &r in &regions[l] {
+                    values[r].insert(i);
+                }
+            }
+        });
+        #[cfg(debug_assertions)]
+        let mut each_round = values.clone();
+        // Each region holds what every region it outlives holds: what one
+        // gets is passed on to those that outlive it, until nothing's new.
+        let mut outlived: Vec<Vec<usize>> = vec![Vec::new(); self.count];
+        for c in &self.constraints {
+            if c.sup != c.sub {
+                outlived[c.sub].push(c.sup);
+            }
+        }
+        let mut todo: Vec<usize> = (0..self.count).collect();
+        let mut queued = vec![true; self.count];
+        while let Some(sub) = todo.pop() {
+            queued[sub] = false;
+            for &sup in &outlived[sub] {
+                let (from, to) = match sub < sup {
+                    true => {
+                        let (a, b) = values.split_at_mut(sup);
+                        (&a[sub], &mut b[0])
                     }
+                    false => {
+                        let (a, b) = values.split_at_mut(sub);
+                        (&b[0], &mut a[sup])
+                    }
+                };
+                if to.union(from) && !queued[sup] {
+                    queued[sup] = true;
+                    todo.push(sup);
                 }
             }
         }
-        loop {
-            let mut changed = false;
-            for c in &self.constraints {
-                if c.sup == c.sub {
-                    continue;
+        // What every constraint gives, round by round, until nothing's new:
+        // the same least solution, in a debug build.
+        #[cfg(debug_assertions)]
+        {
+            loop {
+                let mut changed = false;
+                for c in &self.constraints {
+                    if c.sup == c.sub {
+                        continue;
+                    }
+                    let sub = each_round[c.sub].clone();
+                    changed |= each_round[c.sup].union(&sub);
                 }
-                let sub = values[c.sub].clone();
-                changed |= values[c.sup].union(&sub);
+                if !changed {
+                    break;
+                }
             }
-            if !changed {
-                break;
-            }
+            debug_assert!(each_round == values, "regions solved two ways differ");
         }
         Solution {
             values,

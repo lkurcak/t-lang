@@ -239,7 +239,7 @@ fn reverse_postorder(body: &Body) -> Vec<Bb> {
 /// What's known on one path to a point: what the walk's state is, there.
 #[derive(Clone, Default)]
 struct State {
-    facts: Vec<Formula>,
+    facts: super::facts::Facts,
     cur: HashMap<Place, Var>,
     objs: HashMap<Place, Obj>,
     reachable: bool,
@@ -423,6 +423,15 @@ impl Walk<'_> {
         }
     }
 
+    /// What's known here, taken out of the walk to be copied: the facts
+    /// put where each copy shares them, as a copy for each edge out of a
+    /// long body's every `?` would hold all of them (step 122).
+    fn take_state_to_copy(&mut self) -> State {
+        let mut s = self.take_state();
+        s.facts.share();
+        s
+    }
+
     /// What's known here: `s`.
     fn put_state(&mut self, s: State) {
         self.facts = s.facts;
@@ -490,12 +499,8 @@ impl Walk<'_> {
         if states.len() == 1 {
             return states.pop().expect("one");
         }
-        let shared = (0..)
-            .take_while(|&i| {
-                let first = states[0].facts.get(i);
-                first.is_some() && states.iter().all(|s| s.facts.get(i) == first)
-            })
-            .count();
+        let shared =
+            super::facts::Facts::shared(&states.iter().map(|s| &s.facts).collect::<Vec<_>>());
         let reached: Vec<&State> = states.iter().filter(|s| s.reachable).collect();
         // The values temporaries have in every path taken: the same, or
         // to be joined, as a branch's value is.
@@ -545,7 +550,7 @@ impl Walk<'_> {
                 (t, vals)
             })
             .collect();
-        self.facts = states[0].facts[..shared].to_vec();
+        self.facts = states[0].facts.prefix(shared);
         self.cur = HashMap::new();
         self.objs = HashMap::new();
         self.reachable = true;
@@ -553,7 +558,7 @@ impl Walk<'_> {
         let start = self.snapshot();
         let outcomes: Vec<Outcome> = (states.into_iter())
             .map(|s| Outcome {
-                facts: s.facts[shared..].to_vec(),
+                facts: s.facts.iter_from(shared).cloned().collect(),
                 cur: s.cur,
                 objs: s.objs,
                 reachable: s.reachable,
@@ -2545,7 +2550,7 @@ impl Walk<'_> {
         let errors = self.errors.len();
         let called = (self.call_at(&site, vals, vec![None; n]))
             .and_then(|(val, post)| self.post_now(post, span).map(|d| d.unwrap_or(val)));
-        let facts = self.facts.clone();
+        let facts = self.facts.iter().cloned().collect();
         self.put_state(here);
         let failed = self.errors.len() > errors;
         self.errors.truncate(errors);
@@ -2576,10 +2581,14 @@ impl Walk<'_> {
                     Val::Bool(f) => f,
                     _ => Formula::holds(self.fresh(Kind::Bool)),
                 };
-                let base = self.take_state();
+                // The last edge takes what's known here, the others a copy.
+                let mut base = Some(self.take_state_to_copy());
                 let mut out = Vec::new();
                 for (to, holds) in [(*yes, true), (*no, false)] {
-                    let mut s = base.clone();
+                    let mut s = match holds {
+                        true => base.clone().expect("before the last"),
+                        false => base.take().expect("the last"),
+                    };
                     let f = if holds { c.clone() } else { c.clone().not() };
                     if f != Formula::True {
                         s.facts.push(f);
@@ -2611,10 +2620,15 @@ impl Walk<'_> {
                     before.extend(this);
                 }
                 self.pat_consts.clear();
-                let base = self.take_state();
+                // The last arm takes what's known here, the others a copy.
+                let mut base = Some(self.take_state_to_copy());
                 let mut out = Vec::new();
-                for (b, assume) in bbs.iter().zip(assumed) {
-                    let mut st = base.clone();
+                let arms = bbs.len().min(assumed.len());
+                for (i, (b, assume)) in bbs.iter().zip(assumed).enumerate() {
+                    let mut st = match i + 1 == arms {
+                        true => base.take().expect("the last"),
+                        false => base.clone().expect("before the last"),
+                    };
                     if assume != Formula::True {
                         st.facts.push(assume);
                     }
@@ -2628,7 +2642,7 @@ impl Walk<'_> {
                 if self.closures > 0 && self.reachable {
                     let val =
                         (self.slots.get(&crate::mir::RETURN)).map_or(Val::Other, |s| s.val.clone());
-                    let facts = self.facts.clone();
+                    let facts = self.facts.iter().cloned().collect();
                     if let Some(rets) = self.returns.last_mut() {
                         rets.push(summary::Ret { val, facts });
                     }

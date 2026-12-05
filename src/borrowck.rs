@@ -357,11 +357,12 @@ fn analyze(
         }
     }
     // What's used up is only worth asking once what's moved is right.
-    match moves::moves(b).and_then(|()| moves::linear(b)) {
+    let gone = moves::gone_states(b, false);
+    match moves::moves(b).and_then(|()| moves::linear(b, &gone)) {
         Ok(when) => b.notes.drops_when = when,
         Err(e) => errors.push(e),
     }
-    b.body.drop_uses = moves::drop_uses(b);
+    b.body.drop_uses = moves::drop_uses(b, &gone);
     // That a region of an opaque type's can't be one of the function's
     // lifetimes is often because of something else that's wrong, which is
     // what's worth saying, if there's anything.

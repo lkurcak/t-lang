@@ -2,17 +2,14 @@
 
 ## Now
 
-1. Checking a long body: a body's check grows faster than its length, and since step 119 a
-   program's check waits for its slowest body (t-fmt's `parser::items::impl_decl`, 0.7 s of its
-   1.4). A body of `n` lets, each adding to a parameter, takes 0.04 s at 100, 0.15 at 200, 0.76 at
-   400 and 4.65 at 800; a `main` of 4,129 lines of `show(&mut out, "..")?;` took 38 GB and over
-   five minutes before it was stopped, and an array literal 0.4 s at 2,000 elements, 1 s at 4,000
-   and 16 s at 11,000 (step 101). Profile where it goes first (retrospective 26).
+1. A count kept by hand in a `for`, proved: an invariant inferred for it, `n + it.most() <=`
+   what that was at the start, as Houdini infers one from candidates. Today the message says
+   what to write ("What it doesn't do" in `docs/117-what-enumerate-counts.md`; t-aoc26's day 3).
 
 ## Later
 
 - Stopping the bodies the threads are checking once the replay has an error: each finishes the
-  one it's on, up to t-fmt's slowest, 0.7 s ("What it doesn't do" in
+  one it's on, up to t-fmt's slowest, 0.3 s ("What it doesn't do" in
   `docs/121-errors-at-once.md`). Measure the wait first.
 - The library bodies a build reaches, checked at once: one at a time today, about one each
   time lowering stops, t-maze's 244 in 241 stops, 0.43 s of its build. Lowering would look
@@ -31,8 +28,11 @@
   that sets the same variable (fourteen take 15 seconds): where branches meet, name a
   branch's value rather than copy what's known of it (#150; "What it doesn't do" in
   `docs/61-proof-search.md`). Due once a function takes over about 2 seconds to check;
-  t-fmt's slowest takes half a second. A generated test's loop with forty `if`s in a row,
+  t-fmt's slowest takes 0.3 s. A generated test's loop with forty `if`s in a row,
   each setting the same variable, took 74 seconds.
+- Proofs in a body of lets each of the one before read every fact: 800 such lets take 1.2 s
+  to check, 1,600 take 4.5 ("What it doesn't do" in `docs/122-long-bodies.md`). Which facts
+  mention each variable, kept by the walk as facts come and go, rather than made for each proof.
 - `usize::MAX`: today it's `core::num::greatest::<usize>()`, which is hard to find. Make it
   findable, or add associated consts.
 - `join` and `map().collect()` in the libraries: t-fmt wrote both by hand.
@@ -48,9 +48,6 @@
   refinement that doesn't fit could be `{`, then `r: T |`, the predicate broken at `&&` and
   `||` as an `ensures` is, and `}`. Any change to `t fmt` is ported to t-fmt in the same
   change.
-- A count kept by hand in a `for`, proved: an invariant inferred for it, `n + it.most() <=`
-  what that was at the start, as Houdini infers one from candidates. Today the message says
-  what to write ("What it doesn't do" in `docs/117-what-enumerate-counts.md`).
 - `enumerate`'s index in code generic in its iterator: `fn f<I: ExactSizeIterator>(it: I)`
   doesn't know it's less than `it.len()`, as the checker reads an iterator's own signatures
   only at a type it knows. Once a program needs it (`docs/117-what-enumerate-counts.md`).
@@ -241,6 +238,10 @@
 
 ## Done
 
+- Step 122 (0.130.0): a body's check grows about as fast as its length: a `main` of 4,129 lines
+  of `?` 38 GB and over five minutes → 2.1 s, an array literal of 8,000 elements 3.6 → 0.3 s;
+  `t check` of t-fmt 1.44 → 0.81 s, its slowest body 0.7 → 0.3 s; what's said and the C the
+  same (#204).
 - Retrospective 26 (0.129.1): a thread that panicked checking a body was given another, and
   checking waited for it for ever; now its panic is said at once. No hole found in steps 119 to
   121 by T's programs or 3,548 mutants of them. The PR title check cancels no run
@@ -274,7 +275,3 @@
   is known where it's called, made when it's read, two levels down too, and after branches
   that each borrowed a place; so `nn_gpu` checks its layers' shapes no more as it runs; a
   trait imported only for a refinement's measure is used (#194).
-- `nn` on the GPU: t-libs' `nn_gpu`, `nn`'s layers as kernels of T's giving its bits, and
-  `nn`'s convolution gradients summed image by image; t-mnist's LeNet-5 trains on the RTX
-  5070 at 0.68 s an epoch against 6.9 on a core, its residual net 1.9 against 34, the CPU's
-  bits (t-libs#114, t-mnist#11).

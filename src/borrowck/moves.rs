@@ -431,19 +431,177 @@ fn deferred(b: &Builder, needed: &mut Vec<Local>) -> Result<(), Error> {
 
 /// Checks that nothing is used while it may have been moved out of.
 pub(crate) fn moves(b: &Builder) -> Result<(), Error> {
-    let body = &b.body;
-    // At the start, only the parameters and captured variables have values.
-    let mut start = MovedAt::new();
+    // Which places may have been moved out of is decided without where
+    // each was, which only an error says: so that's worked out again for
+    // it, which finds an error where this does, as what's moved is the
+    // same, and the same error as before, as it's the same search.
+    let found = flow::<Places>(b);
+    if found.is_ok() && !cfg!(debug_assertions) {
+        return Ok(());
+    }
+    let said = flow::<MovedAt>(b);
+    debug_assert_eq!(
+        found.is_ok(),
+        said.is_ok(),
+        "what may be moved differs with where each was"
+    );
+    said
+}
+
+/// What may have been moved out of before a point, by the dataflow
+/// `moves` describes: each place with where it was (`MovedAt`), to say
+/// why a use isn't allowed, or which places only (`Places`). Either way
+/// the same places: a place is in it if it, or what it's part of, was
+/// moved out of on some path to here, and hasn't been given a value since.
+trait MayMoved: Clone + PartialEq {
+    /// At the start, with each local but the parameters and captured
+    /// variables, which have values, there since its declaration, `at`.
+    fn start(b: &Builder, at: impl Fn(Local) -> (Span, Point)) -> Self;
+
+    /// What either has, where paths meet: of a place both have, where it
+    /// was as `self` has it.
+    fn join(&mut self, other: &Self);
+
+    /// `p` is moved out of at `at`, and its parts with it.
+    fn moved(&mut self, p: &Place, at: (Span, Point));
+
+    /// `p` and its parts are given values: what it's part of keeps what it
+    /// had.
+    fn given(&mut self, p: &Place);
+
+    /// The first place, in order, that `p` is part of (or is), or if
+    /// `whole`, that's part of `p`, with where it was moved out of.
+    fn of(&self, b: &Builder, p: &Place, whole: bool) -> Option<(Place, (Span, Point))>;
+
+    /// The first place, in order, that `p` is part of, but isn't `p`, with
+    /// where.
+    fn holding(&self, b: &Builder, p: &Place) -> Option<(Place, (Span, Point))>;
+}
+
+/// Where a local with no value yet has been, for a set that says only
+/// which places: its declaration, at the start, as `MovedAt` says.
+fn declared(b: &Builder, l: Local) -> (Span, Point) {
     let entry = Point {
         block: Bb(0),
         index: 0,
     };
-    for (i, l) in body.locals.iter().enumerate() {
-        if !matches!(l.kind, LocalKind::Param | LocalKind::Env) {
-            start.insert(Place::local(Local(i)), (l.span, entry));
+    (b.body.locals[l.0].span, entry)
+}
+
+impl MayMoved for MovedAt {
+    fn start(b: &Builder, at: impl Fn(Local) -> (Span, Point)) -> Self {
+        let mut start = MovedAt::new();
+        for (i, l) in b.body.locals.iter().enumerate() {
+            if !matches!(l.kind, LocalKind::Param | LocalKind::Env) {
+                start.insert(Place::local(Local(i)), at(Local(i)));
+            }
+        }
+        start
+    }
+
+    fn join(&mut self, other: &Self) {
+        for (p, at) in other {
+            self.entry(p.clone()).or_insert(*at);
         }
     }
-    let mut ins: Vec<Option<MovedAt>> = vec![None; body.blocks.len()];
+
+    fn moved(&mut self, p: &Place, at: (Span, Point)) {
+        forget_within(self, p);
+        self.insert(p.clone(), at);
+    }
+
+    fn given(&mut self, p: &Place) {
+        forget_within(self, p);
+    }
+
+    // What `p` is part of comes before it, the shortest first, then what's
+    // part of it, as places are ordered; no other place is either.
+    fn of(&self, b: &Builder, p: &Place, whole: bool) -> Option<(Place, (Span, Point))> {
+        if let Some(found) = self.holding(b, p) {
+            return Some(found);
+        }
+        let mut within = (self.range(p.clone()..)).take_while(|(m, _)| m.within(p));
+        let first = match whole {
+            true => within.next(),
+            false => within.next().filter(|(m, _)| *m == p),
+        };
+        first.map(|(m, at)| (m.clone(), *at))
+    }
+
+    fn holding(&self, _: &Builder, p: &Place) -> Option<(Place, (Span, Point))> {
+        (0..p.proj.len()).find_map(|n| {
+            let m = Place {
+                local: p.local,
+                proj: p.proj[..n].to_vec(),
+            };
+            self.get(&m).map(|at| (m, *at))
+        })
+    }
+}
+
+impl MayMoved for Places {
+    fn start(b: &Builder, _: impl Fn(Local) -> (Span, Point)) -> Self {
+        let mut start = Places::new(b.body.locals.len());
+        for (i, l) in b.body.locals.iter().enumerate() {
+            if !matches!(l.kind, LocalKind::Param | LocalKind::Env) {
+                start.add(Place::local(Local(i)));
+            }
+        }
+        start
+    }
+
+    fn join(&mut self, other: &Self) {
+        Places::join(self, other);
+    }
+
+    fn moved(&mut self, p: &Place, _: (Span, Point)) {
+        self.add(p.clone());
+    }
+
+    fn given(&mut self, p: &Place) {
+        self.remove(p);
+    }
+
+    // Where isn't kept: it's said to be the local's declaration, which only
+    // the message, never made of this, reads.
+    fn of(&self, b: &Builder, p: &Place, whole: bool) -> Option<(Place, (Span, Point))> {
+        let at = declared(b, p.local);
+        if self.whole(p.local) {
+            return Some((Place::local(p.local), at));
+        }
+        let held = (1..=p.proj.len()).find_map(|n| {
+            let m = Place {
+                local: p.local,
+                proj: p.proj[..n].to_vec(),
+            };
+            self.parts.contains(&m).then_some(m)
+        });
+        // Nor is `p` in it, then: so the first of `within` is part of it.
+        let part = || whole.then(|| self.within(p).next().cloned()).flatten();
+        held.or_else(part).map(|m| (m, at))
+    }
+
+    fn holding(&self, b: &Builder, p: &Place) -> Option<(Place, (Span, Point))> {
+        let m = match self.whole(p.local) {
+            true => Place::local(p.local),
+            false => (1..p.proj.len()).find_map(|n| {
+                let m = Place {
+                    local: p.local,
+                    proj: p.proj[..n].to_vec(),
+                };
+                self.parts.contains(&m).then_some(m)
+            })?,
+        };
+        (m != *p).then(|| (m, declared(b, p.local)))
+    }
+}
+
+/// `moves`, keeping what may be moved out of as `S` does.
+fn flow<S: MayMoved>(b: &Builder) -> Result<(), Error> {
+    let body = &b.body;
+    // At the start, only the parameters and captured variables have values.
+    let start = S::start(b, |l| declared(b, l));
+    let mut ins: Vec<Option<S>> = vec![None; body.blocks.len()];
     ins[0] = Some(start);
     let mut todo = vec![0];
     while let Some(bb) = todo.pop() {
@@ -460,9 +618,7 @@ pub(crate) fn moves(b: &Builder) -> Result<(), Error> {
                 None => state.clone(),
                 Some(old) => {
                     let mut new = old.clone();
-                    for (p, at) in &state {
-                        new.entry(p.clone()).or_insert(*at);
-                    }
+                    new.join(&state);
                     new
                 }
             };
@@ -480,7 +636,7 @@ struct Found(Error);
 
 /// What statement `s`, at `point`, does to `state`, the places that may be
 /// moved out of before it, or the error if it uses one.
-fn step(b: &Builder, state: &mut MovedAt, s: &Statement, point: Point) -> Result<(), Found> {
+fn step<S: MayMoved>(b: &Builder, state: &mut S, s: &Statement, point: Point) -> Result<(), Found> {
     let here = (s.span, point);
     match &s.kind {
         StmtKind::Assign { place, value, .. } => {
@@ -489,9 +645,7 @@ fn step(b: &Builder, state: &mut MovedAt, s: &Statement, point: Point) -> Result
                     Operand::Copy(p) => used(b, state, p, true, here)?,
                     Operand::Move(p) => {
                         used(b, state, p, true, here)?;
-                        let (p, _) = owned(b, p);
-                        state.retain(|m, _| !m.within(&p));
-                        state.insert(p, here);
+                        state.moved(&owned(b, p).0, here);
                     }
                     Operand::Const(_) => {}
                 }
@@ -504,11 +658,9 @@ fn step(b: &Builder, state: &mut MovedAt, s: &Statement, point: Point) -> Result
                 // Through a reference: the reference itself must be there.
                 used(b, state, &owned, false, here)?;
             } else {
-                if let Some((m, (at, _))) =
-                    state.iter().find(|(m, _)| owned.within(m) && **m != owned)
-                {
+                if let Some((m, (at, _))) = state.holding(b, &owned) {
                     let decl = &b.body.locals[m.local.0];
-                    let why = match *m == Place::local(m.local) && *at == decl.span {
+                    let why = match m == Place::local(m.local) && at == decl.span {
                         true => "which has no value here".to_string(),
                         false => "which was moved out of".to_string(),
                     };
@@ -517,11 +669,11 @@ fn step(b: &Builder, state: &mut MovedAt, s: &Statement, point: Point) -> Result
                         format!(
                             "cannot assign to `{}`, part of `{}`, {why}",
                             describe(b, place),
-                            describe(b, m)
+                            describe(b, &m)
                         ),
                     )));
                 }
-                state.retain(|m, _| !m.within(&owned));
+                state.given(&owned);
             }
         }
         StmtKind::Inspect(p) => used(b, state, p, false, here)?,
@@ -529,14 +681,9 @@ fn step(b: &Builder, state: &mut MovedAt, s: &Statement, point: Point) -> Result
         // rest that has to be there.
         StmtKind::Consume(p, _) => {
             used(b, state, p, false, here)?;
-            state.retain(|m, _| !m.within(p));
-            state.insert(p.clone(), here);
+            state.moved(p, here);
         }
-        StmtKind::Dead(l) => {
-            let p = Place::local(*l);
-            state.retain(|m, _| !m.within(&p));
-            state.insert(p, here);
-        }
+        StmtKind::Dead(l) => state.moved(&Place::local(*l), here),
         StmtKind::Refine(..)
         | StmtKind::Holds(_)
         | StmtKind::Kept(_)
@@ -549,20 +696,18 @@ fn step(b: &Builder, state: &mut MovedAt, s: &Statement, point: Point) -> Result
 /// Checks that `place` can be used where `at` says, a span and a point:
 /// that nothing it's part of may have been moved out of, nor, if `whole`,
 /// any part of it.
-fn used(
+fn used<S: MayMoved>(
     b: &Builder,
-    state: &MovedAt,
+    state: &S,
     place: &Place,
     whole: bool,
     at: (Span, Point),
 ) -> Result<(), Found> {
     let (span, point) = at;
     let (owned, _) = owned(b, place);
-    for (m, (moved_at, moved_point)) in state {
+    if let Some((m, (moved_at, moved_point))) = state.of(b, &owned, whole) {
+        let (m, moved_at, moved_point) = (&m, &moved_at, &moved_point);
         let partly = whole && m.within(&owned) && *m != owned;
-        if !(owned.within(m) || partly) {
-            continue;
-        }
         let decl = &b.body.locals[m.local.0];
         // A variable that's out of scope, or not given a value yet: the
         // checker wouldn't let either be named, so it's a temporary, or a
@@ -640,37 +785,141 @@ pub(crate) fn unused_mut(b: &Builder, needed: &[Local]) -> Vec<(String, Span)> {
 // is dropped on the way.
 
 /// What may have been used up or moved out of, each with where, as in
-/// `moves`, and what *definitely* has, on every path to here.
+/// `moves`, and what *definitely* has, on every path to here. Where each
+/// may have been is kept only to say why a value isn't used up (`may`,
+/// `Some` then): what's gone is decided without it (`linear`).
 #[derive(Clone, PartialEq)]
-struct Gone {
-    may: Moved,
-    must: BTreeSet<Place>,
+pub(super) struct Gone {
+    may: Option<Moved>,
+    must: Places,
 }
 
-/// Is `p`, or what it's part of, in `set`?
-fn covered(set: &BTreeSet<Place>, p: &Place) -> bool {
-    set.iter().any(|m| p.within(m))
+/// A set of places, each with its parts: the locals that are in it whole,
+/// by a bit each, and parts of the others, none part of another, in
+/// order. It has what a set of places has that's added to by adding a
+/// place unless what it's part of is there, and dropping its parts, as
+/// `must` was: the same places, asked of in the same order. Asking of a
+/// place looks only at its local's, and a copy of it, which each block
+/// has, takes a bit for each local, which in a long body is most of them
+/// (none has a value before it's given one, nor once it's out of scope).
+#[derive(Clone, PartialEq, Eq)]
+struct Places {
+    whole: Vec<u64>,
+    parts: BTreeSet<Place>,
 }
 
-/// Adds `p` to `set`, unless it's covered already, and drops its parts,
-/// which it covers.
-fn add(set: &mut BTreeSet<Place>, p: Place) {
-    if !covered(set, &p) {
-        set.retain(|m| !m.within(&p));
-        set.insert(p);
-    }
-}
-
-/// What's gone on both paths, where they meet: what one has that the
-/// other covers.
-fn meet(a: &BTreeSet<Place>, b: &BTreeSet<Place>) -> BTreeSet<Place> {
-    let mut out = BTreeSet::new();
-    for (x, y) in [(a, b), (b, a)] {
-        for p in x.iter().filter(|p| covered(y, p)) {
-            add(&mut out, p.clone());
+impl Places {
+    /// No places, of a body with `locals` locals.
+    fn new(locals: usize) -> Places {
+        Places {
+            whole: vec![0; locals.div_ceil(64)],
+            parts: BTreeSet::new(),
         }
     }
-    out
+
+    fn whole(&self, l: Local) -> bool {
+        self.whole[l.0 / 64] & (1 << (l.0 % 64)) != 0
+    }
+
+    fn set_whole(&mut self, l: Local, to: bool) {
+        match to {
+            true => self.whole[l.0 / 64] |= 1 << (l.0 % 64),
+            false => self.whole[l.0 / 64] &= !(1 << (l.0 % 64)),
+        }
+    }
+
+    /// The parts it has that are part of `p`, `p` too, in order: they're
+    /// together in it, from `p` on.
+    fn within<'a>(&'a self, p: &'a Place) -> impl Iterator<Item = &'a Place> + 'a {
+        (self.parts.range(p.clone()..)).take_while(move |m| m.within(p))
+    }
+
+    /// Is `p`, or what it's part of, in it?
+    fn covered(&self, p: &Place) -> bool {
+        self.whole(p.local)
+            || (1..=p.proj.len()).any(|n| {
+                self.parts.contains(&Place {
+                    local: p.local,
+                    proj: p.proj[..n].to_vec(),
+                })
+            })
+    }
+
+    /// Adds `p`, unless it's covered already, and drops its parts, which
+    /// it covers.
+    fn add(&mut self, p: Place) {
+        if self.covered(&p) {
+            return;
+        }
+        let parts: Vec<Place> = self.within(&p).cloned().collect();
+        for m in parts {
+            self.parts.remove(&m);
+        }
+        match p.proj.is_empty() {
+            true => self.set_whole(p.local, true),
+            false => {
+                self.parts.insert(p);
+            }
+        }
+    }
+
+    /// Takes `p` out, and its parts: what it's part of stays.
+    fn remove(&mut self, p: &Place) {
+        if p.proj.is_empty() {
+            self.set_whole(p.local, false);
+        }
+        let parts: Vec<Place> = self.within(p).cloned().collect();
+        for m in parts {
+            self.parts.remove(&m);
+        }
+    }
+
+    /// What's in both, where paths meet: what one has that the other
+    /// covers.
+    fn meet(&self, other: &Places) -> Places {
+        let whole = (self.whole.iter().zip(&other.whole))
+            .map(|(a, b)| a & b)
+            .collect();
+        let mut out = Places {
+            whole,
+            parts: BTreeSet::new(),
+        };
+        for (x, y) in [(self, other), (other, self)] {
+            for p in x.parts.iter().filter(|p| y.covered(p)) {
+                out.add(p.clone());
+            }
+        }
+        out
+    }
+
+    /// What's in either, where paths meet.
+    fn join(&mut self, other: &Places) {
+        for (a, b) in self.whole.iter_mut().zip(&other.whole) {
+            *a |= b;
+        }
+        let parts: Vec<Place> = (self.parts.iter())
+            .filter(|p| self.whole(p.local))
+            .cloned()
+            .collect();
+        for p in parts {
+            self.parts.remove(&p);
+        }
+        for p in &other.parts {
+            self.add(p.clone());
+        }
+    }
+}
+
+/// Takes `p` and its parts out of `map`: they're together in it, from `p`
+/// on, as no other place is part of `p`.
+fn forget_within<V>(map: &mut BTreeMap<Place, V>, p: &Place) {
+    let parts: Vec<Place> = (map.range(p.clone()..))
+        .take_while(|(m, _)| m.within(p))
+        .map(|(m, _)| m.clone())
+        .collect();
+    for m in parts {
+        map.remove(&m);
+    }
 }
 
 /// Why a value is thrown away, for saying so.
@@ -724,9 +973,31 @@ enum Dropped {
 /// the refinement checker proves it of there (lemma W1 of
 /// docs/80-discard-when.md). Drop elaboration drops it by that impl's
 /// `discard`, whose `self` the refinement is of.
-pub(crate) fn linear(b: &Builder) -> Result<HashMap<Point, Vec<Place>>, Error> {
+pub(crate) fn linear(
+    b: &Builder,
+    ins: &[Option<Gone>],
+) -> Result<HashMap<Point, Vec<Place>>, Error> {
+    let found = used_up(b, ins);
+    // What's gone on every path is decided without where each part may
+    // have gone, which only an error says: so it's worked out again for
+    // that, which finds the same error, as what must be gone is the same.
+    let said = match found {
+        Ok(_) if !cfg!(debug_assertions) => return found,
+        _ => used_up(b, &gone_states(b, true)),
+    };
+    // Not what it says: without where each part may have gone, it can't
+    // say it was used up on some paths.
+    debug_assert_eq!(
+        found.as_ref().map_err(|e| e.span),
+        said.as_ref().map_err(|e| e.span),
+        "what must be gone differs with where each may have"
+    );
+    said
+}
+
+/// `linear`'s check, from `ins`, what's gone at the start of each block.
+fn used_up(b: &Builder, ins: &[Option<Gone>]) -> Result<HashMap<Point, Vec<Place>>, Error> {
     let body = &b.body;
-    let ins = gone_states(b);
     let mut first: Option<Error> = None;
     let mut when: HashMap<Point, Vec<Place>> = HashMap::new();
     for (bb, block) in body.blocks.iter().enumerate() {
@@ -756,17 +1027,20 @@ pub(crate) fn linear(b: &Builder) -> Result<HashMap<Point, Vec<Place>>, Error> {
 }
 
 /// What's gone at the start of each block, by the dataflow `linear`
-/// describes: `None` for a block nothing reaches.
-fn gone_states(b: &Builder) -> Vec<Option<Gone>> {
+/// describes: `None` for a block nothing reaches. With where each place
+/// may have gone if `say`, which only saying an error needs.
+pub(super) fn gone_states(b: &Builder, say: bool) -> Vec<Option<Gone>> {
     let body = &b.body;
     let mut start = Gone {
-        may: Moved::new(),
-        must: BTreeSet::new(),
+        may: say.then(Moved::new),
+        must: Places::new(body.locals.len()),
     };
     for (i, l) in body.locals.iter().enumerate() {
         if !matches!(l.kind, LocalKind::Param | LocalKind::Env) {
-            start.may.insert(Place::local(Local(i)), l.span);
-            start.must.insert(Place::local(Local(i)));
+            if let Some(may) = &mut start.may {
+                may.insert(Place::local(Local(i)), l.span);
+            }
+            start.must.add(Place::local(Local(i)));
         }
     }
     let mut ins: Vec<Option<Gone>> = vec![None; body.blocks.len()];
@@ -781,11 +1055,14 @@ fn gone_states(b: &Builder) -> Vec<Option<Gone>> {
             let new = match &ins[succ.0] {
                 None => state.clone(),
                 Some(old) => {
-                    let mut may = old.may.clone();
-                    for (p, span) in &state.may {
-                        may.entry(p.clone()).or_insert(*span);
-                    }
-                    let must = meet(&old.must, &state.must);
+                    let may = (old.may.as_ref().zip(state.may.as_ref())).map(|(old, now)| {
+                        let mut may = old.clone();
+                        for (p, span) in now {
+                            may.entry(p.clone()).or_insert(*span);
+                        }
+                        may
+                    });
+                    let must = old.must.meet(&state.must);
                     Gone { may, must }
                 }
             };
@@ -809,9 +1086,8 @@ fn gone_states(b: &Builder) -> Vec<Option<Gone>> {
 /// Conservative: a type parameter or a projection may be one that does,
 /// and a list's `discard` doesn't read what its values borrow, but nothing
 /// says so (Rust's `#[may_dangle]` would).
-pub(crate) fn drop_uses(b: &Builder) -> HashSet<Point> {
+pub(crate) fn drop_uses(b: &Builder, ins: &[Option<Gone>]) -> HashSet<Point> {
     let body = &b.body;
-    let ins = gone_states(b);
     let mut out = HashSet::new();
     for (bb, block) in body.blocks.iter().enumerate() {
         let Some(mut state) = ins[bb].clone() else {
@@ -829,18 +1105,16 @@ pub(crate) fn drop_uses(b: &Builder) -> HashSet<Point> {
             };
             if let Some(l) = dropped {
                 // What the statement moves out of goes first: `x = f(x)`
-                // drops nothing.
-                let mut before = state.clone();
-                if let StmtKind::Assign { value, .. } = &s.kind {
-                    for o in value.operands() {
-                        if let Operand::Move(p) = o {
-                            add(&mut before.must, owned(b, p).0);
-                        }
-                    }
-                }
-                if !covered(&before.must, &Place::local(l))
-                    && reaches_own_discard(b, &body.locals[l.0].ty, &mut Vec::new())
-                {
+                // drops nothing. Only a whole local, gone already or moved
+                // out of here, covers the whole local.
+                let moved = |o: &Operand| match o {
+                    Operand::Move(p) => owned(b, p).0 == Place::local(l),
+                    _ => false,
+                };
+                let gone = state.must.whole(l)
+                    || matches!(&s.kind, StmtKind::Assign { value, .. }
+                        if value.operands().into_iter().any(moved));
+                if !gone && reaches_own_discard(b, &body.locals[l.0].ty, &mut Vec::new()) {
                     out.insert(point);
                 }
             }
@@ -916,9 +1190,11 @@ fn gone(
     check: Option<&mut Vec<Place>>,
 ) -> Result<(), Error> {
     let away = |state: &mut Gone, p: Place| {
-        state.may.retain(|m, _| !m.within(&p));
-        state.may.insert(p.clone(), s.span);
-        add(&mut state.must, p);
+        if let Some(may) = &mut state.may {
+            forget_within(may, &p);
+            may.insert(p.clone(), s.span);
+        }
+        state.must.add(p);
     };
     match &s.kind {
         StmtKind::Assign { place, value, .. } => {
@@ -932,8 +1208,10 @@ fn gone(
             }
             let (owned, behind) = owned(b, place);
             if !behind {
-                state.may.retain(|m, _| !m.within(&owned));
-                state.must.retain(|m| !m.within(&owned));
+                if let Some(may) = &mut state.may {
+                    forget_within(may, &owned);
+                }
+                state.must.remove(&owned);
             }
         }
         StmtKind::Consume(p, variant) => {
@@ -966,12 +1244,12 @@ fn gone(
 /// for a refined type goes in `when`, as it may be dropped if that holds.
 fn leftover(
     b: &Builder,
-    must: &BTreeSet<Place>,
+    must: &Places,
     place: &Place,
     consumed: Option<Option<usize>>,
     when: &mut Vec<Place>,
 ) -> Option<Place> {
-    if covered(must, place) {
+    if must.covered(place) {
         return None;
     }
     let t = b.place_ty(place);
@@ -986,7 +1264,7 @@ fn leftover(
     }
     // A whole value, not taken apart, of a type that may be thrown away
     // where a refinement holds of it: if it does, there.
-    let whole = consumed.is_none() && !must.iter().any(|m| m.within(place) && m != place);
+    let whole = consumed.is_none() && !must.within(place).any(|m| m != place);
     if whole && !own && b.cx.is_discard_when(&t) {
         when.push(place.clone());
         return None;
@@ -995,7 +1273,7 @@ fn leftover(
         true => Some(consumed.flatten()),
         false => consumed,
     };
-    let partly = must.iter().any(|m| m.within(place) && m != place);
+    let partly = must.within(place).any(|m| m != place);
     // A closure's body says which of what it owns it didn't use up.
     let env = place.proj.is_empty() && b.body.locals[place.local.0].kind == LocalKind::Env;
     let variant = match consumed {
@@ -1019,9 +1297,9 @@ fn leftover(
                 // Which variant it is, if a pattern doesn't say: the one
                 // that was moved out of.
                 let moved = must
-                    .iter()
+                    .within(place)
                     .find_map(|m| match m.proj.get(place.proj.len()) {
-                        Some(Proj::Variant(v, _)) if m.within(place) => Some(*v),
+                        Some(Proj::Variant(v, _)) => Some(*v),
                         _ => None,
                     });
                 let Some(v) = variant.or(moved) else {
@@ -1092,9 +1370,7 @@ fn dropped(
     };
     let isnt = format!("its type, `{t}`, isn't `{DISCARD}`{hint}");
     // Where it, or part of it, was used up on some paths, but not all.
-    let some_paths = state
-        .may
-        .iter()
+    let some_paths = (state.may.iter().flatten())
         .find(|(m, at)| (q.within(m) || m.within(&q)) && **at != decl.span)
         .map(|(_, at)| *at);
     let e = match why {
@@ -1192,4 +1468,116 @@ fn dropped(
         }
     };
     Err(e)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A set of places as `must` was, before `Places`: added to by `add`,
+    /// asked of by `covered`, met by `meet`.
+    #[derive(Clone, Default)]
+    struct Plain(BTreeSet<Place>);
+
+    impl Plain {
+        fn covered(&self, p: &Place) -> bool {
+            self.0.iter().any(|m| p.within(m))
+        }
+
+        fn add(&mut self, p: Place) {
+            if !self.covered(&p) {
+                self.0.retain(|m| !m.within(&p));
+                self.0.insert(p);
+            }
+        }
+
+        fn remove(&mut self, p: &Place) {
+            self.0.retain(|m| !m.within(p));
+        }
+
+        fn meet(&self, other: &Plain) -> Plain {
+            let mut out = Plain::default();
+            for (x, y) in [(self, other), (other, self)] {
+                for p in x.0.iter().filter(|p| y.covered(p)) {
+                    out.add(p.clone());
+                }
+            }
+            out
+        }
+
+        fn join(&mut self, other: &Plain) {
+            for p in &other.0 {
+                self.add(p.clone());
+            }
+        }
+    }
+
+    /// What `places` has, as a plain set: its whole locals, then its parts.
+    fn plain(places: &Places, locals: usize) -> BTreeSet<Place> {
+        let whole = (0..locals).filter(|&l| places.whole(Local(l)));
+        (whole.map(|l| Place::local(Local(l))))
+            .chain(places.parts.iter().cloned())
+            .collect()
+    }
+
+    /// Places of three locals, a field or two deep, or into a variant.
+    fn place(r: &mut impl FnMut() -> u64) -> Place {
+        let projs = [
+            Proj::Deref,
+            Proj::Field(0),
+            Proj::Field(1),
+            Proj::Variant(1, 0),
+        ];
+        let depth = r() % 3;
+        Place {
+            local: Local((r() % 3) as usize),
+            proj: (0..depth).map(|_| projs[(r() % 4) as usize]).collect(),
+        }
+    }
+
+    #[test]
+    fn places_have_what_a_set_of_places_has() {
+        let mut seed = 0x9e37_79b9_7f4a_7c15u64;
+        let mut r = move || {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            seed
+        };
+        for _ in 0..2000 {
+            let (mut a, mut b) = (Places::new(3), Places::new(3));
+            let (mut pa, mut pb) = (Plain::default(), Plain::default());
+            for _ in 0..12 {
+                let p = place(&mut r);
+                let (x, px) = match r() % 2 {
+                    0 => (&mut a, &mut pa),
+                    _ => (&mut b, &mut pb),
+                };
+                match r() % 3 {
+                    0 | 1 => {
+                        x.add(p.clone());
+                        px.add(p);
+                    }
+                    _ => {
+                        x.remove(&p);
+                        px.remove(&p);
+                    }
+                }
+                assert_eq!(plain(&a, 3), pa.0);
+                assert_eq!(plain(&b, 3), pb.0);
+                let q = place(&mut r);
+                assert_eq!(a.covered(&q), pa.covered(&q), "{q:?} in {:?}", pa.0);
+                let within: Vec<&Place> = a.within(&q).collect();
+                let plain_within: Vec<&Place> = (pa.0.iter())
+                    .filter(|m| m.within(&q) && !m.proj.is_empty())
+                    .collect();
+                assert_eq!(within, plain_within);
+            }
+            assert_eq!(plain(&a.meet(&b), 3), pa.meet(&pb).0);
+            let mut joined = a.clone();
+            joined.join(&b);
+            pa.join(&pb);
+            assert_eq!(plain(&joined, 3), pa.0);
+        }
+    }
 }

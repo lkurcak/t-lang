@@ -16,10 +16,11 @@
 
 use super::build::{self, Builder, Loan, project};
 use super::describe;
-use super::regions::Solution;
+use super::regions::{Set, Solution};
 use crate::error::{Error, Span};
 use crate::mir::*;
 use crate::types::Type;
+use std::collections::HashMap;
 
 /// How a statement uses a place.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -211,10 +212,11 @@ fn overlaps(b: &Builder, loan: &Place, place: &Place, access: Access) -> bool {
 pub(crate) fn check(b: &Builder, sol: &Solution) -> Result<(), Error> {
     let body = &b.body;
     let n = b.loans.len();
+    let at = Where::new(b);
     // Which loans are in scope. Where paths meet, those in scope on
     // either.
-    let mut ins: Vec<Option<Vec<bool>>> = vec![None; body.blocks.len()];
-    ins[0] = Some(vec![false; n]);
+    let mut ins: Vec<Option<Set>> = vec![None; body.blocks.len()];
+    ins[0] = Some(Set::new(n));
     let mut todo = vec![0];
     let mut first: Option<Error> = None;
     while let Some(bb) = todo.pop() {
@@ -226,19 +228,19 @@ pub(crate) fn check(b: &Builder, sol: &Solution) -> Result<(), Error> {
             };
             in_region(b, sol, &mut live, point);
             if let Err(e) =
-                pin_reads(b, sol, &live, point).and_then(|()| conflicts(b, sol, &live, s))
+                pin_reads(b, &at, sol, &live, point).and_then(|()| conflicts(b, sol, &live, s))
                 && first.as_ref().is_none_or(|f| e.span.start < f.span.start)
             {
                 first = Some(e);
             }
-            effect(b, &mut live, s, point);
+            effect(b, &at, &mut live, s, point);
         }
         let end = Point {
             block: Bb(bb),
             index: body.blocks[bb].stmts.len(),
         };
         in_region(b, sol, &mut live, end);
-        if let Err(e) = pin_reads(b, sol, &live, end)
+        if let Err(e) = pin_reads(b, &at, sol, &live, end)
             && first.as_ref().is_none_or(|f| e.span.start < f.span.start)
         {
             first = Some(e);
@@ -246,7 +248,11 @@ pub(crate) fn check(b: &Builder, sol: &Solution) -> Result<(), Error> {
         for succ in body.successors(Bb(bb)) {
             let new = match &ins[succ.0] {
                 None => live.clone(),
-                Some(old) => old.iter().zip(&live).map(|(a, b)| *a || *b).collect(),
+                Some(old) => {
+                    let mut new = old.clone();
+                    new.union(&live);
+                    new
+                }
             };
             if ins[succ.0].as_ref() != Some(&new) {
                 ins[succ.0] = Some(new);
@@ -260,18 +266,46 @@ pub(crate) fn check(b: &Builder, sol: &Solution) -> Result<(), Error> {
     }
 }
 
-/// Drops the loans whose regions don't hold `point` from `live`.
-fn in_region(b: &Builder, sol: &Solution, live: &mut [bool], point: Point) {
-    for (i, l) in b.loans.iter().enumerate() {
-        if live[i] && !sol.holds(l.region, point) {
-            live[i] = false;
+/// Where each loan is made, and each pin starts, and the loans of each
+/// local's places, in order: so that a statement looks at those it can
+/// change, not at every one of a long body's.
+struct Where {
+    made: HashMap<Point, Vec<usize>>,
+    of_local: HashMap<Local, Vec<usize>>,
+    pins: HashMap<Point, Vec<usize>>,
+}
+
+impl Where {
+    fn new(b: &Builder) -> Where {
+        let mut at = Where {
+            made: HashMap::new(),
+            of_local: HashMap::new(),
+            pins: HashMap::new(),
+        };
+        for (i, l) in b.loans.iter().enumerate() {
+            at.made.entry(l.point).or_default().push(i);
+            at.of_local.entry(l.place.local).or_default().push(i);
         }
+        for (i, p) in b.pins.iter().enumerate() {
+            at.pins.entry(p.from).or_default().push(i);
+        }
+        at
+    }
+}
+
+/// Drops the loans whose regions don't hold `point` from `live`.
+fn in_region(b: &Builder, sol: &Solution, live: &mut Set, point: Point) {
+    let out: Vec<usize> = (live.iter())
+        .filter(|&i| !sol.holds(b.loans[i].region, point))
+        .collect();
+    for i in out {
+        live.set(i, false);
     }
 }
 
 /// What statement `s`, at `point`, does to the loans in scope: those of
 /// places it gives new values go, and the one it makes comes.
-fn effect(b: &Builder, live: &mut [bool], s: &Statement, point: Point) {
+fn effect(b: &Builder, at: &Where, live: &mut Set, s: &Statement, point: Point) {
     let gone = match &s.kind {
         StmtKind::Assign { place, .. } => Some(place.clone()),
         StmtKind::Dead(l) => Some(Place::local(*l)),
@@ -283,23 +317,36 @@ fn effect(b: &Builder, live: &mut [bool], s: &Statement, point: Point) {
         | StmtKind::Drop(..)
         | StmtKind::Free(_) => None,
     };
-    for (i, l) in b.loans.iter().enumerate() {
-        if let Some(p) = &gone
-            && l.place.within(p)
-        {
-            live[i] = false;
+    if let Some(p) = &gone {
+        for &i in at.of_local.get(&p.local).into_iter().flatten() {
+            if b.loans[i].place.within(p) {
+                live.set(i, false);
+            }
         }
-        if l.point == point {
-            live[i] = true;
-        }
+    }
+    // After: one made here is in scope, even of a place given a value.
+    for &i in at.made.get(&point).into_iter().flatten() {
+        live.set(i, true);
     }
 }
 
 /// The first clash between reading each place a pin starts at `point`
 /// pins, where its argument is, and the loans in `live` (`build::Pin`): a
 /// `&mut` to it in use there could change it later.
-fn pin_reads(b: &Builder, sol: &Solution, live: &[bool], point: Point) -> Result<(), Error> {
-    for pin in b.pins.iter().filter(|p| p.from == point) {
+fn pin_reads(
+    b: &Builder,
+    at: &Where,
+    sol: &Solution,
+    live: &Set,
+    point: Point,
+) -> Result<(), Error> {
+    for pin in at
+        .pins
+        .get(&point)
+        .into_iter()
+        .flatten()
+        .map(|&i| &b.pins[i])
+    {
         clashes(
             b,
             sol,
@@ -312,7 +359,7 @@ fn pin_reads(b: &Builder, sol: &Solution, live: &[bool], point: Point) -> Result
 }
 
 /// The first clash between what `s` does and the loans in `live`.
-fn conflicts(b: &Builder, sol: &Solution, live: &[bool], s: &Statement) -> Result<(), Error> {
+fn conflicts(b: &Builder, sol: &Solution, live: &Set, s: &Statement) -> Result<(), Error> {
     clashes(b, sol, live, &accesses(s), s.span)
 }
 
@@ -321,14 +368,14 @@ fn conflicts(b: &Builder, sol: &Solution, live: &[bool], s: &Statement) -> Resul
 fn clashes(
     b: &Builder,
     sol: &Solution,
-    live: &[bool],
+    live: &Set,
     accesses: &[(Place, Access)],
     span: Span,
 ) -> Result<(), Error> {
     for (place, access) in accesses.iter().cloned() {
-        for (i, loan) in b.loans.iter().enumerate() {
+        for loan in live.iter().map(|i| &b.loans[i]) {
             let mutable = loan.mutable;
-            if !live[i] || !(mutable || access.writes()) {
+            if !(mutable || access.writes()) {
                 continue;
             }
             if overlaps(b, &loan.place, &place, access) {

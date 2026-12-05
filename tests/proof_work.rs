@@ -391,3 +391,51 @@ fn nested_branches_joined() {
     };
     bounded(&[3, 5, 7], nested, limit, 10);
 }
+
+/// A body that calls a function with a conditional effect `k` times, each
+/// time on a value nothing's known of, so that each call's proof that the
+/// effect can't happen fails, and is asked again of the facts its goal
+/// doesn't mention, in case they can't all hold (lemma P3 of
+/// docs/81-contradictions-and-fn-types.md). Those are the same at each
+/// call: what a `match` gave `m`, of which three arms can't be, the
+/// return before it says. t-fmt's parser spent most of its check on them,
+/// asked again of the same facts at each call (step 122).
+fn probes(k: usize) -> String {
+    let params: String = (0..k).map(|i| format!(", x{i}: u8")).collect();
+    let calls: String = (0..k).map(|i| format!("    let _ = g(x{i});\n")).collect();
+    format!(
+        "fn g(x: u8) -> u8 with panic if x == 0 {{
+    if x == 0 {{
+        panic(\"zero\");
+    }}
+    x
+}}
+
+fn f(a: u8, b: u8, c: u8, k: u8{params}) -> u8 {{
+    let m = match k {{
+        0 => a,
+        1 => b,
+        2 => c,
+        _ => a / 2,
+    }};
+    if k < 3 {{
+        return 0;
+    }}
+{calls}    m
+}}
+
+fn main() {{}}
+"
+    )
+}
+
+// Asked again at each call, 123 and 483 refutations; once, 24 and 54.
+#[test]
+fn failed_proofs_ask_of_the_same_facts_once() {
+    let limit = Work {
+        refutations: 120,
+        cases: 100,
+        carried: 100,
+    };
+    bounded(&[10, 40], probes, limit, 3);
+}
