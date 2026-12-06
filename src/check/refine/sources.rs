@@ -451,7 +451,7 @@ impl Signature {
     /// type parameter `C` of the method's own that's only given back,
     /// bounded only by `T` and markers, and in no other equality, where
     /// `T` is a sink of `A` (`sink`)? So `collect`'s.
-    fn into_sink(&self, cx: &Checker, k: usize) -> bool {
+    fn feeds_sink(&self, cx: &Checker, k: usize) -> bool {
         let (a, b) = &self.eqs[k];
         let (to, items) = match (items_of(a), items_of(b)) {
             (None, Some("Self")) => (a, b),
@@ -775,7 +775,7 @@ pub(super) fn protocol_methods_harmless(cx: &Checker) -> bool {
                     (Site::SigRet(_), Of::Items | Of::Itself | Of::Other) => false,
                     (Site::SigParam(..), Of::Items) => o.given(),
                     (Site::SigParam(..), Of::Itself | Of::Other) => false,
-                    (Site::Eq(k), Of::Items) => sig.into_sink(cx, k),
+                    (Site::Eq(k), Of::Items) => sig.feeds_sink(cx, k),
                     (Site::Eq(_), Of::Itself | Of::Other) => false,
                     (Site::Param(_) | Site::Ret | Site::Pred(_) | Site::Field(_), _) => true,
                 });

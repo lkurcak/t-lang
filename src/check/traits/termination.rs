@@ -9,19 +9,13 @@ use crate::types::{Subst, Type};
 use std::collections::HashSet;
 
 impl Checker {
-    /// Every set of equality bounds projections are worked out with says
-    /// nothing whose right side comes back to its left, worked out with the
-    /// others and the impls (`traits::comes_back`; lemma N2 of
-    /// docs/127-collect.md): a function's, a trait's or an impl's method's
-    /// (with its impl's), an impl's with what it says its associated types
-    /// are, a struct's or an enum's, and an opaque type's. Then working
-    /// out a projection with them gives a normal form, the same however
-    /// often it's done. Only a bound with a projection on its right can
-    /// come back, and an `Fn` bound's signature, which no program names,
-    /// never does: those aren't looked at.
     /// That no equality bound of `eqs`, with `env` in scope, comes back to
-    /// its left (see `bounds_end`): an error at `span(k)` for the first,
-    /// `k`, that does.
+    /// its left, worked out with the others and the impls known now
+    /// (`traits::comes_back`; lemma N2 of docs/127-collect.md): an error at
+    /// `span(k)` for the first, `k`, that does. Only a bound with a
+    /// projection on its right can come back, and an `Fn` bound's
+    /// signature, which no program names, never does: only the others are
+    /// looked at.
     pub(in crate::check) fn eqs_end(
         &self,
         env: &[crate::traits::Pred],
@@ -59,37 +53,27 @@ impl Checker {
         Ok(())
     }
 
-    pub(in crate::check) fn bounds_end(&self, prog: &crate::ast::Program) -> Result<(), Error> {
-        let mut sets: Vec<(&[crate::traits::Pred], Vec<(Type, Type)>, Span)> = Vec::new();
-        for f in &self.fns[self.from.all_fns..] {
-            sets.push((&f.scheme.preds, f.scheme.eqs.clone(), f.name.span));
-        }
-        for d in self.traits.traits.values() {
-            for m in &d.methods {
-                if let Some(span) = m.span.filter(|s| self.current(*s)) {
-                    sets.push((&m.scheme.preds, m.scheme.eqs.clone(), span));
-                }
-            }
-        }
+    /// Every set of equality bounds projections are worked out with says
+    /// nothing whose right side comes back to its left, worked out with the
+    /// others and the impls (`traits::comes_back`; lemma N2 of
+    /// docs/127-collect.md): then working out a projection with them gives
+    /// a normal form, the same however often it's done. Each set is looked
+    /// at as it's made (`Checker::preds`), with the impls known then; these
+    /// are those that can name an impl still to come: an impl's, with what
+    /// it says its associated types are, and a function's, which for an
+    /// impl's method is its impl's and its own. A struct's or an enum's, a
+    /// trait's method's and an opaque type's can't: a projection they name
+    /// that no impl known then works out is an error as it's resolved, or,
+    /// on a parameter whose bounds say it implements the trait, stays as
+    /// it is however many impls come.
+    pub(in crate::check) fn bounds_end(&self) -> Result<(), Error> {
         for d in &self.traits.impls[self.impls_from..] {
-            sets.push((&d.preds, d.local_eqs(), d.span));
+            self.eqs_end(&d.preds, &d.local_eqs(), |_| d.span)?;
         }
-        let decls = prog.all_types().into_iter().skip(self.from.all_types);
-        for ((d, _), def) in decls.zip(&self.types[self.from.all_types..]) {
-            if let Some(a) = self.adts.get(&def.symbol) {
-                sets.push((&a.preds, a.eqs.clone(), d.name().span));
-            }
-        }
-        for o in self
-            .traits
-            .opaques
-            .values()
-            .filter(|o| self.current(o.span))
-        {
-            sets.push((&o.preds, o.eqs.clone(), o.span));
-        }
-        for (env, eqs, span) in &sets {
-            self.eqs_end(env, eqs, |_| *span)?;
+        // A method's are its impl's and its own: those that go round with
+        // the impl's alone are said of the impl, above.
+        for f in &self.fns[self.from.all_fns..] {
+            self.eqs_end(&f.scheme.preds, &f.scheme.eqs, |_| f.name.span)?;
         }
         Ok(())
     }

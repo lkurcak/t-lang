@@ -410,6 +410,14 @@ an impl that needs it doesn't overlap an impl for a type that has none:
 `Int` is sealed, so `impl<T: Int> Tr for T` and `impl Tr for bool` can
 both exist.
 
+An equality bound says what an associated type is, a type, `I:
+Iterator<Item = u8>`, or one with projections in it, `B: Layer<Num =
+A::Num>`; bounds whose right side, worked out with the others and the
+impls, comes back to their own left, `A: Tr<X = B::X>, B: Tr<X = A::X>`,
+are refused. `it.collect()` makes any `C: FromIterator<Item = I::Item>`
+of an iterator's values: a `List`, a `String` of `char`s, a `Map` of
+pairs, a `Set` (see [`collect`](127-collect.md)).
+
 See [traits](06-traits.md), [closures](06c-closures.md),
 [opaque results](06c.1-opaque-types.md),
 [closure lifetimes](06e.1-higher-ranked-closures.md), and

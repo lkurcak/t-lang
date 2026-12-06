@@ -1,5 +1,40 @@
 # Changelog
 
+## 0.135.0 (2026-12-06)
+
+Step 127: `collect`, and equality bounds between projections. See
+[docs/127-collect.md](docs/127-collect.md).
+
+### Added
+
+- `it.collect()`: an iterator's values, in order, in the collection said
+  where it goes, `let l: List<u8> = it.collect();` or
+  `it.collect::<List<u8>>()`. A `List<T>` is made of `T`s, a `String` of
+  `char`s, a `Map<K, V>` of `(K, V)` pairs, a later value of a key
+  replacing an earlier one, and a `Set<K>` of `K`s, a value given again
+  thrown away.
+- `core::iter::FromIterator`, what `collect` makes: its `Item`, what it's
+  made of, `empty()`, one with nothing in it, and `push(x)`. A
+  program's own collection implements it, and `collect` makes that too.
+  It has no method generic in a type of its own, as Rust's `from_iter`
+  is, so a `collect` in an impl's generic method isn't a possible
+  polymorphic recursion.
+- An equality bound can say a projection is a type with projections in
+  it: `B: Layer<Num = A::Num>`, in a function's, an impl's, a trait
+  method's, a struct's or an enum's bounds, and an opaque type's,
+  `-> impl Iterator<Item = I::Item>`. Bounds whose right side, worked
+  out with the others and the impls, comes back to their left, as
+  `A: Tr<X = B::X>, B: Tr<X = A::X>` or `T: Tr<X = Box<T::X>>`, are
+  refused where they're written.
+
+### Changed
+
+- What an adapter gives is still known from what its iterator gives
+  now that `Iterator` has a method whose bound says what its items are,
+  `collect`'s: an equality with the associated type of a trait whose
+  methods only take values of it, as `FromIterator`'s `Item`, gives a
+  method no item (lemma I5).
+
 ## 0.134.0 (2026-12-06)
 
 Step 126: strings in the libraries. See

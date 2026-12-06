@@ -122,7 +122,8 @@ export trait Iterator {
     /// `it.collect::<List<u8>>()`, or with the type said where it goes,
     /// `let l: List<u8> = it.collect();`.
     #[blame_caller]
-    fn collect<C: FromIterator<Item = Self::Item>>(self) -> C with {Self::e, C::e}
+    fn collect<C: FromIterator<Item = Self::Item>>(self) -> C
+    with {Self::e, C::e}
     where
         Self: Discard,
     {

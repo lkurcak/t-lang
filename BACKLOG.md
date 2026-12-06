@@ -2,15 +2,23 @@
 
 ## Now
 
-1. [`collect`, and equality bounds between projections](backlog/collect.md): `C:
-   FromIterator<Item = Self::Item>` is refused today, as is t-libs' `B: Layer<Num = A::Num>`;
-   t-fmt filled a `List` by hand where `map().collect()` would do.
 1. `step_by` of a range, a bounded iterator as the range is, so a loop by a stride needn't be
    a `while` with its addition guarded by hand (t-aoc26's fourth day, `bench/float/matmul.t`'s
    tiles).
 
 ## Later
 
+- What `collect` puts in a collection known to be refined: `let l: List<{ x: u8 | x < 3 }> =
+  it.collect()` isn't proved where each of `it`'s values is below 3, as `C` is made by its
+  bound's `empty`, which the walk can't follow; a sink's values are what was pushed ("What it
+  doesn't do" in `docs/127-collect.md`).
+- Collecting `Result`s, stopping at the first error, as Rust's `Result<Vec<T>, E>:
+  FromIterator`: a `FromIterator` method saying it's done, which `collect` asks after each
+  `push` (`docs/127-collect.md`).
+- `no_polymorphic_recursion`'s `(any impl)` reaches inherent impls' generic methods too
+  (`Checker::unknown_uses`), which no unknown impl's dictionary calls: a cycle through one is
+  refused that isn't there. Found in step 127, which a generic `from_iter` hit; write the
+  program that shows it first.
 - [Groups to have their effects inferred by what names mean](backlog/groups.md), not how
   they're spelled: a variable named as a function nested in another function still puts the
   two in one group, where an error loses the note of where an effect comes from and an impl
@@ -244,6 +252,10 @@
 
 ## Done
 
+- Step 127 (0.135.0): `it.collect()` into a `List`, a `String` of `char`s, a `Map`, a `Set` or a
+  program's own collection, by `core::iter::FromIterator`, made a value at a time (the owner's
+  choices); an equality bound can say a projection is a type with projections in it, `B:
+  Layer<Num = A::Num>`, and bounds that come back to their own left are refused.
 - Step 126 (0.134.0): `str::split_once`, core's, and `str::replace` and `join` of a slice, an
   array or a `List` of anything `Display`, alloc's (the owner's choices); a method a library
   adds to a type built into the language is found where the package lists the library, after
@@ -285,8 +297,3 @@
   of `?` 38 GB and over five minutes → 2.1 s, an array literal of 8,000 elements 3.6 → 0.3 s;
   `t check` of t-fmt 1.44 → 0.81 s, its slowest body 0.7 → 0.3 s; what's said and the C the
   same (#204).
-- Retrospective 26 (0.129.1): a thread that panicked checking a body was given another, and
-  checking waited for it for ever; now its panic is said at once. No hole found in steps 119 to
-  121 by T's programs or 3,548 mutants of them. The PR title check cancels no run
-  (lkurcak/forge#57), which had held #200's auto-merge, and a queued pull request still open 90 s
-  after its checks is merged by hand (#203).
