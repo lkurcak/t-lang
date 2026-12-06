@@ -246,7 +246,8 @@
 - Step 125 (0.133.0): T's own keywords, `with`, `ensures`, `invariant`, `law`, `effect`,
   `sealed`, `unsized` and `export`, are names wherever a name can be, and keywords only where
   no name can be or the token after says which; Rust's stay reserved (the owner's choice of
-  all eight). t-fmt's names are t-lang's again, and the tree-sitter grammar reads them so too.
+  all eight). t-fmt's names are t-lang's again, and the tree-sitter grammar reads them so too
+  (#212).
 - Types too big for memory are refused (0.132.4): over a 32-bit machine's greatest `isize` of
   bytes as C lays them out, on every machine (the owner's choice), by `t check` where concrete as
   written and by lowering at a copy's types, before a const of one is made; a written length
