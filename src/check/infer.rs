@@ -159,16 +159,26 @@ pub(super) fn body_groups(
         .map(|g| g.into_iter().map(|k| tops[k]).collect())
         .collect();
     let has = |g: &[usize], what: fn(&FnDecl) -> bool| g.iter().any(|&i| what(fns[i].0));
+    // How far each is from one that calls nothing: one more than the
+    // furthest of those it calls, which `sccs` gave before it.
+    let mut depth = vec![0; groups.len()];
+    for c in 0..groups.len() {
+        depth[c] = needs[c].iter().map(|&d| depth[d] + 1).max().unwrap_or(0);
+    }
     // Callees first, and of those that can be next, a measure's group, or
-    // else a const's, or else the first `sccs` found: a function's callees
-    // just before it, and the same order every time, as what's found is in
-    // it.
+    // else a const's, or else the least deep, the first of those `sccs`
+    // found: the same order every time, as what's found is in it. By depth,
+    // as checking bodies at once goes through the order, and gives out a
+    // group once it's past the last it calls (`parallel.rs`): so those that
+    // call nothing are all checked at once, then those that call only
+    // them. With each function's callees just before it, as `sccs` finds
+    // them, what one function calls waited for all another does.
     let mut done = vec![false; groups.len()];
     let mut order = Vec::with_capacity(groups.len());
     while order.len() < groups.len() {
         let ready = |c: &usize| !done[*c] && needs[*c].iter().all(|&d| done[d]);
         let mut next = (0..groups.len()).filter(ready);
-        let first = next.clone().next().expect("components are acyclic");
+        let first = (next.clone().min_by_key(|&c| depth[c])).expect("components are acyclic");
         let c = (next
             .clone()
             .find(|&c| has(&groups[c], |f| f.measure.is_some())))
