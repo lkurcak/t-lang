@@ -255,11 +255,12 @@
 - Step 127 (0.135.0): `it.collect()` into a `List`, a `String` of `char`s, a `Map`, a `Set` or a
   program's own collection, by `core::iter::FromIterator`, made a value at a time (the owner's
   choices); an equality bound can say a projection is a type with projections in it, `B:
-  Layer<Num = A::Num>`, and bounds that come back to their own left are refused.
+  Layer<Num = A::Num>`, and bounds that come back to their own left are refused. t-libs'
+  `Seq<A, B>` and t-fmt's lists use them (#214).
 - Step 126 (0.134.0): `str::split_once`, core's, and `str::replace` and `join` of a slice, an
   array or a `List` of anything `Display`, alloc's (the owner's choices); a method a library
   adds to a type built into the language is found where the package lists the library, after
-  the type's own and the traits in scope. `collect` is its own item, under Now.
+  the type's own and the traits in scope (#213).
 - Step 125 (0.133.0): T's own keywords, `with`, `ensures`, `invariant`, `law`, `effect`,
   `sealed`, `unsized` and `export`, are names wherever a name can be, and keywords only where
   no name can be or the token after says which; Rust's stay reserved (the owner's choice of
