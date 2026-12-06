@@ -329,6 +329,34 @@ it, new for each value, as two values are given from two states
   change the iterator while it's lent.
 - **I6 (use).** A call of `next` or `next_back` gives a value the protocol
   gives: by definition, the items hold of it.
+- **E1 (effects still to come).** In a function whose effects are inferred
+  with others', its group (docs/24-visibility.md), a type with one of those
+  functions in it has that one's effects still to come: `l.iter().map(half)`
+  is a `Map<Iter<u8>, fn(&u8) -> u8 with half's effects>`. They make no
+  values, so what a signature says of its values is the same whatever they
+  turn out to be. But an impl for a function's type is found by its effects
+  (lemma F2a of docs/81-contradictions-and-fn-types.md): an impl whose type
+  says which effects matches only once they're known, and the same value,
+  given to a `let` whose type says them, is then seen at that type. So what
+  the walk takes from an impl of such a type, an iterator's here, a called
+  method's (A7 of docs/60) and a measure's (B2 of docs/86), it asks
+  `Traits::select_ahead` for: the impl `select` finds, only if no other
+  impl of the trait could be for a type this one becomes; none, only if no
+  impl could; and else that it isn't known, and nothing's taken. A set with
+  effects to come in it unifies with any set (F2b of docs/81), so "could"
+  errs that way. The impl found matches whatever they become: the effects
+  to come are inside what its type's parameters stand for, never against a
+  set its type says, which has none to come, and its type arguments are
+  the same with the effects filled in (`impl_args` commutes with
+  substitution). No other impl matches then, and where none could, none
+  does. Until 0.132.3 the walk took nothing from such a type, and a
+  function given as a value forgot what it gives in its own group. Asking
+  `select` alone would take an iterator that's double-ended only at the
+  effects it turns out to have for one whose `next` gives all it does
+  (`err_soundness_effects_to_come_back.t`, of an adapter
+  `err_soundness_effects_to_come_adapter.t`), and an adapter for one of
+  another impl's (`err_soundness_effects_to_come_other.t`): each then
+  prints a value outside what was proved of it.
 
 The interpreter checks every refinement a value is given to, so a
 wrong item would stop a test there.

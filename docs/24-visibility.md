@@ -156,6 +156,15 @@ with the group's placeholders as they stand, and go round until nothing
 changes. Then the waiting checks are made, and each function's type has
 its effects, for the groups after.
 
+What a refinement needs of a type with such a function in it doesn't
+wait: which impl is the type's, for what its methods and measures say and
+what it gives as an iterator, is asked for at whatever the effects turn
+out to be (`Traits::select_ahead`, lemma E1 of docs/82-item-invariants.md).
+Until 0.132.3 nothing was known of such a type, so `l.iter().map(half)`
+forgot what `half` gives wherever `half` was in its caller's group: and
+as a group goes by names, that was wherever `half` had a variable named as
+a function nested in its caller (retrospective 27).
+
 ## Why it's sound
 
 **E1. What's inferred is enough.** At the solution, each inferred

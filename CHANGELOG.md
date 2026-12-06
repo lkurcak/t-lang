@@ -1,5 +1,38 @@
 # Changelog
 
+## 0.132.3 (2026-12-06)
+
+A type with a function in it is known as well where the function's
+effects are still being inferred as where they're known. See E1 of "Why
+it's sound" in [docs/82-item-invariants.md](docs/82-item-invariants.md).
+
+### Fixed
+
+- A function given as a value forgot what it gives wherever its effects
+  were inferred together with its caller's: `for v in l.iter().map(half)`
+  knew nothing of `v`, for a `half` that says `-> { r: u8 | r < 128 }`,
+  where `half` and the function with the `for` call each other. Or where
+  a name said they might, as which functions are inferred together goes
+  by the names in their bodies: where `half` had a `let step` and the
+  caller a nested `fn step` (retrospective 27, by a test's two names).
+  The proof that needed it failed, or `panic` was inferred. Since 0.93.0,
+  where a function first kept what it gives as a value.
+- The same of an impl's own contract and of its measure, at a type with
+  such a function in it: `h.small()` was what the trait says, not `Held<F>`'s
+  `{ r: u8 | r < 50 }`, and `t.count()` not its impl's `self.n`.
+
+### Changed
+
+- The refinement walk asks which impl is such a type's at whatever the
+  function's effects turn out to be (`Traits::select_ahead`): the impl it
+  finds now, if no other impl of the trait could be for a type this one
+  becomes; none, if none could be; and else it's not known yet, and
+  nothing's taken, as before. An impl for a function's type is found by
+  its effects, so an impl whose type says them matches only once they're
+  known: three programs that print a value outside what was proved of it,
+  if the walk asks as it does of any other type, are tests
+  (`err_soundness_effects_to_come_*.t`).
+
 ## 0.132.2 (2026-12-06)
 
 The interpreter checks the invariants the checker guesses. See "What the

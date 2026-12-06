@@ -409,6 +409,9 @@ Now a write through a box gives the box, and what it's in, new values.
   matches it for every type it can be, and any other impl that matched one
   of those would unify with it, which the overlap check, and the orphan
   rule across packages, rule out. Monomorphisation picks the same one.
+  A type with effects still to come in it, a function's whose effects are
+  being inferred, is asked of as lemma E1 of docs/82-item-invariants.md
+  says.
 - **Closures.** A closure whose type is only the one parameter's can only
   be called by the function it's given to, and code that function gives it
   to, all generic in `X`: by A2, only with values that have `X`'s
