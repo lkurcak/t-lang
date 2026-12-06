@@ -4036,7 +4036,11 @@ impl Checker {
     fn keep_guesses(&mut self, guessed: Vec<guesses::Kept>) {
         let mut fresh = self.fresh_mir.borrow_mut();
         for kept in guessed {
-            if let Some((_, body)) = fresh.iter_mut().find(|(k, _)| *k == kept.body) {
+            // The borrow checker has just made the function's body and
+            // its closures'.
+            let body = fresh.iter_mut().find(|(k, _)| *k == kept.body);
+            debug_assert!(body.is_some(), "a guess of a body that isn't kept");
+            if let Some((_, body)) = body {
                 body.guessed(kept.head, kept.guess, kept.span);
             }
         }

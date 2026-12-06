@@ -71,6 +71,10 @@ pub(in crate::check) struct Kept {
     pub(in crate::check) guess: crate::mir::Guess,
 }
 
+/// Where a guess's variable is: in which body, of the loop with which
+/// head, and the variable's place there.
+pub(super) type Site = (crate::mir::Key, crate::mir::Bb, crate::mir::Place);
+
 /// What a walk guesses, and what it found of its guesses.
 #[derive(Default)]
 pub(super) struct Guesses {
@@ -114,7 +118,7 @@ impl Walk<'_> {
         span: Span,
         it: &ForIter,
         changed: &[Invalidation],
-        site: impl Fn(&Self, NodeId) -> Option<(crate::mir::Key, crate::mir::Bb, crate::mir::Place)>,
+        site: impl Fn(&Self, NodeId) -> Option<Site>,
     ) -> Vec<(Key, Active)> {
         if !self.guesses.on || !it.bounded {
             return Vec::new();
@@ -150,7 +154,11 @@ impl Walk<'_> {
             let Val::Int(v0) = self.read_place(&p) else {
                 continue;
             };
+            // A variable the walk reads whole, at one place, is at one in
+            // the body: else the interpreter wouldn't check what's guessed
+            // of it, and nothing would say.
             let at = site(self, var);
+            debug_assert!(at.is_some(), "a guess of a variable at no place");
             for up in [true, false] {
                 let key = Key { span, var, up };
                 if self.guesses.refuted.contains_key(&key) {

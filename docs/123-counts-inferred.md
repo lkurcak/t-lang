@@ -4,8 +4,11 @@ Code: `src/check/refine/guesses.rs`, the invariants guessed for a `for`'s
 loop (`Walk::guesses_at`, `assume_guesses`, `check_guesses`);
 `Checker::walk_mir_as` (`src/check/refine/mir.rs`), which walks a body
 again with them; `Walk::counted` (`src/check/refine/diagnostics.rs`),
-what a message says of a count; and `BoundedIterator`'s law of `filter`
-(`core/iter.t`).
+what a message says of a count; `BoundedIterator`'s law of `filter`
+(`core/iter.t`); and, for the interpreter, `Checker::keep_guesses`
+(`src/check/refine.rs`) and `Body::guessed` (`src/mir.rs`), which write
+the guesses kept into the body, and `Interp::guessed` (`src/interp.rs`),
+which checks them.
 
 Advent of Code's third day, in t-aoc26, counted a grid's rows by hand,
 and couldn't prove the count didn't overflow. Step 117 explained why, and
@@ -203,6 +206,54 @@ with more facts), the first walk's is what's known, as if nothing had
 been guessed. In T's programs, a body that guesses keeps its first or
 second walk with guesses.
 
+## What the interpreter checks
+
+A guess that's kept is an invariant, and the interpreter, `t run
+--interp`, checks it as it checks one that's written
+(docs/54-loop-invariants.md): at the loop's head, each time round. If it
+ever doesn't hold, the checker was wrong, and it says so.
+
+The walk that's kept says where each guess it assumed is: in which body,
+of which loop, of which variable and which iterator. The body that's kept
+for running then has two statements for it, which compiled code leaves
+out, as it does a written invariant's. Where the loop is entered, `starts`
+keeps what the guess is of, `v + it.most()`, as it is then: that's `v₀ +
+m₀`. At the head, `guessed` works it out again, and it must be no more;
+or of a count down, `v - it.most()`, no less. `t mono` prints them, here
+of `small`'s `n` above, `_2`, and its iterator, `_6`:
+
+```text
+    bb1: {
+        _6 = move _5;
+        starts _2 - _6.most();
+        starts _2 + _6.most();
+        goto bb3;
+    }
+    ...
+    bb3: {
+        guessed _2 - _6.most() >= what it started as;
+        guessed _2 + _6.most() <= what it started as;
+        ...
+```
+
+`most` is the measure of the iterator's type in each copy, as a
+predicate's call of it is (docs/86-trait-contracts.md), so code generic in
+its iterator is checked at each iterator it's given.
+
+Before 0.132.2 the interpreter saw only what follows from a guess: an
+operator proved not to overflow that does, an index proved in range that
+isn't. So a guess kept wrongly could pass. A count taken to go up by one
+that goes up by two, over an array of 100, ends at 200, which a `u8`
+holds, and nothing the checker proved of it fails. Now it's stopped the
+second time at the head, where the count is 2 with 99 values left: 101,
+which started as 100.
+
+Only the guesses of the walk whose proofs are kept are written into the
+body: the walk under the function's own signature, which assumes what
+every call has. A walk under a bound (docs/92-where-a-bound-holds.md), or
+against a law's signature (docs/88-iterator-laws.md), assumes more than
+that, and what it guessed isn't checked.
+
 ## Why it's sound
 
 - **Lemma G1 (a guess kept is an invariant).** The walk that's kept
@@ -234,6 +285,15 @@ second walk with guesses.
   `map`'s is (docs/88-iterator-laws.md).
 - **The message only reads.** `Walk::counted` reads which guesses were
   refuted, where, and which are assumed, and adds no fact.
+- **Lemma G5 (the interpreter reads what's there).** A guess's variable
+  is an integer, which nothing moves out of. Where it has no value yet as
+  the loop starts, a `let mut n;` first given one in the loop, nothing is
+  kept, and nothing checked until the loop next starts. Its iterator has
+  its value where the loop is entered, as the `for` has just made it, and
+  at the head, where `next` borrows it each time round, which the borrow
+  checker saw. The two statements are added once the borrow checker and
+  drop elaboration are done with the body, and nothing compiled reads
+  them: the C is the same.
 
 The tests are `tests/t/counts_inferred.t`, of the third day's count, t-
 chess's, an index, counts down, a `u8` of 255, each path that adds one,
@@ -252,6 +312,21 @@ overflow when it runs, as every value counts. Five mutations each fail one
 of these: no guess ever refuted, a walk kept with refuted guesses, the last
 walk kept past the cap, `v₀` left out of what a guess is of, and a guess
 not proved at a `continue`.
+
+The interpreter's check has two tests of its own, in `guesses.rs`. Each
+takes a program the checker passes by its guesses and changes its MIR so
+that the count moves by two, as if the checker had kept a guess that
+doesn't hold: the interpreter stops it at the head, and with the check
+taken out it runs to its end, 200 in a `u8`. They count up and down, in a
+closure that borrows the count and one that has a copy of it, and in an
+inner loop that starts from more the second time. The generated family
+asks that each program it accepts has its guesses in what `t mono`
+prints. Ten mutations of the check each fail a test: no guess written
+into the body, none ever failing, nothing kept as the loop starts, or
+kept again each time round, or from the first time only, the comparison
+the other way, a count down read as one up, the check put where the loop
+is entered, `most` left the trait's in a copy, and no place for a
+variable a closure captured.
 
 ## What it doesn't do
 
@@ -272,9 +347,6 @@ not proved at a `continue`.
   gives isn't bounded.
 - **More than one a value**: `n += 2` with each value is bounded by twice
   what the iterator had, a guess of another shape.
-- **The interpreter's oracle** checks a written invariant at each head;
-  a guessed one it doesn't see, only what follows from it: an operator
-  proved not to overflow that does, an index proved in range that isn't.
 
 ## Decisions
 
@@ -301,6 +373,14 @@ not proved at a `continue`.
   gives isn't bounded by what it was given, though it's the same
   argument as `map`'s.
 
+- **D6 (Claude's, 0.132.2): the interpreter checks what's kept.** Each
+  guess of the walk that's kept is two statements of the body, as a
+  written invariant is one, so every run under the interpreter checks it,
+  and `t mono` shows it. Rejected: a table beside the bodies, which
+  monomorphisation would have to copy for each copy; and checking where
+  the count changes rather than at the head, which isn't where the
+  invariant is said to hold.
+
 ## Exercises
 
 1. Why is the guess checked at each `continue`, and not only at the end
@@ -313,6 +393,9 @@ not proved at a `continue`.
    fact makes `0 + it.most() <= v₀ + m₀` hold, where `v₀` is 0?
 4. Write the invariant that bounds a count that goes up by two with each
    value, and say why the checker wouldn't guess it.
+5. `t mono` a function that counts in a `for`, and find where its `starts`
+   and `guessed` are. Why is `starts` at the end of the block before the
+   head, and not in the head?
 
 ## Reading
 

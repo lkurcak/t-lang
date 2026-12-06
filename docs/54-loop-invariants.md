@@ -182,7 +182,8 @@ the variables it names at the head, though, for two checkers:
   `&mut` to something still alive at the head.
 - The interpreter, `t run --interp`, checks that it holds there, each time
   round, as it checks every refinement: if it ever doesn't, the checker
-  was wrong, and it says so.
+  was wrong, and it says so. It checks the same of an invariant the
+  checker guesses for a `for` (docs/123-counts-inferred.md).
 
 ```rust,error
 use alloc::list::List;
