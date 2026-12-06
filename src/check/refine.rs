@@ -5709,15 +5709,17 @@ impl Walk<'_> {
             return (symbol.to_string(), None);
         };
         fn unknown(t: &Type) -> bool {
-            matches!(t, Type::Var(_) | Type::Inferred(..)) || t.parts().any(unknown)
+            matches!(t, Type::Var(_)) || t.parts().any(unknown)
         }
         let open = matches!(ty, Type::Param(..) | Type::Proj(..) | Type::Opaque(..)) || unknown(ty);
         match &m.of_trait {
             Some(tr) => {
                 // With the equalities in scope, which decide an impl's
-                // parameters its bounds fix, as `Map`'s `U` by `F`'s.
+                // parameters its bounds fix, as `Map`'s `U` by `F`'s. And
+                // only an impl that's the type's whatever the effects
+                // still to come in it are (lemma E1 of docs/82).
                 let local = &cx.adts.proj.local;
-                if !open && let Some((i, args)) = cx.traits.select(ty, Some(tr), local) {
+                if !open && let Ok(Some((i, args))) = cx.traits.select_ahead(ty, tr, local) {
                     let d = &cx.traits.impls[i];
                     if let Some((_, s)) = d.methods.iter().find(|(n, _)| *n == m.name)
                         && d.params.as_slice().len() == args.len()
@@ -7697,9 +7699,11 @@ impl Walk<'_> {
         // other would overlap it, which the overlap check, and the orphan
         // rule across packages, rule out (lemma A7 of
         // docs/60-refined-type-arguments.md). A type not yet worked out
-        // could be anything.
+        // could be anything; effects still to come are any set, and the
+        // impl is one that's the type's whatever they are (lemma E1 of
+        // docs/82-item-invariants.md).
         fn unknown(t: &Type) -> bool {
-            matches!(t, Type::Var(_) | Type::Inferred(..)) || t.parts().any(unknown)
+            matches!(t, Type::Var(_)) || t.parts().any(unknown)
         }
         let head_open = matches!(
             self_ty,
@@ -7708,7 +7712,7 @@ impl Walk<'_> {
         if head_open || unknown(self_ty) {
             return fallback();
         }
-        let Some((i, args)) = cx.traits.select(self_ty, Some(tr), &[]) else {
+        let Ok(Some((i, args))) = cx.traits.select_ahead(self_ty, tr, &[]) else {
             return fallback();
         };
         let Some((_, method)) = cx.traits.impls[i]

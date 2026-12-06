@@ -82,6 +82,10 @@ t-fmt's `main.t`, and what `t build --emit-c` of `fn main() {}` takes, beside th
 release before its first step, each program at its commit pinned to that release: what each
 step calls noise adds up (t-fmt's check, 6.0 s at 0.122.1, was 6.4 s at 0.126.0).
 
+Those are taken as soon as a change works, before its tests and docs are written. 0.132.3's
+first fix, groups by what names mean, had its docs, its mutations and every program's tests
+passing when they showed t-fmt's check had doubled, and wasn't merged (`backlog/groups.md`).
+
 ## Checking bodies at once
 
 A package's function bodies are checked on several threads, each with a copy of the checker

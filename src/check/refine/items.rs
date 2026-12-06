@@ -38,6 +38,7 @@
 
 use super::*;
 use crate::borrowck::regions::Variance;
+use crate::traits::ToCome;
 use sources::{Of, Shape, Signature, Site};
 use std::rc::Rc;
 use targs::Pos;
@@ -91,11 +92,13 @@ type Method = (String, RefinedSig, Vec<(String, Type)>);
 type OwnMethod = (String, String, Vec<(String, Type)>);
 
 /// Is `t` a type the impls of which are known: no type parameter,
-/// projection, opaque type or variable in it.
+/// projection, opaque type or variable in it. It may have effects still to
+/// come in it (`Type::Inferred`): they make no values, and which impl is
+/// its whatever they turn out to be is asked for (`Walk::impl_ahead`).
 fn concrete(t: &Type) -> bool {
     !matches!(
         t,
-        Type::Param(..) | Type::Proj(..) | Type::Opaque(..) | Type::Var(_) | Type::Inferred(..)
+        Type::Param(..) | Type::Proj(..) | Type::Opaque(..) | Type::Var(_)
     ) && t.parts().all(concrete)
 }
 
@@ -223,10 +226,17 @@ impl Walk<'_> {
         None
     }
 
+    /// The impl of `tr` for concrete type `t`, with its type arguments, or
+    /// that it has none: at whatever the effects still to come in `t` turn
+    /// out to be, or else `ToCome` (`Traits::select_ahead`, lemma E1).
+    fn impl_ahead(&self, t: &Type, tr: &str) -> Result<Option<(usize, Vec<Type>)>, ToCome> {
+        self.cx.traits.select_ahead(t, tr, &[])
+    }
+
     /// Is concrete type `t` an adapter: is its `Item` made of the items of
     /// iterators, or the results of closures, it's generic in?
     pub(super) fn adapter(&self, t: &Type) -> bool {
-        let Some((i, _)) = self.cx.traits.select(t, Some(ITERATOR), &[]) else {
+        let Ok(Some((i, _))) = self.impl_ahead(t, ITERATOR) else {
             return false;
         };
         let d = &self.cx.traits.impls[i];
@@ -331,7 +341,9 @@ impl Walk<'_> {
         }
         let mut out = Vec::new();
         for (tr, name) in [(ITERATOR, "next"), (ITERATOR_DEI, "next_back")] {
-            let Some((i, args)) = self.cx.traits.select(t, Some(tr), &[]) else {
+            // Whether it has a `next_back` may not be known yet, and then
+            // neither is its protocol.
+            let Some((i, args)) = self.impl_ahead(t, tr).ok()? else {
                 if tr == ITERATOR {
                     return None;
                 }
@@ -454,9 +466,10 @@ impl Walk<'_> {
     /// for concrete type `t`, with their type arguments: every impl whose
     /// methods give what an iterator of the type gives.
     fn protocol_impls(&self, t: &Type) -> Option<Vec<(usize, Vec<Type>)>> {
-        let first = self.cx.traits.select(t, Some(ITERATOR), &[])?;
+        let first = self.impl_ahead(t, ITERATOR).ok()??;
         let mut out = vec![first];
-        if let Some(back) = self.cx.traits.select(t, Some(ITERATOR_DEI), &[]) {
+        // Not knowing yet whether it's one is not knowing them all.
+        if let Some(back) = self.impl_ahead(t, ITERATOR_DEI).ok()? {
             out.push(back);
         }
         Some(out)

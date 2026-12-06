@@ -733,6 +733,42 @@ impl Traits {
         }
     }
 
+    /// As `select`, of a type that may have effects still to come in it
+    /// (`Type::Inferred`, of a function whose effects are being inferred
+    /// with those of the function this is asked in): what `select` says of
+    /// it at whatever they turn out to be, an impl with its type arguments
+    /// as they are until then, or none; or `ToCome`, if that's known only
+    /// once they are.
+    ///
+    /// An impl for a function's type is found by its effects
+    /// (docs/81-contradictions-and-fn-types.md), so what `select` says of
+    /// such a type now may not be what it says then: an impl whose type
+    /// says which effects, or the same ones twice, matches only once
+    /// they're known. A set with some still to come may be any set, which
+    /// `unify` takes it for (lemma F2b there): so what `select` finds now
+    /// is the impl then if no other impl's type could match what the type
+    /// becomes, and it has none then if no impl's could (lemma E1 of
+    /// docs/82-item-invariants.md).
+    pub fn select_ahead(
+        &self,
+        ty: &Type,
+        tr: &str,
+        local: &[(Type, Type)],
+    ) -> Result<Option<(usize, Vec<Type>)>, ToCome> {
+        let found = self.select(ty, Some(tr), local);
+        if !to_come(ty) {
+            return Ok(found);
+        }
+        let anon = self.anon();
+        let mut vars = Vec::new();
+        let general = generalised(ty, &mut vars);
+        let but = found.as_ref().map(|(i, _)| *i);
+        match no_other(&self.impls, &anon, Some(tr), but, &general, &vars) {
+            true => Ok(found),
+            false => Err(ToCome),
+        }
+    }
+
     /// Does `ty` implement `tr`, given that the bounds `env` hold? `ty`
     /// must have no type variables in it. `env` is bounds on type
     /// parameters and projections, and, in an impl's method with a `where`
@@ -877,35 +913,59 @@ pub fn select(
 fn alone(impls: &Impls, anon: &Anon, i: usize, ty: &Type) -> bool {
     let mut vars = Vec::new();
     let general = generalised(ty, &mut vars);
-    if vars.is_empty() {
-        return true;
-    }
     let tr = impls[i].trait_name.as_deref();
-    (impls.of_trait(tr)).filter(|(j, _)| *j != i).all(|(_, d)| {
-        // Most impls' types are apart from it at a glance, which spares
-        // renaming them to see.
-        if !may_unify(&d.self_ty, &general) {
-            return true;
-        }
-        let renamed: Vec<Type> = d.params.tys_renamed(|p| format!("{p}~"));
-        let sub = Subst::new(&d.params, &renamed);
-        let header = sub.apply(&d.self_ty);
-        let mut params = vars.clone();
-        params.extend(d.params.iter().map(|p| format!("{p}~")));
-        let Some(mgu) = unifier(&header, &general, &params) else {
-            return true;
-        };
-        d.preds.iter().any(|p| {
-            let t = unified(&sub.apply(&p.ty), &mgu);
-            refuted(impls, anon.sealed, &Knowable::Closed, &t, &p.trait_name, 0)
+    vars.is_empty() || no_other(impls, anon, tr, Some(i), &general, &vars)
+}
+
+/// Could no impl of `tr`, other than `but`, be for a type `general`
+/// becomes, with `vars` in it any types: is each one's type apart from it,
+/// or does each need, where they meet, what no impl could give (`refuted`)?
+fn no_other(
+    impls: &Impls,
+    anon: &Anon,
+    tr: Option<&str>,
+    but: Option<usize>,
+    general: &Type,
+    vars: &[String],
+) -> bool {
+    (impls.of_trait(tr))
+        .filter(|(j, _)| Some(*j) != but)
+        .all(|(_, d)| {
+            // Most impls' types are apart from it at a glance, which spares
+            // renaming them to see.
+            if !may_unify(&d.self_ty, general) {
+                return true;
+            }
+            let renamed: Vec<Type> = d.params.tys_renamed(|p| format!("{p}~"));
+            let sub = Subst::new(&d.params, &renamed);
+            let header = sub.apply(&d.self_ty);
+            let mut params = vars.to_vec();
+            params.extend(d.params.iter().map(|p| format!("{p}~")));
+            let Some(mgu) = unifier(&header, general, &params) else {
+                return true;
+            };
+            d.preds.iter().any(|p| {
+                let t = unified(&sub.apply(&p.ty), &mgu);
+                refuted(impls, anon.sealed, &Knowable::Closed, &t, &p.trait_name, 0)
+            })
         })
-    })
 }
 
 /// Has `t` a type variable in it, of the checker's, not yet worked out?
 fn has_var(t: &Type) -> bool {
     matches!(t, Type::Var(_)) || t.parts().any(has_var)
 }
+
+/// Has `t` effects still to come in it: those of a function whose effects
+/// are being inferred (`Type::Inferred`)?
+fn to_come(t: &Type) -> bool {
+    matches!(t, Type::Inferred(..)) || t.parts().any(to_come)
+}
+
+/// What a type is isn't known until the effects still to come in it are
+/// (`Traits::select_ahead`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ToCome;
 
 /// `t` with each projection, opaque type and type variable in it made a
 /// type parameter of its own, `?0`, `?1`, ..: what it may become, with each

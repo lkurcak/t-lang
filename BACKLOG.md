@@ -2,14 +2,22 @@
 
 ## Now
 
-1. A local named as a function nested in another function puts the two functions in one group
-   to have their effects inferred, as `infer::body_groups` goes by names, and in a group a
-   function given as a value forgets what it gives: `l.iter().map(half)` loses `half`'s refined
-   result where `half` has a `let x` and the caller a nested `fn x` (retrospective 27, by a
-   test's two names). The names resolved, or the items worked out once the group's effects are.
+1. Types too big for memory: `size_of::<[u64; 1 << 61]>()` is 0 built (C's product wraps), and
+   the interpreter calls it the checker's mistake; a build that uses such a type fails in the C
+   compiler, "array is too large". Refuse a type whose values would take more than the greatest
+   `isize` of bytes once it's concrete, as Rust does (retrospective 24).
+1. Keywords that are ordinary words (`sealed`, `law`, `ensures`, `invariant`, `effect`,
+   `with`) as names wherever they can't be read as the keyword. t-fmt's `FRICTION.md` says
+   they bite constantly; step 100 only makes the message say it's a keyword, and t-libs'
+   `Adam::with(..)` call still said only "expected `;` or `}`, found `::`".
 
 ## Later
 
+- [Groups to have their effects inferred by what names mean](backlog/groups.md), not how
+  they're spelled: a variable named as a function nested in another function still puts the
+  two in one group, where an error loses the note of where an effect comes from and an impl
+  found by a function's effects fails. Built, and t-fmt's check takes twice as long with it,
+  as true groups wait for what they call: bodies checked ahead of what they call come first.
 - Stopping the bodies the threads are checking once the replay has an error: each finishes the
   one it's on, up to t-fmt's slowest, 0.3 s ("What it doesn't do" in
   `docs/121-errors-at-once.md`). Measure the wait first.
@@ -53,10 +61,6 @@
 - `enumerate`'s index in code generic in its iterator: `fn f<I: ExactSizeIterator>(it: I)`
   doesn't know it's less than `it.len()`, as the checker reads an iterator's own signatures
   only at a type it knows. Once a program needs it (`docs/117-what-enumerate-counts.md`).
-- Keywords that are ordinary words (`sealed`, `law`, `ensures`, `invariant`, `effect`,
-  `with`) as names wherever they can't be read as the keyword. t-fmt's `FRICTION.md` says
-  they bite constantly; step 100 only makes the message say it's a keyword, and t-libs'
-  `Adam::with(..)` call still said only "expected `;` or `}`, found `::`".
 - Kernels, what step 114 left out ("Deliberately missing" in `docs/114-kernels.md`): a launch
   typed by its kernel, which proves its refinements and refuses a wrong argument when it's
   checked (since 0.122.1 `cuda` refuses one when it runs, by what `ptx()` says each parameter
@@ -69,10 +73,6 @@
 - A C library loaded when it's first called, as `dlopen` does, so one program can use a GPU
   where there is one: `links` links it into every program that depends on the package, so
   t-mnist's trainer on the GPU is a second program (its `FRICTION.md`).
-- Types too big for memory: `size_of::<[u64; 1 << 61]>()` is 0 built (C's product wraps), and
-  the interpreter calls it the checker's mistake; a build that uses such a type fails in the C
-  compiler, "array is too large". Refuse a type whose values would take more than the greatest
-  `isize` of bytes once it's concrete, as Rust does (retrospective 24).
 - FFI for graphics and windowing: `#[repr(C)]` structs, `Plain` where every field is and
   nothing pads them (vertices), and C function pointers, called and given (GL's functions are
   looked up at run time; GLFW's callbacks are exports by address). Once a graphical program
@@ -246,6 +246,11 @@
 
 ## Done
 
+- A type with a function in it is known as well in the function's group as out of it
+  (0.132.3): `l.iter().map(half)` keeps what `half` gives where the two call each other, or
+  where a variable's name says they might, and so do an impl's own contract and measure there;
+  three programs that a looser rule lets print a value outside what was proved of it are
+  refused. Resolving the names instead doubled t-fmt's check, and is under Later (#210).
 - The interpreter checks the invariants the checker guessed (0.132.2), at each loop's head, as
   it checks written ones: a count made to go up by two in the MIR is stopped the second time
   round, where 200 fits its `u8` and nothing else the checker proved fails; `t mono` prints
@@ -284,6 +289,3 @@
 - Step 119 (0.127.0): a package's bodies checked at once, finding what one at a time does, to
   the order of the notes: t-fmt's check 6.4 → 1.5 s, the libraries' in a build 1.10 → 0.50 s;
   the order bodies are checked in no longer changes from run to run (#199).
-- t-aoc26's day 3, "Indexing a validated rectangle", explained: the width goes in the rows'
-  type, `&[{ r: &[u8] | r.len() == width }]`, `width` before them, and a `List` written so
-  (t-aoc26#7).
