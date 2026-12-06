@@ -91,6 +91,11 @@ body's checking reads of another's is sent to them (`Update`): a new field of th
 bodies write or read across goes there too. `programs_check_the_same_every_way` and
 `libraries_check_the_same_every_way` compare all of it with checking one at a time.
 
+The order they're checked in is made before any is typed, from what each name in a body will
+be found to be (`infer::calls`): a new way for a body to name a function whose effects are
+inferred goes there too. A debug build asserts none was missed, once the bodies are checked
+(`Checker::bodies`).
+
 ## What a walk keeps, and what's put aside
 
 What the refinement walk keeps for the whole function, a field of `Walk` that isn't in its

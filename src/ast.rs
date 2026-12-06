@@ -2358,157 +2358,207 @@ impl Lambda {
 /// `bound` grows and shrinks with the scopes inside `e`, so a `let` or
 /// pattern in there shadows an outer name only where it's in scope.
 fn free_vars(e: &Expr, bound: &mut Vec<String>, out: &mut Vec<String>) {
-    let mut go = |e: &Expr, bound: &mut Vec<String>| free_vars(e, bound, out);
-    match &e.kind {
-        ExprKind::Int(..)
-        | ExprKind::Float(..)
-        | ExprKind::Bool(_)
-        | ExprKind::Char(_)
-        | ExprKind::Str(_)
-        | ExprKind::ByteStr(_)
-        | ExprKind::CStr(_)
-        | ExprKind::Unit
-        | ExprKind::Continue(_) => {}
+    e.each_scoped(Walks::Reads, bound, &mut |e, bound| {
         // A path, `a::f`, names a function, which needs no capturing.
-        ExprKind::Var(name, _) if name.contains("::") => {}
-        ExprKind::Format(pieces) => pieces
-            .iter()
-            .flat_map(FmtPiece::exprs)
-            .for_each(|x| go(x, bound)),
-        ExprKind::Var(name, _) => {
-            if !bound.contains(name) && !out.contains(name) {
-                out.push(name.clone());
+        if let ExprKind::Var(name, _) = &e.kind
+            && !name.contains("::")
+            && !bound.contains(name)
+            && !out.contains(name)
+        {
+            out.push(name.clone());
+        }
+    });
+}
+
+/// How much of a body `Expr::each_scoped` walks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Walks {
+    /// What running it reads: its loops' invariants and the refinements of
+    /// its `let`s too, which are read when they're checked, at run time by
+    /// the interpreter. Not the functions nested in it, which are
+    /// functions of their own and capture nothing.
+    Reads,
+    /// What it may call: the bodies of the functions nested in it too, each
+    /// where it's declared, with its parameters. Not the invariants and
+    /// refinements, which only call measures.
+    Calls,
+}
+
+impl Expr {
+    /// `visit` of each expression in this one, itself first, with the names
+    /// bound where it is: `bound`, and the variables and nested functions
+    /// declared around it in here. A plain name that's none of those is its
+    /// module's, if it's anything. `bound` grows and shrinks with the scopes
+    /// in here, so a `let` or pattern shadows an outer name only where it's
+    /// in scope, and a nested `fn`'s name is in scope in its whole block.
+    ///
+    /// The scopes are the checker's (`Checker::block`, `Checker::binding`):
+    /// a closure captures by them, and the order bodies are checked in goes
+    /// by them (`check/infer.rs`).
+    pub fn each_scoped<'a>(
+        &'a self,
+        walks: Walks,
+        bound: &mut Vec<String>,
+        visit: &mut impl FnMut(&'a Expr, &[String]),
+    ) {
+        visit(self, bound);
+        let reads = walks == Walks::Reads;
+        let mut go = |e: &'a Expr, bound: &mut Vec<String>| e.each_scoped(walks, bound, visit);
+        match &self.kind {
+            ExprKind::Int(..)
+            | ExprKind::Float(..)
+            | ExprKind::Bool(_)
+            | ExprKind::Char(_)
+            | ExprKind::Str(_)
+            | ExprKind::ByteStr(_)
+            | ExprKind::CStr(_)
+            | ExprKind::Unit
+            | ExprKind::Var(..)
+            | ExprKind::Continue(_) => {}
+            ExprKind::Format(pieces) => pieces
+                .iter()
+                .flat_map(FmtPiece::exprs)
+                .for_each(|x| go(x, bound)),
+            ExprKind::Unary(_, x)
+            | ExprKind::As(x, _)
+            | ExprKind::Where(x, _)
+            | ExprKind::Field(x, _)
+            | ExprKind::Unsafe(x) => go(x, bound),
+            // An invariant reads what it names, each time round (in checking
+            // mode): a closure around the loop captures it, as for any read.
+            ExprKind::Loop(_, inv, x) => {
+                inv.iter().filter(|_| reads).for_each(|p| go(p, bound));
+                go(x, bound);
             }
-        }
-        ExprKind::Unary(_, x)
-        | ExprKind::As(x, _)
-        | ExprKind::Where(x, _)
-        | ExprKind::Field(x, _)
-        | ExprKind::Unsafe(x) => go(x, bound),
-        // An invariant reads what it names, each time round (in checking
-        // mode): a closure around the loop captures it, as for any read.
-        ExprKind::Loop(_, inv, x) => {
-            inv.iter().for_each(|p| go(p, bound));
-            go(x, bound);
-        }
-        ExprKind::Return(x) | ExprKind::Break(_, x) => x.iter().for_each(|x| go(x, bound)),
-        ExprKind::Binary(_, l, r) => {
-            go(l, bound);
-            go(r, bound);
-        }
-        ExprKind::Call(f, args) | ExprKind::MethodCall(f, _, _, args) => {
-            go(f, bound);
-            args.iter().for_each(|a| go(a, bound));
-        }
-        ExprKind::If(c, then, els) => {
-            go(c, bound);
-            go(then, bound);
-            els.iter().for_each(|e| go(e, bound));
-        }
-        ExprKind::IfLet(c, then, els) => {
-            let scope = bound.len();
-            for cond in &c.conds {
-                match cond {
-                    Cond::Let(l) => {
-                        go(&l.expr, bound);
-                        pattern_binds(&l.pat, bound);
-                    }
-                    Cond::Bool(e) => go(e, bound),
-                }
+            ExprKind::Return(x) | ExprKind::Break(_, x) => x.iter().for_each(|x| go(x, bound)),
+            ExprKind::Binary(_, l, r) => {
+                go(l, bound);
+                go(r, bound);
             }
-            go(then, bound);
-            bound.truncate(scope);
-            els.iter().for_each(|e| go(e, bound));
-        }
-        ExprKind::WhileLet(_, c, inv, body) => {
-            inv.iter().for_each(|p| go(p, bound));
-            let scope = bound.len();
-            for cond in &c.conds {
-                match cond {
-                    Cond::Let(l) => {
-                        go(&l.expr, bound);
-                        pattern_binds(&l.pat, bound);
-                    }
-                    Cond::Bool(e) => go(e, bound),
-                }
+            ExprKind::Call(f, args) | ExprKind::MethodCall(f, _, _, args) => {
+                go(f, bound);
+                args.iter().for_each(|a| go(a, bound));
             }
-            go(body, bound);
-            bound.truncate(scope);
-        }
-        ExprKind::Block(stmts, tail) => {
-            let scope = bound.len();
-            // A nested `fn`'s name is in scope in the whole block, and its
-            // body is a function of its own, which can't capture anything.
-            let fns = stmts.iter().filter_map(Stmt::as_fn);
-            bound.extend(fns.map(|f| f.name.name.clone()));
-            for stmt in stmts {
-                match stmt {
-                    Stmt::Let {
-                        pat, ty, init, els, ..
-                    } => {
-                        init.iter().for_each(|e| go(e, bound));
-                        els.iter().for_each(|e| go(e, bound));
-                        // What a refinement names is read when it's
-                        // checked, at run time by the interpreter.
-                        if let Some((v, pred)) = ty.as_ref().and_then(|t| t.refinement()) {
-                            bound.push(v.name.clone());
-                            go(pred, bound);
-                            bound.pop();
-                        }
-                        pattern_binds(pat, bound);
-                    }
-                    Stmt::Expr(e) | Stmt::BlockLike(e) => go(e, bound),
-                    Stmt::Fn(_) | Stmt::Type(_) => {}
-                }
+            ExprKind::If(c, then, els) => {
+                go(c, bound);
+                go(then, bound);
+                els.iter().for_each(|e| go(e, bound));
             }
-            tail.iter().for_each(|t| go(t, bound));
-            bound.truncate(scope);
-        }
-        ExprKind::StructLit(_, _, inits) => inits.iter().for_each(|i| go(&i.value, bound)),
-        ExprKind::Variant(_, _, _, args, ..)
-        | ExprKind::Array(args)
-        | ExprKind::Clauses(args)
-        | ExprKind::Tuple(args) => args.iter().for_each(|a| go(a, bound)),
-        ExprKind::Repeat(v, n) => {
-            go(v, bound);
-            go(n, bound);
-        }
-        ExprKind::Match(scrutinee, arms) => {
-            go(scrutinee, bound);
-            for arm in arms {
+            ExprKind::IfLet(c, then, els) => {
                 let scope = bound.len();
-                pattern_binds(&arm.pat, bound);
-                go(&arm.body, bound);
+                for cond in &c.conds {
+                    match cond {
+                        Cond::Let(l) => {
+                            go(&l.expr, bound);
+                            pattern_binds(&l.pat, bound);
+                        }
+                        Cond::Bool(e) => go(e, bound),
+                    }
+                }
+                go(then, bound);
+                bound.truncate(scope);
+                els.iter().for_each(|e| go(e, bound));
+            }
+            ExprKind::WhileLet(_, c, inv, body) => {
+                inv.iter().filter(|_| reads).for_each(|p| go(p, bound));
+                let scope = bound.len();
+                for cond in &c.conds {
+                    match cond {
+                        Cond::Let(l) => {
+                            go(&l.expr, bound);
+                            pattern_binds(&l.pat, bound);
+                        }
+                        Cond::Bool(e) => go(e, bound),
+                    }
+                }
+                go(body, bound);
                 bound.truncate(scope);
             }
-        }
-        ExprKind::Lambda(l) => {
-            let scope = bound.len();
-            bound.extend(l.params.iter().map(|p| p.name.name.clone()));
-            for p in &l.params {
-                p.pat.iter().for_each(|p| pattern_binds(p, bound));
+            ExprKind::Block(stmts, tail) => {
+                let scope = bound.len();
+                // A nested `fn`'s name is in scope in the whole block, and its
+                // body is a function of its own, which can't capture anything.
+                let fns = stmts.iter().filter_map(Stmt::as_fn);
+                bound.extend(fns.map(|f| f.name.name.clone()));
+                for stmt in stmts {
+                    match stmt {
+                        Stmt::Let {
+                            pat, ty, init, els, ..
+                        } => {
+                            init.iter().for_each(|e| go(e, bound));
+                            els.iter().for_each(|e| go(e, bound));
+                            // What a refinement names is read when it's
+                            // checked, at run time by the interpreter.
+                            if reads && let Some((v, pred)) = ty.as_ref().and_then(|t| t.refinement())
+                            {
+                                bound.push(v.name.clone());
+                                go(pred, bound);
+                                bound.pop();
+                            }
+                            pattern_binds(pat, bound);
+                        }
+                        Stmt::Expr(e) | Stmt::BlockLike(e) => go(e, bound),
+                        // Checked where it's declared, the variables before
+                        // it still on the stack, though it can't use them
+                        // (`Checker::nested`).
+                        Stmt::Fn(f) if !reads => {
+                            let outer = bound.len();
+                            bound.extend(f.params.iter().map(|p| p.name.name.clone()));
+                            go(&f.body, bound);
+                            bound.truncate(outer);
+                        }
+                        Stmt::Fn(_) | Stmt::Type(_) => {}
+                    }
+                }
+                tail.iter().for_each(|t| go(t, bound));
+                bound.truncate(scope);
             }
-            go(&l.body, bound);
-            bound.truncate(scope);
+            ExprKind::StructLit(_, _, inits) => inits.iter().for_each(|i| go(&i.value, bound)),
+            ExprKind::Variant(_, _, _, args, ..)
+            | ExprKind::Array(args)
+            | ExprKind::Clauses(args)
+            | ExprKind::Tuple(args) => args.iter().for_each(|a| go(a, bound)),
+            ExprKind::Repeat(v, n) => {
+                go(v, bound);
+                go(n, bound);
+            }
+            ExprKind::Match(scrutinee, arms) => {
+                go(scrutinee, bound);
+                for arm in arms {
+                    let scope = bound.len();
+                    pattern_binds(&arm.pat, bound);
+                    go(&arm.body, bound);
+                    bound.truncate(scope);
+                }
+            }
+            ExprKind::Lambda(l) => {
+                let scope = bound.len();
+                bound.extend(l.params.iter().map(|p| p.name.name.clone()));
+                for p in &l.params {
+                    p.pat.iter().for_each(|p| pattern_binds(p, bound));
+                }
+                go(&l.body, bound);
+                bound.truncate(scope);
+            }
+            ExprKind::While(_, l, inv, r) => {
+                inv.iter().filter(|_| reads).for_each(|p| go(p, bound));
+                go(l, bound);
+                go(r, bound);
+            }
+            ExprKind::Assign(_, l, r) | ExprKind::Range(l, r, _) | ExprKind::Index(l, r, ..) => {
+                go(l, bound);
+                go(r, bound);
+            }
+            ExprKind::For(f) => {
+                f.invariant.iter().filter(|_| reads).for_each(|p| go(p, bound));
+                go(&f.iter, bound);
+                let scope = bound.len();
+                pattern_binds(&f.pat, bound);
+                go(&f.body, bound);
+                bound.truncate(scope);
+            }
+            ExprKind::Try(e, _) => go(e, bound),
         }
-        ExprKind::While(_, l, inv, r) => {
-            inv.iter().for_each(|p| go(p, bound));
-            go(l, bound);
-            go(r, bound);
-        }
-        ExprKind::Assign(_, l, r) | ExprKind::Range(l, r, _) | ExprKind::Index(l, r, ..) => {
-            go(l, bound);
-            go(r, bound);
-        }
-        ExprKind::For(f) => {
-            f.invariant.iter().for_each(|p| go(p, bound));
-            go(&f.iter, bound);
-            let scope = bound.len();
-            pattern_binds(&f.pat, bound);
-            go(&f.body, bound);
-            bound.truncate(scope);
-        }
-        ExprKind::Try(e, _) => go(e, bound),
     }
 }
 

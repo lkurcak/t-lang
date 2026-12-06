@@ -659,18 +659,19 @@ enum NeverRun {
 
 /// The text of a file with, in each function's body, a nested function
 /// that's never called, a copy of the body where it's never run, and then
-/// the body: `{ fn never_called__() {} let never_taken__ = false; if
-/// never_taken__ { return { body }; } body }`. The copy's comments say
+/// the body: `{ fn never__() {} let never__ = false; if never__ { return {
+/// body }; } body }`. The copy's comments say
 /// nothing of what the program should do. Not in a const or a static,
 /// which can't `return`, in a measure, which has no statements, in a
 /// kernel, nor in a function that gives an `impl` type: a closure a body
 /// gives is another type in the copy, and no function gives both. And
 /// none in a file that doesn't parse. With how many bodies it copied.
 ///
-/// The two names differ, as a local named as a function nested in
-/// another function puts the two functions in one group to have their
-/// effects inferred (`infer::body_groups` goes by names), which changes
-/// what's known of one given as a value there.
+/// The two have one name: a variable in every function named as a
+/// function nested in every other. Until 0.132.3 that put them all in one
+/// group to have their effects inferred, as `infer::body_groups` went by
+/// how names are spelled, and one given as a value there forgot what it
+/// gives.
 fn with_what_never_runs(src: &str) -> (String, usize) {
     let parsed = t_lang::lexer::lex(src)
         .ok()
@@ -696,8 +697,8 @@ fn with_what_never_runs(src: &str) -> (String, usize) {
     for b in &bodies {
         let inner = &src[b.start + 1..b.end - 1];
         out.push_str(&src[at..b.start + 1]);
-        out.push_str(" fn never_called__() {}");
-        out.push_str(" let never_taken__ = false; if never_taken__ { return {");
+        out.push_str(" fn never__() {}");
+        out.push_str(" let never__ = false; if never__ { return {");
         out.push_str(&inner.replace("//", "// in the copy: "));
         out.push_str("}; }");
         at = b.start + 1;

@@ -2037,7 +2037,7 @@ impl Checker {
         let opaque: HashSet<usize> = (self.from.all_fns..all.len())
             .filter(|&i| all[i].1.is_none() && self.returns_opaque(FnId(i)))
             .collect();
-        let groups = infer::body_groups(prog, &all, self.from.all_fns, &opaque);
+        let groups = infer::body_groups(prog, &self.modules, &all, self.from.all_fns, &opaque);
         // The inferred functions of each group, nested ones too, whose
         // effects are worked out once its bodies are checked.
         let mut solving: Vec<Vec<FnId>> = vec![Vec::new(); groups.len()];
@@ -2074,6 +2074,26 @@ impl Checker {
         // Read only of a body checked at once, by the replay.
         self.unless_failed.clear();
         self.solve_group(Vec::new(), true)?;
+        // The groups were made before any body was typed, from what its
+        // names would be found to be (`infer::calls`). What they were found
+        // to be is known now: each function whose effects are inferred that
+        // a body named is in its group or one it waited for, as checking
+        // the bodies at once counts on (lemma P1 of
+        // docs/119-parallel-bodies.md).
+        if cfg!(debug_assertions) {
+            for i in self.from.all_fns..all.len() {
+                let k = group_of[&roots[i]];
+                for j in (self.uses[i].fns.iter()).filter(|j| self.inferring.contains(&j.0)) {
+                    let to = group_of[&roots[j.0]];
+                    assert!(
+                        to == k || groups[k].callees.contains(&to),
+                        "`{}` names `{}`, which `body_groups` didn't take it to call",
+                        self.fns[i].symbol,
+                        self.fns[j.0].symbol
+                    );
+                }
+            }
+        }
         self.inferring.clear();
         self.set_scratch(kept);
         Ok(())

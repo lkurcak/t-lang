@@ -33,6 +33,7 @@
 use super::Checker;
 use super::Instance;
 use super::effects::Site;
+use super::modules::{Item, Modules};
 use super::scope::FnId;
 use crate::ast::*;
 use crate::error::{Error, Span};
@@ -87,51 +88,55 @@ pub(super) fn root(fns: &[(&FnDecl, Option<usize>, Option<MethodOf>)], mut i: us
 /// through it (`moves::reaches_own_discard`). So no body's checking sees
 /// it as unknown, or not, as the order happens to fall.
 ///
-/// Which may call which is only what the names in their bodies suggest:
-/// each name of a function, method or variant there is taken to be a call
-/// of every inferred function with that name. That's more than calls, so
-/// a group may be bigger than it needs to be, which only makes more wait
-/// for it: it's never less, which would leave a callee's effects unknown
-/// after its group (which `solve_group` copes with too, by waiting).
+/// Which may call which is what the names in their bodies say, resolved as
+/// far as they can be before the bodies are typed (`calls`): a plain name
+/// or a path is the one function the checker will find for it, and a
+/// method's name, whose type isn't known yet, is taken to be a call of
+/// every such method with that name. That's never less than the calls,
+/// which checking the bodies at once counts on (lemma P1 of
+/// docs/119-parallel-bodies.md), and `solve_group` copes with less too, by
+/// waiting; it may be more, by a method's name, which makes a group bigger
+/// than it needs to be. In a group, a function's effects aren't known
+/// where another of it uses it, so a type with it as a value in it has no
+/// impl the checker can choose yet: `l.iter().map(half)` forgets what
+/// `half` gives. So a group must not hang on what a variable happens to be
+/// called, as it did until 0.132.3, when every name was a call of every
+/// function with it, one nested in another function too.
 ///
 /// Each group comes with the groups before it it calls, by where they are
 /// in the order, which checking bodies at once waits for
 /// (`check/parallel.rs`).
 pub(super) fn body_groups(
     prog: &Program,
+    modules: &Modules,
     fns: &[(&FnDecl, Option<usize>, Option<MethodOf>)],
     from: usize,
     opaque: &HashSet<usize>,
 ) -> Vec<Group> {
     let own: Vec<usize> = (from..fns.len()).collect();
-    let mut by_name: HashMap<&str, HashSet<usize>> = HashMap::new();
-    for &i in &own {
-        let (f, _, method) = fns[i];
-        // A const's users come after it too, so that what's known of its
-        // value is known where they're checked (see `refine.rs`).
-        if infers(prog, f, method) || f.is_const() || opaque.contains(&i) {
-            by_name
-                .entry(&f.name.name)
-                .or_default()
-                .insert(root(fns, i));
-        }
-    }
     let tops: Vec<usize> = own
         .iter()
         .copied()
         .filter(|&i| fns[i].1.is_none())
         .collect();
     let index: HashMap<usize, usize> = tops.iter().enumerate().map(|(k, &i)| (i, k)).collect();
+    // Those a body that uses one comes after: a const's users too, so that
+    // what's known of its value is known where they're checked (see
+    // `refine.rs`). Not the nested ones: only the function one is in can
+    // name it, and that's in its own group already.
+    let waited = |i: usize| {
+        let (f, _, method) = fns[i];
+        infers(prog, f, method) || f.is_const() || opaque.contains(&i)
+    };
+    let mut methods: HashMap<&str, Vec<usize>> = HashMap::new();
+    for &i in tops.iter().filter(|&&i| fns[i].2.is_some() && waited(i)) {
+        methods.entry(&fns[i].0.name.name).or_default().push(i);
+    }
     let mut edges: Vec<Vec<usize>> = vec![Vec::new(); tops.len()];
-    for &i in &own {
-        let mut names = HashSet::new();
-        mentioned(&fns[i].0.body, &mut names);
-        let from = index[&root(fns, i)];
-        for name in names {
-            for &j in by_name.get(name.as_str()).into_iter().flatten() {
-                edges[from].push(index[&j]);
-            }
-        }
+    for (k, &i) in tops.iter().enumerate() {
+        let called = calls(fns[i].0, modules, &methods).into_iter();
+        // Another package's are checked already.
+        edges[k].extend(called.filter_map(|j| index.get(&j).filter(|_| waited(j))));
     }
     // In an order of their own, not the sets': so are the groups below.
     for e in &mut edges {
@@ -209,21 +214,44 @@ pub(super) struct Group {
     pub(super) special: bool,
 }
 
-/// The last segment of each name in `e` that may name a function or
-/// method: variables, methods called, and `T::m` paths. Not those in the
-/// functions nested in it, which have bodies of their own.
-fn mentioned(e: &Expr, out: &mut HashSet<String>) {
-    let last = |n: &str| n.rsplit("::").next().unwrap_or(n).to_string();
-    match &e.kind {
-        ExprKind::Var(n, _) => {
-            out.insert(last(n));
+/// The functions the body of top-level function `f` may call, and those
+/// of the functions nested in it, by index in `Program::all_fns`; of
+/// methods, only those in `methods`, by name. Each name is what the checker
+/// will find for it (`Checker::lookup`):
+///
+/// - A plain name is the innermost variable or nested function by it, if
+///   one's in scope (`Checker::binding`), which is none of another
+///   function's: a nested function's body is walked here, with its own.
+///   `Expr::each_scoped` says which names those are, as it does for what a
+///   closure captures. Any other is its module's function by that name
+///   (`Modules::fn_meant`), behind every local.
+/// - A path, `a::f`, is what resolving it said (`Modules::paths`), by its
+///   node.
+/// - A method, `x.m(..)` or `T::m`, is found by the type it's of, which
+///   only typing the body says: any method named `m`. Never a function
+///   that isn't one, which no type has.
+///
+/// So what's given has every function a name in the body is found to be.
+/// Nothing in an invariant or a refinement is a call of any of them: those
+/// call only measures, which have their effects said.
+fn calls(f: &FnDecl, modules: &Modules, methods: &HashMap<&str, Vec<usize>>) -> Vec<usize> {
+    let mut out = Vec::new();
+    let mut bound: Vec<String> = f.params.iter().map(|p| p.name.name.clone()).collect();
+    (f.body).each_scoped(Walks::Calls, &mut bound, &mut |e, bound| match &e.kind {
+        ExprKind::Var(name, _) if name.contains("::") => {
+            if let Some(Item::Fn(j)) = modules.paths.get(&e.id) {
+                out.push(*j);
+            }
+        }
+        ExprKind::Var(name, _) if !bound.contains(name) => {
+            out.extend(modules.fn_meant(f.module, name));
         }
         ExprKind::MethodCall(_, name, ..) | ExprKind::Variant(_, _, name, ..) => {
-            out.insert(name.name.clone());
+            out.extend(methods.get(name.name.as_str()).into_iter().flatten());
         }
         _ => {}
-    }
-    e.each_child(&mut |c| mentioned(c, out));
+    });
+    out
 }
 
 /// The strongly connected components of the graph whose edges from each

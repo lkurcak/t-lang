@@ -312,6 +312,18 @@ impl Modules {
         }
     }
 
+    /// What `fn_named` would say, for asking before anything's checked
+    /// (`infer::calls`): it doesn't count as a use of the `use` that brings
+    /// the name in, which only what the checker finds does.
+    pub(crate) fn fn_meant(&self, m: usize, name: &str) -> Option<usize> {
+        let values = |m: usize| &self.mods[m].values;
+        let b = (values(m).get(name)).or_else(|| values(self.prelude?).get(name))?;
+        match b.item {
+            Item::Fn(i) => Some(i),
+            _ => None,
+        }
+    }
+
     /// Is trait `symbol` in scope in module `m`: declared or imported
     /// there, or brought in by the prelude?
     pub(crate) fn trait_in_scope(&self, m: usize, symbol: &str) -> bool {

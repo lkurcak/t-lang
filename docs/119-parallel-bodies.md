@@ -36,9 +36,10 @@ of it.
 ## The order
 
 A package's bodies were already checked in an order, `body_groups`: each
-group of functions that call each other by name, of those whose effects
-are inferred, after the groups it calls, so that what's inferred of a
-callee is known where its callers are checked. A const comes before what
+group of functions that call each other, as far as their names say before
+a body is typed (docs/24-visibility.md), of those whose effects are
+inferred, after the groups it calls, so that what's inferred of a callee
+is known where its callers are checked. A const comes before what
 names it too, as the logic learns its value; and now so does a function
 that returns an opaque type, whose body says what the type stands for,
 which the borrow checker of a caller looks through. Of the groups that can
@@ -81,7 +82,11 @@ the uses of effects that wait for a group's to be inferred.
 Each of 1 to 4 is of a group that comes before the body's in the order,
 or is the body's own group's: so checked in that order, a body sees all
 it reads, and what it finds doesn't depend on what else was checked, or
-how. It's how the bodies were checked one at a time before, and it's what
+how. For 1, that's the order having every function a name in the body is
+found to be, though it's made before the body is typed (`infer::calls`,
+docs/24-visibility.md): once the bodies are checked, a debug build
+asserts that each function a body named, of those whose effects are
+inferred, was in its group or one it waited for. It's how the bodies were checked one at a time before, and it's what
 makes checking them at once the same.
 
 ## Checking at once

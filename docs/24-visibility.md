@@ -137,11 +137,21 @@ body can't make it for its function.
 ### How
 
 Bodies are checked callees first (`body_groups`). Which may call which is
-judged from the names in each body, every function and method it
-mentions, which is more than it calls: a group is the functions that may
-call each other, a strongly connected component of that graph (Tarjan's
-algorithm finds them callees first). So a call of a function in an
-earlier group has its effects as if they were written.
+judged from the names in each body, before any body is typed
+(`infer::calls`). A plain name or a path is the one function the checker
+will find for it: a variable or a nested function by that name, where
+one's in scope, is no other function's. A method is found by the type
+it's of, which isn't known yet, so its name is taken to be every method
+by that name. That's never less than the body calls, and may be more, by
+a method's name. A group is the functions that may call each other, a
+strongly connected component of that graph (Tarjan's algorithm finds them
+callees first). So a call of a function in an earlier group has its
+effects as if they were written.
+
+Until 0.132.3 every name was a call of every function by that name, a
+variable's too, and one nested in another function. So a `let x` in one
+function and a `fn x` nested in its caller put the two in one group, and
+what the caller knew of the first changed with it (below).
 
 Until its group is done, a function's effects are a placeholder,
 `Type::Inferred(f, args)`: what will have been inferred for `f`, at the
@@ -215,6 +225,14 @@ changes its callers' effects, and they're all checked again with it.
 - An impl of a trait whose bounds need an effect still being inferred, in
   its own group, fails rather than waits (`traits::fits`): write the
   effects there.
+- A function given as a value in its own group forgets what it gives:
+  `l.iter().map(half)`, where `half` calls the function that says so,
+  gives `u8`s, whatever `half`'s result says of them. The type it's in,
+  `Map<_, fn(&u8) -> u8>` with `half`'s effects to come, is one the
+  checker chooses no impl for until they're known, as an impl for a
+  function's type is found by its effects
+  (docs/81-contradictions-and-fn-types.md). Say `half`'s effects, and
+  it's in no group.
 - User-written library packages, which `export` is ready for.
 
 ## Exercises

@@ -1,5 +1,41 @@
 # Changelog
 
+## 0.132.3 (2026-12-06)
+
+Which functions have their effects inferred together goes by what the
+names in their bodies mean, not by how they're spelled. See "How" in
+[docs/24-visibility.md](docs/24-visibility.md).
+
+### Fixed
+
+- A function given as a value forgot what it gives where a name in its
+  body was spelled as a function its caller is, or has nested in it:
+  `l.iter().map(half)` gave `u8`s, whatever `half`'s result said of them,
+  with a `let x` in `half` and a `fn x` nested in the caller. So a proof
+  failed, or a `panic` was inferred, for a name. The order bodies are
+  checked in took every name in a body for a call of every function by
+  that name, a variable's too, and one nested in another function's: the
+  two were in one group to have their effects inferred, as if they called
+  each other, where a type with one of them as a value in it has no impl
+  chosen until the effects are known. A function has kept what it gives as
+  a value since 0.93.0, and never did there.
+
+### Changed
+
+- A plain name in a body is the one function the checker finds for it: a
+  variable or a nested function by that name, where one's in scope, or
+  else its module's. A path, `a::f`, is the function it was resolved to.
+  Only a method's name, whose type isn't known before the body is typed,
+  is still every method by that name, and never a function that isn't
+  one. So fewer functions wait for each other: of t-fmt's 245 groups 7
+  have more than one function, the biggest 71, its parser's expressions;
+  it had 167, one of 194. t-nonograms' six such groups are two, of two
+  methods each; t-maze's one and t-chess's one are none.
+- What a variable is in scope of is said once, for what a closure
+  captures and for this (`Expr::each_scoped`), and a debug build asserts,
+  once a package's bodies are checked, that each function a body named
+  was one the order had it call.
+
 ## 0.132.2 (2026-12-06)
 
 The interpreter checks the invariants the checker guesses. See "What the
