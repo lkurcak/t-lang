@@ -96,7 +96,7 @@ module.exports = grammar({
     mod_item: $ => seq(
       optional($.visibility_modifier),
       'mod',
-      field('name', $.identifier),
+      field('name', $._name),
       choice(field('body', $.mod_body), ';'),
     ),
 
@@ -117,16 +117,16 @@ module.exports = grammar({
 
     _use_clause: $ => choice($._path, $.use_as_clause, $.scoped_use_list),
 
-    use_as_clause: $ => seq(field('path', $._path), 'as', field('alias', $.identifier)),
+    use_as_clause: $ => seq(field('path', $._path), 'as', field('alias', $._name)),
 
     scoped_use_list: $ => seq(field('path', $._path), '::', field('list', $.use_list)),
 
     use_list: $ => seq('{', commaSep($._use_clause), '}'),
 
     // A path to an item: `a::b::f`, `crate::a`, `super::f`, `self::f`.
-    _path: $ => choice($.identifier, $.crate, $.super, $.self, $.scoped_identifier),
+    _path: $ => choice($._name, $.crate, $.super, $.self, $.scoped_identifier),
 
-    scoped_identifier: $ => seq(field('path', $._path), '::', field('name', $.identifier)),
+    scoped_identifier: $ => seq(field('path', $._path), '::', field('name', $._name)),
 
     // `a::Point`, `crate::shapes::Show`: a path to a type or trait.
     scoped_type_identifier: $ => seq(
@@ -161,9 +161,9 @@ module.exports = grammar({
       '#',
       '!',
       '[',
-      field('name', $.identifier),
+      field('name', $._name),
       '(',
-      commaSep($.identifier),
+      commaSep($._name),
       ')',
       ']',
     ),
@@ -177,7 +177,7 @@ module.exports = grammar({
     attribute_item: $ => seq(
       '#',
       '[',
-      field('name', $.identifier),
+      field('name', $._name),
       optional(seq(
         '(',
         commaSep(choice($._path, $.derive_with_bounds)),
@@ -218,7 +218,7 @@ module.exports = grammar({
       optional($.visibility_modifier),
       optional('extern'),
       'fn',
-      field('name', $.identifier),
+      field('name', $._name),
       optional(field('type_parameters', $.type_parameters)),
       field('parameters', $.parameters),
       optional(seq('->', field('return_type', $._type))),
@@ -235,7 +235,7 @@ module.exports = grammar({
       optional($.visibility_modifier),
       optional('extern'),
       'fn',
-      field('name', $.identifier),
+      field('name', $._name),
       optional(field('type_parameters', $.type_parameters)),
       field('parameters', $.parameters),
       optional(seq('->', field('return_type', $._type))),
@@ -251,7 +251,7 @@ module.exports = grammar({
     law_item: $ => seq(
       'law',
       'fn',
-      field('name', $.identifier),
+      field('name', $._name),
       optional(field('type_parameters', $.type_parameters)),
       field('parameters', $.parameters),
       optional(seq('->', field('return_type', $._type))),
@@ -311,7 +311,7 @@ module.exports = grammar({
     // an effect may hang on a bound: `{I::e, panic unless I: Bounded}`.
     associated_effect: $ => seq(
       'effect',
-      field('name', $.identifier),
+      field('name', $._name),
       optional(seq('=', field('effects', $.binding_effects))),
       ';',
     ),
@@ -357,7 +357,7 @@ module.exports = grammar({
     // `panic`, `alloc`, `unsafe`, an effect parameter, or an associated
     // effect.
     _effect: $ => choice(
-      alias($.identifier, $.effect),
+      alias($._name, $.effect),
       alias('unsafe', $.effect),
       $.projection_type,
       $.qualified_type,
@@ -419,12 +419,12 @@ module.exports = grammar({
     ),
 
     // `effect e`: it stands for any effects, so it has no bounds.
-    effect_parameter: $ => seq('effect', field('name', alias($.identifier, $.effect))),
+    effect_parameter: $ => seq('effect', field('name', alias($._name, $.effect))),
 
     // `const N: usize`: it stands for a length.
     const_parameter: $ => seq(
       'const',
-      field('name', $.identifier),
+      field('name', $._name),
       ':',
       field('type', $._type),
     ),
@@ -438,7 +438,7 @@ module.exports = grammar({
     // a slice, so is only ever behind a reference.
     constrained_type_parameter: $ => seq(
       optional('unsized'),
-      field('name', alias($.identifier, $.type_parameter)),
+      field('name', alias($._name, $.type_parameter)),
       optional(field('bounds', $.trait_bounds)),
     ),
 
@@ -462,7 +462,7 @@ module.exports = grammar({
 
     parameter: $ => seq(
       optional($.mutable_specifier),
-      field('pattern', $.identifier),
+      field('pattern', $._name),
       ':',
       field('type', $._type),
     ),
@@ -503,7 +503,7 @@ module.exports = grammar({
     const_item: $ => seq(
       optional($.visibility_modifier),
       'const',
-      field('name', $.identifier),
+      field('name', $._name),
       ':',
       field('type', $._type),
       '=',
@@ -526,7 +526,7 @@ module.exports = grammar({
     ),
 
     enum_variant: $ => seq(
-      field('name', $.identifier),
+      field('name', $._name),
       optional(field('fields', $.ordered_field_declaration_list)),
     ),
 
@@ -558,7 +558,7 @@ module.exports = grammar({
     static_item: $ => seq(
       optional($.visibility_modifier),
       'static',
-      field('name', $.identifier),
+      field('name', $._name),
       ':',
       field('type', $._type),
       '=',
@@ -571,7 +571,7 @@ module.exports = grammar({
       '[',
       field('element', $._type),
       ';',
-      field('length', choice($.integer_literal, $.identifier, $.scoped_identifier)),
+      field('length', choice($.integer_literal, $._name, $.scoped_identifier)),
       ']',
     ),
 
@@ -580,7 +580,7 @@ module.exports = grammar({
     // n + iter.most() <= cap where I: BoundedIterator }`.
     refinement_type: $ => seq(
       '{',
-      field('name', $.identifier),
+      field('name', $._name),
       ':',
       field('type', $._type),
       '|',
@@ -716,7 +716,7 @@ module.exports = grammar({
       $.format_string,
       $.boolean_literal,
       $.unit_expression,
-      $.identifier,
+      $._name,
       $.self,
       $.generic_function,
       $.unary_expression,
@@ -911,7 +911,7 @@ module.exports = grammar({
     method_call_expression: $ => prec(PREC.call, seq(
       field('receiver', $._expression),
       '.',
-      field('method', $.identifier),
+      field('method', $._name),
       optional($._turbofish),
       field('arguments', $.arguments),
     )),
@@ -949,7 +949,7 @@ module.exports = grammar({
 
     // `id::<i64>`
     generic_function: $ => seq(
-      field('function', choice($.identifier, $.scoped_identifier)),
+      field('function', choice($._name, $.scoped_identifier)),
       $._turbofish,
     ),
 
@@ -971,7 +971,7 @@ module.exports = grammar({
       field('value', $._expression),
     ),
 
-    shorthand_field_initializer: $ => $.identifier,
+    shorthand_field_initializer: $ => $._name,
 
     // `Shape::Rect(2, 3)` or `Shape::Empty`, or a path to a method,
     // `Point::new(1, 2)` or `Show::show`, which look the same.
@@ -979,7 +979,7 @@ module.exports = grammar({
       field('type', choice($._path_type, $.crate, $.super, $.self)),
       optional($._turbofish),
       '::',
-      field('variant', $.identifier),
+      field('variant', $._name),
       optional(field('arguments', $.arguments)),
     )),
 
@@ -1000,7 +1000,7 @@ module.exports = grammar({
     // `x`, `mut x`, or a pattern that always matches, `(a, b)`.
     closure_parameter: $ => seq(
       choice(
-        seq(optional($.mutable_specifier), field('pattern', $.identifier)),
+        seq(optional($.mutable_specifier), field('pattern', $._name)),
         field('pattern', choice(
           $.tuple_pattern,
           $.struct_pattern,
@@ -1070,7 +1070,7 @@ module.exports = grammar({
       'for',
       field('pattern', $._pattern),
       'in',
-      optional(seq(field('iterator', $.identifier), ':')),
+      optional(seq(field('iterator', $._name), ':')),
       field('value', $._expression),
       repeat($.invariant_clause),
       field('body', $.block),
@@ -1123,7 +1123,7 @@ module.exports = grammar({
 
     _pattern: $ => choice(
       $.wildcard_pattern,
-      $.identifier,
+      $._name,
       $.mut_pattern,
       $.integer_pattern,
       $.range_pattern,
@@ -1140,7 +1140,7 @@ module.exports = grammar({
     wildcard_pattern: _ => '_',
 
     // `mut x`
-    mut_pattern: $ => seq($.mutable_specifier, $.identifier),
+    mut_pattern: $ => seq($.mutable_specifier, $._name),
 
     integer_pattern: $ => choice(
       seq(optional('-'), $.integer_literal),
@@ -1176,10 +1176,10 @@ module.exports = grammar({
         field('type', choice($._path_type, $.crate, $.super, $.self)),
         optional($._turbofish),
         '::',
-        field('variant', $.identifier),
+        field('variant', $._name),
         optional(seq('(', commaSep($._element), ')')),
       ),
-      seq(field('variant', $.identifier), '(', commaSep($._element), ')'),
+      seq(field('variant', $._name), '(', commaSep($._element), ')'),
     ),
 
     array_pattern: $ => seq('[', commaSep($._element), ']'),
@@ -1195,8 +1195,8 @@ module.exports = grammar({
 
     // `x`, `mut x` (short for `x: mut x`) or `x: pattern`.
     field_pattern: $ => choice(
-      field('name', $.identifier),
-      seq($.mutable_specifier, field('name', $.identifier)),
+      field('name', $._name),
+      seq($.mutable_specifier, field('name', $._name)),
       seq(field('name', $._field_identifier), ':', field('pattern', $._pattern)),
     ),
 
@@ -1208,8 +1208,19 @@ module.exports = grammar({
 
     identifier: _ => /[a-zA-Z_][a-zA-Z0-9_]*/,
 
-    _type_identifier: $ => alias($.identifier, $.type_identifier),
+    // A name, which can be one of T's own keywords, the ones Rust doesn't
+    // have: each is a name wherever a name can be, and a keyword only where
+    // a rule asks for it (docs/125-keywords-as-names.md). Where a rule asks
+    // for one, the lexer makes it the keyword's token, so a name that's one
+    // is that token too.
+    _name: $ => choice(
+      $.identifier,
+      ...['with', 'ensures', 'invariant', 'law', 'effect', 'sealed', 'unsized', 'export', 'unless']
+        .map(word => alias(word, $.identifier)),
+    ),
 
-    _field_identifier: $ => alias($.identifier, $.field_identifier),
+    _type_identifier: $ => alias($._name, $.type_identifier),
+
+    _field_identifier: $ => alias($._name, $.field_identifier),
   },
 });

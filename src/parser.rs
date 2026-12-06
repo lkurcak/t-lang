@@ -295,6 +295,61 @@ impl Parser {
         &self.toks[(self.pos + 2).min(self.toks.len() - 1)].tok
     }
 
+    /// Is the next token `word`, one of `lexer::WORDS`? The lexer makes it a
+    /// name, and it's the keyword only where the parser asks this: where no
+    /// name can be, or where the token after it says it's no name.
+    fn at_word(&self, word: &str) -> bool {
+        matches!(self.peek(), Tok::Ident(n) if n == word)
+    }
+
+    /// `word`, one of `lexer::WORDS`, if it's next, where it's a keyword.
+    fn eat_word(&mut self, word: &str) -> Option<Span> {
+        self.at_word(word).then(|| self.bump().span)
+    }
+
+    fn expect_word(&mut self, word: &str) -> Result<Span, Error> {
+        self.eat_word(word)
+            .ok_or_else(|| self.unexpected(&format!("`{word}`")))
+    }
+
+    /// Is a visibility next: `pub`, or `export` followed by a name or by a
+    /// keyword that starts an item? Where it's followed by anything else,
+    /// a `:` or a `,`, `export` is a name: a field's or a variant's.
+    fn at_vis(&self) -> bool {
+        match self.peek() {
+            Tok::Pub => true,
+            Tok::Ident(n) if n == "export" => matches!(
+                self.peek2(),
+                Tok::Ident(_)
+                    | Tok::Fn
+                    | Tok::Struct
+                    | Tok::Enum
+                    | Tok::Type
+                    | Tok::Trait
+                    | Tok::Impl
+                    | Tok::Mod
+                    | Tok::Use
+                    | Tok::Const
+                    | Tok::Static
+                    | Tok::Extern
+                    | Tok::Unsafe
+            ),
+            _ => false,
+        }
+    }
+
+    /// Is the parameter next in generics named by its first word, as what
+    /// follows says, `T,` or `effect: Show`? `unsized` and `effect` are
+    /// keywords before anything else, `effect e`.
+    fn param_named(&self) -> bool {
+        matches!(self.peek2(), Tok::Comma | Tok::Gt | Tok::Colon | Tok::Eq)
+    }
+
+    /// Does `sealed trait` come next?
+    fn at_sealed(&self) -> bool {
+        self.at_word("sealed") && *self.peek2() == Tok::Trait
+    }
+
     /// Runs `f` with struct literals allowed (`true`) or not, then restores the
     /// previous setting. Inside any brackets they're allowed again, since
     /// there's no ambiguity there.
@@ -619,20 +674,15 @@ impl Parser {
     fn item(&mut self, prog: &mut Program) -> Result<(), Error> {
         let head = self.head()?;
         let vis = self.vis();
-        let sealed = match self.peek() {
-            Tok::Sealed => {
-                let at = self.span();
-                self.bump();
-                if *self.peek() != Tok::Trait {
-                    return Err(Error::syntax(
-                        at,
-                        "only a trait can be `sealed`: it says no other package can implement \
-                         it",
-                    ));
-                }
-                Some(at)
+        // No name can start an item, so `sealed` here is the keyword.
+        let sealed = match self.eat_word("sealed") {
+            Some(at) if *self.peek() != Tok::Trait => {
+                return Err(Error::syntax(
+                    at,
+                    "only a trait can be `sealed`: it says no other package can implement it",
+                ));
             }
-            _ => None,
+            at => at,
         };
         let head = match self.peek() {
             Tok::Fn => head.no_measure(NOT_METHOD)?,
@@ -762,10 +812,8 @@ impl Parser {
         self.pos = start;
         let mut braces = 0usize;
         let mut brackets = 0usize;
-        let mut head = matches!(
-            self.peek(),
-            Tok::Hash | Tok::Pub | Tok::Export | Tok::Sealed | Tok::Unsafe
-        );
+        let mut head =
+            matches!(self.peek(), Tok::Hash | Tok::Unsafe) || self.at_vis() || self.at_sealed();
         loop {
             let item = matches!(
                 self.peek(),
@@ -778,10 +826,8 @@ impl Parser {
                     | Tok::Mod
                     | Tok::Use
             );
-            let prefix = matches!(
-                self.peek(),
-                Tok::Hash | Tok::Pub | Tok::Export | Tok::Sealed | Tok::Unsafe
-            );
+            let prefix =
+                matches!(self.peek(), Tok::Hash | Tok::Unsafe) || self.at_vis() || self.at_sealed();
             if braces == 0 && brackets == 0 {
                 if head && item {
                     // Attributes and visibility belong to this failed item.
@@ -988,22 +1034,22 @@ impl Parser {
         }
     }
 
-    /// `pub` or `export`, if one is next.
+    /// `pub` or `export`, if one is next (`at_vis`).
     fn vis(&mut self) -> Vis {
-        match self.peek() {
-            Tok::Pub => Vis::Pub(self.bump().span),
-            Tok::Export => Vis::Export(self.bump().span),
-            _ => Vis::Private,
+        match (self.at_vis(), self.peek()) {
+            (false, _) => Vis::Private,
+            (true, Tok::Pub) => Vis::Pub(self.bump().span),
+            (true, _) => Vis::Export(self.bump().span),
         }
     }
 
     /// Checks there's no `pub` or `export` next, where nothing can be:
     /// `why`.
     fn no_pub(&mut self, why: &str) -> Result<(), Error> {
-        let word = match self.peek() {
-            Tok::Pub => "pub",
-            Tok::Export => "export",
-            _ => return Ok(()),
+        let word = match (self.at_vis(), self.peek()) {
+            (false, _) => return Ok(()),
+            (true, Tok::Pub) => "pub",
+            (true, _) => "export",
         };
         let at = self.span();
         let next = self.toks[self.pos + 1].span;
@@ -1041,8 +1087,8 @@ impl Parser {
     }
 
     fn unexpected(&self, wanted: &str) -> Error {
-        // A word that's a keyword, where a name would be: `let sealed`,
-        // `fn invariant`. Many are ordinary words.
+        // A word that's a keyword, where a name would be: `let type`,
+        // `fn match`. Only Rust's are: T's own are names (`lexer::WORDS`).
         if let ("a name" | "a pattern", Some(word)) = (wanted, self.peek().keyword()) {
             return Error::syntax(
                 self.span(),
@@ -1228,7 +1274,7 @@ impl Parser {
             self.where_clause(&mut generics)?;
         }
         let mut ensures = Vec::new();
-        if self.eat(&Tok::Ensures) {
+        if self.eat_word("ensures").is_some() {
             loop {
                 ensures.push(self.structs(false, Self::expr)?);
                 if !self.eat(&Tok::Comma) || matches!(self.peek(), Tok::LBrace | Tok::Semi) {
@@ -1375,8 +1421,12 @@ impl Parser {
             }
             end = items[items.len() - 1].span;
             g.wheres.push((subject, items));
+            // After a `,`, `ensures` begins what the function ensures,
+            // unless it goes on as a type would, `ensures: Show`.
             if !self.eat(&Tok::Comma)
-                || matches!(self.peek(), Tok::LBrace | Tok::Semi | Tok::Ensures)
+                || matches!(self.peek(), Tok::LBrace | Tok::Semi)
+                || (self.at_word("ensures")
+                    && !matches!(self.peek2(), Tok::Colon | Tok::Lt | Tok::ColonColon))
             {
                 break;
             }
@@ -1476,7 +1526,8 @@ impl Parser {
                 .no_kernel()?;
             self.no_pub("a trait's methods are public wherever the trait is")?;
             match self.peek() {
-                Tok::Law => {
+                // No name can start a member: `law` and `effect` are keywords.
+                Tok::Ident(w) if w == "law" => {
                     let law = self.bump().span;
                     let head = head.no_blame_caller()?.no_measure(
                         "a law can't be a measure: it says what another trait's method \
@@ -1499,7 +1550,7 @@ impl Parser {
                     let head = head.no_blame_caller()?.no_measure(NOT_METHOD)?;
                     assoc.push(self.assoc_decl(head)?)
                 }
-                Tok::Effect => {
+                Tok::Ident(w) if w == "effect" => {
                     let head = head.no_blame_caller()?.no_measure(NOT_METHOD)?;
                     effects.push(self.effect_decl(head)?)
                 }
@@ -1583,7 +1634,7 @@ impl Parser {
 
     /// `effect e;` in a trait, after its head.
     fn effect_decl(&mut self, head: Head) -> Result<EffectDecl, Error> {
-        let start = self.expect(Tok::Effect)?;
+        let start = self.expect_word("effect")?;
         head.no_allows()?;
         let name = self.ident()?;
         if *self.peek() == Tok::Eq {
@@ -1603,7 +1654,7 @@ impl Parser {
 
     /// `effect e = panic;` in an impl, after its head.
     fn effect_def(&mut self, head: Head) -> Result<EffectDef, Error> {
-        let start = self.expect(Tok::Effect)?;
+        let start = self.expect_word("effect")?;
         head.no_allows()?;
         let name = self.ident()?;
         self.expect(Tok::Eq)?;
@@ -1620,12 +1671,10 @@ impl Parser {
     /// `with panic` or `with {alloc, e}`, if a `with` is next, said where
     /// `said` says.
     fn with_effects(&mut self, said: Said) -> Result<Option<EffectSet>, Error> {
-        match *self.peek() == Tok::With {
-            true => {
-                let with = self.bump().span;
-                Ok(Some(self.effect_set(Some(with), said)?))
-            }
-            false => Ok(None),
+        // It comes after a signature, where no name can.
+        match self.eat_word("with") {
+            Some(with) => Ok(Some(self.effect_set(Some(with), said)?)),
+            None => Ok(None),
         }
     }
 
@@ -1783,7 +1832,7 @@ impl Parser {
                     let head = head.no_blame_caller()?.no_measure(NOT_METHOD)?;
                     assoc.push(self.assoc_def(head)?)
                 }
-                Tok::Effect => {
+                Tok::Ident(w) if w == "effect" => {
                     let head = head.no_blame_caller()?.no_measure(NOT_METHOD)?;
                     effects.push(self.effect_def(head)?)
                 }
@@ -1849,9 +1898,11 @@ impl Parser {
                     g.types.push(t);
                     return Ok(());
                 }
-                Tok::Unsized => {
+                Tok::Ident(w) if w == "unsized" && !p.param_named() => {
                     p.bump();
-                    if !matches!(p.peek(), Tok::Ident(_)) {
+                    if !matches!(p.peek(), Tok::Ident(_))
+                        || (p.at_word("effect") && !p.param_named())
+                    {
                         return Err(p.unexpected("a type parameter after `unsized`"));
                     }
                     let t = p.ident()?;
@@ -1859,7 +1910,7 @@ impl Parser {
                     g.types.push(t.clone());
                     t
                 }
-                Tok::Effect => {
+                Tok::Ident(w) if w == "effect" && !p.param_named() => {
                     p.bump();
                     let t = p.ident()?;
                     if *p.peek() == Tok::Colon {
@@ -2424,7 +2475,7 @@ impl Parser {
                     ),
                 ));
             }
-            if matches!(self.peek(), Tok::Mod | Tok::Use | Tok::Pub | Tok::Export) {
+            if matches!(self.peek(), Tok::Mod | Tok::Use) || self.at_vis() {
                 let what = match self.peek() {
                     Tok::Mod => {
                         "a `mod` can't be in a function: a module's items are only in \
@@ -3223,7 +3274,8 @@ impl Parser {
     /// (docs/92-where-a-bound-holds.md).
     fn invariant(&mut self) -> Result<Invariant, Error> {
         let mut clauses = Vec::new();
-        while self.eat(&Tok::Invariant) {
+        // It comes after a loop's head, where no name can.
+        while self.eat_word("invariant").is_some() {
             let p = self.structs(false, Self::expr)?;
             clauses.push(match self.eat(&Tok::Where) {
                 true => {

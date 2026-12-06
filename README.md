@@ -161,6 +161,11 @@ otherwise gets a warning where it's declared (`non_camel_case_types` or
 `non_snake_case`), whose fix is the rename above, unless the new name
 would be a keyword or clash with something.
 
+Rust's keywords are reserved. T's own, `with`, `ensures`, `invariant`,
+`law`, `effect`, `sealed`, `unsized` and `export`, are names wherever a
+name can be (`fn with(..)`, `let sealed = ..`), and keywords only where
+no name can be (docs/125-keywords-as-names.md).
+
 Acronyms are one word even when the whole name is one: `Io`, `Id`, `Ui`,
 not `IO`, `ID`, `UI`. Rust's style guide says the same (`Uuid`,
 `TcpStream`), but rustc doesn't enforce it; T does, so that each name has
@@ -545,6 +550,7 @@ combine features in ways nobody planned for.
 | 122 | Checking a long body: a body's check grows about as fast as its length where it grew as its square or faster; a `main` of 4,129 lines of `?` 38 GB and over five minutes → 2.1 s and 0.76 GB, an array literal of 8,000 elements 3.6 s → 0.3 s; `t check` of t-fmt 1.44 s → 0.81 s, its slowest body 0.7 s → 0.3 | what the logic says of a group of facts is of the facts, the kinds of their variables and which products there are, so it's asked once while no product is added; paths share the facts they had where they parted; where each part may have moved is worked out only to say an error, as what's decided doesn't depend on it | [docs/122-long-bodies.md](docs/122-long-bodies.md) |
 | 123 | Counts the checker guesses: in a `for` over a `BoundedIterator`, a variable of an integer type the loop changes by at most one with each value, up or down, is bounded by what the iterator had at most as the loop started, with no invariant written; `n += 1` in `for _ in s.lines()` can't overflow, a count is at most the length after the loop, an index kept by hand indexes a slice as long, a countdown from the length never passes 0; guesses that don't hold are dropped and the body walked again, as Houdini does; `filter` says it starts with what its iterator had; a `for`'s "at the end of its body" points at its `}` | each guess kept is an invariant the walk that kept it proved, at the head as the loop starts, where it's of the values then, and at every edge back to it (G1); what's kept is one walk's, whole, and the first, which guesses nothing, is kept past four walks (G2, G3); the interpreter checks each guess kept, at its loop's head (G5) | [docs/123-counts-inferred.md](docs/123-counts-inferred.md) |
 | 124 | Ranges as bounded iterators: a range of `usize`s is an `ExactSizeIterator`, so `(a..b).enumerate()` and `count` can't panic, its index is less than the range's length, and a count kept by hand in a `for` over one is guessed as over a slice; an impl of a trait with laws for one type of a generic impl, `impl BoundedIterator for Once<u8>`, where it was refused | a law at one type of a generic impl is proved from what the method says there, by walking a body that only calls it there, which learns no law, as it's one of them it proves (L7); a measure's integer `if` is one variable for each condition and pair of values, defined by laws, as a quotient is | [docs/124-ranges-bounded.md](docs/124-ranges-bounded.md) |
+| 125 | Keywords that are ordinary words, as names: T's own keywords, the ones Rust doesn't have, `with`, `ensures`, `invariant`, `law`, `effect`, `sealed`, `unsized` and `export`, are names wherever a name can be, `fn with(..)`, `let sealed = ..`, `struct S { export: u8 }`, and keywords only where no name can be or the token after them says which, as `unless` already was; Rust's keywords stay reserved. Found by `t fmt` written in T and t-libs' `Adam::with` | a program that parsed parses to the same tree, as each word is asked for where its keyword was, under a condition its programs meet (P1); each word is a name wherever one can be, as none of its keyword's places is one (P2) | [docs/125-keywords-as-names.md](docs/125-keywords-as-names.md) |
 
 ## License
 

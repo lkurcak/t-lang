@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.133.0 (2026-12-06)
+
+Step 125: keywords that are ordinary words, as names. See
+[docs/125-keywords-as-names.md](docs/125-keywords-as-names.md).
+
+### Changed
+
+- T's own keywords, the ones Rust doesn't have, `with`, `ensures`,
+  `invariant`, `law`, `effect`, `sealed`, `unsized` and `export`, are
+  names wherever a name can be: a function `with`, a method `effect`, a
+  variable `sealed`, a field `export`, a type parameter `effect`, a
+  module `law`. Each is a keyword only where no name can be, or where the
+  token after it says it's no name: `export x: u8` is a visibility and
+  `export: u8` a field, `<effect e>` an effect parameter and `<effect:
+  Copy>` a type parameter. Rust's keywords stay reserved, and one used as
+  a name still says it's a keyword. A rename, or a naming lint's fix, to
+  one of the words works, and the tree-sitter grammar reads them as names
+  too, so an editor colors a function `with` as a function.
+
 ## 0.132.4 (2026-12-06)
 
 A type whose values would take more bytes than a 32-bit machine's

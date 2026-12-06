@@ -6,6 +6,9 @@
 //! already; test programs may keep their own layouts, since some of them
 //! test the parser on odd ones.
 
+#[path = "shared/words.rs"]
+mod words;
+
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -982,4 +985,72 @@ fn a_mut_binding_of_a_field_of_its_name_is_written_short() {
 fn widths_in_format_strings_are_kept() {
     let body = r#"let s = f"{a:<6}|{b:>8}|{c:^3?}|{d:*>4x}|{e:05}|{n:08x}|{f:-<w$}|{g:>9}";"#;
     assert_eq!(fmt_body(body), format!("{body}\n"));
+}
+
+/// Every `*.t` file under `dir`, in its directories too, in order.
+fn programs_under(dir: &str) -> Vec<PathBuf> {
+    let mut dirs = vec![Path::new(env!("CARGO_MANIFEST_DIR")).join(dir)];
+    let mut paths = Vec::new();
+    while let Some(dir) = dirs.pop() {
+        for p in fs::read_dir(dir).unwrap().map(|e| e.unwrap().path()) {
+            if p.is_dir() {
+                dirs.push(p);
+            } else if p.extension().is_some_and(|ext| ext == "t") {
+                paths.push(p);
+            }
+        }
+    }
+    paths.sort();
+    paths
+}
+
+/// T's own keywords (`lexer::WORDS`) are names wherever a name can be, and
+/// keywords where they were (docs/125-keywords-as-names.md). In every program
+/// here, every name is written as one of them, the same word everywhere,
+/// and the program must parse as it does with every name written as an
+/// ordinary one: `fn with(with: with) -> with with with { with }` is a
+/// function `with` that says `with with`. (Its names but some: see
+/// `words::names`.)
+#[test]
+fn names_that_are_keywords_change_nothing() {
+    use t_lang::lexer::WORDS;
+    const PLAIN: &str = "zz_plain_name";
+    let parsed = |src: &str| {
+        let toks = t_lang::lexer::lex(src).map_err(|e| e.render("", src))?;
+        let program = t_lang::parser::parse(toks).map_err(|e| e.render("", src))?;
+        Ok::<_, String>(t_lang::fmt::shape(&program))
+    };
+    let mut failures = Vec::new();
+    let mut checked = 0;
+    for path in ["tests/t", "examples", "core", "alloc", "std"]
+        .into_iter()
+        .flat_map(programs_under)
+    {
+        let name = path.display().to_string();
+        let src = fs::read_to_string(&path).unwrap();
+        let Ok(toks) = t_lang::lexer::lex(&src) else {
+            continue;
+        };
+        if t_lang::parser::parse(toks.clone()).is_err() {
+            continue;
+        }
+        let names = words::names(&toks);
+        let want = match parsed(&words::renamed(&src, &names, PLAIN)) {
+            Ok(shape) => shape,
+            Err(e) => {
+                failures.push(format!("{name}, every name `{PLAIN}`:\n{e}"));
+                continue;
+            }
+        };
+        checked += 1;
+        for word in WORDS {
+            match parsed(&words::renamed(&src, &names, word)) {
+                Ok(shape) if shape == want.replace(PLAIN, word) => {}
+                Ok(_) => failures.push(format!("{name}, every name `{word}`: parsed otherwise")),
+                Err(e) => failures.push(format!("{name}, every name `{word}`:\n{e}")),
+            }
+        }
+    }
+    assert!(checked > 1000, "only {checked} programs checked");
+    assert!(failures.is_empty(), "{}", failures.join("\n\n"));
 }
