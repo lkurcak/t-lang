@@ -839,7 +839,7 @@ pub(super) fn type_arg_not_length(name: &str, span: Span) -> Error {
 /// `name_holes` has named.
 fn len(t: &TypeExpr, params: &Params) -> Result<Type, Error> {
     match &t.kind {
-        TypeExprKind::Nat(n) => Ok(Type::Nat(*n)),
+        TypeExprKind::Nat(n) => written_length(*n, t.span),
         TypeExprKind::Named(name, args) if args.is_empty() && params.is_const(name) => {
             Ok(params.ty(name))
         }
@@ -858,6 +858,19 @@ fn len(t: &TypeExpr, params: &Params) -> Result<Type, Error> {
         _ => Err(Error::ty(
             t.span,
             "an array's length must be an integer literal, a const parameter or a const",
+        )),
+    }
+}
+
+/// Length `n`, written at `span`: a `usize`, which as any written in the
+/// program must fit in one on every machine, so in 32 bits (lemma A7 of
+/// docs/22-arrays.md).
+pub(super) fn written_length(n: u64, span: Span) -> Result<Type, Error> {
+    match u32::try_from(n) {
+        Ok(_) => Ok(Type::Nat(n)),
+        Err(_) => Err(Error::ty(
+            span,
+            super::ints::may_not_fit(n, crate::types::IntTy::Usize),
         )),
     }
 }

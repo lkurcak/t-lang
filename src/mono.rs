@@ -78,6 +78,10 @@ pub struct Executable {
     /// What's in each struct, enum and closure type the bodies use, by its
     /// copy's name (`mangle`): what a backend lays out (`Shape`).
     shapes: HashMap<String, Shape>,
+    /// Every type the bodies use, of a local or named by a statement, and
+    /// every type in those and that their structs, enums and closures hold,
+    /// once each: where `size::too_big` looks for one too big for memory.
+    types: Vec<Type>,
     /// The body each closure type runs, by the type's copy's name: what a
     /// backend calls, where the interpreter looks at the closure's value.
     closure_bodies: HashMap<String, String>,
@@ -165,6 +169,11 @@ impl Executable {
             Type::Adt(name, _, args) => self.shapes.get(&mangle(name, args)),
             _ => None,
         }
+    }
+
+    /// Every type the bodies use, and every type in those (`types`).
+    pub(crate) fn types(&self) -> &[Type] {
+        &self.types
     }
 
     /// The types of the parameters and result of intrinsic copy `name`.
@@ -404,7 +413,7 @@ fn executable_of(mut mono: Mono<'_, '_>, program: Program) -> Result<Executable,
     for body in mono.bodies.values_mut() {
         promote::promote(body, &|f| consts.contains(f));
     }
-    let shapes = mono.shapes();
+    let (shapes, types) = mono.shapes();
     let missing = mono.missing.take();
     if !missing.is_empty() {
         return Err(missing);
@@ -415,6 +424,7 @@ fn executable_of(mut mono: Mono<'_, '_>, program: Program) -> Result<Executable,
         reports: mono.reports,
         entry_drops: mono.entry_drops,
         shapes,
+        types,
         closure_bodies: mono.closure_bodies,
         intrinsic_sigs: mono.intrinsic_sigs,
         intrinsic_targs: mono.intrinsic_targs,
@@ -434,7 +444,7 @@ pub(crate) fn rooted(prog: &Program, info: &Info, root: &str) -> (Executable, Ro
     let mut mono = Mono::new(prog, info);
     mono.roots = Some(vec![root.to_string()]);
     let program = mono.run();
-    let shapes = mono.shapes();
+    let (shapes, types) = mono.shapes();
     let missing = Rooted {
         consts: mono.missing.take(),
         unchecked: std::mem::take(&mut mono.unchecked),
@@ -445,6 +455,7 @@ pub(crate) fn rooted(prog: &Program, info: &Info, root: &str) -> (Executable, Ro
         reports: mono.reports,
         entry_drops: mono.entry_drops,
         shapes,
+        types,
         closure_bodies: mono.closure_bodies,
         intrinsic_sigs: mono.intrinsic_sigs,
         intrinsic_targs: mono.intrinsic_targs,
@@ -609,22 +620,16 @@ struct Run {
 
 impl<'p, 'i> Mono<'p, 'i> {
     /// The shape of every struct, enum and closure type the bodies use,
-    /// and those they hold, by copy name (`Executable::shapes`).
-    fn shapes(&mut self) -> HashMap<String, Shape> {
-        use crate::mir::{Rvalue, StmtKind};
+    /// and those they hold, by copy name (`Executable::shapes`); and every
+    /// type they use, and every type in those, once each
+    /// (`Executable::types`).
+    fn shapes(&mut self) -> (HashMap<String, Shape>, Vec<Type>) {
         let mut todo: Vec<Type> = Vec::new();
         for b in self.bodies.values() {
             todo.extend(b.locals.iter().map(|l| l.ty.clone()));
-            for block in &b.blocks {
-                for st in &block.stmts {
-                    if let StmtKind::Assign {
-                        value: Rvalue::Aggregate(_, t, _),
-                        ..
-                    } = &st.kind
-                    {
-                        todo.push(t.clone());
-                    }
-                }
+            for st in b.blocks.iter().flat_map(|b| &b.stmts) {
+                let targs = |f: &str| self.intrinsic_targs.get(f).map_or(&[][..], Vec::as_slice);
+                todo.extend(crate::mir::named_types(st, targs).into_iter().cloned());
             }
         }
         let mut shapes = HashMap::new();
@@ -663,7 +668,7 @@ impl<'p, 'i> Mono<'p, 'i> {
             }
             shapes.insert(mangle(name, args), shape);
         }
-        shapes
+        (shapes, seen.into_iter().collect())
     }
 
     /// `t` with each const in it as a length (`Type::Const`) its value,
@@ -3044,6 +3049,11 @@ mod tests {
             Err(e) => return Err(e.render_in(&checked.sources)),
         };
         let exe = program.lower();
+        // What `check_lowered` refuses as it lowers, a type of a copy too
+        // big for memory, of the program checked in full too.
+        if let Err(e) = crate::size::too_big(&exe) {
+            return Err(e.render_in(&checked.sources));
+        }
         // What the kernels are compiled to is another check's.
         let ptx = (crate::gpu::wanted(&exe).into_keys())
             .map(|p| (p, b"kernels\0".to_vec()))

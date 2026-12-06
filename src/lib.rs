@@ -32,6 +32,7 @@ pub mod parser;
 mod pretty;
 pub mod rename;
 mod safety;
+mod size;
 pub mod source;
 mod target;
 pub use target::Target;

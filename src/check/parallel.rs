@@ -820,6 +820,7 @@ mod tests {
     use super::super::info::Info;
     use super::super::{BODIES, Bodies, Libraries, MINTS, PANICS, check_against};
     use super::FELL_BACK;
+    use crate::size::LOWERED;
     use std::collections::{HashMap, HashSet};
     use std::fmt::Debug;
     use std::hash::Hash;
@@ -917,7 +918,8 @@ mod tests {
     /// it finds of its own. Of one that doesn't check, all that's said, to
     /// the editor's notes; what's kept by key, which nothing reads of it,
     /// checking at once keeps less of, and nothing else. And `check_typed`
-    /// finds the same errors and warnings as `check` does, with its bodies
+    /// finds the same errors and warnings as `check_lowered` does, but for a
+    /// type too big that only lowering finds (`size::LOWERED`), with its bodies
     /// checked at once too. Each program's bodies are checked at once one
     /// of the ways, by turns, and never one at a time instead.
     #[test]
@@ -994,7 +996,15 @@ mod tests {
                             if fell_back || typed_fell_back {
                                 failures.push(format!("{name}, {way:?}: fell back"));
                             }
-                            let (full, typed) = (shown(&full), shown(&typed));
+                            // A type too big for memory at a copy's
+                            // types, which lowering alone finds (lemma A7
+                            // of docs/22-arrays.md), `t check` doesn't.
+                            let lowering = (full.result.as_ref().err())
+                                .is_some_and(|e| e.render_in(&full.sources).contains(LOWERED));
+                            let (mut full, typed) = (shown(&full), shown(&typed));
+                            if lowering && typed.len() + 1 == full.len() {
+                                full.pop();
+                            }
                             if typed != full {
                                 failures.push(format!(
                                     "{name}:\n--- check:\n{}\n--- check_typed, {way:?}:\n{}",

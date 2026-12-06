@@ -27,7 +27,9 @@
 //! design): for now, a struct is a C struct of its fields, in order, an
 //! enum a tag and a union of its variants' fields, a reference or box a
 //! pointer, a slice or `&str` a pointer and a length, and a type that
-//! holds nothing a byte.
+//! holds nothing a byte. `size.rs` counts a type's bytes as `define` lays
+//! it out, to refuse one too big (lemma A7 of docs/22-arrays.md): a change
+//! to one is a change to the other.
 
 use crate::ast::{BinOp, FnDecl, UnOp};
 use crate::error::{Error, Span};

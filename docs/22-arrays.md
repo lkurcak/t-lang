@@ -277,6 +277,90 @@ fn main() {
 // error: `_fds` is never used up, and its type, `[Fd; 2]`, isn't `Discard`
 ```
 
+## How big a type can be
+
+A value's bytes are counted in `usize`s and `isize`s: `size_of` gives
+how many there are, a slice's `byte_len()` and length say it of a part,
+and C counts an offset into one as a `ptrdiff_t`, an `isize`. So a type
+whose values would take more bytes than the greatest `isize` is refused,
+as Rust refuses one. A `usize` may be 32 bits wide (docs/11-integers.md),
+and a program is checked once for every machine: the greatest `isize` is
+a 32-bit machine's, 2147483647, on every machine.
+
+```rust,error
+fn main() {
+    let _a: Option<[u64; 1000000000]> = Option::None;
+}
+// error: values of `[u64; 1000000000]` would take 8000000000 bytes on a 32-bit machine, more than its greatest `isize`, 2147483647
+```
+
+A length is a `usize` too, so one that's written, in a type or as a const
+parameter's argument, must fit in 32 bits, as a `usize` literal must:
+
+```rust,error
+fn f<const N: usize>() -> usize { N }
+
+fn main() {
+    let _ = f::<4294967296>();
+}
+// error: `4294967296` may not fit in a `usize`, which may be 32 bits wide, whose values are then 0 to 4294967295
+```
+
+How many bytes a value takes is how the C backend lays it out
+(docs/33-c-backend.md), on a machine whose `usize` is 32 bits and on one
+whose is 64 (`src/size.rs`): an integer or a float its width; a `usize`,
+an `isize`, a reference, a box and a function a word; a reference to a
+slice or a `str` a word and a `uint64_t`; `()` and `bool` a byte, a
+`char` 4; an array its length times its element's, or a byte if it's
+empty; a struct, a tuple or a closure its fields one after another, each
+at the first offset that's a multiple of its own alignment, all of it a
+multiple of the greatest; an enum a 4-byte tag, then the most that a
+variant's fields take. Every scalar is aligned to its size, as on each
+64-bit machine T builds for, and on 32-bit ARM and RISC-V: where a
+machine aligns less, as 32-bit x86 aligns a `u64` in a struct to 4, a
+value takes no more.
+
+So `Option<[u8; 2147483647]>` is refused, as its tag makes it 2147483652
+bytes, and `[usize; 536870912]`, a 32-bit machine's 2^31 bytes; but
+`[usize; 268435456]` is a type, of 2^30 bytes there and 2^31 on a 64-bit
+machine, whose greatest `isize` is far greater.
+
+> **Lemma A7.** Every type of a program that's checked takes at most
+> 2147483647 bytes on a 32-bit machine and at most 2^63 - 1 on a 64-bit
+> one, and every length in it is less than 2^32: of the types of its own
+> code that are concrete as it's checked, and of every type of a copy as
+> it's lowered.
+
+It's of every type, wherever it is, not only of values made: a field's,
+one behind a reference or a box, one named only as a type argument, as
+`size_of::<T>()`'s, and a closure's, which holds what it captures, as C
+has a struct for each. And it's said where a type's size is first known.
+The checker looks at each type of the program's own code, each local's
+and each that a statement names, each field's, variant's and function's
+where it's declared, before any const is worked out but those written as
+lengths, so that a const too big is never made (`check/sizes.rs`); `t
+check` says it too. Lowering, for `t run`, `t build` and `t test`, looks
+at every type of every copy, where a type parameter or a const parameter
+has become what it is at a copy (`size::too_big`):
+
+```rust,error
+fn f<T: Copy>(x: T) -> usize {
+    let a = [x; 1000000000];
+    a.len()
+}
+
+fn main() {
+    let _ = f(1u8);
+    let _ = f(1u64);
+}
+// error: values of `[u64; 1000000000]` would take 8000000000 bytes on a 32-bit machine
+```
+
+Working out a const looks at what it makes at a copy's types too, before
+it runs. On a 64-bit machine a value takes at most twice what it does on
+a 32-bit one, as each scalar and its alignment do at most, so far less
+than the greatest `isize` there; both are checked.
+
 ## Why it's sound
 
 > A value of `[T; N]` is `N` values of type `T`; every length the checker
@@ -301,6 +385,15 @@ an index out of range, as for slices; the intrinsics' refinements are
 checked, `as_slice`'s `s.len() == self.len()` included; and a refinement
 naming a const parameter is checked with the length the copy has.
 
+A7 is what makes a length and a size what the program is told they are.
+Every length is a `usize` on both machines, as `len()` says it is. Every
+size is too, as it's less than the greatest `isize`: `size_of::<T>()`,
+which counts a `Plain` type's bytes, at most its layout's, can't wrap,
+as it did to 0 for `[u64; 2305843009213693952]`, whose bytes are 2^64,
+before 0.132.4, where the interpreter called it the checker's mistake. And
+C, which refuses a type over its `ptrdiff_t`, "array is too large", is
+given none (retrospective 24).
+
 ## Design decisions worth noticing
 
 - **Const parameters, now.** Without them no code could be generic over
@@ -318,6 +411,13 @@ naming a const parameter is checked with the length the copy has.
   so others can come later without breaking any.
 - **Patterns, of an exact length.** The one way to take apart an array of
   linear values; `..` waits for a way to say what's left.
+- **One limit on every machine, 2 GiB (owner's, 0.132.4).** A type
+  bigger than a 32-bit machine's greatest `isize` is refused on a 64-bit
+  one too, as a `usize` literal must fit in 32 bits there: a program
+  that checks builds for a 32-bit machine unchanged, and values bigger
+  than that are a `List`'s, whose length is known as it runs. Rust's
+  limit is each machine's; raising T's later breaks no program, where
+  lowering it would.
 
 ## Deliberately missing (coming later)
 
@@ -330,6 +430,7 @@ naming a const parameter is checked with the length the copy has.
 | `&[T; N]` used as a `&[T]` | an implicit coercion, against inference's grain | — |
 | an array's values, by index, in the logic | the theory of arrays, `select` and `store` | — |
 | `map`, consuming an array value by value | moving out of each slot in turn, with what's left dropped if `f` panics | — |
+| a value over 2 GiB, as `Box<[u8; 4294967295]>` on a 64-bit machine | one limit on every machine; a `List` holds as many as the machine does | — |
 
 ## Exercises
 

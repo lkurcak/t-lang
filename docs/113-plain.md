@@ -253,7 +253,9 @@ with a fused multiply-add in their place.
   interpreter's is the same, a `usize` being
   8 bytes in both. `byte_len` is `len()` times it, in both. As a measure
   it's of the reference, as `len()` is, so nothing written through a
-  `&mut` changes it.
+  `&mut` changes it. No type takes more bytes than a 32-bit machine's
+  greatest `isize` (lemma A7 of docs/22-arrays.md), so neither is ever
+  more than a `usize` holds.
 
 ## Testing it
 
