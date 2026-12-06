@@ -686,6 +686,8 @@ fn step<S: MayMoved>(b: &Builder, state: &mut S, s: &Statement, point: Point) ->
         StmtKind::Dead(l) => state.moved(&Place::local(*l), here),
         StmtKind::Refine(..)
         | StmtKind::Holds(_)
+        | StmtKind::Starts(_)
+        | StmtKind::Guessed(_)
         | StmtKind::Kept(_)
         | StmtKind::Drop(..)
         | StmtKind::Free(_) => {}
@@ -1229,6 +1231,8 @@ fn gone(
         StmtKind::Inspect(_)
         | StmtKind::Refine(..)
         | StmtKind::Holds(_)
+        | StmtKind::Starts(_)
+        | StmtKind::Guessed(_)
         | StmtKind::Kept(_)
         | StmtKind::Drop(..)
         | StmtKind::Free(_) => {}

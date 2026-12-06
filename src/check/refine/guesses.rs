@@ -48,12 +48,27 @@ impl Key {
 
 /// A guess assumed in this walk: the loop's iterator, its `most` (the
 /// impl's, with its type arguments), and `v₀ + m₀`, or `v₀ - m₀`, from as
-/// the loop started.
+/// the loop started; and where it is in the MIR, for the interpreter to
+/// check if this walk is the one kept (`Kept`).
 #[derive(Clone)]
 pub(super) struct Active {
     iter: Place,
     most: (String, Option<Rc<Subst>>),
     start: Lin,
+    kept: Option<Kept>,
+}
+
+/// A guess a walk assumed, as the MIR says it: in which body, of the loop
+/// with which head, and what of (`mir::Body::guessed`). If the walk is the
+/// one kept, it proved it wherever the loop goes round again, and the
+/// interpreter checks that it holds at the head, each time round, as it
+/// checks an invariant that's written.
+#[derive(Clone)]
+pub(in crate::check) struct Kept {
+    pub(in crate::check) body: crate::mir::Key,
+    pub(in crate::check) head: crate::mir::Bb,
+    pub(in crate::check) span: Span,
+    pub(in crate::check) guess: crate::mir::Guess,
 }
 
 /// What a walk guesses, and what it found of its guesses.
@@ -79,6 +94,8 @@ pub(super) struct ForIter {
     pub(super) name: String,
     /// Its variable.
     pub(super) id: NodeId,
+    /// Its variable's local.
+    pub(super) local: crate::mir::Local,
     /// Whether it's a `BoundedIterator`.
     pub(super) bounded: bool,
     /// The variables the loop declares, which no guess is of.
@@ -90,12 +107,14 @@ impl Walk<'_> {
     /// `changed`: the guesses of it, with `v₀ ± m₀`, if this walk guesses
     /// and `it` is bounded. Of each variable of an integer type an
     /// assignment in the loop changes that it doesn't declare, and that
-    /// no earlier walk refuted.
+    /// no earlier walk refuted. `site` says where a variable is in the
+    /// loop's body, and the body and the loop's head, for `Kept`.
     pub(super) fn guesses_at(
         &mut self,
         span: Span,
         it: &ForIter,
         changed: &[Invalidation],
+        site: impl Fn(&Self, NodeId) -> Option<(crate::mir::Key, crate::mir::Bb, crate::mir::Place)>,
     ) -> Vec<(Key, Active)> {
         if !self.guesses.on || !it.bounded {
             return Vec::new();
@@ -110,7 +129,8 @@ impl Walk<'_> {
         else {
             return Vec::new();
         };
-        let most = self.resolve_measure(&m.symbol.clone(), &ty);
+        let of_trait = m.symbol.clone();
+        let most = self.resolve_measure(&of_trait, &ty);
         let Some(m0) = self.most_of(&iter, &most) else {
             return Vec::new();
         };
@@ -130,6 +150,7 @@ impl Walk<'_> {
             let Val::Int(v0) = self.read_place(&p) else {
                 continue;
             };
+            let at = site(self, var);
             for up in [true, false] {
                 let key = Key { span, var, up };
                 if self.guesses.refuted.contains_key(&key) {
@@ -139,10 +160,30 @@ impl Walk<'_> {
                     true => v0.add(&m0),
                     false => v0.sub(&m0),
                 };
+                // The trait's `most`, which monomorphisation makes the
+                // iterator's type's in each copy.
+                let kept = at.clone().map(|(body, head, place)| Kept {
+                    body,
+                    head,
+                    span,
+                    guess: crate::mir::Guess {
+                        var: place,
+                        name: self.place_name(&p).unwrap_or_else(|| "_".to_string()),
+                        iter: it.local,
+                        most: of_trait.clone(),
+                        up,
+                    },
+                });
                 if let Some(start) = start {
                     let iter = iter.clone();
                     let most = most.clone();
-                    out.push((key, Active { iter, most, start }));
+                    let active = Active {
+                        iter,
+                        most,
+                        start,
+                        kept,
+                    };
+                    out.push((key, active));
                 }
             }
         }
@@ -180,6 +221,16 @@ impl Walk<'_> {
                 self.guesses.found.push((key, at));
             }
         }
+    }
+
+    /// The guesses this walk assumed, as the MIR says them, in the order
+    /// of their loops: what the interpreter checks, if the walk is kept.
+    pub(super) fn kept_guesses(&self) -> Vec<Kept> {
+        let mut all: Vec<(&Key, &Active)> = self.guesses.active.iter().collect();
+        all.sort_by_key(|(k, _)| k.order());
+        (all.into_iter())
+            .filter_map(|(_, a)| a.kept.clone())
+            .collect()
     }
 
     /// Guess `key` of the values here: `v + it.most() <= v₀ + m₀`, or
@@ -224,5 +275,178 @@ impl Walked {
             && first.proved.is_subset(&self.proved)
             && covers(&self.cut.excused, &first.cut.excused)
             && covers(&self.cut.covered, &first.cut.covered)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::ast::BinOp;
+    use crate::mir::{Const, Operand, Rvalue, StmtKind};
+    use crate::mono::Executable;
+    use std::panic::{AssertUnwindSafe, catch_unwind};
+
+    /// A program whose `count` is `count`, called with an array of 100.
+    fn program(count: &str) -> Executable {
+        let src = format!(
+            "{count}\n\nfn main(os: std::Os) -> Result<(), std::io::Error> {{\n    let mut out = \
+             os.stdout;\n    out.line(&count(&[2; 100]))?;\n    Ok(())\n}}\n"
+        );
+        let checked = crate::check_source(&src);
+        match checked.result {
+            Ok(program) => program.lower(),
+            Err(e) => panic!("{}", e.render_in(&checked.sources)),
+        }
+    }
+
+    /// What `exe` prints, run in the interpreter, or what the interpreter
+    /// says is the checker's mistake.
+    fn run(exe: &Executable) -> Result<String, String> {
+        let run = catch_unwind(AssertUnwindSafe(|| {
+            let mut terminal = crate::interp::Captured::default();
+            let _ = crate::interp::run(exe, &mut terminal);
+            String::from_utf8_lossy(&terminal.out)
+                .trim_end()
+                .to_string()
+        }));
+        run.map_err(|panic| {
+            (panic.downcast_ref::<String>().cloned())
+                .or_else(|| panic.downcast_ref::<&str>().map(|s| s.to_string()))
+                .unwrap_or_default()
+        })
+    }
+
+    /// Makes each `+ 1` and `- 1` in the program's own bodies that have
+    /// guesses, not the libraries', a 2, as if the checker had kept its
+    /// guesses of a count that moves by two; and says how many it found.
+    fn by_two(exe: &mut Executable) -> usize {
+        let mut found = 0;
+        let library = |name: &str| {
+            ["core::", "alloc::", "std::"]
+                .iter()
+                .any(|l| name.contains(l))
+        };
+        for (name, body) in exe.bodies_mut() {
+            if body.guesses.is_empty() || library(name) {
+                continue;
+            }
+            // What each `+` and `-` adds or takes is in a temporary, given
+            // its constant just before.
+            let by: Vec<crate::mir::Local> = (body.blocks.iter())
+                .flat_map(|b| &b.stmts)
+                .filter_map(|s| match &s.kind {
+                    StmtKind::Assign {
+                        value: Rvalue::Binary(BinOp::Add | BinOp::Sub, _, by, _),
+                        ..
+                    } => by.place().map(|p| p.local),
+                    _ => None,
+                })
+                .collect();
+            for s in body.blocks.iter_mut().flat_map(|b| &mut b.stmts) {
+                if let StmtKind::Assign { place, value, .. } = &mut s.kind
+                    && by.contains(&place.local)
+                    && let Rvalue::Use(Operand::Const(Const::Int(n @ 1, _))) = value
+                {
+                    *n = 2;
+                    found += 1;
+                }
+            }
+        }
+        found
+    }
+
+    /// Takes the statements that check guesses out of every body.
+    fn unchecked(exe: &mut Executable) {
+        for (_, body) in exe.bodies_mut() {
+            for block in &mut body.blocks {
+                (block.stmts)
+                    .retain(|s| !matches!(s.kind, StmtKind::Starts(_) | StmtKind::Guessed(_)));
+            }
+        }
+    }
+
+    /// `count`, which the checker passes by its guesses, prints `honest`;
+    /// with its count made to move by two, the interpreter stops it for
+    /// the guess `stopped` says, at the loop's head; and but for that
+    /// check it would print `by_two`, nothing else of what the checker
+    /// proved having failed.
+    fn stops(count: &str, honest: &str, stopped: &str, twice: &str) {
+        let mut exe = program(count);
+        assert_eq!(run(&exe).as_deref(), Ok(honest), "{count}");
+        assert_eq!(by_two(&mut exe), 1, "{count}");
+        let why = run(&exe).expect_err("a guess that doesn't hold");
+        assert!(why.contains("type soundness violated"), "{count}\n{why}");
+        assert!(why.contains(stopped), "{count}\n{why}");
+        unchecked(&mut exe);
+        assert_eq!(run(&exe).as_deref(), Ok(twice), "{count}");
+    }
+
+    /// The interpreter checks each guess the walk kept, at its loop's head
+    /// (docs/123-counts-inferred.md, "What the interpreter checks"). A count
+    /// the checker proved goes up by one with each value, made in the MIR
+    /// to go up by two, as if the checker had kept a guess that doesn't
+    /// hold, is stopped the second time at the head: though 200 fits a
+    /// `u8`, so no operator the checker proved overflows, and the program
+    /// would run to its end. And one that goes down, the same.
+    #[test]
+    #[cfg_attr(
+        not(target_os = "linux"),
+        ignore = "the same on every platform: run on Linux"
+    )]
+    fn a_guess_that_fails_stops_the_program() {
+        let up = "that `n` goes up by at most one with each value";
+        let down = "that `n` goes down by at most one with each value";
+        stops(
+            "fn count(a: &[u8; 100]) -> u8 with {} {\n    let mut n: u8 = 0;\n    for _x in a \
+             {\n        n += 1;\n    }\n    n\n}",
+            "100",
+            up,
+            "200",
+        );
+        stops(
+            "fn count(a: &[u8; 100]) -> u8 with {} {\n    let mut n: u8 = 255;\n    for _x in \
+             a {\n        n -= 1;\n    }\n    n\n}",
+            "155",
+            down,
+            "55",
+        );
+    }
+
+    /// A guess is checked wherever its variable is: one a closure borrows
+    /// to change, and one it has a copy of, are read through the closure.
+    /// And a count in an inner loop is checked against what it was as that
+    /// loop last started, not first.
+    #[test]
+    #[cfg_attr(
+        not(target_os = "linux"),
+        ignore = "the same on every platform: run on Linux"
+    )]
+    fn a_guess_is_checked_wherever_its_variable_is() {
+        let up = "that `n` goes up by at most one with each value";
+        stops(
+            "fn count(a: &[u8; 100]) -> u8 with {} {\n    let mut n: u8 = 0;\n    let mut f = \
+             || {\n        n = 0;\n        for _x in a {\n            n += 1;\n        }\n    \
+             };\n    f();\n    n\n}",
+            "100",
+            up,
+            "200",
+        );
+        stops(
+            "fn count(a: &[u8; 100]) -> u8 with {} {\n    let mut n: u8 = 0;\n    let mut f = \
+             move || {\n        n = 0;\n        for _x in a {\n            n += 1;\n        \
+             }\n        n\n    };\n    f()\n}",
+            "100",
+            up,
+            "200",
+        );
+        // The inner loop starts from 0 the first time, and from 50 after.
+        stops(
+            "fn count(a: &[u8; 100]) -> u8 with {} {\n    let mut first = true;\n    let mut \
+             last: u8 = 0;\n    for _x in a {\n        let mut n: u8 = if first { 0 } else { 50 \
+             };\n        first = false;\n        for _y in a {\n            n += 1;\n        \
+             }\n        last = n;\n    }\n    last\n}",
+            "150",
+            up,
+            "250",
+        );
     }
 }

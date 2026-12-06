@@ -1135,6 +1135,8 @@ impl<'e> Gen<'e> {
             | StmtKind::Consume(..)
             | StmtKind::Refine(..)
             | StmtKind::Holds(_)
+            | StmtKind::Starts(_)
+            | StmtKind::Guessed(_)
             | StmtKind::Kept(_) => {}
         }
     }

@@ -148,6 +148,7 @@ impl G {
             drop_uses: Default::default(),
             refinements: Vec::new(),
             unsafe_blocks: Vec::new(),
+            guesses: Vec::new(),
         }
     }
 }

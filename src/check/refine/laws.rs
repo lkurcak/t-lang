@@ -598,6 +598,7 @@ impl Checker {
             drop_uses: Default::default(),
             refinements: Vec::new(),
             unsafe_blocks: Vec::new(),
+            guesses: Vec::new(),
         };
         let mut notes = Notes {
             ids,

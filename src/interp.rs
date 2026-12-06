@@ -196,6 +196,9 @@ struct Frame<'p> {
     /// What each `old(..)` in its loops' invariants was when it was
     /// called, by node (`Interp::entry_olds`).
     olds: HashMap<NodeId, PredValue>,
+    /// What each guess the checker kept of its `for`s' loops was of as its
+    /// loop last started, by the guess (`Interp::starts`).
+    starts: HashMap<usize, i128>,
 }
 
 /// Where a function or closure being run is: the `unsafe` blocks of its
@@ -2148,6 +2151,7 @@ impl<'p> Interp<'p, '_> {
             f,
             slots: vec![None; body.locals.len()],
             olds: HashMap::new(),
+            starts: HashMap::new(),
         };
         // A function's parameters come after its closure, if it's a
         // closure's.
@@ -2209,6 +2213,14 @@ impl<'p> Interp<'p, '_> {
                     }
                     StmtKind::Holds(r) => {
                         self.holds(&fr, &body.refinements[*r]);
+                        Ok(())
+                    }
+                    StmtKind::Starts(g) => {
+                        self.starts(&mut fr, *g);
+                        Ok(())
+                    }
+                    StmtKind::Guessed(g) => {
+                        self.guessed(&fr, *g);
                         Ok(())
                     }
                     // The checker leaves only what it knew to be `Discard`,
@@ -2734,6 +2746,59 @@ impl<'p> Interp<'p, '_> {
                     crate::pretty::expr_text(&part.pred)
                 ));
             }
+        }
+    }
+
+    /// What guess `g` of `fr`'s body is of, now
+    /// (docs/123-counts-inferred.md): its variable's value, plus what its
+    /// loop's iterator has left at most, if it's of a count up, or minus
+    /// that, of one down. Nothing, where the variable has no value yet:
+    /// one declared before the loop and first given a value in it, which
+    /// nothing reads until then.
+    fn guess_sum(&self, fr: &Frame, g: &crate::mir::Guess) -> Option<i128> {
+        fr.slots[g.var.local.0].as_ref()?;
+        let Value::Int(v, _) = self.memory.get(&self.ptr(fr, &g.var)) else {
+            return None;
+        };
+        let it = self.ptr(fr, &crate::mir::Place::local(g.iter));
+        let most = self.measure(&g.most, self.memory.get(&it).clone()).int();
+        Some(if g.up { v + most } else { v - most })
+    }
+
+    /// The loop guess `g` of `fr`'s body is of starts: what it's of is
+    /// kept, as it is now, for `guessed`.
+    fn starts(&self, fr: &mut Frame, g: usize) {
+        match self.guess_sum(fr, &fr.body.guesses[g]) {
+            Some(sum) => fr.starts.insert(g, sum),
+            None => fr.starts.remove(&g),
+        };
+    }
+
+    /// Stops the program, as the checker is wrong, unless guess `g` of
+    /// `fr`'s body holds now, at its loop's head: an invariant the checker
+    /// guessed, assumed there and kept, so one it proved wherever the loop
+    /// goes round again. Its variable has moved by no more than what its
+    /// iterator had left at most has gone down, since the loop started.
+    fn guessed(&self, fr: &Frame, g: usize) {
+        let guess = &fr.body.guesses[g];
+        let (Some(&start), Some(now)) = (fr.starts.get(&g), self.guess_sum(fr, guess)) else {
+            return;
+        };
+        let holds = match guess.up {
+            true => now <= start,
+            false => now >= start,
+        };
+        if !holds {
+            let (way, op) = match guess.up {
+                true => ("up", "plus"),
+                false => ("down", "minus"),
+            };
+            unsound(&format!(
+                "the invariant guessed of a `for`, that `{name}` goes {way} by at most one with \
+                 each value its iterator gives, doesn't hold at the loop's head: `{name}` {op} \
+                 what the iterator has left at most was {start} as the loop started, and is {now}",
+                name = guess.name
+            ));
         }
     }
 

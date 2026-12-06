@@ -81,6 +81,7 @@ fn total::<3>(b: &[u8; 3]) -> u64 with panic {
     }
     bb1: {
         _7 = move _5;
+        starts _2 - _7.most();
         goto bb3;
     }
     bb2: {
@@ -93,6 +94,7 @@ fn total::<3>(b: &[u8; 3]) -> u64 with panic {
         return;
     }
     bb3: {
+        guessed _2 - _7.most() >= what it started as;
         _11 = &mut _7;
         _10 = <core::slice::Iter::<u8> as core::iter::Iterator>::next(move _11);
         inspect _10;

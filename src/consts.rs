@@ -281,6 +281,7 @@ fn value_body(v: &Value, ty: &Type, adts: &Adts, span: Span) -> Body {
         drop_uses: Default::default(),
         refinements: Vec::new(),
         unsafe_blocks: Vec::new(),
+        guesses: Vec::new(),
     }
 }
 
