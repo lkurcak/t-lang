@@ -59,21 +59,17 @@ impl Checker {
     /// docs/127-collect.md): then working out a projection with them gives
     /// a normal form, the same however often it's done. Each set is looked
     /// at as it's made (`Checker::preds`), with the impls known then; these
-    /// are those that can name an impl still to come: an impl's, with what
-    /// it says its associated types are, and a function's, which for an
-    /// impl's method is its impl's and its own. A struct's or an enum's, a
-    /// trait's method's and an opaque type's can't: a projection they name
-    /// that no impl known then works out is an error as it's resolved, or,
-    /// on a parameter whose bounds say it implements the trait, stays as
-    /// it is however many impls come.
+    /// are the impls' own, made as the impls are collected, so looked at
+    /// again once they all are, derived ones too. A function's, an impl's
+    /// method's among them, and an opaque type's are made after that
+    /// (`Checker::signatures`); a struct's, an enum's and a trait method's
+    /// before any impl is known, so a projection they name on a type no
+    /// impl works out then is an error as it's resolved, and one on a
+    /// parameter whose bound says it implements the trait stays as it is,
+    /// whatever impls come.
     pub(in crate::check) fn bounds_end(&self) -> Result<(), Error> {
         for d in &self.traits.impls[self.impls_from..] {
             self.eqs_end(&d.preds, &d.local_eqs(), |_| d.span)?;
-        }
-        // A method's are its impl's and its own: those that go round with
-        // the impl's alone are said of the impl, above.
-        for f in &self.fns[self.from.all_fns..] {
-            self.eqs_end(&f.scheme.preds, &f.scheme.eqs, |_| f.name.span)?;
         }
         Ok(())
     }

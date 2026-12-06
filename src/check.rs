@@ -1710,8 +1710,9 @@ impl Checker {
         // What a bound decides is decided with the derived impls too, as
         // monomorphisation and later packages see them (retrospective 19).
         self.adts.proj.refresh_impls(&self.traits);
-        self.signatures(prog, &fns)?;
+        // Before the methods', which have their impl's in them.
         self.bounds_end()?;
+        self.signatures(prog, &fns)?;
         self.const_lengths()?;
         self.pending_refinements()?;
         self.impl_measures()?;

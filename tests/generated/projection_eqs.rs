@@ -488,9 +488,8 @@ impl<U: Tr> Two for W<U> {
         for (place, item) in places {
             let item = item.replace("BOUNDS", bounds);
             let (before, after) = match after {
-                None => (IMPL, ""),
-                Some(false) => (IMPL, ""),
                 Some(true) => ("", IMPL),
+                None | Some(false) => (IMPL, ""),
             };
             let src = format!("{ITEMS}{before}\n{item}{after}\nfn main() {{}}\n");
             let made_first = matches!(place, "a struct" | "a trait's method");

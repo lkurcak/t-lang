@@ -111,14 +111,15 @@ worked out, with the other bounds and the impls, and seeing whether it
 gets to a projection it's on the way from: so it's found through an impl
 too, `T: Has<X = <W<T> as Tr>::Y>` where `W<U>`'s `Y` is `Box<U::X>`
 says `T::X` is `Box<T::X>`. A bound is looked at when it's made, with
-the impls known then. An impl's bounds, and an impl's method's, which are
-its impl's and its own together, are made before all the impls of their
-package are known, so those are looked at again once they are. A
-struct's, a trait method's or an opaque type's can't name an impl still
-to come: a projection on a type no impl known then works out is an error
-as it's resolved, `` `W<T>` doesn't implement `Tr`, so `<W<T> as Tr>::Y`
-means nothing ``, and one on a parameter whose bound says it implements
-the trait stays as it is, whatever impls come.
+the impls known then. An impl's bounds are made as the impls are
+collected, so they're looked at again once all are, before its methods',
+which have them in them. A function's, a method's among them, and an
+opaque type's are made after that. A struct's or a trait method's are
+made before any impl is known, and can't name one: a projection on a
+type no impl works out then is an error as it's resolved, `` `W<T>`
+doesn't implement `Tr`, so `<W<T> as Tr>::Y` means nothing ``, and one
+on a parameter whose bound says it implements the trait stays as it is,
+whatever impls come.
 
 ## `FromIterator`, a value at a time
 
@@ -257,8 +258,8 @@ function and through a third, and an opaque type's `Item` that's its
 parameter's. The refusals: `err_eq_bound_itself.t`,
 `err_eq_bounds_each_other.t`, `err_eq_bound_through_impl.t`,
 `err_eq_bound_impl_through_impl.t` and
-`err_eq_bound_method_through_impl.t` (N2, the last two found once the
-impls are all known); `err_eq_bound_not_held.t` and
+`err_eq_bound_method_through_impl.t` (N2, the impl's found once the
+impls are all known, and said of the impl); `err_eq_bound_not_held.t` and
 `err_eq_bound_struct_not_held.t` (C1); `err_soundness_collect_outlives.t`
 (C1's regions); `err_soundness_collect_refined.t` (what's collected
 isn't taken to be refined); `err_soundness_opaque_eq_projection.t`;
