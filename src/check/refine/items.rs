@@ -503,10 +503,18 @@ impl Walk<'_> {
     /// of may be anything after it. A sum is kept only where its measures
     /// alone don't already bound it so: `a + b` never grows if neither
     /// does.
+    ///
+    /// It's of the type, kept for the walk and read on every path, so it's
+    /// proved from what the methods say and the laws alone, with nothing
+    /// the path that asks first knows: that path may be one that's never
+    /// taken, as the `if` of a `false` is, where what's known proves
+    /// anything, and each measure was then one that never moves, on the
+    /// paths that are taken too (retrospective 27).
     fn moves(&mut self, t: &Type, methods: &[Method]) -> Moves {
         if let Some(m) = self.moves_of.get(t) {
             return m.clone();
         }
+        let path = std::mem::take(&mut self.facts);
         let item = self.cx.solved(&Type::Proj(
             Box::new(t.clone()),
             ITERATOR.to_string(),
@@ -615,6 +623,7 @@ impl Walk<'_> {
             out.push((s.clone(), *le, *ge));
         }
         out.sort();
+        self.facts = path;
         self.moves_of.insert(t.clone(), out.clone());
         out
     }

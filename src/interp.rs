@@ -1164,10 +1164,18 @@ impl PredValue {
         }
     }
 
+    /// The value a measure, a field or a `*` is of. An integer or a `bool`
+    /// is one too: a trait's measure its type implements is of it
+    /// (`impl Width for u8`), whose body can read nothing of it but other
+    /// measures, so it's given as some integer type that holds it, not
+    /// its own. A field or a `match` of one is still the checker's mistake,
+    /// which those say.
     fn val(self) -> Value {
         match self {
             PredValue::Val(v) => v,
-            _ => unsound("a measure of an integer or a `bool`"),
+            PredValue::Bool(b) => Value::Bool(b),
+            PredValue::Int(n) if n < 0 => Value::Int(n, IntTy::I64),
+            PredValue::Int(n) => Value::Int(n, IntTy::U64),
         }
     }
 }

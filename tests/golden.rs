@@ -612,6 +612,205 @@ fn dependencies_check_as_they_do_alone() {
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
+/// What never runs changes nothing: each program in `tests/t` does what
+/// its comments say with, in every function, a nested function that's
+/// never called at the start of its body, and then a copy of the body
+/// under an `if` of a variable that's `false`.
+///
+/// A path that's never taken says nothing of the paths that are. What's
+/// proved on one is proved from what can't be, so anything is, and it
+/// stays there: a walk that kept any of it for the paths after would take
+/// a program with the copy that it refuses without. One did, how an
+/// iterator type's measures move, since 0.99.0: 51 of the programs refused
+/// here were taken so on 0.132.0. And a nested function is checked with
+/// the checker's state for the function around it put aside, all of it:
+/// what's missed is the nested one's from there on, as the bounds'
+/// equations were since 0.8.0 (both retrospective 27).
+#[test]
+#[cfg_attr(
+    not(target_os = "linux"),
+    ignore = "the same on every platform: run on Linux"
+)]
+fn what_never_runs_changes_nothing() {
+    let results = on_all_cores(&programs(), never_run);
+    let count = |k: NeverRun| results.iter().filter(|(_, r)| *r == k).count();
+    let (refused, ran) = (count(NeverRun::Refused), count(NeverRun::Ran));
+    let failures: Vec<&str> = (results.iter()).filter_map(|(f, _)| f.as_deref()).collect();
+    assert!(
+        failures.is_empty(),
+        "{} programs change with what never runs:\n\n{}\n",
+        failures.len(),
+        failures.join("\n\n")
+    );
+    assert!(refused > 2000, "only {refused} programs still refused");
+    assert!(ran > 700, "only {ran} programs still running");
+}
+
+/// What `never_run` found of a program.
+#[derive(Clone, Copy, PartialEq)]
+enum NeverRun {
+    /// It has no body to copy, or it doesn't do what it did.
+    Nothing,
+    /// It's refused, or stops, with the errors it had.
+    Refused,
+    /// It runs as it did.
+    Ran,
+}
+
+/// The text of a file with, in each function's body, a nested function
+/// that's never called, a copy of the body where it's never run, and then
+/// the body: `{ fn never_called__() {} let never_taken__ = false; if
+/// never_taken__ { return { body }; } body }`. The copy's comments say
+/// nothing of what the program should do. Not in a const or a static,
+/// which can't `return`, in a measure, which has no statements, in a
+/// kernel, nor in a function that gives an `impl` type: a closure a body
+/// gives is another type in the copy, and no function gives both. And
+/// none in a file that doesn't parse. With how many bodies it copied.
+///
+/// The two names differ, as a local named as a function nested in
+/// another function puts the two functions in one group to have their
+/// effects inferred (`infer::body_groups` goes by names), which changes
+/// what's known of one given as a value there.
+fn with_what_never_runs(src: &str) -> (String, usize) {
+    let parsed = t_lang::lexer::lex(src)
+        .ok()
+        .and_then(|tokens| t_lang::parser::parse(tokens).ok());
+    let Some(prog) = parsed else {
+        return (src.to_string(), 0);
+    };
+    let provided = (prog.traits.iter())
+        .flat_map(|t| &t.methods)
+        .filter(|m| m.provided)
+        .map(|m| &m.decl);
+    let mut bodies: Vec<_> = (prog.fns.iter())
+        .chain(prog.impls.iter().flat_map(|i| &i.methods))
+        .chain(provided)
+        .filter(|f| !f.bodiless() && !f.is_const() && f.measure.is_none() && f.kernel.is_none())
+        .filter(|f| !src[f.parens.end..f.body.span.start].contains("impl "))
+        .map(|f| f.body.span)
+        .filter(|b| src[b.start..b.end].starts_with('{') && src[b.start..b.end].ends_with('}'))
+        .collect();
+    bodies.sort_by_key(|b| b.start);
+    let mut out = String::new();
+    let mut at = 0;
+    for b in &bodies {
+        let inner = &src[b.start + 1..b.end - 1];
+        out.push_str(&src[at..b.start + 1]);
+        out.push_str(" fn never_called__() {}");
+        out.push_str(" let never_taken__ = false; if never_taken__ { return {");
+        out.push_str(&inner.replace("//", "// in the copy: "));
+        out.push_str("}; }");
+        at = b.start + 1;
+    }
+    out.push_str(&src[at..]);
+    (out, bodies.len())
+}
+
+/// What `what_never_runs_changes_nothing` finds of the program at `path`:
+/// what's wrong, if anything is, and what became of it. Its warnings
+/// aren't looked at, as what never runs has some of its own, nor its
+/// tests; and an error it's refused with may be said of the copy too.
+fn never_run(path: &Path) -> (Option<String>, NeverRun) {
+    let name = name(path);
+    let files = expect::files_of(path);
+    let mut copies = 0;
+    let copied: expect::Files = (files.iter())
+        .map(|(p, src)| {
+            if p.extension().is_none_or(|e| e != "t") {
+                return (p.clone(), src.clone());
+            }
+            let (text, n) = with_what_never_runs(src);
+            copies += n;
+            (p.clone(), text)
+        })
+        .collect();
+    if copies == 0 {
+        return (None, NeverRun::Nothing);
+    }
+    let texts: Vec<&str> = (copied.iter())
+        .filter(|(p, _)| p.file_name().is_none_or(|n| n != "t.toml"))
+        .map(|(_, src)| src.as_str())
+        .collect();
+    let want = Expectations::of(&texts.join("\n"));
+    let wrong = |what: String| (Some(format!("{name}: {what}")), NeverRun::Nothing);
+    // Each error it had, in order, among those it has now: but one that
+    // says where, as what's on the line a body starts on is further along
+    // it.
+    let errors = |e: &t_lang::error::Error, sources: &t_lang::source::Sources| {
+        let rendered: Vec<String> = (e.render_each_in(sources).iter())
+            .map(|r| expect::without_source(r))
+            .collect();
+        if want.error.is_empty() {
+            return Some(format!("unexpected error\n{}", rendered.join("\n\n")));
+        }
+        let mut now = rendered.iter();
+        let said = |w: &String| w.contains(".t:") || now.any(|r| r.contains(w));
+        (!want.error.iter().all(said)).then(|| {
+            format!(
+                "expected errors containing {:?}, got\n{}",
+                want.error,
+                rendered.join("\n\n")
+            )
+        })
+    };
+    let check = |files: &expect::Files| {
+        let read = |p: &Path| match files.iter().find(|(f, _)| f == p) {
+            Some((_, src)) => Ok(src.clone()),
+            None => t_lang::no_files(p),
+        };
+        t_lang::check_files(path, &files[0].1, &read)
+    };
+    let found = std::panic::catch_unwind(|| {
+        // One that should stop with an error is run only if it's taken
+        // both ways: one that's refused may run for as long as it likes.
+        if !want.error.is_empty() {
+            let checked = check(&copied);
+            if let Err(e) = &checked.result {
+                return match errors(e, &checked.sources) {
+                    Some(what) => wrong(what),
+                    None => (None, NeverRun::Refused),
+                };
+            }
+            if check(&files).result.is_err() {
+                return wrong("refused, but not with what never runs".to_string());
+            }
+        }
+        let run = expect::run(&copied);
+        let became = match &run.result {
+            Ok(_) if want.error.is_empty() => NeverRun::Ran,
+            Ok(_) => {
+                return wrong(format!(
+                    "expected an error containing {:?}, but it ran fine",
+                    want.error[0]
+                ));
+            }
+            Err(e) => match errors(e, &run.sources) {
+                Some(what) => return wrong(what),
+                None => NeverRun::Refused,
+            },
+        };
+        if run.output != want.output {
+            return wrong(format!(
+                "expected output {:?}, got {:?}",
+                want.output, run.output
+            ));
+        }
+        if run.errors != want.errors {
+            return wrong(format!(
+                "expected errors {:?}, got {:?}",
+                want.errors, run.errors
+            ));
+        }
+        (None, became)
+    });
+    found.unwrap_or_else(|panic| {
+        let why = (panic.downcast_ref::<String>().cloned())
+            .or_else(|| panic.downcast_ref::<&str>().map(|s| s.to_string()))
+            .unwrap_or_default();
+        wrong(format!("panicked: {why}"))
+    })
+}
+
 /// Each thread here checks programs one after another, allocating all the
 /// while: with the system's allocator they wait for each other.
 #[global_allocator]

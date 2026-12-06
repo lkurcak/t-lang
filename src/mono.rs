@@ -1148,10 +1148,16 @@ impl<'p, 'i> Mono<'p, 'i> {
                 (symbol.to_string(), names, args?)
             }
         };
-        if args.is_empty() || !self.info.measures.typed.contains(&of) {
+        if !self.info.measures.typed.contains(&of) {
             return Some(of);
         }
-        let copy = format!("{} at {}", of, mangle("", &args));
+        // One of a type with no parameters has a copy too, for the calls
+        // in its body: `self.a.bit()`, of a field that's a `bool`, is the
+        // trait's `bit` until it's `bool`'s here.
+        let copy = match args.as_slice() {
+            [] => format!("{of} at its type"),
+            args => format!("{} at {}", of, mangle("", args)),
+        };
         if self.measure_bodies.contains_key(&copy) {
             return Some(copy);
         }

@@ -2,9 +2,15 @@
 
 ## Now
 
-1. Retrospective 27, of steps 122 to 124 (0.130.0 to 0.132.0): what each step's soundness
-   argument rests on, probed with programs that would break it, and the process, as `CLAUDE.md`
-   says ("The process, at each retrospective").
+1. The interpreter's oracle checks the invariants the checker guessed, at each loop's head, as
+   it checks written ones: today it sees only what follows from them (step 123).
+   Retrospective 27 ran 10,391 random counting loops the checker took under it, and a wrong
+   guess would have passed unless an operator it proved then panicked.
+1. A local named as a function nested in another function puts the two functions in one group
+   to have their effects inferred, as `infer::body_groups` goes by names, and in a group a
+   function given as a value forgets what it gives: `l.iter().map(half)` loses `half`'s refined
+   result where `half` has a `let x` and the caller a nested `fn x` (retrospective 27, by a
+   test's two names). The names resolved, or the items worked out once the group's effects are.
 
 ## Later
 
@@ -154,8 +160,6 @@
   do" in `docs/123-counts-inferred.md`): a count across nested loops, bounded by the sum of the
   inner iterators' `most()`; a list pushed one value a value, `out.len() + it.most() == m₀`; a
   field, or a variable a `&mut` changes; two a value; and `skip`'s law, what it starts with.
-- The interpreter's oracle checking the invariants the checker guessed, at each loop's head, as
-  it checks written ones: today it sees only what follows from them (step 123).
 - Laws for `count`: at most what a bounded iterator has left, and the `len` of an exact one
   (the same section).
 - Ranges of other integer types as bounded iterators: of `u8`s, `u16`s, `u32`s, their signed
@@ -245,6 +249,12 @@
 
 ## Done
 
+- Retrospective 27 (0.132.1): nothing steps 122 to 124 rest on broke; two older holes closed, a
+  `for` that proved anything once a path never taken had iterated its iterator's type (since
+  0.99.0) and a nested `fn`'s bounds read as those of the function around it (since 0.8.0),
+  with a stack that ran out on a closure and two false alarms of the interpreter's;
+  `what_never_runs_changes_nothing` tries both holes on every test program, and
+  `scripts/mutants.py` is run at each retrospective (#207).
 - Step 124 (0.132.0): a range of `usize`s is an `ExactSizeIterator`: `(a..b).enumerate()` and
   `count` can't panic, `(a..b).len()` is `b - a`, and a count kept by hand in a `for` over one
   is guessed; a law at one type of a generic impl is proved from what the method says there; a
@@ -280,6 +290,3 @@
   into a tuple, an argument or a struct being made was read as what the variable held after
   it was given a new value (boxes since 0.78.0 or before, references since 0.124.0); what's
   known of a box goes with it when it's moved; steps now time `t build` too (#197).
-- Step 118 (0.126.0): `a..=b`, `core::ops::RangeInclusive`, to the greatest value of a type
-  too, with no flag: having given it, it takes its end down; a `for` knows `a <= x <= b`;
-  `greatest::<T>()` of a type parameter in a signature (t-aoc26's third day).

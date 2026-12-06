@@ -18,5 +18,5 @@ jobs:
       # The test binaries that take minutes, almost all of it on Linux alone
       # (their tests are the same on every platform): a job each there,
       # side by side, rather than one after another in the test job.
-      slow-tests: generated golden compiled
+      slow-tests: generated generated_more golden compiled
 
