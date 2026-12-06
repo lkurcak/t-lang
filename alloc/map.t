@@ -26,6 +26,7 @@
 
 use core::cmp::Ordering;
 use core::fmt::{Debug, Write};
+use core::iter::FromIterator;
 use core::mem::replace;
 use core::num::greatest;
 
@@ -292,6 +293,21 @@ impl<K: Ord + Discard, V: Discard> Map<K, V> {
             Some((_, value)) => Some(value),
             None => None,
         }
+    }
+}
+
+/// A map of an iterator's keys and values: what `it.collect()` makes, where
+/// it's a map. A key given again gets the value given later, as `insert`
+/// gives it.
+impl<K: Ord + Discard, V: Discard> FromIterator for Map<K, V> {
+    type Item = (K, V);
+    effect e = alloc;
+
+    fn empty() -> Map<K, V> { Map::new() }
+
+    fn push(&mut self, x: (K, V)) with alloc {
+        let (key, value) = x;
+        let _ = self.insert(key, value);
     }
 }
 

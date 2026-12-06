@@ -9,8 +9,8 @@ networks") and t-mnist's. The first three, a struct's invariant across
 lending its generic field, lends framed by the types they write, and
 products of equal factors, were step 109 (0.117.0). What's left:
 
-Equality bounds between projections, `B: Layer<Num = A::Num>`, are with
-`collect` under Now ([collect.md](collect.md)).
+Equality bounds between projections, `B: Layer<Num = A::Num>`, were step
+127 (0.135.0), with `collect`.
 
 ## Smaller ones
 

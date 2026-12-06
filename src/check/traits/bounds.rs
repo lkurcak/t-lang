@@ -4,7 +4,7 @@
 use crate::ast::*;
 use crate::check::Checker;
 use crate::check::generics::Lifetimes;
-use crate::error::Error;
+use crate::error::{Error, Span};
 use crate::traits::FN_ONCE;
 use crate::traits::Pred;
 use crate::types::Type;
@@ -54,6 +54,8 @@ impl Checker {
     ) -> Result<Bounded, Error> {
         let mut out: Vec<Pred> = Vec::new();
         let mut eqs: Vec<(Type, Type)> = Vec::new();
+        // Where each of `eqs` is written.
+        let mut spans: Vec<Span> = Vec::new();
         let mut effects: Vec<EffectBound> = Vec::new();
         let push = |out: &mut Vec<Pred>, pred: Pred| {
             if !out.contains(&pred) {
@@ -165,6 +167,7 @@ impl Checker {
                             ));
                         }
                         eqs.push((lhs, rhs));
+                        spans.push(b.span);
                     }
                     (None, true) => {
                         return Err(Error::ty(
@@ -275,14 +278,11 @@ impl Checker {
                             let mut lts = Lifetimes::Assoc {
                                 declared: lifetimes,
                             };
+                            // Its right side may have projections in it,
+                            // `C: FromIterator<Item = Self::Item>`, as long
+                            // as working it out never comes back to its
+                            // left (`Checker::bounds_end`).
                             let rhs = self.resolve_with(t, params, &mut lts)?;
-                            if has_proj(&rhs) {
-                                return Err(Error::ty(
-                                    t.span,
-                                    "an equality bound can only say a projection is a type \
-                                     without projections in it (for now)",
-                                ));
-                            }
                             if eqs.iter().any(|(l, _)| *l == lhs) {
                                 return Err(Error::ty(
                                     a.name.span,
@@ -290,6 +290,7 @@ impl Checker {
                                 ));
                             }
                             eqs.push((lhs, rhs));
+                            spans.push(t.span);
                         }
                         AssocBoundKind::Effects(_) => unreachable!("an effect's, above"),
                         AssocBoundKind::Bounds(traits) => {
@@ -320,6 +321,9 @@ impl Checker {
                 }
             }
         }
+        // With the impls known so far: those still to come are looked at
+        // with them (`Checker::bounds_end`).
+        self.eqs_end(&out, &eqs, |k| spans[k])?;
         Ok((out, eqs, effects))
     }
 

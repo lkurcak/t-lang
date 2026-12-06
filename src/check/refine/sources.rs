@@ -445,6 +445,39 @@ impl Signature {
         })
     }
 
+    /// Is equality bound `k` one by which a method gives its items to what
+    /// it makes, and gets none back (lemma I5 of docs/127-collect.md):
+    /// `<C as T>::A = <Self as Iterator>::Item`, either way round, of a
+    /// type parameter `C` of the method's own that's only given back,
+    /// bounded only by `T` and markers, and in no other equality, where
+    /// `T` is a sink of `A` (`sink`)? So `collect`'s.
+    fn feeds_sink(&self, cx: &Checker, k: usize) -> bool {
+        let (a, b) = &self.eqs[k];
+        let (to, items) = match (items_of(a), items_of(b)) {
+            (None, Some("Self")) => (a, b),
+            (Some("Self"), None) => (b, a),
+            _ => return false,
+        };
+        let Type::Proj(base, tr, name) = to else {
+            return false;
+        };
+        let Type::Param(c, _) = &**base else {
+            return false;
+        };
+        if c == "Self" || !free::mentions(items, "Self") || !sink(cx, tr, name) {
+            return false;
+        }
+        self.occurrences(cx, c).iter().all(|o| match o.site {
+            Site::Ret => true,
+            Site::Pred(j) => {
+                let t = self.trait_of(j);
+                o.of == Of::Itself && o.shape == Shape::Whole && (t == tr || marker(t))
+            }
+            Site::Eq(j) => j == k,
+            Site::Param(_) | Site::Field(_) | Site::SigParam(..) | Site::SigRet(_) => false,
+        })
+    }
+
     /// Is equality bound `k` the blanket impl's own `X::IntoIter = X`,
     /// which `into_iter` gives back as it is?
     fn blanket_into_iter(&self, k: usize, x: &str) -> bool {
@@ -683,6 +716,45 @@ pub(super) fn has_opaque(t: &Type) -> bool {
     matches!(t, Type::Opaque(..)) || t.parts().any(has_opaque)
 }
 
+/// Is trait `tr` a *sink* of its associated type `a` (lemma I5 of
+/// docs/127-collect.md): is `a` bounded by markers alone, its supertraits
+/// consumers (`targs::consumer`), and every projection of `Self` in its
+/// methods' signatures a parameter's, there to be read? Then code with a
+/// type parameter bounded by it gets no value of its `a` from it: what
+/// the methods give back, write back or give a closure has no projection
+/// of `Self` in it, and nothing else of the trait's makes a value. It's
+/// read of the trait as it is, so a method added to it that gives one
+/// back makes it no sink. `FromIterator` is one of its `Item`: `push`
+/// takes one, and `empty` gives what holds them.
+pub(super) fn sink(cx: &Checker, tr: &str, a: &str) -> bool {
+    let Some(def) = cx.traits.traits.get(tr) else {
+        return false;
+    };
+    let declared = def.assoc.iter().find(|d| d.name == a && !d.effect);
+    if !declared.is_some_and(|d| d.bounds.iter().all(|b| marker(b))) {
+        return false;
+    }
+    if !(def.supers.iter()).all(|t| targs::consumer(&cx.traits, t, &mut Vec::new())) {
+        return false;
+    }
+    def.methods.iter().all(|m| {
+        let sig = Signature::of_scheme(&m.scheme);
+        (sig.occurrences(cx, "Self").iter()).all(|o| match (o.site, o.of) {
+            (_, Of::Itself) => true,
+            (Site::Param(_), Of::Items | Of::Other) => o.given(),
+            (
+                Site::Ret
+                | Site::Field(_)
+                | Site::Pred(_)
+                | Site::Eq(_)
+                | Site::SigParam(..)
+                | Site::SigRet(_),
+                Of::Items | Of::Other,
+            ) => false,
+        })
+    })
+}
+
 /// Do the methods of `Iterator` and `DoubleEndedIterator` take their
 /// items only to give them to closures, never get one from a closure
 /// (lemma I4′ of docs/83)? Then an impl overriding one gets items only
@@ -703,7 +775,8 @@ pub(super) fn protocol_methods_harmless(cx: &Checker) -> bool {
                     (Site::SigRet(_), Of::Items | Of::Itself | Of::Other) => false,
                     (Site::SigParam(..), Of::Items) => o.given(),
                     (Site::SigParam(..), Of::Itself | Of::Other) => false,
-                    (Site::Eq(_), _) => false,
+                    (Site::Eq(k), Of::Items) => sig.feeds_sink(cx, k),
+                    (Site::Eq(_), Of::Itself | Of::Other) => false,
                     (Site::Param(_) | Site::Ret | Site::Pred(_) | Site::Field(_), _) => true,
                 });
             if !ok {

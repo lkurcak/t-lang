@@ -1737,6 +1737,65 @@ pub fn normalise(impls: &Impls, anon: &Anon, local: &[(Type, Type)], t: &Type) -
     }
 }
 
+/// The projections equality bound `local[k]`'s right side comes back to,
+/// worked out as `normalise` works it out, if it does: `(A::X, B::X)` of
+/// `A::X = B::X` beside `B::X = A::X`, or `T::X` alone of `T::X = Box<<W<T>
+/// as Tr>::Y>` where `W<U>`'s `Y` is `U::X`. Each bound is used once on the
+/// way, so `normalise` ends anyway, at a projection its bound was used on
+/// the way to; but what it gives is then no normal form: it gives
+/// `Box<T::X>` for `T::X`, and then `Box<Box<T::X>>` for that (lemma N2 of
+/// docs/127-collect.md). So bounds that come back are refused where
+/// they're said (`Checker::bounds_end`).
+pub fn comes_back(
+    impls: &Impls,
+    anon: &Anon,
+    local: &[(Type, Type)],
+    k: usize,
+) -> Option<Vec<Type>> {
+    /// `normalise`, but that a projection whose bound is being worked out,
+    /// one of `on_the_way`, is where it came back.
+    fn go(
+        impls: &Impls,
+        anon: &Anon,
+        local: &[(Type, Type)],
+        on_the_way: &mut Vec<Type>,
+        t: &Type,
+    ) -> Result<Type, Vec<Type>> {
+        let mut back = None;
+        let t = t.map(|p| match back {
+            Some(_) => p.clone(),
+            None => go(impls, anon, local, on_the_way, p).unwrap_or_else(|b| {
+                back = Some(b);
+                p.clone()
+            }),
+        });
+        if let Some(b) = back {
+            return Err(b);
+        }
+        let Type::Proj(s, tr, name) = &t else {
+            return Ok(t);
+        };
+        if let Some(i) = on_the_way.iter().position(|p| *p == t) {
+            return Err(on_the_way[i..].to_vec());
+        }
+        if let Some((_, u)) = local.iter().find(|(p, _)| *p == t) {
+            let rest: Vec<(Type, Type)> =
+                (local.iter()).filter(|(p, _)| *p != t).cloned().collect();
+            on_the_way.push(t.clone());
+            let out = go(impls, anon, &rest, on_the_way, u);
+            on_the_way.pop();
+            return out;
+        }
+        match project(impls, anon, local, s, tr, name) {
+            Some(u) => go(impls, anon, local, on_the_way, &u),
+            None => Ok(t),
+        }
+    }
+    let (lhs, rhs) = &local[k];
+    let rest: Vec<(Type, Type)> = (local.iter()).filter(|(p, _)| p != lhs).cloned().collect();
+    go(impls, anon, &rest, &mut vec![lhs.clone()], rhs).err()
+}
+
 /// What `<s as tr>::name` is by the impl of `impls` that's for `s`, if one
 /// is: the type it says, with the parts of `s` its parameters match, and
 /// the regions of `s` where its lifetimes are.

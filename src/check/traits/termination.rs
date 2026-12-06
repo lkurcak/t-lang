@@ -9,6 +9,71 @@ use crate::types::{Subst, Type};
 use std::collections::HashSet;
 
 impl Checker {
+    /// That no equality bound of `eqs`, with `env` in scope, comes back to
+    /// its left, worked out with the others and the impls known now
+    /// (`traits::comes_back`; lemma N2 of docs/127-collect.md): an error at
+    /// `span(k)` for the first, `k`, that does. Only a bound with a
+    /// projection on its right can come back, and an `Fn` bound's
+    /// signature, which no program names, never does: only the others are
+    /// looked at.
+    pub(in crate::check) fn eqs_end(
+        &self,
+        env: &[crate::traits::Pred],
+        eqs: &[(Type, Type)],
+        span: impl Fn(usize) -> Span,
+    ) -> Result<(), Error> {
+        for (k, (lhs, rhs)) in eqs.iter().enumerate() {
+            if crate::traits::is_sig(lhs) || !has_proj(rhs) {
+                continue;
+            }
+            let anon = self.traits.anon_in(env);
+            let Some(back) = crate::traits::comes_back(&self.traits.impls, &anon, eqs, k) else {
+                continue;
+            };
+            let said = |p: &Type| match eqs.iter().find(|(l, _)| l == p) {
+                Some((l, r)) => format!("`{l} = {r}`"),
+                None => format!("`{p}`"),
+            };
+            let message = match &back[..] {
+                [one] => format!(
+                    "equality bound {} goes round: working out its right side, with the other \
+                     bounds and the impls, comes back to `{one}`, so it says `{one}` is a type \
+                     with itself in it; say what it is without itself",
+                    said(one)
+                ),
+                more => format!(
+                    "equality bounds {} go round: working out each one's right side comes back \
+                     to the left of another, and so to its own; say that they're equal once, \
+                     with one bound",
+                    more.iter().map(said).collect::<Vec<_>>().join(", ")
+                ),
+            };
+            return Err(Error::ty(span(k), message));
+        }
+        Ok(())
+    }
+
+    /// Every set of equality bounds projections are worked out with says
+    /// nothing whose right side comes back to its left, worked out with the
+    /// others and the impls (`traits::comes_back`; lemma N2 of
+    /// docs/127-collect.md): then working out a projection with them gives
+    /// a normal form, the same however often it's done. Each set is looked
+    /// at as it's made (`Checker::preds`), with the impls known then; these
+    /// are the impls' own, made as the impls are collected, so looked at
+    /// again once they all are, derived ones too. A function's, an impl's
+    /// method's among them, and an opaque type's are made after that
+    /// (`Checker::signatures`); a struct's, an enum's and a trait method's
+    /// before any impl is known, so a projection they name on a type no
+    /// impl works out then is an error as it's resolved, and one on a
+    /// parameter whose bound says it implements the trait stays as it is,
+    /// whatever impls come.
+    pub(in crate::check) fn bounds_end(&self) -> Result<(), Error> {
+        for d in &self.traits.impls[self.impls_from..] {
+            self.eqs_end(&d.preds, &d.local_eqs(), |_| d.span)?;
+        }
+        Ok(())
+    }
+
     /// Proving a bound of an impl on what isn't a part of its type, like
     /// `I::Item: Discard` in `impl<I: Iterator> Iterator for Filter<I, P>
     /// where I::Item: Discard`, or on a parameter a bound decides, is about

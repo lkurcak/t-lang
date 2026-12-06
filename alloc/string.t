@@ -2,6 +2,7 @@
 
 use core::cmp::{Ord, Ordering};
 use core::fmt::{Debug, Display, Write};
+use core::iter::FromIterator;
 use core::str;
 use core::str::Pattern;
 
@@ -190,6 +191,18 @@ impl Write for String {
         self.push(c);
         Ok(())
     }
+}
+
+/// A string of an iterator's characters, in order: what `it.collect()`
+/// makes, where it's a string.
+impl FromIterator for String {
+    type Item = char;
+    effect e = alloc;
+
+    fn empty() -> String { String::new() }
+
+    #[blame_caller]
+    fn push(&mut self, c: char) with alloc { self.push(c) }
 }
 
 /// What `str` has beside its own methods, core's, that gives a `String`.

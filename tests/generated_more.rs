@@ -34,6 +34,8 @@ mod maps;
 mod overflow;
 #[path = "generated/places.rs"]
 mod places;
+#[path = "generated/projection_eqs.rs"]
+mod projection_eqs;
 #[path = "generated/rebound.rs"]
 mod rebound;
 #[path = "generated/soundness.rs"]

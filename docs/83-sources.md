@@ -175,7 +175,10 @@ parameter at the place must be free in each (`Walk::free_in_protocol`).
 And the protocol's methods, which an impl may override, must only give
 items to closures, never get one from them
 (`protocol_methods_harmless`): that's a fact of `Iterator` as it is, which
-a method added to it could change.
+a method added to it could change. `collect`, added in step 127, says its
+items are a collection's, `C: FromIterator<Item = Self::Item>`, and gets
+none back from it, as `FromIterator`'s methods only take its `Item`
+(lemma I5 of [docs/127-collect.md](127-collect.md)).
 
 ## Closures kept, and sealed adapters
 
