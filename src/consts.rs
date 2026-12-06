@@ -179,6 +179,11 @@ impl Cx<'_> {
         };
         self.working.pop();
         let c = self.decl(symbol);
+        // What it makes at a copy's types, which the interpreter would make
+        // as slots, may be too big for memory.
+        if let Err(e) = crate::size::too_big(&exe) {
+            return Err(e.with_note(c.span, format!("as `{}` is worked out", c.name)));
+        }
         let at = |bits: u32| match crate::interp::evaluate(&exe, symbol, bits, BUDGET) {
             Ok(v) => Ok(v),
             Err(Failed::Budget) => Err(Error::ty(

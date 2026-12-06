@@ -180,7 +180,10 @@ both are written with the same variable, so the logic knows how they're
 related.
 
 A `match` must cover a `usize` on every machine too, so it's checked
-against 64 bits, which covers 32.
+against 64 bits, which covers 32. And an array's length, a `usize`, must
+fit in 32 bits where it's written, and a type's values must take no more
+bytes than a 32-bit machine's greatest `isize` (lemma A7 of
+docs/22-arrays.md).
 
 ## Generic code: `T: Int`
 

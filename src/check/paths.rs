@@ -205,7 +205,7 @@ impl Checker {
                     ));
                 }
                 false if params.is_const(p) => match &t.kind {
-                    TypeExprKind::Nat(n) => Type::Nat(*n),
+                    TypeExprKind::Nat(n) => generics::written_length(*n, t.span)?,
                     TypeExprKind::Named(n, a) if n == "_" && a.is_empty() => self.fresh(
                         t.span,
                         format!("`{p}` for this use of `{name}`"),

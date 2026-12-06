@@ -239,6 +239,26 @@ pub(crate) struct Block {
     pub(crate) term: Option<Term>,
 }
 
+/// The types statement `st` names, beside its places' locals': what it
+/// makes, casts to or drops, and the type arguments of what it calls,
+/// those `targs` gives of an intrinsic copy by name among them.
+pub(crate) fn named_types<'s>(
+    st: &'s Statement,
+    targs: impl Fn(&str) -> &'s [Type],
+) -> Vec<&'s Type> {
+    match &st.kind {
+        StmtKind::Assign { value, .. } => match value {
+            Rvalue::Aggregate(_, t, _) | Rvalue::Cast(_, t, _) => vec![t],
+            Rvalue::Call(Operand::Const(Const::Fn(f, args)), _) => {
+                args.iter().chain(targs(f)).collect()
+            }
+            _ => Vec::new(),
+        },
+        StmtKind::Drop(_, t) => vec![t],
+        _ => Vec::new(),
+    }
+}
+
 #[derive(Clone)]
 pub(crate) struct Statement {
     pub(crate) kind: StmtKind,

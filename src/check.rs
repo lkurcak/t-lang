@@ -70,6 +70,7 @@ mod patterns;
 mod refine;
 pub use refine::{Work, work};
 mod scope;
+mod sizes;
 mod traits;
 pub(crate) mod typed;
 mod unify;
@@ -318,7 +319,7 @@ pub fn check_lowered(
         let which = cx.consts_to_work_out(|f| {
             !cx.modules.in_library(f.module) || lengths.contains(&f.symbol)
         });
-        cx.work_out(prog, &lifted, &which)?;
+        cx.work_out_sized(prog, &lifted, &which)?;
         let prog = &*prog;
         let mut finish = |cx: &mut Checker, needs: &crate::mono::Needs| {
             if let Err(e) = cx.finish_library_fns(prog, &needs.bodies) {
@@ -332,12 +333,16 @@ pub fn check_lowered(
             }
         };
         let exe = crate::mono::lowered(&lifted, &mut cx, |cx| &cx.info, &mut finish, None);
+        // A type too big for memory may be made only at a copy's types.
+        crate::size::too_big(&exe)?;
         // The kernels of each package whose PTX it wants are lowered on
         // their own as it's built (`crate::gpu::ptx`), and may reach what
         // the rest doesn't: what they reach is checked in full here.
         for package in crate::gpu::wanted(&exe).into_keys() {
             let kernels = crate::gpu::kernels_of(prog, &lifted, package);
-            crate::mono::lowered(&lifted, &mut cx, |cx| &cx.info, &mut finish, Some(kernels));
+            let gpu =
+                crate::mono::lowered(&lifted, &mut cx, |cx| &cx.info, &mut finish, Some(kernels));
+            crate::size::too_big(&gpu)?;
         }
         Ok(exe)
     });
@@ -476,10 +481,9 @@ fn check_in(
             }
         }
         let which = cx.consts_to_work_out(|f| full || !cx.modules.in_library(f.module));
-        if !which.is_empty() {
-            let lifted = crate::lift::lift_program(prog, &cx.info);
-            result = cx.work_out(prog, &lifted, &which);
-        }
+        let lifted = (!which.is_empty()).then(|| crate::lift::lift_program(prog, &cx.info));
+        let lifted = lifted.as_ref().unwrap_or(prog);
+        result = cx.work_out_sized(prog, lifted, &which);
         if full && result.is_ok() {
             cx.keep_library_consts();
         }
@@ -2385,6 +2389,29 @@ impl Checker {
                 }
             }
         }
+    }
+
+    /// Works out consts `which` as `work_out` does, those written as
+    /// lengths first, then refuses a type of the program's own too big for
+    /// memory (`too_big`), then works out the rest: a const of such a type
+    /// would be made as it's worked out, as the interpreter's slots.
+    fn work_out_sized(
+        &mut self,
+        prog: &Program,
+        lifted: &Program,
+        which: &[String],
+    ) -> Result<(), Error> {
+        let lengths: HashSet<&String> = self.info.lengths.values().collect();
+        let (first, rest): (Vec<String>, Vec<String>) =
+            which.iter().cloned().partition(|c| lengths.contains(c));
+        if !first.is_empty() {
+            self.work_out(prog, lifted, &first)?;
+        }
+        self.too_big()?;
+        if !rest.is_empty() {
+            self.work_out(prog, lifted, &rest)?;
+        }
+        Ok(())
     }
 
     /// The consts whose values aren't known yet that `wanted` says to work

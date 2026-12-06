@@ -1,5 +1,40 @@
 # Changelog
 
+## 0.132.4 (2026-12-06)
+
+A type whose values would take more bytes than a 32-bit machine's
+greatest `isize`, 2147483647, is refused on every machine, and a length
+that's written must fit in a 32-bit `usize`. See "How big a type can be"
+in [docs/22-arrays.md](docs/22-arrays.md).
+
+### Fixed
+
+- `size_of::<[u64; 2305843009213693952]>()` was 0 built, as its 2^64
+  bytes wrapped, and the interpreter called it the checker's mistake; a
+  build that used a type over C's `ptrdiff_t`, `[u8; 4611686018427387904]`,
+  failed in the C compiler, "array is too large" (retrospective 24). Now
+  the type is refused, as it's checked where it's concrete as written (`t
+  check` too), and as the program is lowered where it's made at a copy's
+  types: `[x; 1000000000]` in a generic function is refused at `u64`, and
+  not at `u8`.
+- A const of such a type was made as its value was worked out: `const A:
+  [u8; 3000000000]` aborted the checker, allocating 240 GB. Its type is
+  refused first, and what working out a const makes at a copy's types
+  before it runs.
+- A length or a const parameter's argument over 4294967295, `[(); 4294967296]`
+  or `f::<4294967296>()`, was a `usize` no 32-bit machine has, where a
+  `usize` literal or a const that big is refused. It's refused as they are.
+
+### Changed
+
+- A type is too big as the C backend lays it out, on a machine whose
+  `usize` is 32 bits and on one whose is 64 (`src/size.rs`): an enum's tag,
+  a struct's padding and a 32-bit machine's 4-byte words count, so
+  `Option<[u8; 2147483647]>` is refused, and `[usize; 268435456]` isn't. It's
+  of every type, behind a reference too, and a closure's captures together.
+- `tests/t/array_too_big_for_memory.t`, a parameter of `&[u8;
+  1000000000000]`, is `big_array_inhabited_once.t`, of two billion.
+
 ## 0.132.3 (2026-12-06)
 
 A type with a function in it is known as well where the function's

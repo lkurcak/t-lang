@@ -2,10 +2,6 @@
 
 ## Now
 
-1. Types too big for memory: `size_of::<[u64; 1 << 61]>()` is 0 built (C's product wraps), and
-   the interpreter calls it the checker's mistake; a build that uses such a type fails in the C
-   compiler, "array is too large". Refuse a type whose values would take more than the greatest
-   `isize` of bytes once it's concrete, as Rust does (retrospective 24).
 1. Keywords that are ordinary words (`sealed`, `law`, `ensures`, `invariant`, `effect`,
    `with`) as names wherever they can't be read as the keyword. t-fmt's `FRICTION.md` says
    they bite constantly; step 100 only makes the message say it's a keyword, and t-libs'
@@ -246,6 +242,10 @@
 
 ## Done
 
+- Types too big for memory are refused (0.132.4): over a 32-bit machine's greatest `isize` of
+  bytes as C lays them out, on every machine (the owner's choice), by `t check` where concrete as
+  written and by lowering at a copy's types, before a const of one is made; a written length
+  must fit in a 32-bit `usize` (#211).
 - A type with a function in it is known as well in the function's group as out of it
   (0.132.3): `l.iter().map(half)` keeps what `half` gives where the two call each other, or
   where a variable's name says they might, and so do an impl's own contract and measure there;
@@ -286,6 +286,3 @@
 - Step 120 (0.128.0): `t run`, `t build` and `t test` check in full only the library bodies
   lowering reaches, making the same C: a build of `fn main() {}` 0.49 → 0.15 s; a
   library's consts the logic knows checked with the types, as P1 needs (#200).
-- Step 119 (0.127.0): a package's bodies checked at once, finding what one at a time does, to
-  the order of the notes: t-fmt's check 6.4 → 1.5 s, the libraries' in a build 1.10 → 0.50 s;
-  the order bodies are checked in no longer changes from run to run (#199).

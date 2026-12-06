@@ -1,6 +1,6 @@
-// An array too big for memory is a type like any: whether it has values is
-// asked of its element type once, not of each of its elements.
-fn first(a: &[u8; 1000000000000]) -> u8 {
+// An array of two billion bytes is a type like any: whether it has values
+// is asked of its element type once, not of each of its elements.
+fn first(a: &[u8; 2000000000]) -> u8 {
     let b = a;
     b[0]
 }

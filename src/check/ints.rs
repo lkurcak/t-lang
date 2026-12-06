@@ -26,6 +26,17 @@ pub(crate) fn portable_range(t: IntTy) -> (i128, i128) {
     }
 }
 
+/// That `value`, a `usize` or `isize` `t` written in the program, doesn't
+/// fit in it on a machine where it's 32 bits wide.
+pub(crate) fn may_not_fit(value: impl std::fmt::Display, t: IntTy) -> String {
+    let (lo, hi) = portable_range(t);
+    format!(
+        "`{value}` may not fit in {}, which may be 32 bits wide, whose values are then {lo} to \
+         {hi}",
+        t.a()
+    )
+}
+
 /// What every integer type can hold: 0 to 127.
 pub(crate) const EVERY_INT: (i128, i128) = (0, 127);
 
@@ -90,12 +101,7 @@ impl Checker {
                         (lo..=hi).contains(&l.value)
                     } =>
                 {
-                    format!(
-                        "`{}` may not fit in {}, which may be 32 bits wide, whose values are then \
-                         {lo} to {hi}",
-                        l.value,
-                        t.a()
-                    )
+                    may_not_fit(l.value, t)
                 }
                 Type::Int(t) => format!(
                     "`{}` doesn't fit in {}, whose values are {lo} to {hi}",
