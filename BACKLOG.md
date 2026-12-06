@@ -227,13 +227,14 @@
   ("What it doesn't do" in `docs/111-maps.md`).
 - Doctests: the code in doc comments checked and run (`README.md`, Tests, calls them the
   natural next step).
-- The test suite's speed. A pull request waits 16.6 to 19.5 minutes (#192 to #196, one round
-  each, retrospective 25), for macOS (#196's 17.7: 4.4 to build, then `compiled` 4.9, the unit
-  tests 2.9, `cli`, `lsp` and `golden` a minute each) and Windows (13.9: 4 to build, the unit
-  tests 4.4); at retrospective 23, #184 waited 20.5, macOS's 16.3 of it. Linux's
-  longest job, `generated`'s, took 7.6 to 14.1 on main from step 108 to 111 (its slowest
-  test is the math vectors', `math_f64_as_mpfr`, 102 s on four cores, whose hardest inputs
-  the interpreter takes to the fixed-point tier). Profile what the compiled and golden tests
+- The test suite's speed. A pull request waited 16.6, 14.8 and 19.3 minutes (#204 to #206, one
+  round each, retrospective 27), `generated`'s 19.0 of the last. Its families are in two
+  binaries since #207, whose own run took `generated` 11.1 minutes (571 s of tests) and
+  `generated_more` 4.7 (189 s): they were split by times taken on 32 cores, which aren't four
+  cores'. Even them by each family's time alone on four (`taskset -c 0-3 cargo test --test
+  generated NAME::`). Windows is then the wait, 11.0 to 11.2, its build 5.3 of it; macOS took
+  5.3 (#206) and 13.5 (#207, a slow runner: every binary two to three times as long).
+  Profile what the compiled and golden tests
   spend (888 s of CPU on 4 cores) and the unit tests; then maybe tests split into those for
   every platform and those for the home server only (a forge decision first).
   `scripts/ci_times.py` shows where a run's time goes.
