@@ -22,8 +22,8 @@ fn main(os: std::Os) -> Result<(), std::io::Error> {
         out.line(&f"{a} and {b}")?; // expect: 12 and 5
     }
     out.line(&"1212".replace("12", "5"))?; // expect: 55
-    out.line(&["a", "b"].join(", "))?; // expect: a, b
-    out.line(&[1u8, 2, 3].join(" "))?; // expect: 1 2 3
+    out.line(&["a", "b"].join(", "))?;     // expect: a, b
+    out.line(&[1u8, 2, 3].join(" "))?;     // expect: 1 2 3
     let mut names: List<String> = List::new();
     names.push(String::from("x"));
     names.push(String::from("y"));

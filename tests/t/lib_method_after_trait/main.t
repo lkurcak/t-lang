@@ -16,6 +16,6 @@ fn main(os: std::Os) -> Result<(), std::io::Error> {
     out.line(&[3u8, 4].join(","))?; // expect: 7
     // Of three, `Join` has no impl, and alloc's is the one.
     out.line(&[3u8, 4, 5].join(","))?; // expect: 3,4,5
-    out.line(&String::from("x"))?; // expect: x
+    out.line(&String::from("x"))?;     // expect: x
     Ok(())
 }

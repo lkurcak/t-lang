@@ -1657,7 +1657,9 @@ impl Checker {
         let named = &self.uses[self.from.all_fns..];
         for (symbol, library) in added {
             let id = self.fn_index.get(symbol.as_str()).copied().map(FnId);
-            if !used.contains(&library) && id.is_some_and(|id| named.iter().any(|u| u.fns.contains(&id))) {
+            if !used.contains(&library)
+                && id.is_some_and(|id| named.iter().any(|u| u.fns.contains(&id)))
+            {
                 used.insert(library);
             }
         }
