@@ -249,7 +249,7 @@
 - The interpreter checks the invariants the checker guessed (0.132.2), at each loop's head, as
   it checks written ones: a count made to go up by two in the MIR is stopped the second time
   round, where 200 fits its `u8` and nothing else the checker proved fails; `t mono` prints
-  them, and the C is the same (#PR).
+  them, and the C is the same (#209).
 - Retrospective 27 (0.132.1): nothing steps 122 to 124 rest on broke; two older holes closed, a
   `for` that proved anything once a path never taken had iterated its iterator's type (since
   0.99.0) and a nested `fn`'s bounds read as those of the function around it (since 0.8.0),
