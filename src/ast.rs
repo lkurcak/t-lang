@@ -2489,7 +2489,8 @@ impl Expr {
                             els.iter().for_each(|e| go(e, bound));
                             // What a refinement names is read when it's
                             // checked, at run time by the interpreter.
-                            if reads && let Some((v, pred)) = ty.as_ref().and_then(|t| t.refinement())
+                            if reads
+                                && let Some((v, pred)) = ty.as_ref().and_then(|t| t.refinement())
                             {
                                 bound.push(v.name.clone());
                                 go(pred, bound);
@@ -2550,7 +2551,10 @@ impl Expr {
                 go(r, bound);
             }
             ExprKind::For(f) => {
-                f.invariant.iter().filter(|_| reads).for_each(|p| go(p, bound));
+                f.invariant
+                    .iter()
+                    .filter(|_| reads)
+                    .for_each(|p| go(p, bound));
                 go(&f.iter, bound);
                 let scope = bound.len();
                 pattern_binds(&f.pat, bound);
