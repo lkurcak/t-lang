@@ -4,6 +4,24 @@ use crate::ast::{FmtAlign, FmtKind, FmtPad, FmtSpec, FmtWidth};
 use crate::error::{Edit, Error, Fix, Span};
 use crate::types::{FloatTy, IntTy};
 
+/// The keywords T has and Rust doesn't, which are ordinary words a program
+/// wants as names (`fn with(..)`, `let sealed = ..`). Each is a name
+/// wherever a name can be, and lexed as one: the parser reads it as the
+/// keyword only where it looks for that word, where no name can be, or the
+/// token after it says which it is (docs/125-keywords-as-names.md). Rust's
+/// keywords, `type` or `match`, are reserved, as a Rust programmer expects.
+pub const WORDS: [&str; 9] = [
+    "ensures",
+    "invariant",
+    "law",
+    "with",
+    "effect",
+    "sealed",
+    "unsized",
+    "export",
+    "unless",
+];
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum Tok {
     /// An integer literal: its value, and the type its suffix says, as
@@ -27,8 +45,10 @@ pub enum Tok {
     /// `f"x = {x}"`: a format string, its text's escapes worked out, and
     /// its holes read.
     FStr(Vec<FPiece>),
+    /// A name, or one of `WORDS`, which the parser reads as a keyword only
+    /// where it looks for it.
     Ident(String),
-    // keywords
+    // keywords, Rust's: reserved everywhere
     Fn,
     Let,
     If,
@@ -53,19 +73,11 @@ pub enum Tok {
     Type,
     As,
     Pub,
-    Export,
     Mod,
     Use,
     Crate,
     Super,
     Where,
-    Ensures,
-    Invariant,
-    Law,
-    With,
-    Effect,
-    Unsized,
-    Sealed,
     Const,
     Static,
     Extern,
@@ -125,7 +137,7 @@ pub enum Tok {
 }
 
 impl Tok {
-    /// The word it is, if it's a keyword: `sealed`, `with`.
+    /// The word it is, if it's a keyword: `type`, `match`.
     pub fn keyword(&self) -> Option<String> {
         match self {
             Tok::Ident(_) | Tok::Lifetime(_) | Tok::True | Tok::False => None,
@@ -181,19 +193,11 @@ impl Tok {
             Tok::Type => "type",
             Tok::As => "as",
             Tok::Pub => "pub",
-            Tok::Export => "export",
             Tok::Mod => "mod",
             Tok::Use => "use",
             Tok::Crate => "crate",
             Tok::Super => "super",
             Tok::Where => "where",
-            Tok::Ensures => "ensures",
-            Tok::Invariant => "invariant",
-            Tok::Law => "law",
-            Tok::With => "with",
-            Tok::Effect => "effect",
-            Tok::Unsized => "unsized",
-            Tok::Sealed => "sealed",
             Tok::Const => "const",
             Tok::Static => "static",
             Tok::Extern => "extern",
@@ -1152,19 +1156,11 @@ fn lex_between(src: &str, from: usize, to: usize) -> Result<(Vec<Token>, Vec<Com
                 "type" => Tok::Type,
                 "as" => Tok::As,
                 "pub" => Tok::Pub,
-                "export" => Tok::Export,
                 "mod" => Tok::Mod,
                 "use" => Tok::Use,
                 "crate" => Tok::Crate,
                 "super" => Tok::Super,
                 "where" => Tok::Where,
-                "ensures" => Tok::Ensures,
-                "invariant" => Tok::Invariant,
-                "law" => Tok::Law,
-                "with" => Tok::With,
-                "effect" => Tok::Effect,
-                "unsized" => Tok::Unsized,
-                "sealed" => Tok::Sealed,
                 "const" => Tok::Const,
                 "static" => Tok::Static,
                 "extern" => Tok::Extern,

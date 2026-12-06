@@ -69,8 +69,9 @@ fn main(os: std::Os) -> Result<(), std::io::Error> {
 `invariant p` goes between a loop's head and its body, on any of the
 four: `while c invariant p { .. }`, `loop invariant p { .. }`, `for x in
 e invariant p { .. }` and `while let q = e invariant p { .. }`.
-`invariant` is a keyword, as `ensures` is. There's one predicate; `&&`
-joins several.
+`invariant` is a keyword there, as `ensures` is after a signature, and
+elsewhere a name (since step 125, docs/125-keywords-as-names.md).
+There's one predicate; `&&` joins several.
 
 `p` is a predicate in the language of refinements (docs/08 and docs/21):
 literals, names, measures `l.len()`, consts, `+`, `-`, `*`, comparisons,

@@ -1,9 +1,9 @@
 // The same where a function is named.
-fn invariant(x: u8) -> u8 {
+fn match(x: u8) -> u8 {
     x
 }
 
 fn main() {
-    let _ = invariant(1);
+    let _ = match(1);
 }
-// error: `invariant` is a keyword, so it can't be a name
+// error: `match` is a keyword, so it can't be a name

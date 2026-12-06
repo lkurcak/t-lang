@@ -266,7 +266,9 @@ const's arm is never reached, whatever its value.
 - A keyword where a name would be says it is one: "`sealed` is a keyword,
   so it can't be a name", where it said "expected a pattern, found
   `sealed`". Many of T's keywords are ordinary words (`with`, `effect`,
-  `invariant`, `sealed`, `law`, `ensures`).
+  `invariant`, `sealed`, `law`, `ensures`). (Since step 125 those are
+  names wherever a name can be, and the message is for Rust's keywords,
+  `type` or `match`: docs/125-keywords-as-names.md.)
 - Calling a parameter or a variable named as a function says which it is:
   "`head` is a parameter of type `Head`, not a function", where it said
   only "`Head` is not a function".

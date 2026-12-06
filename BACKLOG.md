@@ -2,10 +2,12 @@
 
 ## Now
 
-1. Keywords that are ordinary words (`sealed`, `law`, `ensures`, `invariant`, `effect`,
-   `with`) as names wherever they can't be read as the keyword. t-fmt's `FRICTION.md` says
-   they bite constantly; step 100 only makes the message say it's a keyword, and t-libs'
-   `Adam::with(..)` call still said only "expected `;` or `}`, found `::`".
+1. Strings in the libraries: `str::split_once` and `str::replace` (t-aoc26's fifth day said
+   "`str` has no method" for both, and scanned by hand), `join` of strings and `collect` of a
+   `map` (t-fmt wrote both by hand).
+1. `step_by` of a range, a bounded iterator as the range is, so a loop by a stride needn't be
+   a `while` with its addition guarded by hand (t-aoc26's fourth day, `bench/float/matmul.t`'s
+   tiles).
 
 ## Later
 
@@ -41,7 +43,6 @@
   mention each variable, kept by the walk as facts come and go, rather than made for each proof.
 - `usize::MAX`: today it's `core::num::greatest::<usize>()`, which is hard to find. Make it
   findable, or add associated consts.
-- `join` and `map().collect()` in the libraries: t-fmt wrote both by hand.
 - What a `&mut` a call gives points to: `{ r: &mut M | r.rows() == 3 }` can't be proved
   where its function gives back its `&mut` parameter (that lends `*m`, which forgets it), nor
   is it known where it's called. Once a program needs one ("What it doesn't do" in
@@ -93,7 +94,6 @@
 - An index into a slice in three nested `for` loops, `a[i * n + k]`, isn't proved, though in
   two it is ("the proof exceeded the solver's checked integer arithmetic range"); a function
   whose parameters say the bounds is (`at` in `docs/105-float-speed.md`).
-- `step_by` of a range, so loops over tiles needn't be `while`s (`bench/float/matmul.t`).
 - Sums of what isn't a slice, in `sum`'s order: of an iterator of floats (a stack of partial
   sums, as a binary counter keeps), and of a function's values, `Σ (x_i - m)^2`, without a
   slice of the terms ("What it doesn't do" in `docs/108-sums.md`).
@@ -209,7 +209,8 @@
   F::e}`, which is refused (a condition beside an effect parameter); `t check` with no file
   says "cannot read `check`"; a parameter's refinement naming a later parameter says "cannot
   find value `width` in this refinement", not that it names only the ones before it (t-aoc26's
-  third day).
+  third day); a range of literals that nothing gives a type, `for _p in 0..3`, says to write
+  `core::ops::Range::<i64>::new`, where `0usize..3` would do (t-aoc26's fifth day).
 - A closure whose body only panics gives `!`, so where nothing says its result it doesn't meet
   `Fn()`: `S { f: || panic("x") }` then `s.go()` says "`S<{closure}>` doesn't implement `Go`"
   (0.111.0 too). Its result could be `()` where a bound wants one, and the message could say.
@@ -242,6 +243,10 @@
 
 ## Done
 
+- Step 125 (0.133.0): T's own keywords, `with`, `ensures`, `invariant`, `law`, `effect`,
+  `sealed`, `unsized` and `export`, are names wherever a name can be, and keywords only where
+  no name can be or the token after says which; Rust's stay reserved (the owner's choice of
+  all eight). t-fmt's names are t-lang's again, and the tree-sitter grammar reads them so too.
 - Types too big for memory are refused (0.132.4): over a 32-bit machine's greatest `isize` of
   bytes as C lays them out, on every machine (the owner's choice), by `t check` where concrete as
   written and by lowering at a copy's types, before a const of one is made; a written length
@@ -283,6 +288,3 @@
   `t check` of t-fmt with an error in its parser 4.1 → 0.9 s, with a failed proof or an error
   in `main` 7.9 → 1.4 s; a hover of `Result<(), W::Error>` in a generic signature shows it
   (#201).
-- Step 120 (0.128.0): `t run`, `t build` and `t test` check in full only the library bodies
-  lowering reaches, making the same C: a build of `fn main() {}` 0.49 → 0.15 s; a
-  library's consts the logic knows checked with the types, as P1 needs (#200).

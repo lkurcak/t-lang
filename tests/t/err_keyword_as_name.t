@@ -1,6 +1,7 @@
-// `sealed` is a keyword: the message says so where it's used as a name.
+// Rust's keywords are reserved: the message says so where one is used as a
+// name. T's own are names (`keywords_as_names.t`).
 fn main() {
-    let sealed = 1u8;
-    let _ = sealed;
+    let type = 1u8;
+    let _ = type;
 }
-// error: `sealed` is a keyword, so it can't be a name
+// error: `type` is a keyword, so it can't be a name

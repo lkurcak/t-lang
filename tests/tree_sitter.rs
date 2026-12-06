@@ -2,6 +2,9 @@
 //! program that T's own parser does, and its highlight query must work with
 //! it.
 
+#[path = "shared/words.rs"]
+mod words;
+
 use std::fs;
 use std::path::{Path, PathBuf};
 use tree_sitter::{Node, Parser, Query, QueryCursor, StreamingIterator};
@@ -91,6 +94,57 @@ fn parses_every_program() {
     }
     assert!(checked > 0);
     assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+/// T's own keywords are names wherever a name can be
+/// (docs/125-keywords-as-names.md), and the grammar reads them so too:
+/// every program here, its names written as one of the words, the same word
+/// for all, parses with no error, and each of those names is a name's node,
+/// not the keyword's. (`names_that_are_keywords_change_nothing`
+/// in `tests/fmt.rs` checks T's parser reads them as it reads other names.)
+#[test]
+fn reads_keywords_as_names_where_t_does() {
+    let mut parser = parser();
+    let mut failures = Vec::new();
+    for path in programs() {
+        let src = fs::read_to_string(&path).unwrap();
+        let Ok(toks) = t_lang::lexer::lex(&src) else {
+            continue;
+        };
+        if t_lang::parser::parse(toks.clone()).is_err() {
+            continue;
+        }
+        let names = words::names(&toks);
+        for word in t_lang::lexer::WORDS {
+            let renamed = words::renamed(&src, &names, word);
+            let tree = parser.parse(&renamed, None).unwrap();
+            let root = tree.root_node();
+            // Where each name is now: the ones before it changed length.
+            let mut shift = 0isize;
+            let name = names.iter().find_map(|s| {
+                let start = (s.start as isize + shift) as usize;
+                shift += word.len() as isize - (s.end - s.start) as isize;
+                let node = root.descendant_for_byte_range(start, start + word.len())?;
+                let whole = node.start_byte() == start && node.end_byte() == start + word.len();
+                (!whole || !node.is_named()).then_some(node)
+            });
+            if let Some(node) = first_error(root).or(name) {
+                let pos = node.start_position();
+                let line = renamed.lines().nth(pos.row).unwrap_or("");
+                failures.push(format!(
+                    "{}, every name `{word}`: {}:{}: {} in `{}`",
+                    path.display(),
+                    pos.row + 1,
+                    pos.column + 1,
+                    node.kind(),
+                    line.trim(),
+                ));
+            }
+        }
+    }
+    let n = failures.len();
+    failures.truncate(40);
+    assert!(n == 0, "{n} failures, the first:\n{}", failures.join("\n"));
 }
 
 /// Helix and Neovim disagree on which of two captures of the same node wins,

@@ -1305,6 +1305,21 @@
     }
   },
   {
+    "type": "effect",
+    "named": true,
+    "fields": {},
+    "children": {
+      "multiple": false,
+      "required": false,
+      "types": [
+        {
+          "type": "identifier",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
     "type": "effect_parameter",
     "named": true,
     "fields": {
@@ -1577,6 +1592,21 @@
           }
         ]
       }
+    }
+  },
+  {
+    "type": "field_identifier",
+    "named": true,
+    "fields": {},
+    "children": {
+      "multiple": false,
+      "required": false,
+      "types": [
+        {
+          "type": "identifier",
+          "named": true
+        }
+      ]
     }
   },
   {
@@ -3832,6 +3862,21 @@
     }
   },
   {
+    "type": "type_identifier",
+    "named": true,
+    "fields": {},
+    "children": {
+      "multiple": false,
+      "required": true,
+      "types": [
+        {
+          "type": "identifier",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
     "type": "type_item",
     "named": true,
     "fields": {
@@ -3872,6 +3917,21 @@
       "types": [
         {
           "type": "visibility_modifier",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
+    "type": "type_parameter",
+    "named": true,
+    "fields": {},
+    "children": {
+      "multiple": false,
+      "required": true,
+      "types": [
+        {
+          "type": "identifier",
           "named": true
         }
       ]
@@ -4561,10 +4621,6 @@
     "named": false
   },
   {
-    "type": "effect",
-    "named": true
-  },
-  {
     "type": "else",
     "named": false
   },
@@ -4595,10 +4651,6 @@
   {
     "type": "false",
     "named": false
-  },
-  {
-    "type": "field_identifier",
-    "named": true
   },
   {
     "type": "float_literal",
@@ -4729,14 +4781,6 @@
   {
     "type": "type",
     "named": false
-  },
-  {
-    "type": "type_identifier",
-    "named": true
-  },
-  {
-    "type": "type_parameter",
-    "named": true
   },
   {
     "type": "unless",
