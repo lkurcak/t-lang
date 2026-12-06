@@ -7,7 +7,7 @@ fn two<T: Copy>(x: T) -> usize {
     c()
 }
 
-fn main(os: std::Os) -> Result<(), std::io::Error> with panic {
+fn main(os: std::Os) -> Result<(), std::io::Error> {
     let mut out = os.stdout;
     out.line(&two(0u8))
 }

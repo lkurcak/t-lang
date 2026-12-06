@@ -3049,6 +3049,11 @@ mod tests {
             Err(e) => return Err(e.render_in(&checked.sources)),
         };
         let exe = program.lower();
+        // What `check_lowered` refuses as it lowers, a type of a copy too
+        // big for memory, of the program checked in full too.
+        if let Err(e) = crate::size::too_big(&exe) {
+            return Err(e.render_in(&checked.sources));
+        }
         // What the kernels are compiled to is another check's.
         let ptx = (crate::gpu::wanted(&exe).into_keys())
             .map(|p| (p, b"kernels\0".to_vec()))

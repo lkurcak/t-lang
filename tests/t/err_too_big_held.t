@@ -2,6 +2,7 @@
 // it holds is refused, behind a box too.
 use alloc::boxed::Box;
 
+#[allow(dead_code)]
 struct P<T> { b: Box<[T; 1000000]> }
 
 fn g<T>(_p: Option<&P<T>>) -> u8 { 0 }

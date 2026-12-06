@@ -62,13 +62,13 @@ const WORDS: [u128; 2] = [4, 8];
 
 /// The most bytes a value takes on each machine: its greatest `isize`, as
 /// C's `ptrdiff_t`, which an offset into it must fit.
-pub(crate) const GREATEST: [u128; 2] = [i32::MAX as u128, i64::MAX as u128];
+const GREATEST: [u128; 2] = [i32::MAX as u128, i64::MAX as u128];
 
 /// How many bytes a value takes on each machine, and what its address must
 /// be a multiple of. Sizes saturate, past any machine's greatest.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Layout {
-    pub(crate) size: [u128; 2],
+    size: [u128; 2],
     align: [u128; 2],
 }
 
@@ -364,6 +364,10 @@ pub(crate) fn error(span: Span, t: &Type, layout: &Layout) -> Error {
     )
 }
 
+/// What an error lowering finds says, as `t check`, which doesn't lower,
+/// doesn't find it.
+pub(crate) const LOWERED: &str = "as the program is lowered";
+
 /// Lowering's: what each copy's struct, enum and closure types hold.
 impl Held for crate::mono::Executable {
     fn held(&self, t: &Type) -> Option<Shape> {
@@ -377,21 +381,22 @@ impl Held for crate::mono::Executable {
 
 /// The first type too big in what `exe` lowered: in its copies' locals,
 /// what they make, and the types their intrinsics are called at; at the
-/// local or statement, and named the copy it's in. Looked for first in the
-/// types lowering found the copies use, once each (`Executable::types`);
-/// only if there's one, the program's own copies first, in source order,
-/// then the libraries', so that it's said where the program has it, if it
-/// does.
+/// local or statement, and named the copy it's in (`LOWERED`). Looked for
+/// first in the types lowering found the copies use, once each
+/// (`Executable::types`); only if there's one, the program's own copies
+/// first, in source order, then the libraries', so that it's said where
+/// the program has it, if it does.
 pub(crate) fn too_big(exe: &crate::mono::Executable) -> Result<(), Error> {
     let mut sizes = Sizes::new(exe);
     if !exe.types().iter().any(|t| sizes.too_big(t).is_some()) {
         return Ok(());
     }
     let libraries = crate::check::libraries().sources.text().len();
+    // Where its first local with a place is: the result's has none.
     let in_library = |body: &crate::mir::Body| {
-        body.locals
-            .first()
-            .is_some_and(|l| l.span.start < libraries)
+        (body.locals.iter().map(|l| l.span))
+            .find(|s| *s != Span::new(0, 0))
+            .is_none_or(|s| s.start < libraries)
     };
     let fns = exe.program().fns.iter().map(|f| &f.name.name);
     let mut names: Vec<&String> = fns.filter(|n| exe.body(n).is_some()).collect();
@@ -412,14 +417,9 @@ pub(crate) fn too_big(exe: &crate::mono::Executable) -> Result<(), Error> {
                 continue;
             }
             if let Some((t, layout)) = sizes.too_big(t) {
-                let error = error(span, &t, &layout);
-                return Err(match name.contains('<') {
-                    true => {
-                        let name = crate::check::source_name(name);
-                        error.with_note(span, format!("in `{name}`, as the program is lowered"))
-                    }
-                    false => error,
-                });
+                let name = crate::check::source_name(name);
+                let note = format!("in `{name}`, {LOWERED}");
+                return Err(error(span, &t, &layout).with_note(span, note));
             }
         }
     }

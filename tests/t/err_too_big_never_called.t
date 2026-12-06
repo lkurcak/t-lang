@@ -1,5 +1,6 @@
 // A type of a function no copy of which is made is refused where it's
 // written, as the program is checked.
+#[allow(dead_code)]
 fn never<T: Discard>(_x: T) -> usize {
     let a = [0u8; 3000000000];
     a.len()
