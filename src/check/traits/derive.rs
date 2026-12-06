@@ -69,6 +69,7 @@ impl Checker {
                     assoc_unless: Vec::new(),
                     methods: Vec::new(),
                     derived: true,
+                    library: None,
                 });
             }
         }

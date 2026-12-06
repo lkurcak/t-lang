@@ -181,6 +181,24 @@ impl str {
         }
     }
 
+    /// What comes before where `pat` is first found, and what comes after
+    /// it, or `None` if it isn't: `"12->5".split_once("->")` is `Some(("12",
+    /// "5"))`. An empty string is found at the start, so it gives `("", s)`.
+    export fn split_once<'a, P: Pattern>(
+        &'a self,
+        pat: P,
+    ) -> Option<{ s: (&'a str, &'a str) | s.0.len() + s.1.len() <= self.len() }> {
+        // A pattern is found where characters start, `start` before `end`,
+        // so none of the `None`s below is given.
+        let Some(f) = pat.find_in(self, 0) else { return None };
+        if f.end < f.start {
+            return None;
+        }
+        let Some((head, rest)) = self.split_at(f.start) else { return None };
+        let Some((_, tail)) = rest.split_at(f.end - f.start) else { return None };
+        Some((head, tail))
+    }
+
     /// Is `pat` in it anywhere?
     export fn contains<P: Pattern>(&self, pat: P) -> bool { pat.find_in(self, 0).is_some() }
 

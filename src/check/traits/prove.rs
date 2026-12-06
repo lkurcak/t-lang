@@ -108,6 +108,7 @@ impl Checker {
             assoc_unless: Vec::new(),
             methods: Vec::new(),
             derived: true,
+            library: None,
         });
         let fields_may = fields(&adt.kind)
             .iter()
