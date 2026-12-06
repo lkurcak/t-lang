@@ -1276,7 +1276,7 @@ fn already(name: &Ident, old: Item, new: Item) -> Error {
 /// The error for a path at `at` starting with library `name`, which its
 /// package doesn't list (see docs/35-libraries.md).
 /// Its fix lists it, in `manifest`.
-fn unlisted(name: &str, at: Span, manifest: Option<&crate::ast::Manifest>) -> Error {
+pub(crate) fn unlisted(name: &str, at: Span, manifest: Option<&crate::ast::Manifest>) -> Error {
     let mut e = Error::ty(
         at,
         format!("this package's `t.toml` doesn't list the `{name}` library in its `libraries`"),

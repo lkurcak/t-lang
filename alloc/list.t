@@ -1,12 +1,13 @@
 //! Lists: dense, resizable arrays.
 
 use core::cmp::Ordering;
-use core::fmt::{Debug, Write};
+use core::fmt::{Debug, Display, Write};
 use core::io;
 use core::ops::Range;
 use core::slice::{Iter, IterMut};
 
 use crate::raw::RawBuf;
+use crate::string::String;
 
 /// A list of `T`s, one after another in a buffer on the heap, which grows
 /// as values are pushed. `get` sees a value by its index, from `0` up to,
@@ -427,6 +428,13 @@ impl<T: Discard> List<T> {
     export fn clear(&mut self) ensures self.len() == 0, self.capacity() == old(self.capacity()) {
         self.truncate(0)
     }
+}
+
+impl<D: Display> List<D> {
+    /// Its values written as text, as `f"{x}"` writes each, with `sep`
+    /// between each two, as its slice's `join`.
+    #[blame_caller]
+    export fn join(&self, sep: &str) -> String with alloc { self.as_slice().join(sep) }
 }
 
 impl<T: Eq> List<T> {

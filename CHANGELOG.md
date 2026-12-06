@@ -1,5 +1,36 @@
 # Changelog
 
+## 0.134.0 (2026-12-06)
+
+Step 126: strings in the libraries. See
+[docs/126-strings.md](docs/126-strings.md).
+
+### Added
+
+- `s.split_once(pat)`: what comes before where `pat`, a `char` or a
+  `&str`, is first found, and what comes after it, or `None`:
+  `"12->5".split_once("->")` is `Some(("12", "5"))`. The two pieces
+  together are no longer than `s`, which a function that can't panic can
+  count on.
+- `s.replace(from, to)`, alloc's: a `String` of `s` with `to` wherever
+  `from` is found, front to back, none overlapping, as Rust's:
+  `"1212".replace("12", "5")` is `"55"`.
+- `x.join(sep)`, alloc's, of a slice, an array or a `List` of anything
+  `Display`: each value as `f"{x}"` writes it, with `sep` between each
+  two. `["a", "b"].join(", ")` is `"a, b"`, and `[1u8, 2, 3].join(" ")`
+  is `"1 2 3"`.
+
+### Changed
+
+- A method a library other than core adds to a type built into the
+  language, as alloc's `str::replace`, is found only in a package whose
+  `t.toml` lists the library, as a path into it is, and only where
+  neither the type's own methods nor a trait in scope has one of its
+  name: so listing alloc never changes what a call that checked already
+  means. Calling one counts as naming the library, for the warning about
+  a library listed and never named, which is now given once the bodies
+  are checked. A library can't add a method a type already has.
+
 ## 0.133.0 (2026-12-06)
 
 Step 125: keywords that are ordinary words, as names. See

@@ -60,8 +60,14 @@ impl Checker {
         // The traits it implements that aren't in scope, if it's a type
         // whose impls are looked at.
         let mut hidden: Vec<String> = Vec::new();
+        // What a library other than core adds to a type built into the
+        // language, as alloc's `str::replace`: looked at only if neither
+        // the type's own methods nor a trait in scope has one of the name,
+        // so listing the library never changes what a call that checked
+        // already means (docs/126-strings.md).
+        let mut added: Vec<usize> = Vec::new();
         if tr.is_none() {
-            let inherent: Vec<usize> = self
+            let (later, inherent): (Vec<usize>, Vec<usize>) = self
                 .traits
                 .impls
                 .iter()
@@ -69,7 +75,8 @@ impl Checker {
                 .filter(|(_, d)| d.trait_name.is_none() && d.methods.iter().any(|(n, _)| n == m))
                 .filter(|(_, d)| could_match(&d.self_ty, &ty, &d.params))
                 .map(|(i, _)| i)
-                .collect();
+                .partition(|&i| self.traits.impls[i].library.is_some());
+            added = later;
             match inherent[..] {
                 [i] => return self.inherent_method(i, &ty, name, targs),
                 [] => {}
@@ -167,6 +174,7 @@ impl Checker {
         having.sort();
         let tr = match having[..] {
             [tr] => tr.to_string(),
+            [] if !added.is_empty() => return self.added_method(&added, &ty, name, targs),
             [] if hidden.iter().any(|h| self.traits.method(h, m).is_some()) => {
                 // Every trait that has one, each with its import: which
                 // is meant is the programmer's to say.
@@ -342,6 +350,46 @@ impl Checker {
         let head = Subst::new(&names, &types).apply(&d.self_ty);
         self.unify(&head, ty)
             .unwrap_or_else(|_| unreachable!("it could match"));
+    }
+
+    /// Method `name` of `ty`, a type built into the language, that a
+    /// library other than core adds by impls `added`: found only in a
+    /// package that lists the library, as a path into it is (lemma L3 of
+    /// docs/35-libraries.md).
+    fn added_method(
+        &mut self,
+        added: &[usize],
+        ty: &Type,
+        name: &Ident,
+        targs: &[TypeExpr],
+    ) -> Result<Found, Error> {
+        let m = &name.name;
+        let [i] = added[..] else {
+            return Err(Error::ty(
+                name.span,
+                format!(
+                    "several impls of `{ty}` have a method `{m}`, so which one this is depends on \
+                     what `{ty}` is; annotate it"
+                ),
+            ));
+        };
+        let library = self.traits.impls[i].library.expect("a library's");
+        let own = self.modules.package_root(self.module) == library;
+        if let Some(lib) = self.modules.unlisted(self.module, library).filter(|_| !own) {
+            let lib = lib.to_string();
+            // Listing it wouldn't help: the target hasn't got it.
+            if !self.modules.target.has(&lib) {
+                return Err(Error::ty(name.span, self.modules.target.lacks(&lib)));
+            }
+            let manifest = (self.modules.manifests).get(&self.modules.package_root(self.module));
+            let mut e = crate::check::modules::unlisted(&lib, name.span, manifest);
+            e.message = format!(
+                "`{ty}` has a method `{m}` from the `{lib}` library, which this package's \
+                 `t.toml` doesn't list in its `libraries`"
+            );
+            return Err(e);
+        }
+        self.inherent_method(i, ty, name, targs)
     }
 
     /// Method `name` of inherent impl `i`, for type `ty`.

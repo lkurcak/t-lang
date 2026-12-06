@@ -829,14 +829,17 @@ and exits unsuccessfully when it returns `Err`; `E` must implement
 | Library | Common items |
 |---|---|
 | [`core`](../core/lib.t) | `Option`, `Result`, `Iterator`, `cell::Cell`, `sync::{Atomic, Mutex, Barrier}`, `volatile::Volatile`, `ffi::{Ptr, CStr}`, `time::Duration`, `io::{Read, Write, Error}`, numeric operations, traits, and formatting |
-| [`alloc`](../alloc/lib.t) | `boxed::Box`, `list::List`, `string::String`, `map::Map`, `set::Set`, `arena::Arena`, `ffi::CString`, and `io::read_line` |
+| [`alloc`](../alloc/lib.t) | `boxed::Box`, `list::List`, `string::String`, `map::Map`, `set::Set`, `arena::Arena`, `ffi::CString`, `io::read_line`, and `str::replace` and `join` of slices, arrays and lists |
 | [`std`](../std/lib.t) | `Os`, `io` streams and `io::Raw`, `env::{Args, Env}`, `fs::{Fs, ReadFile}`, `time::{Clock, Instant}`, and `entropy::Entropy` |
 
 The compiler embeds these libraries. Every package has `core`. A
 package with a `t.toml` beside its root has only the other libraries
 that file lists, as `libraries = ["alloc", "std"]`, and a path starting
-with one it doesn't list is an error; a program with no `t.toml` has all
-three (see [libraries](35-libraries.md)). The
+with one it doesn't list is an error, as is calling a method alloc adds
+to `str` or a slice, `s.replace(..)` or `parts.join(", ")`; a program
+with no `t.toml` has all three (see [libraries](35-libraries.md) and
+[strings](126-strings.md)). Such a method is found only where neither the
+type nor a trait in scope has one of its name. The
 [`core` prelude](../core/prelude.t) supplies names including `Option`,
 `Result`, `Copy`, `Discard`, `Iterator`, and the `Fn` traits. Import
 allocating containers explicitly, for example `use alloc::list::List;`.

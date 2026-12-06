@@ -2,9 +2,9 @@
 
 ## Now
 
-1. Strings in the libraries: `str::split_once` and `str::replace` (t-aoc26's fifth day said
-   "`str` has no method" for both, and scanned by hand), `join` of strings and `collect` of a
-   `map` (t-fmt wrote both by hand).
+1. [`collect`, and equality bounds between projections](backlog/collect.md): `C:
+   FromIterator<Item = Self::Item>` is refused today, as is t-libs' `B: Layer<Num = A::Num>`;
+   t-fmt filled a `List` by hand where `map().collect()` would do.
 1. `step_by` of a range, a bounded iterator as the range is, so a loop by a stride needn't be
    a `while` with its addition guarded by hand (t-aoc26's fourth day, `bench/float/matmul.t`'s
    tiles).
@@ -85,9 +85,8 @@
 - Builds for the machine they run on: `-march=native` took t-mnist's LeNet from 6.9 s an epoch
   to 5.6 and its MLP from 0.70 to 0.47, the same bits, as nothing fuses or reorders (step 105's
   benchmarks, in `f64`, didn't move). A `t build` option for it, or target features by name.
-- [What else MNIST found](backlog/mnist-findings.md): equality bounds between projections
-  (`B: Layer<Num = A::Num>`), `panic` of a formatted message, `for` with an `invariant`, and
-  `String`s beside `&str`s.
+- [What else MNIST found](backlog/mnist-findings.md): `panic` of a formatted message, `for`
+  with an `invariant`, and `String`s beside `&str`s.
 - [What the maze agent found](backlog/agent-findings.md): the solver's 400 constraints per
   case with a struct's invariants in scope, `sort`, `saturating_mul`, an array literal's
   refined elements, and `0..50`'s type.
@@ -191,6 +190,8 @@
 - A lifetime error names a lifetime implied by the one needed, not that one: `exprs(p: &mut
   Parser, close: Tok)` calling `expect(p, close)` says `close` must outlive `Parser`'s first
   lifetime, which follows from outliving its second, the one `expect` asks for.
+- Guards on `match` arms, `Button::Append(d) if v == 0 => ..`: "expected `=>`, found `if`"
+  (t-aoc26's fifth day, which wrote the arm without one).
 - Patterns, once a use appears: consts of structs and enums (matching by structure), ranges of
   consts (`LO..=HI`), and `..` in slice patterns, which don't exist yet (see "What it doesn't
   do" in `docs/100-patterns.md`).
@@ -243,6 +244,10 @@
 
 ## Done
 
+- Step 126 (0.134.0): `str::split_once`, core's, and `str::replace` and `join` of a slice, an
+  array or a `List` of anything `Display`, alloc's (the owner's choices); a method a library
+  adds to a type built into the language is found where the package lists the library, after
+  the type's own and the traits in scope. `collect` is its own item, under Now.
 - Step 125 (0.133.0): T's own keywords, `with`, `ensures`, `invariant`, `law`, `effect`,
   `sealed`, `unsized` and `export`, are names wherever a name can be, and keywords only where
   no name can be or the token after says which; Rust's stay reserved (the owner's choice of
@@ -285,7 +290,3 @@
   121 by T's programs or 3,548 mutants of them. The PR title check cancels no run
   (lkurcak/forge#57), which had held #200's auto-merge, and a queued pull request still open 90 s
   after its checks is merged by hand (#203).
-- Step 121 (0.129.0): a program with an error checked at once, as far as one at a time goes:
-  `t check` of t-fmt with an error in its parser 4.1 → 0.9 s, with a failed proof or an error
-  in `main` 7.9 → 1.4 s; a hover of `Result<(), W::Error>` in a generic signature shows it
-  (#201).

@@ -41,7 +41,9 @@ error: this package's `t.toml` doesn't list the `std` library in its
 ```
 
 Its fix lists it, in the `t.toml`. That's the one rule: there's nothing
-else a library adds to a package. The prelude is core's, every library's
+else a library adds to a package. A method a library adds to a type built
+into the language, as alloc's `str::replace`, is named the same way: it's
+found only where the library is listed (docs/126-strings.md). The prelude is core's, every library's
 impls are there for every package's types (as they must be: a
 dependency's values carry them), and the names `core`, `alloc` and `std`
 are reserved in every package, listed or not, so no module or dependency

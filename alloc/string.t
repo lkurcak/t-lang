@@ -3,6 +3,7 @@
 use core::cmp::{Ord, Ordering};
 use core::fmt::{Debug, Display, Write};
 use core::str;
+use core::str::Pattern;
 
 use crate::list::List;
 
@@ -189,4 +190,56 @@ impl Write for String {
         self.push(c);
         Ok(())
     }
+}
+
+/// What `str` has beside its own methods, core's, that gives a `String`.
+/// A package that lists `alloc` in its `t.toml` finds them, after core's
+/// methods and those of the traits in scope (docs/126-strings.md).
+impl str {
+    /// Its characters, with `to` in place of each place `from` is found,
+    /// front to back, none of them overlapping: `"1212".replace("12", "5")`
+    /// is `"55"`, and `"aaa".replace("aa", "b")` is `"ba"`. An empty string
+    /// is found before and after each character, as `split` finds it.
+    #[blame_caller]
+    export fn replace<P: Pattern>(&self, from: P, to: &str) -> String with alloc {
+        let mut out = String::with_capacity(self.len());
+        let mut first = true;
+        for piece in self.split(from) {
+            if !first {
+                out.push_str(to);
+            }
+            out.push_str(piece);
+            first = false;
+        }
+        out
+    }
+}
+
+/// What a slice of values that can be written as text has beside its own
+/// methods, core's: found where a package lists `alloc`, as `str`'s above.
+impl<D: Display> [D] {
+    /// Its values written as text, as `f"{x}"` writes each, with `sep`
+    /// between each two: `["a", "b"].join(", ")` is `"a, b"`, and
+    /// `[1u8, 2, 3].join(" ")` is `"1 2 3"`. Of no values it's empty.
+    #[blame_caller]
+    export fn join(&self, sep: &str) -> String with alloc {
+        let mut out = String::new();
+        let mut first = true;
+        for x in self.iter() {
+            if !first {
+                out.push_str(sep);
+            }
+            out.put(x);
+            first = false;
+        }
+        out
+    }
+}
+
+/// An array's values joined as its slice's are.
+impl<D: Display, const N: usize> [D; N] {
+    /// Its values written as text, as `f"{x}"` writes each, with `sep`
+    /// between each two, as its slice's `join`.
+    #[blame_caller]
+    export fn join(&self, sep: &str) -> String with alloc { self.as_slice().join(sep) }
 }

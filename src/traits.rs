@@ -473,6 +473,12 @@ pub struct ImplDef {
     pub methods: Vec<(String, String)>,
     /// Made by a `#[derive(..)]`, rather than written?
     pub derived: bool,
+    /// For an inherent impl of a type built into the language that a
+    /// library other than core writes, as alloc's `impl str` with
+    /// `replace`: that library's root module. Its methods are found only
+    /// after the type's own, core's, and the traits in scope, and only in a
+    /// package that lists the library (docs/126-strings.md).
+    pub library: Option<usize>,
 }
 
 impl ImplDef {

@@ -316,6 +316,8 @@ impl Signature {
             // which are the trait's (`protocol_methods_harmless`).
             methods: _,
             derived: _,
+            // Where its methods are found: no values.
+            library: _,
         } = d;
         let fields = match self_ty {
             Type::Adt(symbol, ..) => match cx.adts.get(symbol).map(|a| &a.kind) {

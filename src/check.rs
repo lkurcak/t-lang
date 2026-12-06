@@ -1608,7 +1608,6 @@ impl Checker {
         resolved?;
         let resolved = std::mem::take(&mut self.modules.warnings);
         self.warnings.extend(resolved);
-        self.unused_dependencies(root);
         let stray = &prog.stray_docs[from.stray_docs..];
         self.warnings.extend(stray.iter().map(unused_doc));
         self.fn_symbols = scope::symbols(prog, &self.modules, &self.fn_symbols);
@@ -1637,18 +1636,31 @@ impl Checker {
     }
 
     /// Warns of each library and package that the `t.toml` of the package
-    /// whose root is `root` lists, and that no path in it names: a path
-    /// is the only way to reach one (see docs/35-libraries.md, L3), so
-    /// the package doesn't need it.
+    /// whose root is `root` lists, and that no path in it names, nor a
+    /// call of a method the library adds to a type built into the
+    /// language, as alloc's `str::replace`: those are the only ways to
+    /// reach one (see docs/35-libraries.md, L3, and docs/126-strings.md),
+    /// so the package doesn't need it. After the bodies, which say which
+    /// methods they call.
     fn unused_dependencies(&mut self, root: usize) {
         let modules = &self.modules;
         let Some(manifest) = modules.manifests.get(&root) else {
             return;
         };
-        let used: HashSet<usize> = modules.module_refs[self.refs_from..]
+        let mut used: HashSet<usize> = modules.module_refs[self.refs_from..]
             .iter()
             .map(|&(_, m)| m)
             .collect();
+        let added = (self.traits.impls.iter())
+            .filter_map(|d| d.library.map(|l| (d, l)))
+            .flat_map(|(d, l)| d.methods.iter().map(move |(_, s)| (s, l)));
+        let named = &self.uses[self.from.all_fns..];
+        for (symbol, library) in added {
+            let id = self.fn_index.get(symbol.as_str()).copied().map(FnId);
+            if !used.contains(&library) && id.is_some_and(|id| named.iter().any(|u| u.fns.contains(&id))) {
+                used.insert(library);
+            }
+        }
         let deps = modules.deps.get(&root);
         for (i, (name, at)) in manifest.names.iter().enumerate() {
             let library = i < manifest.libraries;
@@ -1705,6 +1717,7 @@ impl Checker {
         self.check_impls(prog)?;
         self.info.traits = self.traits.clone();
         self.bodies(prog)?;
+        self.unused_dependencies(root);
         self.measure_loops()?;
         // What comes after is about the whole program, which doesn't check
         // if a proof failed: so it isn't done, as after any other error.

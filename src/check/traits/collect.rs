@@ -550,6 +550,7 @@ impl Checker {
             if let Some(at) = d.unsafe_ {
                 self.unsafe_impl(prog, d, at, trait_name.as_deref(), &self_ty)?;
             }
+            let mut library = None;
             match (&trait_name, &self_ty) {
                 // So all of a type's own methods are where its private
                 // fields can be seen.
@@ -567,10 +568,17 @@ impl Checker {
                         ));
                     }
                 }
+                // A type built into the language has core's methods, and
+                // those another library adds, which are found after them.
                 (
                     None,
                     Type::Slice(_) | Type::Array(..) | Type::Str | Type::Char | Type::Float(_),
-                ) if self.modules.in_library(d.module) => {}
+                ) if self.modules.in_library(d.module) => {
+                    let root = self.modules.package_root(d.module);
+                    if !self.modules.in_core(d.module) {
+                        library = Some(root);
+                    }
+                }
                 (None, t) => {
                     return Err(Error::ty(
                         d.self_ty.span,
@@ -783,6 +791,31 @@ impl Checker {
                 &eqs,
                 header,
             )?;
+            // A library adds only what a type built into the language
+            // hasn't got, so which method a name means never hangs on the
+            // order impls are looked at in.
+            if library.is_some()
+                && let Some((n, d)) = methods.iter().find_map(|(n, _)| {
+                    let has = |d: &&ImplDef| {
+                        d.trait_name.is_none()
+                            && same_head(&d.self_ty, &self_ty)
+                            && d.methods.iter().any(|(m, _)| m == n)
+                    };
+                    self.traits.impls.iter().find(has).map(|d| (n, d))
+                })
+            {
+                let whose = match d.library {
+                    Some(l) => format!("the `{}` library's", self.modules.mods[l].path),
+                    None => "core's".to_string(),
+                };
+                return Err(Error::ty(
+                    header,
+                    format!(
+                        "`{self_ty}` already has a method `{n}`, {whose}: a library can only add \
+                         a method a type built into the language hasn't got"
+                    ),
+                ));
+            }
             self.impl_ids.push(self.traits.impls.len());
             self.traits.impls.push(ImplDef {
                 span: header,
@@ -798,6 +831,7 @@ impl Checker {
                 assoc_unless,
                 methods,
                 derived: false,
+                library,
             });
         }
         Ok(())
@@ -1425,4 +1459,14 @@ fn constrained(t: &Type, self_ty: &Type, params: &[String], span: Span) -> Resul
         }
     }
     Ok(())
+}
+
+/// Are `a` and `b` types built into the language of the same kind, two
+/// slices or two `f64`s, whose inherent impls could both be a value's?
+fn same_head(a: &Type, b: &Type) -> bool {
+    match (a, b) {
+        (Type::Float(x), Type::Float(y)) => x == y,
+        (Type::Adt(..), _) | (_, Type::Adt(..)) => false,
+        _ => std::mem::discriminant(a) == std::mem::discriminant(b),
+    }
 }

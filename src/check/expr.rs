@@ -565,6 +565,7 @@ impl Checker {
             let (_, symbol) = d.methods.iter().find(|(m, _)| m == name)?;
             let mut found = std::collections::HashMap::new();
             let matched = d.trait_name.is_none()
+                && d.library.is_none()
                 && crate::traits::matches(&d.self_ty, &t, &d.params, &mut found);
             matched.then(|| {
                 let args = d.params.iter().map(|p| found[p].clone()).collect();

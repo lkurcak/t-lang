@@ -329,7 +329,9 @@ monomorphisation and the interpreter don't know modules exist.
 - **Per-package orphans.** A per-module rule would be stricter, and could be
   relaxed later, but it adds no soundness, and costs a lot.
 - **Inherent impls in their type's module.** All of a type's own methods,
-  and all the code that sees its private fields, are in one place.
+  and all the code that sees its private fields, are in one place. A type
+  built into the language has core's, and those another library built
+  into T adds, found after them (docs/126-strings.md).
 - **No glob imports.** A `use a::*` that brings in a name another module
   adds later can change what code means; Rust's rules for that are subtle.
   It can come later.

@@ -9,14 +9,8 @@ networks") and t-mnist's. The first three, a struct's invariant across
 lending its generic field, lends framed by the types they write, and
 products of equal factors, were step 109 (0.117.0). What's left:
 
-## Equality bounds between projections
-
-`B: Layer<Num = A::Num>` says "an equality bound can only say a
-projection is a type without projections in it (for now)". So `Seq` takes
-the float's type as a parameter of its own, and a model's type says `f32`
-at every level (`Seq<f32, Linear<f32>, Seq<f32, Relu<f32>, ..>>`). Two
-rigid projections said equal would need classes of equal projections in
-the environment, which normalisation consults.
+Equality bounds between projections, `B: Layer<Num = A::Num>`, are with
+`collect` under Now ([collect.md](collect.md)).
 
 ## Smaller ones
 
