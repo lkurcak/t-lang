@@ -309,14 +309,24 @@ fn only_called(e: &Expr, name: &str) -> bool {
 }
 
 /// What the checker was doing in the function a nested `fn` is in, put
-/// aside while it checks the nested one.
+/// aside while it checks the nested one: all that `Checker::body` sets for
+/// the function it checks, and what the functions' loop sets before it.
+/// One left out is the nested function's from its end on, in the function
+/// around it: its bounds' equations were, so `F: Fn() -> u64` read as a
+/// nested `fn`'s `F: Fn() -> u8` after it, and what its bounds say its
+/// associated effects may be, and the goals waiting for the outer
+/// function's types were dropped (retrospective 27).
 pub(super) struct Outer {
     current: Option<FnId>,
+    module: usize,
     type_params: crate::types::Params,
     const_decls: Vec<crate::ast::Ident>,
     lifetimes: Vec<String>,
     barrier: usize,
     env: Vec<crate::traits::Pred>,
+    local: Vec<(crate::types::Type, crate::types::Type)>,
+    effect_bounds: Vec<(crate::types::Type, crate::types::Type)>,
+    goals: Vec<super::Goal>,
     self_ty: Option<crate::types::Type>,
     obligations: Vec<super::traits::Obligation>,
     closures: Vec<super::closures::Pending>,
@@ -331,6 +341,8 @@ pub(super) struct Outer {
     unwraps: Vec<(super::lints::Unwrap, crate::types::Type)>,
     dropped: Vec<(Span, crate::types::Type)>,
     in_trait_impl: bool,
+    in_trait_method: bool,
+    in_discard: bool,
     withins: Vec<super::effects::Within>,
     unsafe_blocks: Vec<Span>,
     unsafe_uses: Vec<(Span, crate::types::Type)>,
@@ -350,11 +362,15 @@ impl Checker {
         let barrier = self.locals.len();
         let outer = Outer {
             current: self.current,
+            module: self.module,
             type_params: std::mem::take(&mut self.type_params),
             const_decls: std::mem::take(&mut self.const_decls),
             lifetimes: std::mem::take(&mut self.lifetimes),
             barrier: std::mem::replace(&mut self.barrier, barrier),
             env: std::mem::take(&mut self.adts.proj.env),
+            local: std::mem::take(&mut self.adts.proj.local),
+            effect_bounds: std::mem::take(&mut self.effect_bounds),
+            goals: std::mem::take(&mut self.goals),
             self_ty: self.self_ty.take(),
             obligations: std::mem::take(&mut self.obligations),
             closures: std::mem::take(&mut self.closures),
@@ -369,6 +385,8 @@ impl Checker {
             unwraps: std::mem::take(&mut self.unwraps),
             dropped: std::mem::take(&mut self.dropped),
             in_trait_impl: std::mem::take(&mut self.in_trait_impl),
+            in_trait_method: std::mem::take(&mut self.in_trait_method),
+            in_discard: std::mem::take(&mut self.in_discard),
             withins: std::mem::take(&mut self.withins),
             unsafe_blocks: std::mem::take(&mut self.unsafe_blocks),
             unsafe_uses: std::mem::take(&mut self.unsafe_uses),
@@ -378,11 +396,15 @@ impl Checker {
         self.closure_fix = fix.map(|fix| (outer.barrier, fix));
         let result = self.body(f, id, true);
         self.current = outer.current;
+        self.module = outer.module;
         self.type_params = outer.type_params;
         self.const_decls = outer.const_decls;
         self.lifetimes = outer.lifetimes;
         self.barrier = outer.barrier;
         self.adts.proj.env = outer.env;
+        self.adts.proj.local = outer.local;
+        self.effect_bounds = outer.effect_bounds;
+        self.goals = outer.goals;
         self.self_ty = outer.self_ty;
         self.obligations = outer.obligations;
         self.closures = outer.closures;
@@ -397,6 +419,8 @@ impl Checker {
         self.unwraps = outer.unwraps;
         self.dropped = outer.dropped;
         self.in_trait_impl = outer.in_trait_impl;
+        self.in_trait_method = outer.in_trait_method;
+        self.in_discard = outer.in_discard;
         self.withins = outer.withins;
         self.unsafe_blocks = outer.unsafe_blocks;
         self.unsafe_uses = outer.unsafe_uses;

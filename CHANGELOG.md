@@ -1,5 +1,36 @@
 # Changelog
 
+## 0.132.1 (2026-12-06)
+
+Retrospective 27, of steps 122 to 124. Nothing those three rest on broke;
+what did is older. See I2 of "Why it's sound" in
+[docs/82-item-invariants.md](docs/82-item-invariants.md).
+
+### Fixed
+
+- Anything was proved in the body of a `for`, an index past the end or a
+  subtraction below 0, in a function that first iterated the same type of
+  iterator on a path that's never taken: `if DEBUG { for x in
+  v.iter().rev() { .. } }` with `const DEBUG: bool = false`, before the
+  `for`. Which way the type's measures move with each `next` was proved
+  once in a function, with what that path knew, which proves anything, and
+  kept for the others. Since 0.99.0.
+- After a nested `fn`, the function around it had the nested one's bounds
+  for the rest of its body. So an `F: Fn() -> u64` called there gave a
+  `u8`, if the nested function's own `F` did, and a `u64` ran as a `u8`;
+  an `I::e` was no effect, if the nested function's bound said so of its
+  `I`; and after one with no bounds, `f()` was "`f` is a parameter of type
+  `F`, not a function", or a panic of the compiler's. Since 0.8.0 or
+  before.
+- `t check` ran out of stack on a closure that gives a `&mut` of no place
+  where a `&` is wanted: `|| take(&mut n)` for a `take(x: &i64)`, or
+  `out.line(&mut (i * 10))` in a closure.
+- The interpreter stopped a right program, as the checker's mistake, where
+  a refinement or a measure called a trait's measure of an integer or a
+  `bool` (`impl Bits for u8`): "a measure of an integer or a `bool`", or
+  "`<Bits>::bits` isn't a measure" from a measure of a type with no
+  parameters. Built, the programs ran.
+
 ## 0.132.0 (2026-12-05)
 
 Step 124: ranges as bounded iterators. See

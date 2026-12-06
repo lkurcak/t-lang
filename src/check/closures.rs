@@ -865,8 +865,14 @@ impl Checker {
         };
         let mut go = |e: &Expr, how: Use, value: bool| self.uses_in(e, how, value, captured, uses);
         // A reference used as another is reborrowed: `&*r`, or `&mut *r`,
-        // which needs `r` unique, not `mut`.
-        if let Some(&(_, mutable)) = self.typed.coerced.get(&e.id) {
+        // which needs `r` unique, not `mut`. One that's at no place, `&mut
+        // n` given where a `&` is wanted, or what a call gives, is made as
+        // it is before it's reborrowed, so it uses what making it does:
+        // `place_uses` would only send it back here.
+        if let Some(&(_, mutable)) = self.typed.coerced.get(&e.id)
+            && let ExprKind::Var(..) | ExprKind::Field(..) | ExprKind::Unary(UnOp::Deref, _) =
+                &e.kind
+        {
             let how = if mutable { Use::Unique } else { Use::Read };
             return self.place_uses(e, how, captured, uses);
         }

@@ -2454,7 +2454,9 @@ impl Checker {
         };
         self.note(f.name.span, kind, Some(ty), def);
         // Inside the body its type parameters are in scope, and opaque:
-        // `Type::Param` is equal only to itself. Its bounds hold.
+        // `Type::Param` is equal only to itself. Its bounds hold. Each of
+        // these that's set here is the function's: `Checker::nested` puts
+        // it aside (`scope::Outer`) for the function a nested one is in.
         self.type_params = scheme.params.clone();
         self.const_decls.extend(consts(&f.generics));
         self.lifetimes = scheme.lifetimes.clone();

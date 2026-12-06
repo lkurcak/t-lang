@@ -298,7 +298,15 @@ it, new for each value, as two values are given from two states
   within the bounds of the first. Each value is given by one of the two,
   from such a state to such a state, with what its refinement says: so
   some two states within the bounds have it. New states for each value,
-  as each is given from a state of its own.
+  as each is given from a state of its own. Which way each measure moves
+  is of the type, worked out once in a function and read on every path of
+  it (`Walk::moves`): so it's proved from what the two say and the laws
+  alone, with nothing a path knows. Until 0.132.1 it was proved with what
+  the path that asked first knew, and on one that's never taken, where
+  what's known can't be, each measure never moved: a `for` over the type
+  on the paths that are taken then knew its iterator had both one fewer
+  left and as many, and proved anything
+  (`err_soundness_never_taken_moves.t`; retrospective 27).
 - **I3 (conservation).** A function generic in `X`, whose bounds on `X`
   are `Iterator`, `DoubleEndedIterator`, `IntoIterator` and markers, on
   `X::Item` markers, and on no other type with `X` in it, with no equality

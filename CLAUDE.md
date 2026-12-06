@@ -91,11 +91,25 @@ body's checking reads of another's is sent to them (`Update`): a new field of th
 bodies write or read across goes there too. `programs_check_the_same_every_way` and
 `libraries_check_the_same_every_way` compare all of it with checking one at a time.
 
+## What a walk keeps, and what's put aside
+
+What the refinement walk keeps for the whole function, a field of `Walk` that isn't in its
+`State`, is read on every path: so it's worked out from nothing a path knows, the signatures and
+the laws alone, or said under a fact of the path's own (`assume_tree`'s token). A path that's
+never taken, the `if` of a `false`, proves anything, and `Walk::moves` kept what one proved:
+every `for` over an iterator's type proved anything after it, from 0.99.0 to 0.132.0
+(retrospective 27). And what `Checker::body` sets for the function it checks, `Checker::nested`
+puts aside for the function a nested one is in (`scope::Outer`): its bounds' equations weren't,
+since 0.8.0. `what_never_runs_changes_nothing` (`tests/golden.rs`) tries both, on every program
+in `tests/t`.
+
 ## Tests
 
 A new generated family is a module of `tests/generated/` (see its `main.rs`), not a test
 binary of its own: cargo runs test binaries one after another, and a family alone in one
-leaves all but a core or two idle while it runs.
+leaves all but a core or two idle while it runs. The families are in two binaries, `generated`
+(`main.rs`) and `generated_more` (`tests/generated_more.rs`), a job each in CI: a new one is
+named in whichever `scripts/ci_times.py` says takes less.
 
 A test binary that takes minutes on Linux is named in `slow-tests` in
 `.github/workflows/ci.yml`: there each has a job of its own, side by side, and the test job runs
@@ -127,3 +141,8 @@ Each retrospective looks at how the work goes as well as at the design: CI's tim
 one run's time went), how long the last few pull requests waited and how many rounds of CI
 they took, and what CI caught that a local run didn't. A change or two comes of it, each
 landing here, in forge or on the backlog.
+
+Each also runs `scripts/mutants.py`, the `t` of the release before its first step against the
+branch's, on some tens of thousands of mutants of the tests' programs, and reads what it keeps:
+retrospective 27's found a stack that ran out and a hole since 0.8.0, neither in its steps,
+where fifty probes written for the steps found neither. `scripts/shrink.py` makes one small.
