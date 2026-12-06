@@ -117,6 +117,21 @@ export trait Iterator {
     /// Its values back to front, of an iterator that can give them from
     /// the back (`DoubleEndedIterator`).
     fn rev(self) -> Rev<Self> where Self: DoubleEndedIterator { Rev { iter: self } }
+
+    /// Its values, put in a collection `C` that's made of them, in order:
+    /// `it.collect::<List<u8>>()`, or with the type said where it goes,
+    /// `let l: List<u8> = it.collect();`.
+    #[blame_caller]
+    fn collect<C: FromIterator<Item = Self::Item>>(self) -> C with {Self::e, C::e}
+    where
+        Self: Discard,
+    {
+        let mut c = C::empty();
+        for x in self {
+            c.push(x);
+        }
+        c
+    }
 }
 
 /// An iterator that can also give its values from the back: what's left
@@ -218,6 +233,24 @@ export trait IntoIterator {
 
     /// It, as an iterator.
     fn into_iter(self) -> Self::IntoIter;
+}
+
+/// What can be made of an iterator's values, one at a time, as
+/// `Iterator::collect` makes it: a list of its values, a string of its
+/// characters.
+export trait FromIterator {
+    /// What it's made of.
+    type Item;
+
+    /// What making one, and putting a value in, may do: `alloc`, of a
+    /// list.
+    effect e;
+
+    /// One with nothing in it.
+    fn empty() -> Self with Self::e;
+
+    /// Puts `x` in, after what was put in before.
+    fn push(&mut self, x: Self::Item) with Self::e;
 }
 
 /// An iterator is iterated as it is.

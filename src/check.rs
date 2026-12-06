@@ -1711,6 +1711,7 @@ impl Checker {
         // monomorphisation and later packages see them (retrospective 19).
         self.adts.proj.refresh_impls(&self.traits);
         self.signatures(prog, &fns)?;
+        self.bounds_end(prog)?;
         self.const_lengths()?;
         self.pending_refinements()?;
         self.impl_measures()?;

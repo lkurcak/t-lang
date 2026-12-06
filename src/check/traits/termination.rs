@@ -9,6 +9,91 @@ use crate::types::{Subst, Type};
 use std::collections::HashSet;
 
 impl Checker {
+    /// Every set of equality bounds projections are worked out with says
+    /// nothing whose right side comes back to its left, worked out with the
+    /// others and the impls (`traits::comes_back`; lemma N2 of
+    /// docs/127-collect.md): a function's, a trait's or an impl's method's
+    /// (with its impl's), an impl's with what it says its associated types
+    /// are, a struct's or an enum's, and an opaque type's. Then working
+    /// out a projection with them gives a normal form, the same however
+    /// often it's done. Only a bound with a projection on its right can
+    /// come back, and an `Fn` bound's signature, which no program names,
+    /// never does: those aren't looked at.
+    /// That no equality bound of `eqs`, with `env` in scope, comes back to
+    /// its left (see `bounds_end`): an error at `span(k)` for the first,
+    /// `k`, that does.
+    pub(in crate::check) fn eqs_end(
+        &self,
+        env: &[crate::traits::Pred],
+        eqs: &[(Type, Type)],
+        span: impl Fn(usize) -> Span,
+    ) -> Result<(), Error> {
+        for (k, (lhs, rhs)) in eqs.iter().enumerate() {
+            if crate::traits::is_sig(lhs) || !has_proj(rhs) {
+                continue;
+            }
+            let anon = self.traits.anon_in(env);
+            let Some(back) = crate::traits::comes_back(&self.traits.impls, &anon, eqs, k) else {
+                continue;
+            };
+            let said = |p: &Type| match eqs.iter().find(|(l, _)| l == p) {
+                Some((l, r)) => format!("`{l} = {r}`"),
+                None => format!("`{p}`"),
+            };
+            let message = match &back[..] {
+                [one] => format!(
+                    "equality bound {} goes round: working out its right side, with the other \
+                     bounds and the impls, comes back to `{one}`, so it says `{one}` is a type \
+                     with itself in it; say what it is without itself",
+                    said(one)
+                ),
+                more => format!(
+                    "equality bounds {} go round: working out each one's right side comes back \
+                     to the left of another, and so to its own; say that they're equal once, \
+                     with one bound",
+                    more.iter().map(said).collect::<Vec<_>>().join(", ")
+                ),
+            };
+            return Err(Error::ty(span(k), message));
+        }
+        Ok(())
+    }
+
+    pub(in crate::check) fn bounds_end(&self, prog: &crate::ast::Program) -> Result<(), Error> {
+        let mut sets: Vec<(&[crate::traits::Pred], Vec<(Type, Type)>, Span)> = Vec::new();
+        for f in &self.fns[self.from.all_fns..] {
+            sets.push((&f.scheme.preds, f.scheme.eqs.clone(), f.name.span));
+        }
+        for d in self.traits.traits.values() {
+            for m in &d.methods {
+                if let Some(span) = m.span.filter(|s| self.current(*s)) {
+                    sets.push((&m.scheme.preds, m.scheme.eqs.clone(), span));
+                }
+            }
+        }
+        for d in &self.traits.impls[self.impls_from..] {
+            sets.push((&d.preds, d.local_eqs(), d.span));
+        }
+        let decls = prog.all_types().into_iter().skip(self.from.all_types);
+        for ((d, _), def) in decls.zip(&self.types[self.from.all_types..]) {
+            if let Some(a) = self.adts.get(&def.symbol) {
+                sets.push((&a.preds, a.eqs.clone(), d.name().span));
+            }
+        }
+        for o in self
+            .traits
+            .opaques
+            .values()
+            .filter(|o| self.current(o.span))
+        {
+            sets.push((&o.preds, o.eqs.clone(), o.span));
+        }
+        for (env, eqs, span) in &sets {
+            self.eqs_end(env, eqs, |_| *span)?;
+        }
+        Ok(())
+    }
+
     /// Proving a bound of an impl on what isn't a part of its type, like
     /// `I::Item: Discard` in `impl<I: Iterator> Iterator for Filter<I, P>
     /// where I::Item: Discard`, or on a parameter a bound decides, is about

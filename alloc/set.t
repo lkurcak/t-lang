@@ -12,6 +12,7 @@
 //! `crate::map`).
 
 use core::fmt::{Debug, Write};
+use core::iter::FromIterator;
 
 use crate::map::{Keys, Map, Probe};
 
@@ -105,6 +106,19 @@ impl<K: Ord + Discard> Set<K> {
 
     /// Takes the value `p` stands for out, and says if it was there.
     export fn remove<P: Probe<Key = K>>(&mut self, p: P) -> bool { self.take(p).is_some() }
+}
+
+/// A set of an iterator's values: what `it.collect()` makes, where it's a
+/// set. A value given again is thrown away, as `insert` throws it away.
+impl<K: Ord + Discard> FromIterator for Set<K> {
+    type Item = K;
+    effect e = alloc;
+
+    fn empty() -> Set<K> { Set::new() }
+
+    fn push(&mut self, k: K) with alloc {
+        let _ = self.insert(k);
+    }
 }
 
 /// `for k in &s`: each value, by reference, in order, as `s.iter()`

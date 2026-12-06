@@ -3,6 +3,7 @@
 use core::cmp::Ordering;
 use core::fmt::{Debug, Display, Write};
 use core::io;
+use core::iter::FromIterator;
 use core::ops::Range;
 use core::slice::{Iter, IterMut};
 
@@ -265,6 +266,18 @@ impl<T> IntoIterator for List<T> {
         let List { buf, len } = self;
         IntoIter { buf, len, next: 0 }
     }
+}
+
+/// A list of an iterator's values, in order: what `it.collect()` makes,
+/// where it's a list.
+impl<T> FromIterator for List<T> {
+    type Item = T;
+    effect e = alloc;
+
+    fn empty() -> List<T> { List::new() }
+
+    #[blame_caller]
+    fn push(&mut self, x: T) with alloc { self.push(x) }
 }
 
 /// What `for x in l` goes through: the values of a list it took, front to
