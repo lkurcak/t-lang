@@ -178,6 +178,7 @@ impl<'a> Builder<'a> {
                 drop_uses: Default::default(),
                 refinements: Vec::new(),
                 unsafe_blocks: Vec::new(),
+                guesses: Vec::new(),
             },
             regions,
             loans: Vec::new(),

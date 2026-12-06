@@ -84,6 +84,8 @@ fn accesses(s: &Statement) -> Vec<(Place, Access)> {
         // Only the interpreter looks, at what the refinement checker proved.
         StmtKind::Refine(..)
         | StmtKind::Holds(_)
+        | StmtKind::Starts(_)
+        | StmtKind::Guessed(_)
         | StmtKind::Kept(_)
         | StmtKind::Drop(..)
         | StmtKind::Free(_) => {}
@@ -313,6 +315,8 @@ fn effect(b: &Builder, at: &Where, live: &mut Set, s: &Statement, point: Point) 
         | StmtKind::Consume(..)
         | StmtKind::Refine(..)
         | StmtKind::Holds(_)
+        | StmtKind::Starts(_)
+        | StmtKind::Guessed(_)
         | StmtKind::Kept(_)
         | StmtKind::Drop(..)
         | StmtKind::Free(_) => None,

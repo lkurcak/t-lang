@@ -143,6 +143,7 @@ fn sum() -> u32 with panic {
     }
     bb1: {
         _7 = move _4;
+        starts _1 - _7.most();
         goto bb3;
     }
     bb2: {
@@ -171,6 +172,7 @@ fn sum() -> u32 with panic {
         return;
     }
     bb3: {
+        guessed _1 - _7.most() >= what it started as;
         _11 = &mut _7;
         _10 = <core::ops::Range::<usize> as core::iter::Iterator>::next(move _11);
         inspect _10;

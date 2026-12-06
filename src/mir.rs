@@ -78,6 +78,30 @@ pub(crate) struct Body {
     /// Where its `unsafe` blocks are: an unsafe operation called from
     /// inside one is in it.
     pub(crate) unsafe_blocks: Vec<Span>,
+    /// The invariants the refinement checker guessed of its `for`s' loops,
+    /// and kept (`Body::guessed`): what `StmtKind::Starts` and
+    /// `StmtKind::Guessed` are of.
+    pub(crate) guesses: Vec<Guess>,
+}
+
+/// An invariant the refinement checker guessed of a `for`'s loop, and kept
+/// (docs/123-counts-inferred.md): that variable `var` moves by at most one
+/// with each value the loop's iterator, the local `iter`, gives, up (`up`)
+/// or down. So `var + iter.most()` is never more than it was as the loop
+/// started, or `var - iter.most()` never less: `most` is
+/// `BoundedIterator`'s measure, what an iterator has left at most, which
+/// monomorphisation writes as the one of the iterator's type in each copy
+/// (`Mono::measure_copy`).
+#[derive(Clone)]
+pub(crate) struct Guess {
+    /// Where the variable is: a local, or in a closure's body, maybe what
+    /// the closure captured.
+    pub(crate) var: Place,
+    /// The variable's name, for the interpreter to say.
+    pub(crate) name: String,
+    pub(crate) iter: Local,
+    pub(crate) most: String,
+    pub(crate) up: bool,
 }
 
 /// A refinement a `let` gives its variable, `{ binder: T | pred }`, and
@@ -252,6 +276,17 @@ pub(crate) enum StmtKind {
     /// the interpreter looks at this, at what the refinement checker
     /// proved.
     Holds(usize),
+    /// A loop starts, of which the refinement checker kept guess `.0` of
+    /// `Body::guesses`: what the guess is of, the variable's value plus or
+    /// minus what the iterator has left at most, is kept, as it is now. At
+    /// the end of the block the loop is entered from. Only the interpreter
+    /// looks.
+    Starts(usize),
+    /// Guess `.0` of `Body::guesses` holds, of what `Starts` kept: at the
+    /// loop's head, each time round. Only the interpreter looks, at what
+    /// the refinement checker assumed there and proved wherever the loop
+    /// goes round again (lemma G1 of docs/123-counts-inferred.md).
+    Guessed(usize),
     /// A pattern has taken apart the value at the place, by value, and
     /// left it there, not used up, as the borrow checker knew its type to
     /// be `Discard`. Only the interpreter looks: it checks that it is, at
@@ -508,6 +543,7 @@ impl Body {
             drop_uses: Default::default(),
             refinements: self.refinements.clone(),
             unsafe_blocks: self.unsafe_blocks.clone(),
+            guesses: self.guesses.clone(),
         }
     }
 
@@ -559,6 +595,39 @@ impl Body {
                 operand(o, f);
             }
         }
+    }
+
+    /// Keeps guess `g` of the loop whose head is `head`, for the
+    /// interpreter to check: what it's of is kept as the loop starts
+    /// (`StmtKind::Starts`), at the end of each block control gets to
+    /// without going through the head that goes on to it, which is the
+    /// one block the loop is entered from, by a `goto`; and it must hold at
+    /// the head, each time round (`StmtKind::Guessed`). Which block is
+    /// the head's stays so through drop elaboration, which only adds
+    /// blocks; where the block before it ends may not.
+    pub(crate) fn guessed(&mut self, head: Bb, g: Guess, span: Span) {
+        let guess = self.guesses.len();
+        self.guesses.push(g);
+        let mut outside = vec![false; self.blocks.len()];
+        let mut todo = vec![Bb(0)];
+        while let Some(b) = todo.pop() {
+            if b != head && !std::mem::replace(&mut outside[b.0], true) {
+                todo.extend(self.successors(b));
+            }
+        }
+        for b in (0..self.blocks.len()).filter(|b| outside[*b]) {
+            if self.successors(Bb(b)).contains(&head) {
+                let kind = StmtKind::Starts(guess);
+                self.blocks[b].stmts.push(Statement { kind, span });
+            }
+        }
+        // After those of the head already, in the order they were kept.
+        let stmts = &mut self.blocks[head.0].stmts;
+        let at = (stmts.iter())
+            .take_while(|s| matches!(s.kind, StmtKind::Guessed(_)))
+            .count();
+        let kind = StmtKind::Guessed(guess);
+        stmts.insert(at, Statement { kind, span });
     }
 
     /// The blocks control can go to after `b`.
@@ -626,6 +695,8 @@ impl fmt::Display for Body {
                     StmtKind::Consume(p, v) => writeln!(f, "    consume {p:?} {v:?}")?,
                     StmtKind::Refine(l, r) => writeln!(f, "    refine _{} {r}", l.0)?,
                     StmtKind::Holds(r) => writeln!(f, "    holds {r}")?,
+                    StmtKind::Starts(g) => writeln!(f, "    starts {g}")?,
+                    StmtKind::Guessed(g) => writeln!(f, "    guessed {g}")?,
                     StmtKind::Kept(p) => writeln!(f, "    kept {p:?}")?,
                     StmtKind::Drop(p, t) => writeln!(f, "    drop {p:?}: {t}")?,
                     StmtKind::Free(p) => writeln!(f, "    free {p:?}")?,
@@ -708,6 +779,12 @@ impl Body {
                         let (_, pred) = &self.refinements[*r].parts[0];
                         format!("holds {}", crate::pretty::expr_text(pred))
                     }
+                    StmtKind::Starts(g) => format!("starts {}", self.guesses[*g].sum()),
+                    StmtKind::Guessed(g) => {
+                        let g = &self.guesses[*g];
+                        let (sum, op) = (g.sum(), if g.up { "<=" } else { ">=" });
+                        format!("guessed {sum} {op} what it started as")
+                    }
                     StmtKind::Refine(l, r) => {
                         let r = &self.refinements[*r];
                         let parts: Vec<String> = (r.parts.iter())
@@ -738,6 +815,15 @@ impl Body {
             out.push_str(&format!("{inner}{line};\n{indent}}}\n"));
         }
         out
+    }
+}
+
+impl Guess {
+    /// What it's of, as `t mono` prints it: the variable plus or minus what
+    /// the iterator has left at most.
+    fn sum(&self) -> String {
+        let op = if self.up { "+" } else { "-" };
+        format!("{} {op} _{}.most()", show_place(&self.var), self.iter.0)
     }
 }
 

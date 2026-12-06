@@ -61,6 +61,8 @@ type Bodies = [(Key, Body, Notes)];
 
 /// A body being walked.
 struct Frame<'b> {
+    /// Whose body it is.
+    key: &'b Key,
     body: &'b Body,
     notes: &'b Notes,
     /// Its closure, its first parameter, if it's a closure's body.
@@ -81,7 +83,7 @@ struct Frame<'b> {
 }
 
 impl<'b> Frame<'b> {
-    fn new(body: &'b Body, notes: &'b Notes) -> Frame<'b> {
+    fn new(key: &'b Key, body: &'b Body, notes: &'b Notes) -> Frame<'b> {
         let env = (body.locals.get(1)).and_then(|l| (l.kind == LocalKind::Env).then_some(Local(1)));
         let mut operand_of = HashMap::new();
         let mut borrow_of = HashMap::new();
@@ -127,6 +129,7 @@ impl<'b> Frame<'b> {
             order[b.0] = i;
         }
         Frame {
+            key,
             body,
             notes,
             env,
@@ -141,6 +144,28 @@ impl<'b> Frame<'b> {
     /// The binding local `l` is, if it's a variable or a parameter.
     fn id(&self, l: Local) -> Option<NodeId> {
         self.notes.ids.get(l.0).copied().flatten()
+    }
+
+    /// Where variable `id` is in the body, if all of it is at one place:
+    /// its local, or, in a closure's body, what the closure captured, of a
+    /// variable it captured whole (what `Walk::root_place` reads back).
+    fn var_place(&self, id: NodeId) -> Option<crate::mir::Place> {
+        use crate::mir::Proj;
+        if let Some(l) = self.notes.ids.iter().position(|i| *i == Some(id)) {
+            return Some(crate::mir::Place::local(Local(l)));
+        }
+        let env = self.env?;
+        let vars = &self.body.env;
+        let i = (vars.iter()).position(|v| v.id == id && v.path.is_empty())?;
+        let mut proj = Vec::new();
+        if let Type::Ref(..) = self.body.locals[env.0].ty {
+            proj.push(Proj::Deref);
+        }
+        proj.push(Proj::Field(i));
+        if vars[i].capture != Capture::Value {
+            proj.push(Proj::Deref);
+        }
+        Some(crate::mir::Place { local: env, proj })
     }
 
     /// The loop whose head is `b`, if it's one's.
@@ -236,6 +261,15 @@ fn reverse_postorder(body: &Body) -> Vec<Bb> {
     post
 }
 
+/// What a walk found of its guesses (`guesses.rs`): those it found don't
+/// hold, each with where; whether a proof it left undone wanted them; and
+/// those it assumed, as the MIR says them.
+type Guessed = (
+    Vec<(super::guesses::Key, Span)>,
+    bool,
+    Vec<super::guesses::Kept>,
+);
+
 /// What's known on one path to a point: what the walk's state is, there.
 #[derive(Clone, Default)]
 struct State {
@@ -321,7 +355,7 @@ impl Checker {
     ) -> Walked {
         let mut failed = Vec::new();
         let mut known = None;
-        let mut guessed = (Vec::new(), false);
+        let mut guessed = (Vec::new(), false, Vec::new());
         let found = self.mir_walk(f, sig, refuted, at, &mut failed, &mut known, &mut guessed);
         let (result, (proved, failures, cut)) = match found {
             Ok(found) => (Ok(()), found),
@@ -336,16 +370,17 @@ impl Checker {
             cut,
             refuted: guessed.0,
             wanted: guessed.1,
+            guessed: guessed.2,
         }
     }
 
     /// The walk, leaving in `failed` the proofs that failed, which don't
     /// stop it (`Walk::failed`), in `known` the const's value, if it's one
     /// whose value it worked out, and in `guessed` the guesses it found
-    /// don't hold and whether it wanted them (with guesses if `refuted` is
-    /// given, but not those in it); giving the operators proved not to
-    /// panic, and why each other one wasn't. Of the body `at` has, if it's
-    /// given, rather than `f`'s.
+    /// don't hold, whether it wanted them, and those it assumed, as the MIR
+    /// says them (with guesses if `refuted` is given, but not those in
+    /// it); giving the operators proved not to panic, and why each other
+    /// one wasn't. Of the body `at` has, if it's given, rather than `f`'s.
     #[allow(clippy::too_many_arguments)]
     fn mir_walk(
         &self,
@@ -355,7 +390,7 @@ impl Checker {
         at: Option<&LawInstance>,
         failed: &mut Vec<Error>,
         known_value: &mut Option<Known>,
-        guessed: &mut (Vec<(super::guesses::Key, Span)>, bool),
+        guessed: &mut Guessed,
     ) -> Result<Found, Error> {
         let id = self.current.expect("in a function");
         let symbol = self.fns[id.0].symbol.clone();
@@ -369,10 +404,10 @@ impl Checker {
             }
             None => &stored,
         };
-        let Some((_, body, notes)) = bodies.iter().find(|(k, ..)| *k == key) else {
+        let Some((key, body, notes)) = bodies.iter().find(|(k, ..)| *k == key) else {
             unreachable!("the borrow checker keeps the MIR of each body it passes")
         };
-        let fr = Frame::new(body, notes);
+        let fr = Frame::new(key, body, notes);
         if let Some(asked) = sig.as_ref().and_then(|s| s.asked.as_ref()) {
             let sig = sig.as_ref().expect("asked is of one");
             failed.append(&mut self.asks_no_more(f, sig, asked));
@@ -440,7 +475,12 @@ impl Checker {
         }
         let done = w.walk_cfg(&fr, bodies, f.is_const());
         failed.append(&mut w.errors);
-        *guessed = (std::mem::take(&mut w.guesses.found), w.guesses.wanted.get());
+        let kept = w.kept_guesses();
+        *guessed = (
+            std::mem::take(&mut w.guesses.found),
+            w.guesses.wanted.get(),
+            kept,
+        );
         done?;
         *known_value = w.known.take();
         let proved = std::mem::take(&mut w.proved);
@@ -727,7 +767,14 @@ impl Walk<'_> {
         // What a guess of the loop's is of, from as it starts
         // (`guesses.rs`).
         let starts = match &it {
-            Some(it) => self.guesses_at(lp.span, it, &changed),
+            Some(it) => self.guesses_at(lp.span, it, &changed, |w, var| {
+                // Where the variable is, if that's the variable the walk
+                // reads there.
+                let place = fr.var_place(var)?;
+                let all = place.proj.len();
+                (w.root_place(fr, &place) == Some((Place::local(var), all)))
+                    .then(|| (fr.key.clone(), lp.head, place))
+            }),
             None => Vec::new(),
         };
         self.loop_start(&changed, &frames, fr.invariant(self.cx, lp.head), lp.span)?;
@@ -773,6 +820,7 @@ impl Walk<'_> {
         Some(super::guesses::ForIter {
             name: d.name.clone()?,
             id: fr.id(l)?,
+            local: l,
             bounded: self.implements(&ty, super::items::BOUNDED_ITERATOR),
             declared: declared.iter().filter_map(|l| fr.id(*l)).collect(),
         })
@@ -860,10 +908,10 @@ impl Walk<'_> {
     /// the closure has it, its loan keeps (lemma F2 of docs/69-loans.md).
     fn closure_frames(&mut self, bodies: &Bodies, l: NodeId, q: &Place) -> Keeps {
         let key = Key::Closure(l);
-        let Some((_, body, notes)) = bodies.iter().find(|(k, ..)| *k == key) else {
+        let Some((key, body, notes)) = bodies.iter().find(|(k, ..)| *k == key) else {
             return Vec::new();
         };
-        let fr = Frame::new(body, notes);
+        let fr = Frame::new(key, body, notes);
         let blocks = fr.rpo.clone();
         let (changed, changes) = self.changes_in(&fr, bodies, &blocks);
         let frames = self.frames_of(&changes, &changed);
@@ -961,6 +1009,8 @@ impl Walk<'_> {
             | StmtKind::Consume(..)
             | StmtKind::Refine(..)
             | StmtKind::Holds(_)
+            | StmtKind::Starts(_)
+            | StmtKind::Guessed(_)
             | StmtKind::Kept(_)
             | StmtKind::Drop(..)
             | StmtKind::Free(_) => Ok(()),
@@ -1735,10 +1785,10 @@ impl Walk<'_> {
         captured: &[Val],
     ) -> Result<Option<std::rc::Rc<summary::Summary>>, Error> {
         let key = Key::Closure(l);
-        let Some((_, body, notes)) = bodies.iter().find(|(k, ..)| *k == key) else {
+        let Some((key, body, notes)) = bodies.iter().find(|(k, ..)| *k == key) else {
             return Ok(None);
         };
-        let fr = Frame::new(body, notes);
+        let fr = Frame::new(key, body, notes);
         self.captures_apart(body)?;
         let here = self.take_state();
         let declared = self.declared.len();

@@ -134,6 +134,13 @@ impl Executable {
         self.bodies.keys()
     }
 
+    /// Every body, with its copy's name, to change: for a test to make a
+    /// program the checker never passed, and see the interpreter stop it.
+    #[cfg(test)]
+    pub(crate) fn bodies_mut(&mut self) -> impl Iterator<Item = (&String, &mut crate::mir::Body)> {
+        self.bodies.iter_mut()
+    }
+
     /// The same, with its name, as long as the body lives.
     pub(crate) fn body_named(&self, name: &str) -> Option<(&str, &crate::mir::Body)> {
         let (name, b) = self.bodies.get_key_value(name)?;
@@ -2526,6 +2533,14 @@ impl Cx<'_, '_, '_, '_> {
         for r in &mut out.refinements {
             for (_, pred) in &mut r.parts {
                 *pred = *self.pred(pred);
+            }
+        }
+        // What a guess's iterator has left at most is its type's `most`
+        // here, as a predicate's call of it would be.
+        for g in &mut out.guesses {
+            let ty = self.subst(&b.locals[g.iter.0].ty);
+            if let Some(copy) = self.m.measure_copy(&g.most, &ty) {
+                g.most = copy;
             }
         }
         tidy(&mut out);

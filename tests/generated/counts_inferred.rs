@@ -11,6 +11,9 @@
 //! `split_whitespace`. Each value they give is as big as it can be for the
 //! body (a count's condition holds of every one), so a program accepted
 //! wrongly overflows when it runs, and the interpreter's oracle says so.
+//! It checks the guesses themselves too, at the loop's head, each time
+//! round: each program accepted has them in its `count`, as `t mono`
+//! prints it, and runs with none failing.
 //!
 //! They're about what programs mean, the same on every platform, so they run
 //! on Linux alone.
@@ -315,10 +318,13 @@ fn main(os: std::Os) -> Result<(), std::io::Error> with alloc {{
     ))
 }
 
+/// What the checker and then the interpreter made of a program: refused;
+/// run, with what it printed, and whether `count` has a guess for the
+/// interpreter to check; or stopped as the checker's mistake.
 #[derive(Debug)]
 enum Verdict {
     Refused(String),
-    Ran(String),
+    Ran(String, bool),
     Broke(String),
 }
 
@@ -329,13 +335,17 @@ fn verdict(src: &str) -> Verdict {
         Err(e) => return Verdict::Refused(e.render_in(&checked.sources)),
     };
     let lowered = program.lower();
+    let guessed = (lowered.render_only(&|name| name == "count")).contains(" guessed ");
     let run = catch_unwind(|| {
         let mut terminal = t_lang::interp::Captured::default();
         let _ = t_lang::interp::run(&lowered, &mut terminal);
         terminal.out
     });
     match run {
-        Ok(out) => Verdict::Ran(String::from_utf8_lossy(&out).trim_end().to_string()),
+        Ok(out) => {
+            let out = String::from_utf8_lossy(&out).trim_end().to_string();
+            Verdict::Ran(out, guessed)
+        }
         Err(panic) => {
             let why = (panic.downcast_ref::<String>().cloned())
                 .or_else(|| panic.downcast_ref::<&str>().map(|s| s.to_string()))
@@ -346,7 +356,8 @@ fn verdict(src: &str) -> Verdict {
 }
 
 /// Each body over each head of `n` values, `n` 255 or 256: accepted and
-/// run where it holds and fits, else refused for the count.
+/// run where it holds and fits, with its guesses for the interpreter to
+/// check, else refused for the count.
 fn counts(n: usize, up: bool) {
     let mut off = Vec::new();
     let mut ran = 0;
@@ -358,7 +369,7 @@ fn counts(n: usize, up: bool) {
             ran += 1;
             let fits = body.holds && n == 255;
             match (fits, verdict(&src)) {
-                (true, Verdict::Ran(out)) if !out.is_empty() => {}
+                (true, Verdict::Ran(out, true)) if !out.is_empty() => {}
                 (false, Verdict::Refused(e)) if e.contains("may panic") => {}
                 (_, Verdict::Broke(why)) => off.push(format!(
                     "{} / {}: broke: {why}\n{src}",

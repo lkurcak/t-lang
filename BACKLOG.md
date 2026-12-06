@@ -2,10 +2,6 @@
 
 ## Now
 
-1. The interpreter's oracle checks the invariants the checker guessed, at each loop's head, as
-   it checks written ones: today it sees only what follows from them (step 123).
-   Retrospective 27 ran 10,391 random counting loops the checker took under it, and a wrong
-   guess would have passed unless an operator it proved then panicked.
 1. A local named as a function nested in another function puts the two functions in one group
    to have their effects inferred, as `infer::body_groups` goes by names, and in a group a
    function given as a value forgets what it gives: `l.iter().map(half)` loses `half`'s refined
@@ -250,6 +246,10 @@
 
 ## Done
 
+- The interpreter checks the invariants the checker guessed (0.132.2), at each loop's head, as
+  it checks written ones: a count made to go up by two in the MIR is stopped the second time
+  round, where 200 fits its `u8` and nothing else the checker proved fails; `t mono` prints
+  them, and the C is the same (#209).
 - Retrospective 27 (0.132.1): nothing steps 122 to 124 rest on broke; two older holes closed, a
   `for` that proved anything once a path never taken had iterated its iterator's type (since
   0.99.0) and a nested `fn`'s bounds read as those of the function around it (since 0.8.0),
@@ -287,7 +287,3 @@
 - t-aoc26's day 3, "Indexing a validated rectangle", explained: the width goes in the rows'
   type, `&[{ r: &[u8] | r.len() == width }]`, `width` before them, and a `List` written so
   (t-aoc26#7).
-- Retrospective 25 (0.126.1): a box moved, or a shared reference copied, out of a variable
-  into a tuple, an argument or a struct being made was read as what the variable held after
-  it was given a new value (boxes since 0.78.0 or before, references since 0.124.0); what's
-  known of a box goes with it when it's moved; steps now time `t build` too (#197).

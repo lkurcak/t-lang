@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.132.2 (2026-12-06)
+
+The interpreter checks the invariants the checker guesses. See "What the
+interpreter checks" in
+[docs/123-counts-inferred.md](docs/123-counts-inferred.md).
+
+### Changed
+
+- `t run --interp` checks each invariant the checker guessed for a `for`
+  (0.131.0) at the loop's head, each time round, as it checks a written
+  `invariant`: the count has moved by no more than what the iterator has
+  left at most has gone down, since the loop started. Before, it saw only
+  what followed from a guess, an operator proved not to overflow that
+  did, so one kept wrongly passed wherever the count still fit its type.
+  None was found kept wrongly.
+- `t mono` prints them: `starts _2 + _6.most()` where the loop is entered,
+  and `guessed _2 + _6.most() <= what it started as` at its head.
+
 ## 0.132.1 (2026-12-06)
 
 Retrospective 27, of steps 122 to 124. Nothing those three rest on broke;

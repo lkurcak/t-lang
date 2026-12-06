@@ -4014,12 +4014,36 @@ impl Checker {
             self.measure_body(&symbol, &f.body)?;
         }
         self.field_asks.borrow_mut().clear();
-        let done = self.walk_mir(f);
+        let mut done = self.walk_mir(f);
+        let guessed = std::mem::take(&mut done.guessed);
         self.apply(&symbol, done)?;
+        self.keep_guesses(guessed);
         self.keep_laws(&symbol, f);
         self.scenario_walks(&symbol, f);
         self.field_scenarios(f);
         Ok(())
+    }
+
+    /// Writes the guesses the body's walk kept, `guessed`, into its MIR
+    /// and its closures', the copy that's kept for running, for the
+    /// interpreter to check (`mir::Body::guessed`). The walk that's kept
+    /// assumed each at its loop's head and refuted none, so it proved each
+    /// wherever the loop goes round again (lemma G1 of
+    /// docs/123-counts-inferred.md), of every call the function's own
+    /// signature allows: a walk under a bound, or against a law's
+    /// signature, assumed more than every call has, and its guesses aren't
+    /// kept here.
+    fn keep_guesses(&mut self, guessed: Vec<guesses::Kept>) {
+        let mut fresh = self.fresh_mir.borrow_mut();
+        for kept in guessed {
+            // The borrow checker has just made the function's body and
+            // its closures'.
+            let body = fresh.iter_mut().find(|(k, _)| *k == kept.body);
+            debug_assert!(body.is_some(), "a guess of a body that isn't kept");
+            if let Some((_, body)) = body {
+                body.guessed(kept.head, kept.guess, kept.span);
+            }
+        }
     }
 
     /// Walks the body of `f` again under each bound that a refinement of
@@ -4285,6 +4309,10 @@ struct Walked {
     /// Whether guesses may prove what it couldn't
     /// (`guesses::Guesses::wanted`).
     wanted: bool,
+    /// The guesses it assumed, as the MIR says them (`guesses::Kept`):
+    /// each proved wherever its loop goes round again, if none is in
+    /// `refuted`.
+    guessed: Vec<guesses::Kept>,
 }
 
 /// The operators a walk proved can't panic, and why each other one
