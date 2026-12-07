@@ -187,7 +187,7 @@ fn tiled(n: usize, m: { m: &mut [u64] | m.len() == n * n }) with {} {
     }
 }
 
-fn main(os: std::Os) -> Result<(), std::io::Error> with {alloc, panic} {
+fn main(os: std::Os) -> Result<(), std::io::Error> with alloc {
     let mut out = os.stdout;
     let mut m = List::filled(5 * 5, 0u64);
     tiled(5, m.as_mut_slice());

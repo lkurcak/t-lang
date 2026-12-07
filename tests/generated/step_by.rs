@@ -100,8 +100,11 @@ fn generated_strides() {
                         Some(v) => format!("Some({})", lit(v, ty, lo, hi)),
                         None => "None".into(),
                     };
-                    writeln!(src, "    if it.next() != {got} {{ panic(\"{name}: call {i}\") }}")
-                        .unwrap();
+                    writeln!(
+                        src,
+                        "    if it.next() != {got} {{ panic(\"{name}: call {i}\") }}"
+                    )
+                    .unwrap();
                 }
                 src.push_str("}\n");
                 want.push(name);
