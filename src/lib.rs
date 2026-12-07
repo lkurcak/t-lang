@@ -18,6 +18,7 @@ mod doc;
 pub mod error;
 pub mod exhaust;
 pub mod fmt;
+mod fx;
 mod gpu;
 pub mod interp;
 pub mod intrinsic;

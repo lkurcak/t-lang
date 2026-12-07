@@ -12,50 +12,11 @@
 //! (x86's 32-bit `uint64_t`, to 4 in a struct), its values take no more.
 
 use crate::error::{Error, Span};
+use crate::fx::FxBuild;
 use crate::intrinsic::IntrinsicType;
 use crate::mono::Shape;
 use crate::types::Type;
 use std::collections::{HashMap, HashSet};
-
-/// A hash of types quicker than the standard library's, which tens of
-/// thousands of them would take milliseconds to: rustc's `FxHasher`, as a
-/// type's hash needs to resist no one.
-#[derive(Default)]
-struct Fx(u64);
-
-impl std::hash::Hasher for Fx {
-    fn finish(&self) -> u64 {
-        self.0
-    }
-
-    fn write(&mut self, bytes: &[u8]) {
-        let (words, rest) = bytes.as_chunks::<8>();
-        for w in words {
-            self.write_u64(u64::from_le_bytes(*w));
-        }
-        for &b in rest {
-            self.write_u64(u64::from(b));
-        }
-    }
-
-    fn write_u64(&mut self, n: u64) {
-        self.0 = (self.0.rotate_left(5) ^ n).wrapping_mul(0x51_7c_c1_b7_27_22_0a_95);
-    }
-
-    fn write_u8(&mut self, n: u8) {
-        self.write_u64(u64::from(n));
-    }
-
-    fn write_u32(&mut self, n: u32) {
-        self.write_u64(u64::from(n));
-    }
-
-    fn write_usize(&mut self, n: usize) {
-        self.write_u64(n as u64);
-    }
-}
-
-type FxBuild = std::hash::BuildHasherDefault<Fx>;
 
 /// The machines: a word of 4 bytes, and of 8.
 const WORDS: [u128; 2] = [4, 8];

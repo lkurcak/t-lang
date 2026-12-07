@@ -313,7 +313,7 @@ fn generated_products_agree_with_finite_models() {
 /// alternatives its case took; if the lemma said it depended on fewer
 /// splits than it does, the case's siblings would be skipped as refuted,
 /// and a sibling that can hold would be missed: the finite model has a
-/// counterexample to every goal proved that way (lemma B1 of
+/// counterexample to every goal proved that way (lemma L4 of
 /// docs/61-proof-search.md).
 #[test]
 fn generated_lemmas_say_what_they_follow_from() {

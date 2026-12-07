@@ -54,6 +54,7 @@
 //! which is a "maybe". Either way the answer never depends on anything but
 //! the question.
 
+use crate::fx::FxBuild;
 use std::collections::{BTreeMap, HashMap};
 
 #[cfg(test)]
@@ -996,7 +997,7 @@ const MAX_SPLITS: usize = 3;
 /// sign hold of every case, and depend on none. A lemma holds in every
 /// case that has those atoms, so a refutation that uses it holds in every
 /// case that agrees with this one on those splits, and `refuted` may skip
-/// the rest (lemma B1 of docs/61-proof-search.md). Given all of the
+/// the rest (lemma L4 of docs/61-proof-search.md). Given all of the
 /// atoms' splits, as they once were, a case refuted only with a lemma
 /// skipped nothing, and a failed proof looked at every case its limit
 /// allowed.
@@ -1369,7 +1370,9 @@ fn congruences(atoms: &[(Formula, Deps)], kinds: &[Kind]) -> Vec<(Formula, Deps)
         monomial(r, &mut classes, &defined, &mut Vec::new(), &mut m, &mut d);
         m.sort_unstable();
         match by_monomial.get(&m) {
-            Some(&(s, e)) => out.extend(Formula::eq(&Lin::var(s), &Lin::var(r)).map(|f| (f, d | e))),
+            Some(&(s, e)) => {
+                out.extend(Formula::eq(&Lin::var(s), &Lin::var(r)).map(|f| (f, d | e)))
+            }
             None => {
                 by_monomial.insert(m, (r, d));
             }
@@ -1495,7 +1498,7 @@ fn impossible(atoms: &[(Formula, Deps)], kinds: &[Kind]) -> Result<Option<Deps>,
     for (l, _) in les.iter().chain(&eqs) {
         vars.extend(l.vars());
     }
-    let mut seen = std::collections::HashSet::new();
+    let mut seen: std::collections::HashSet<Var, FxBuild> = Default::default();
     let mut i = 0;
     while i < vars.len() {
         let v = vars[i];
@@ -1530,7 +1533,7 @@ fn impossible(atoms: &[(Formula, Deps)], kinds: &[Kind]) -> Result<Option<Deps>,
     // theirs, and their order.
     let mut les: Vec<Option<(Lin, Deps)>> = les.into_iter().map(Some).collect();
     let mut eqs: Vec<Option<(Lin, Deps)>> = eqs.into_iter().map(Some).collect();
-    let mut at: HashMap<Var, Vec<(bool, usize)>> = HashMap::new();
+    let mut at: HashMap<Var, Vec<(bool, usize)>, FxBuild> = HashMap::default();
     for (eq, xs) in [(false, &les), (true, &eqs)] {
         for (i, x) in xs.iter().enumerate() {
             for v in x.as_ref().map(|(l, _)| l.vars()).into_iter().flatten() {
@@ -1662,9 +1665,12 @@ fn gcd(a: i128, b: i128) -> Option<i128> {
 fn eliminate(les: Vec<(Lin, Deps)>) -> Result<(Option<Deps>, bool), Failure> {
     // Of constraints with the same variables and coefficients, only the
     // strongest matters: the one with the greatest constant, and of equal
-    // ones, either.
-    type Set = HashMap<Vec<(Var, i128)>, (i128, Deps)>;
-    let mut set: Set = HashMap::new();
+    // ones, either. Hashed by `Fx`: hashing them was a third of the time
+    // here with the standard library's hash, whose order, a new one each
+    // time `t` runs, decided which of two equal ones was kept, and so which
+    // splits a refutation depended on and how many cases a proof took.
+    type Set = HashMap<Vec<(Var, i128)>, (i128, Deps), FxBuild>;
+    let mut set: Set = HashMap::default();
     let mut dropped = false;
     // A constraint that's false by itself, with what it depends on.
     let add = |set: &mut Set, dropped: &mut bool, l: Option<Lin>, d: Deps| -> Option<Deps> {
@@ -1701,7 +1707,7 @@ fn eliminate(les: Vec<(Lin, Deps)>) -> Result<(Option<Deps>, bool), Failure> {
         else {
             return Ok((None, dropped));
         };
-        let (mut uppers, mut lowers, mut rest) = (Vec::new(), Vec::new(), HashMap::new());
+        let (mut uppers, mut lowers, mut rest) = (Vec::new(), Vec::new(), Set::default());
         for (terms, (k, d)) in set.drain() {
             let l = Lin { terms, k };
             match l.coeff(v) {
@@ -1907,6 +1913,201 @@ mod tests {
         // Each split is refuted by its first case: two runs of
         // Fourier–Motzkin a split, not two to the number of splits.
         assert!(w.cases <= 4 && w.refutations <= 4 * n as u64, "{w:?}");
+    }
+
+    /// Each goal here follows where a split takes its first alternative,
+    /// by a lemma of what that alternative says: a factor's bound, its
+    /// sign, an equation that makes a variable equal to a factor, a class
+    /// a product's monomial goes through, or the bounds a split on a
+    /// factor's sign is made of. Where it takes its second, the finite
+    /// model has a counterexample. A lemma that said it depended on fewer
+    /// splits than it does would refute the first alternative without
+    /// it, the second would be skipped as refuted the same way, and the
+    /// goal would be proved (lemma L4 of docs/61-proof-search.md). In
+    /// every order of the facts, as that orders the splits and which
+    /// equation joins a class last.
+    #[test]
+    fn a_lemma_depends_on_the_splits_it_follows_from() {
+        // u, v, a, b, w in -2..=2, and their products.
+        let mut kinds = vec![Kind::Int(c(-2), c(2)); 5];
+        let [u, v, a, b, w] = [0, 1, 2, 3, 4].map(Lin::var);
+        let mut times = |x: &Lin, y: &Lin| super::times(x, y, &mut kinds).unwrap();
+        let (uv, vw, aw, ub) = (times(&u, &v), times(&v, &w), times(&a, &w), times(&u, &b));
+        let le = |x: &Lin, y: &Lin| Formula::le(x, y).unwrap();
+        let eq = |x: &Lin, y: &Lin| Formula::eq(x, y).unwrap();
+        let plus = |x: &Lin, k: i128| x.plus(k).unwrap();
+        let cases: Vec<(&str, Formula, Formula, Vec<Formula>, Formula)> = vec![
+            // u <= 1 and v >= 0 give u·v <= v.
+            (
+                "bound",
+                le(&u, &c(1)),
+                le(&c(2), &u),
+                vec![le(&c(0), &v)],
+                le(&uv, &v),
+            ),
+            (
+                "sign >= 0",
+                le(&c(0), &v),
+                le(&v, &c(-2)),
+                vec![le(&u, &c(1))],
+                le(&uv, &v),
+            ),
+            (
+                "sign <= 0",
+                le(&v, &c(0)),
+                le(&c(2), &v),
+                vec![le(&u, &c(1))],
+                le(&v, &uv),
+            ),
+            // u == a == b == w <= 1, a chain too long for the products
+            // lemmas make, so u's class's bounds give it.
+            (
+                "class",
+                eq(&a, &b),
+                eq(&a, &plus(&b, 1)),
+                vec![eq(&u, &a), eq(&b, &w), le(&w, &c(1)), le(&c(0), &v)],
+                le(&uv, &v),
+            ),
+            (
+                "class by halves",
+                le(&a, &b),
+                eq(&a, &plus(&b, 1)),
+                vec![
+                    le(&b, &a),
+                    eq(&u, &a),
+                    eq(&b, &w),
+                    le(&w, &c(1)),
+                    le(&c(0), &v),
+                ],
+                le(&uv, &v),
+            ),
+            (
+                "class joined after",
+                eq(&a, &b),
+                eq(&a, &plus(&b, 1)),
+                vec![
+                    eq(&u, &a),
+                    Formula::or([eq(&b, &w), eq(&b, &plus(&w, 5))]),
+                    le(&w, &c(1)),
+                    le(&c(0), &v),
+                ],
+                le(&uv, &v),
+            ),
+            // `u == b`, nearer the goal, is split on first, and `a == b`
+            // then joins `a`'s class to `u`'s, which is the second of the
+            // two.
+            (
+                "class joined to",
+                eq(&u, &b),
+                eq(&u, &plus(&b, 1)),
+                vec![
+                    Formula::or([eq(&a, &b), eq(&a, &plus(&b, 5))]),
+                    eq(&a, &w),
+                    le(&w, &c(1)),
+                    le(&c(0), &v),
+                ],
+                le(&uv, &v),
+            ),
+            // Where `a <= b` is split on before `b <= a`, its half is the
+            // first of the two.
+            (
+                "class by halves, both split",
+                le(&a, &b),
+                eq(&a, &plus(&b, 1)),
+                vec![
+                    Formula::or([le(&b, &a), eq(&b, &plus(&a, 5))]),
+                    eq(&u, &a),
+                    eq(&b, &w),
+                    le(&w, &c(1)),
+                    le(&c(0), &v),
+                ],
+                le(&uv, &v),
+            ),
+            // a == u·v and b == v·w make a·w and u·b both u·v·w.
+            (
+                "congruence, left",
+                eq(&a, &uv),
+                eq(&a, &plus(&uv, 1)),
+                vec![eq(&b, &vw)],
+                eq(&aw, &ub),
+            ),
+            (
+                "congruence, right",
+                eq(&b, &vw),
+                eq(&b, &plus(&vw, 1)),
+                vec![eq(&a, &uv)],
+                eq(&aw, &ub),
+            ),
+            // -1 <= u <= 1: u·v <= 2, splitting on v's sign.
+            (
+                "sign split",
+                Formula::and([le(&u, &c(1)), le(&c(-1), &u)]),
+                le(&c(2), &u),
+                vec![],
+                le(&uv, &c(2)),
+            ),
+        ];
+        let products = [(&uv, &u, &v), (&vw, &v, &w), (&aw, &a, &w), (&ub, &u, &b)];
+        let value = |l: &Lin, x: &[i128; 5]| -> i128 {
+            let of = |t: Var| match products.iter().find(|(p, ..)| p.as_var() == Some(t)) {
+                Some((_, f, g)) => {
+                    x[f.as_var().unwrap() as usize] * x[g.as_var().unwrap() as usize]
+                }
+                None => x[t as usize],
+            };
+            l.terms.iter().fold(l.k, |s, &(t, k)| s + k * of(t))
+        };
+        fn holds(f: &Formula, val: &dyn Fn(&Lin) -> i128) -> bool {
+            match f {
+                Formula::True => true,
+                Formula::False => false,
+                Formula::Le(l) => val(l) <= 0,
+                Formula::Eq(l) => val(l) == 0,
+                Formula::Not(f) => !holds(f, val),
+                Formula::And(fs) => fs.iter().all(|f| holds(f, val)),
+                Formula::Or(fs) => fs.iter().any(|f| holds(f, val)),
+            }
+        }
+        for (name, first, second, rest, goal) in cases {
+            let mut alone = rest.clone();
+            alone.push(first.clone());
+            assert_eq!(
+                valid(&alone, &goal, &kinds),
+                Ok(()),
+                "{name}: the first alone"
+            );
+            let mut facts = rest;
+            facts.push(Formula::or([first, second]));
+            let counterexample = (0..5usize.pow(5)).any(|i| {
+                let x = [0, 1, 2, 3, 4].map(|j| (i / 5usize.pow(j)) as i128 % 5 - 2);
+                let val = |l: &Lin| value(l, &x);
+                facts.iter().all(|f| holds(f, &val)) && !holds(&goal, &val)
+            });
+            assert!(counterexample, "{name}: no counterexample");
+            for order in permutations(facts.len()) {
+                let facts: Vec<Formula> = order.iter().map(|&i| facts[i].clone()).collect();
+                assert!(
+                    valid(&facts, &goal, &kinds).is_err(),
+                    "{name}: proved, with the facts in the order {order:?}"
+                );
+            }
+        }
+    }
+
+    /// Every order of `0..n`.
+    fn permutations(n: usize) -> Vec<Vec<usize>> {
+        if n == 0 {
+            return vec![Vec::new()];
+        }
+        let mut out = Vec::new();
+        for p in permutations(n - 1) {
+            for i in 0..n {
+                let mut q = p.clone();
+                q.insert(i, n - 1);
+                out.push(q);
+            }
+        }
+        out
     }
 
     #[test]

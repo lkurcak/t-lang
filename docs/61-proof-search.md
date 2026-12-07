@@ -337,6 +337,53 @@ after that point on that path, it's known as before; elsewhere it must be
 proved again. Where paths meet, it's known under the case of the path
 that learned it, as everything else that path knew.
 
+## What a lemma follows from (0.136.2)
+
+A case the atoms alone don't refute is tried again with lemmas about the
+products in it (docs/51-products.md): `u * v <= 1 * v` where an atom says
+`u <= 1` and the atoms prove `v >= 0`. Until 0.136.2 each lemma said it
+depended on every split above its case, as it might follow from any of
+its atoms. So a case refuted only with a lemma skipped nothing: the
+search went back to the split just made, tried its other alternative,
+and below that split every split after it again, most of them decided
+by the facts, at a run of Fourier–Motzkin or two each.
+
+Since step 124 a loop over a range knows its `most()` and its laws, a
+dozen disjunctions or so, most of them decided where the loop has
+started. A proof that fails looks at its cases until it finds one that
+can hold, and here most cases are refuted only with a lemma, of the
+product of an enumerated index:
+
+```rust
+fn f(n: usize, m: usize) -> u64 {
+    let mut acc: u64 = 0;
+    for r in 0..m {
+        for (q, i) in (0..r).enumerate() {
+            acc = acc + (q * n + i) as u64; // can overflow: `f` is `with panic`
+        }
+    }
+    acc
+}
+
+fn main(os: std::Os) -> Result<(), std::io::Error> {
+    let mut out = os.stdout;
+    out.line(&f(3, 4))?; // expect: 16
+    Ok(())
+}
+```
+
+`t check` of it took 2.6 seconds with 0.136.1, and 102 with a second
+enumerated loop inside the first, where each failed proof reached the
+limit of 512 cases. Now each lemma says which splits it follows from:
+its bound's atom, the atoms that proved its factor's sign, and the
+equations that make a variable equal to its factor; a type's bounds, a
+square's sign and what a product is depend on none (lemma L4). A case
+refuted with a lemma skips every case its lemma's splits allow, as one
+refuted by its atoms does. The function above checks in 0.3 seconds, and
+with the second loop in 0.8 (0.131.0 took 0.2 for each, knowing less of
+a range). `failed_proofs_past_two_enumerated_ranges` in
+`tests/proof_work.rs` counts the work of the second.
+
 ## Small things
 
 - `Iterator::skip(n)`: the values after the first `n`.
@@ -363,7 +410,33 @@ that learned it, as everything else that path knew.
   split is refuted by the union of theirs without `d`, and `O`, as the
   question and `O`'s choices imply one of the alternatives holds. Splits
   past the 128th get no mark, so nothing is skipped there; a product's
-  lemmas depend on everything in the case.
+  lemmas depend on what L4 says.
+- **Lemma L4 (a lemma's splits).** A lemma about a product is said with
+  the union of the splits of the atoms it's made from: of the bound `u <=
+  L` (or `u >= L`, `u == L`) it multiplies; of the atoms whose refutation
+  of `v <= -1` (or `v >= 1`) proved the other factor's sign, which
+  `impossible` gives as it gives any refutation's; and, for a bound of a
+  variable `w` that the case's equations make equal to `u`, of those
+  equations: a class's root keeps the union of the splits of each
+  equation joined into it, as each variable of the class is equal to
+  each other by a chain of them. An equality of two products of one
+  monomial (docs/109) is said with the splits of every class either
+  monomial went through. A type's bounds, a square's sign and a
+  product's being what its factors make hold of every integer, and
+  depend on none. Each lemma holds in every assignment of integers that
+  satisfies the atoms it's said with (docs/51, docs/109,
+  docs/128-step-by.md), so it follows from the question and the choices
+  in its set, which is L2's invariant. A split on a factor's sign, `(v >=
+  0 && P) || (v <= 0 && N)`, is said with the union of the splits of
+  `P`'s and `N`'s lemmas: one of `v >= 0` and `v <= 0` holds, and each
+  side's lemmas hold where it does. L2's argument then goes through as
+  it is: a refutation that uses a lemma depends on its set, so a split's
+  other cases are skipped only where the refutation holds of them too.
+  The test `a_lemma_depends_on_the_splits_it_follows_from` (`logic.rs`)
+  has a goal for each source of a lemma's splits that follows in one
+  alternative by that lemma and has a counterexample in the other, in
+  every order of the facts; leaving out any one source proves one of
+  them.
 - **Lemma L3 (left out).** Fourier–Motzkin with some derived constraints
   left out derives only what it would have with them: a contradiction
   found is one. The answer still depends only on the question.
@@ -523,6 +596,10 @@ The adversarial tests are `tests/t/err_soundness_refined_*.t` and
 8. K1 says what's learned under a fact of its own, not under the facts
    that proved it. Why would saying it under those facts be as sound but
    slower? (Step 98 stopped doing that where branches meet.)
+
+9. L4 says a lemma depends on the splits of the atoms that proved its
+   factor's sign, not only of its bound. Write facts where leaving those
+   out proves something false.
 
 ## Reading
 

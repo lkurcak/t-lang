@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.136.2 (2026-12-07)
+
+A proof that fails past enumerated ranges. See "What a lemma follows
+from" in [docs/61-proof-search.md](docs/61-proof-search.md).
+
+### Fixed
+
+- A proof that fails, where a product's lemmas refute most of its cases,
+  looked at every case up to the limit of 512: each lemma said it
+  depended on every split above its case, so a case refuted with one
+  skipped nothing. Now a lemma says the splits of the atoms it follows
+  from. Two nested loops, the inner over `(0..r).enumerate()`, with a sum
+  of a product of its index there that can overflow, in a function whose
+  effects are inferred, took 2.6 seconds to check, and take 0.3; with a
+  second enumerated loop inside, 102 seconds, and 0.8. Since 0.132.0.
+
 ## 0.136.1 (2026-12-07)
 
 Retrospective 28, of steps 125 to 128. Nothing those four rest on broke.
