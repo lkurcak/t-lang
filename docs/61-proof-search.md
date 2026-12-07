@@ -372,17 +372,30 @@ fn main(os: std::Os) -> Result<(), std::io::Error> {
 }
 ```
 
-`t check` of it took 2.6 seconds with 0.136.1, and 102 with a second
-enumerated loop inside the first, where each failed proof reached the
-limit of 512 cases. Now each lemma says which splits it follows from:
-its bound's atom, the atoms that proved its factor's sign, and the
-equations that make a variable equal to its factor; a type's bounds, a
-square's sign and what a product is depend on none (lemma L4). A case
-refuted with a lemma skips every case its lemma's splits allow, as one
-refuted by its atoms does. The function above checks in 0.3 seconds, and
-with the second loop in 0.8 (0.131.0 took 0.2 for each, knowing less of
-a range). `failed_proofs_past_two_enumerated_ranges` in
-`tests/proof_work.rs` counts the work of the second.
+`t check` of it took 2.6 seconds with 0.136.1, and 70 with a second
+enumerated loop inside the first, `for (p, j) in (0..i).enumerate()`,
+where each failed proof reached the limit of 512 cases. Now each lemma
+says which splits it follows from: its bound's atom, the atoms that
+proved its factor's sign, and the equations that make a variable equal
+to its factor; a type's bounds, a square's sign and what a product is
+depend on none (lemma L4). A case refuted with a lemma skips every case
+its lemma's splits allow, as one refuted by its atoms does.
+
+And Fourier–Motzkin hashes its constraints with rustc's `FxHasher`
+(`src/fx.rs`), not the standard library's, which took a third of its
+time and visited them in an order of its own each time `t` ran: which of
+two equal constraints was kept, and so which splits a refutation
+depended on, changed from run to run, and with it how many cases a
+proof took. Each run takes about half as long, and t-fmt's check a
+sixteenth less.
+
+The function above checks in 0.24 seconds, and with the second loop in
+0.43 (0.131.0, which knew less of a range, took 0.15 and 0.17). Of 300
+random functions of nested loops over ranges, enumerated ranges and
+strides, with sums of products of their variables, 0.136.1 took over
+five seconds to check 99, and over a minute 47; now none takes over 2.5.
+`failed_proofs_past_two_enumerated_ranges` in `tests/proof_work.rs`
+counts the work of one and two enumerated loops.
 
 ## Small things
 

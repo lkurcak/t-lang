@@ -90,8 +90,10 @@ Those programs check, so their proofs mostly succeed, and early: a proof that fa
 every case, and none of them times one. A function the checker refuses, or whose effects are
 inferred `panic` from a proof that fails, can take far longer: step 124 made one of two nested
 loops, the inner enumerated, take 23 seconds where it took 0.2, and retrospective 27 didn't see
-it (retrospective 28, `backlog/failed-proofs.md`). Each retrospective times the programs its
-random probes make, refused ones too, beside the release before its first step's `t`.
+it (retrospective 28; "What a lemma follows from" in `docs/61-proof-search.md`). Each
+retrospective times the programs its random probes make, refused ones too, beside the release
+before its first step's `t`: `scripts/time_checks.py OLD NEW DIR`, and `scripts/loops.py DIR`
+makes some, of nested loops over ranges.
 
 ## Checking bodies at once
 
