@@ -439,3 +439,41 @@ fn failed_proofs_ask_of_the_same_facts_once() {
     };
     bounded(&[10, 40], probes, limit, 3);
 }
+
+/// A loop over `(0..m).enumerate()` and `k` sums of a product of its
+/// index that can overflow, in a function whose effects are inferred: each
+/// proof that one can't fails, as it can, and a proof that fails looks at
+/// every case until one can hold. The range's `most()` is a choice between
+/// two values (`Walk::choose`), said as two disjunctions until
+/// retrospective 28, which split into three cases that can hold where one
+/// disjunction of two cases says the same. With an inner loop over
+/// `(0..r).enumerate()`, 0.136.0 took 23 seconds to check one sum, and
+/// 0.131.0, which knew less of ranges, 0.2.
+fn enumerated(k: usize) -> String {
+    let sums: String = (0..k)
+        .map(|j| format!("        acc = acc + (q * n + i + {j}) as u64;\n"))
+        .collect();
+    format!(
+        "fn f(n: usize, m: usize) -> u64 {{
+    let mut acc: u64 = 0;
+    for (q, i) in (0..m).enumerate() {{
+{sums}    }}
+    acc
+}}
+
+fn main() {{}}
+"
+    )
+}
+
+// Two disjunctions a choice: 21,201 refutations and 645 cases for one sum;
+// one, 6,895 and 291.
+#[test]
+fn failed_proofs_past_a_ranges_most() {
+    let limit = Work {
+        refutations: 8_000,
+        cases: 400,
+        carried: 100,
+    };
+    bounded(&[1], enumerated, limit, 1);
+}

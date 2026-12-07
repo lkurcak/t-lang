@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.136.1 (2026-12-07)
+
+Retrospective 28, of steps 125 to 128. Nothing those four rest on broke.
+See "Checking past a range" in
+[docs/124-ranges-bounded.md](docs/124-ranges-bounded.md).
+
+### Fixed
+
+- A proof that fails past loops over ranges took up to nine times as
+  long as it needed: a measure's `if`, as a range's `most()` is, was said
+  as two disjunctions, which split into three cases that can hold where
+  one disjunction of two cases says the same. Two nested loops, the inner
+  over `(0..r).enumerate()`, with a sum of a product of its index there
+  that can overflow, in a function whose effects are inferred, took 23
+  seconds to check, and take 2.6 (0.131.0 took 0.2). Since 0.132.0. Two
+  enumerated loops still take over a minute; what's left is on the
+  backlog.
+
 ## 0.136.0 (2026-12-07)
 
 Step 128: a range by a step. See [docs/128-step-by.md](docs/128-step-by.md).

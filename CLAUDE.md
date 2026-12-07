@@ -86,6 +86,13 @@ Those are taken as soon as a change works, before its tests and docs are written
 first fix, groups by what names mean, had its docs, its mutations and every program's tests
 passing when they showed t-fmt's check had doubled, and wasn't merged (`backlog/groups.md`).
 
+Those programs check, so their proofs mostly succeed, and early: a proof that fails looks at
+every case, and none of them times one. A function the checker refuses, or whose effects are
+inferred `panic` from a proof that fails, can take far longer: step 124 made one of two nested
+loops, the inner enumerated, take 23 seconds where it took 0.2, and retrospective 27 didn't see
+it (retrospective 28, `backlog/failed-proofs.md`). Each retrospective times the programs its
+random probes make, refused ones too, beside the release before its first step's `t`.
+
 ## Checking bodies at once
 
 A package's function bodies are checked on several threads, each with a copy of the checker
@@ -137,6 +144,11 @@ merge in 250 and says nothing (retrospective 26: t-lang#201 and t-maze#75 sat `C
 green, for 10 and 20 minutes until merged by hand). If it's still open a minute and a half after its
 required checks pass, merge it with `gh pr merge N --squash`: that merges as the owner, so the
 release still starts, and fails harmlessly if auto-merge got there first.
+
+A step isn't done until each program's pin has moved to its release: once the release's builds
+are up, `forge bump` opens a pin bump in every repo forge manages (t-aoc26's is by hand), each
+watched to its merge as above. Step 128's chat ended without one, and the pins sat at 0.135.0
+until retrospective 28 opened them.
 
 ## The process, at each retrospective
 
