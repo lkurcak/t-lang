@@ -2,12 +2,15 @@
 
 ## Now
 
-1. `step_by` of a range, a bounded iterator as the range is, so a loop by a stride needn't be
-   a `while` with its addition guarded by hand (t-aoc26's fourth day, `bench/float/matmul.t`'s
-   tiles).
+1. Retrospective 28, of steps 125 to 128 (0.133.0 to 0.136.0), as the repo's `CLAUDE.md` says:
+   the design, CI's times and rounds, `scripts/mutants.py` against 0.132.4's `t`, and the speed
+   of `t check` against 0.132.4.
 
 ## Later
 
+- Strides, what step 128 left out (`docs/128-step-by.md`), each once a program needs it: an
+  exact `len`, `(a..=b).step_by(s)`, `rev()` of one, and `step_by` of every iterator, which
+  needs `nth`, its laws, and what its values are.
 - What `collect` puts in a collection known to be refined: `let l: List<{ x: u8 | x < 3 }> =
   it.collect()` isn't proved where each of `it`'s values is below 3, as `C` is made by its
   bound's `empty`, which the walk can't follow; a sink's values are what was pushed ("What it
@@ -252,6 +255,10 @@
 
 ## Done
 
+- Step 128 (0.136.0): `(a..b).step_by(s)`, a `StepBy<T>` of any integer type, adding a step
+  that must be more than 0 (the owner's choices), bounded at `usize`; and a `for` knows of a
+  product what a `while` does, as a factor's bounds include those of the names its equations
+  make it equal to, on a second try. t-aoc26's fourth day and the matmul tiles use it (#216).
 - Step 127 (0.135.0): `it.collect()` into a `List`, a `String` of `char`s, a `Map`, a `Set` or a
   program's own collection, by `core::iter::FromIterator`, made a value at a time (the owner's
   choices); an equality bound can say a projection is a type with projections in it, `B:
@@ -294,7 +301,3 @@
   no invariant: each variable the loop changes is guessed to move by at most one a value, up or
   down, and the guesses that hold are kept, as Houdini does; t-aoc26's day-3 count, and 27 of
   t-fmt's panic sites and 8 of t-nonograms' (#205).
-- Step 122 (0.130.0): a body's check grows about as fast as its length: a `main` of 4,129 lines
-  of `?` 38 GB and over five minutes → 2.1 s, an array literal of 8,000 elements 3.6 → 0.3 s;
-  `t check` of t-fmt 1.44 → 0.81 s, its slowest body 0.7 → 0.3 s; what's said and the C the
-  same (#204).

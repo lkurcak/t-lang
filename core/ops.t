@@ -2,7 +2,7 @@
 
 use crate::fmt::Debug;
 use crate::iter::{BoundedIterator, ExactSizeIterator};
-use crate::num::{greatest, least};
+use crate::num::{checked_add, greatest, least};
 
 /// What can be called, taking it: `F: FnOnce(i64) -> i64` says a value
 /// of type `F` can be called once with an `i64`, giving an `i64`.
@@ -113,6 +113,87 @@ impl BoundedIterator for Range<usize> {
 
 /// And exactly as many.
 impl ExactSizeIterator for Range<usize> {}
+
+impl<T: Int> Range<T> {
+    /// Its start, then every `step`th value after it that's still before
+    /// its end: `(0..10).step_by(4)` gives 0, 4 and 8. Each value is one
+    /// addition, however big `step` is. A `step` of 0 would give the start
+    /// forever, so it must be more than 0 (docs/128-step-by.md).
+    export fn step_by(
+        self,
+        step: { s: T | s > 0 },
+    ) -> { r: StepBy<T> | r.start() == self.start() && r.end() == self.end() && r.step() == step } {
+        StepBy { start: self.start, end: self.end, step }
+    }
+}
+
+/// What `Range::step_by` gives: from `start` up to, not including, `end`,
+/// `step` apart. Its fields are private, so only `step_by` makes one.
+#[derive(
+    Discard where T: Discard,
+    Debug where T: Debug,
+    Eq where T: Eq,
+    Send where T: Send,
+    Sync where T: Sync,
+)]
+export struct StepBy<T: Int> { start: T, end: T, step: { s: T | s > 0 } }
+
+impl<T: Int> StepBy<T> {
+    /// Where it's up to: the next value it gives, if it's before the end.
+    #[measure]
+    export fn start(&self) -> T { self.start }
+
+    /// Where it ends, not included.
+    #[measure]
+    export fn end(&self) -> T { self.end }
+
+    /// How far apart its values are: more than 0.
+    #[measure]
+    export fn step(&self) -> T { self.step }
+}
+
+/// Counts up by `step`, and can't panic: where adding it would pass the
+/// end, or the greatest value of the type, it goes to the end instead.
+/// What it gives is where it started, and less than the end, which it
+/// keeps, and it never goes back: so `for x in (a..b).step_by(s)` knows
+/// `a <= x` and `x < b`, as `for x in a..b` does.
+impl<T: Int> Iterator for StepBy<T> {
+    type Item = T;
+    effect e = {};
+
+    fn next(
+        &mut self,
+    ) -> { r: Option<{ v: T | v >= old(self.start()) && v < self.end() }> | r.is_some() == (old(self.start()) < self.end()) }
+    ensures
+        self.end() == old(self.end()),
+        self.step() == old(self.step()),
+        (self.start() > old(self.start()) && old(self.start()) < self.end())
+            || (self.start() == old(self.start()) && old(self.start()) >= self.end()),
+    {
+        if self.start < self.end {
+            let n = self.start;
+            self.start = match checked_add(n, self.step) {
+                Some(m) => if m < self.end { m } else { self.end },
+                None => self.end,
+            };
+            Some(n)
+        } else {
+            None
+        }
+    }
+}
+
+/// A stride over `usize`s has at most what's from its start to its end
+/// left: each value it gives takes at least one off, as its start goes up
+/// by at least one. Not exactly: that's what's left divided by `step`,
+/// rounded up, which a measure can't say, as the logic divides only by
+/// constants (docs/72-division.md).
+impl BoundedIterator for StepBy<usize> {
+    #[measure]
+    fn most(&self) -> usize {
+        if self.start() < self.end() { self.end() - self.start() } else { 0 }
+    }
+}
 
 /// `start..=end`: from `start` up to `end`, both included. It's empty if
 /// `start` is after `end`. What it has left is always `start()..=end()`,

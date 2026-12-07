@@ -16,14 +16,11 @@ fn naive(n: usize, a: &[f64], b: &[f64], c: &mut [f64]) {
 const TILE: usize = 64;
 
 fn tiled(n: usize, a: &[f64], b: &[f64], c: &mut [f64]) {
-    let mut ii = 0;
-    while ii < n {
+    for ii in (0..n).step_by(TILE) {
         let ie = (ii + TILE).min(n);
-        let mut kk = 0;
-        while kk < n {
+        for kk in (0..n).step_by(TILE) {
             let ke = (kk + TILE).min(n);
-            let mut jj = 0;
-            while jj < n {
+            for jj in (0..n).step_by(TILE) {
                 let je = (jj + TILE).min(n);
                 for i in ii..ie {
                     for k in kk..ke {
@@ -33,11 +30,8 @@ fn tiled(n: usize, a: &[f64], b: &[f64], c: &mut [f64]) {
                         }
                     }
                 }
-                jj = je;
             }
-            kk = ke;
         }
-        ii = ie;
     }
 }
 

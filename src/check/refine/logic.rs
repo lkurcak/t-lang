@@ -989,7 +989,7 @@ const MAX_SPLITS: usize = 3;
 /// The bounds are the atoms', never other lemmas'. A product a lemma makes
 /// gets lemmas too, `MAX_DEPTH` deep, and there are at most `MAX_LEMMAS`:
 /// so it ends, and the answer depends on nothing but the question.
-fn lemmas(atoms: &[Formula], kinds: &mut Vec<Kind>) -> Vec<Formula> {
+fn lemmas(atoms: &[Formula], kinds: &mut Vec<Kind>, by_class: bool) -> Vec<Formula> {
     let mut vars = Vec::new();
     for f in atoms {
         f.vars(&mut vars);
@@ -1008,33 +1008,70 @@ fn lemmas(atoms: &[Formula], kinds: &mut Vec<Kind>) -> Vec<Formula> {
     if products.is_empty() {
         return congruent;
     }
+    // `by_class`: the others each variable is equal to, by the atoms'
+    // equations, whose bounds bound it too. A `for` knows its item is below
+    // the iterator's `end()`, which is equal to the `n` of `0..n`, not
+    // below `n` itself (lemma P1 of docs/128-step-by.md). With none of a
+    // product's factors equal to another variable, there's nothing to add.
+    let mut same: HashMap<Var, Vec<Var>> = HashMap::new();
+    if by_class {
+        let mut parent = equal_classes(atoms, &vars);
+        let mut keys: Vec<Var> = parent.keys().copied().collect();
+        keys.sort_unstable();
+        let mut classes: BTreeMap<Var, Vec<Var>> = BTreeMap::new();
+        for v in keys {
+            let r = root(&mut parent, v);
+            classes.entry(r).or_default().push(v);
+        }
+        for class in classes.values().filter(|c| c.len() > 1) {
+            for &v in class {
+                same.insert(v, class.iter().copied().filter(|&w| w != v).collect());
+            }
+        }
+        if !(products.iter()).any(|&(_, u, v, _)| same.contains_key(&u) || same.contains_key(&v)) {
+            return Vec::new();
+        }
+    }
     // The bounds the atoms state of each factor: (`L`, which way), with
-    // `Ordering::Less` for `u <= L`.
+    // `Ordering::Less` for `u <= L`. Those of a variable equal to it come
+    // after its own and its type's, so a case with no such equation has
+    // the lemmas it had.
     use std::cmp::Ordering::{self, Equal, Greater, Less};
     let bounds = |u: Var, kinds: &[Kind]| -> Vec<(Lin, Ordering)> {
         let mut out = Vec::new();
-        for a in atoms {
-            let (Formula::Le(l) | Formula::Eq(l)) = a else {
-                continue;
-            };
-            // c·u + rest <= 0, c = ±1: u <= -rest, or u >= rest.
-            let c = l.coeff(u);
-            if c != 1 && c != -1 {
-                continue;
+        // The bounds the atoms state of `w`: of `u`'s class, if it's
+        // equal to `u`. One in terms of the class, as `u == w` is, says
+        // nothing the class doesn't: `u · v == w · v` holds of every pair
+        // of a class, by its being a class.
+        let of = |w: Var, out: &mut Vec<(Lin, Ordering)>| {
+            for a in atoms {
+                let (Formula::Le(l) | Formula::Eq(l)) = a else {
+                    continue;
+                };
+                // c·w + rest <= 0, c = ±1: w <= -rest, or w >= rest.
+                let c = l.coeff(w);
+                if c != 1 && c != -1 {
+                    continue;
+                }
+                let Some(rest) = Lin::var(w).scale(c).and_then(|cw| l.sub(&cw)) else {
+                    continue;
+                };
+                let class = same.get(&u).into_iter().flatten();
+                if rest.coeff(u) != 0 || class.into_iter().any(|&x| rest.coeff(x) != 0) {
+                    continue;
+                }
+                let Some(bound) = rest.scale(-c) else {
+                    continue;
+                };
+                let way = match (a, c) {
+                    (Formula::Eq(_), _) => Equal,
+                    (_, 1) => Less,
+                    _ => Greater,
+                };
+                out.push((bound, way));
             }
-            let Some(rest) = Lin::var(u).scale(c).and_then(|cu| l.sub(&cu)) else {
-                continue;
-            };
-            let Some(bound) = rest.scale(-c) else {
-                continue;
-            };
-            let way = match (a, c) {
-                (Formula::Eq(_), _) => Equal,
-                (_, 1) => Less,
-                _ => Greater,
-            };
-            out.push((bound, way));
-        }
+        };
+        of(u, &mut out);
         let range = match &kinds[u as usize] {
             Kind::Int(lo, hi) => (lo.as_constant(), hi.as_constant()),
             Kind::Bound(lo, hi) => (Some(*lo), Some(*hi)),
@@ -1045,6 +1082,9 @@ fn lemmas(atoms: &[Formula], kinds: &mut Vec<Kind>) -> Vec<Formula> {
         }
         if let Some(hi) = range.1 {
             out.push((Lin::constant(hi), Less));
+        }
+        for &w in same.get(&u).into_iter().flatten().rev() {
+            of(w, &mut out);
         }
         out
     };
@@ -1150,6 +1190,56 @@ fn lemmas(atoms: &[Formula], kinds: &mut Vec<Kind>) -> Vec<Formula> {
 /// a factor is defined as isn't looked into.
 const MAX_DEGREE: usize = 8;
 
+/// The classes of `vars` that the equations of two variables among `atoms`
+/// make equal, `x == y`, or `x - y <= 0` with `y - x <= 0`, by union–find:
+/// in every assignment of integers satisfying the atoms, the variables of
+/// a class have one value. Each variable's parent is another of its class,
+/// or itself, the class's least, at its root (`root`).
+fn equal_classes(atoms: &[Formula], vars: &[Var]) -> HashMap<Var, Var> {
+    let mut parent: HashMap<Var, Var> = vars.iter().map(|&v| (v, v)).collect();
+    let pair = |l: &Lin| match l.terms.as_slice() {
+        [(x, c), (y, d)] if l.k == 0 && *c == -*d && c.abs() == 1 => Some((*x, *y, *c)),
+        _ => None,
+    };
+    let mut halves: Vec<(Var, Var, i128)> = Vec::new();
+    for a in atoms {
+        let (x, y) = match a {
+            Formula::Eq(l) => match pair(l) {
+                Some((x, y, _)) => (x, y),
+                None => continue,
+            },
+            // `x - y <= 0` and `y - x <= 0` both: `x == y`.
+            Formula::Le(l) => match pair(l) {
+                Some((x, y, c)) if halves.contains(&(x, y, -c)) => (x, y),
+                Some(h) => {
+                    halves.push(h);
+                    continue;
+                }
+                None => continue,
+            },
+            _ => continue,
+        };
+        let (rx, ry) = (root(&mut parent, x), root(&mut parent, y));
+        parent.insert(rx.max(ry), rx.min(ry));
+    }
+    parent
+}
+
+/// The least variable of `v`'s class in `parent`, from `equal_classes`.
+fn root(parent: &mut HashMap<Var, Var>, v: Var) -> Var {
+    let mut r = v;
+    while parent[&r] != r {
+        r = parent[&r];
+    }
+    let mut w = v;
+    while parent[&w] != r {
+        let next = parent[&w];
+        parent.insert(w, r);
+        w = next;
+    }
+    r
+}
+
 /// Equalities between the variables of a case, a conjunction of `atoms`,
 /// that its equations say by multiplication's being a function (docs/109):
 /// each variable is a *monomial*, a product of variables none of which is a
@@ -1178,46 +1268,7 @@ fn congruences(atoms: &[Formula], kinds: &[Kind]) -> Vec<Formula> {
     {
         return Vec::new();
     }
-    // Union–find over the variables, by the atoms' equations of two.
-    let mut parent: HashMap<Var, Var> = vars.iter().map(|&v| (v, v)).collect();
-    fn root(parent: &mut HashMap<Var, Var>, v: Var) -> Var {
-        let mut r = v;
-        while parent[&r] != r {
-            r = parent[&r];
-        }
-        let mut w = v;
-        while parent[&w] != r {
-            let next = parent[&w];
-            parent.insert(w, r);
-            w = next;
-        }
-        r
-    }
-    let pair = |l: &Lin| match l.terms.as_slice() {
-        [(x, c), (y, d)] if l.k == 0 && *c == -*d && c.abs() == 1 => Some((*x, *y, *c)),
-        _ => None,
-    };
-    let mut halves: Vec<(Var, Var, i128)> = Vec::new();
-    for a in atoms {
-        let (x, y) = match a {
-            Formula::Eq(l) => match pair(l) {
-                Some((x, y, _)) => (x, y),
-                None => continue,
-            },
-            // `x - y <= 0` and `y - x <= 0` both: `x == y`.
-            Formula::Le(l) => match pair(l) {
-                Some((x, y, c)) if halves.contains(&(x, y, -c)) => (x, y),
-                Some(h) => {
-                    halves.push(h);
-                    continue;
-                }
-                None => continue,
-            },
-            _ => continue,
-        };
-        let (rx, ry) = (root(&mut parent, x), root(&mut parent, y));
-        parent.insert(rx.max(ry), rx.min(ry));
-    }
+    let mut parent = equal_classes(atoms, &vars);
     // Each class's product, if it has one: the least.
     let mut defined: HashMap<Var, (Var, Var)> = HashMap::new();
     for &v in &vars {
@@ -1317,13 +1368,29 @@ fn refuted(
         // refute it where the atoms alone don't.
         if !lemmas_added {
             let plain: Vec<Formula> = atoms.iter().map(|(f, _)| f.clone()).collect();
-            let more = lemmas(&plain, kinds);
+            let more = lemmas(&plain, kinds, false);
             if !more.is_empty() {
                 if let Ok(Some(d)) = impossible(atoms, kinds) {
                     return Ok(Some(d));
                 }
                 // Lemmas follow from the atoms: all of them, to be safe.
                 let all = atoms.iter().fold(0, |d, (_, e)| d | e);
+                let before = atoms.clone();
+                let mut more = more.into_iter().map(|f| (f, all)).collect();
+                if let Some(d) = refuted(&mut more, atoms, kinds, cases, depth, true)? {
+                    return Ok(Some(d));
+                }
+                // Then, of a case they didn't refute, with the bounds of
+                // the variables its equations make equal to a factor. Only
+                // then: each lemma more is constraints more, which can
+                // change the order variables are eliminated in, and with
+                // it which numbers get too big, so a case refuted with the
+                // first lemmas is refuted as it was (docs/128-step-by.md).
+                let more = lemmas(&plain, kinds, true);
+                if more.is_empty() {
+                    return Ok(None);
+                }
+                *atoms = before;
                 let mut more = more.into_iter().map(|f| (f, all)).collect();
                 return refuted(&mut more, atoms, kinds, cases, depth, true);
             }

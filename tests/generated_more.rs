@@ -42,6 +42,8 @@ mod rebound;
 mod soundness;
 #[path = "generated/sources.rs"]
 mod sources;
+#[path = "generated/step_by.rs"]
+mod step_by;
 #[path = "generated/summaries.rs"]
 mod summaries;
 #[path = "generated/sums.rs"]
