@@ -253,12 +253,22 @@ were fewer: docs/61's `need(n, y * width + x)` stopped being proved, and a
 family of the tests ran for over an hour on one program.
 
 Now each integer `if` of a measure is one variable for each condition and
-pair of values (`Walk::choose`), defined by two laws, as a quotient is
+pair of values (`Walk::choose`), defined by a law, as a quotient is
 (docs/72-division.md): worked out again of the same values, it's the same
 variable, and what defines it is there once. A closure's summary keeps it,
 or makes it again of its own values, as it does a quotient.
 `tests/t/range_most_once.t` has both programs, and without the one
 variable gives up on the first.
+
+The law is one disjunction of two cases, `c && r == a` or `!c && r ==
+b`. Until retrospective 28 it was two, `!c || r == a` and `c || r == b`,
+which say the same but split into three cases that can hold, the third
+`r == a && r == b`, which adds nothing. A proof that fails looks at every
+case until it finds one that can hold, and one past two nested loops over
+ranges, the inner enumerated, looked at 488 where it looks at 66: a
+function whose effects are inferred, with a product there that could
+overflow, took 23 seconds to check where it takes 2.6
+(`failed_proofs_past_a_ranges_most` in `tests/proof_work.rs`).
 
 And a call of a range's `next` learns none of the laws (`laws::from_contract`).
 Each is a disjunction of what `most()` or `len()` was and is, which a proof
@@ -300,10 +310,10 @@ on 0.131.0.
   less, never more.
 - **The interpreter** checks each law at each call of `m` at a type
   implementing `S`, `Range<usize>` too (L6 of docs/88).
-- **A measure's `if` is one variable** (`Walk::choose`). Its laws say it's
+- **A measure's `if` is one variable** (`Walk::choose`). Its law says it's
   `a` where `c` holds and `b` where it doesn't, of a variable nothing else
-  says anything of yet, so they hold in every state, whatever `c`, `a` and
-  `b` are there, as a quotient's do (lemma Q2 of docs/72-division.md). And
+  says anything of yet, so it holds in every state, whatever `c`, `a` and
+  `b` are there, as a quotient's does (lemma Q2 of docs/72-division.md). And
   where `c`, `a` and `b` are the same, so is what it is: one variable for
   each says no more than one for each time it's worked out.
 - **A call learns no law proved from the method's contract.** Leaving a

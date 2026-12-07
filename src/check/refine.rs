@@ -5214,14 +5214,23 @@ impl Walk<'_> {
     }
 
     /// The integer that's `a` where `c` holds and `b` where it doesn't: a
-    /// variable, one for each `c`, `a` and `b`, which two laws define. It's
-    /// a function of them, as a quotient is (`divide`), so it's the same
+    /// variable, one for each `c`, `a` and `b`, which a law defines. It's a
+    /// function of them, as a quotient is (`divide`), so it's the same
     /// wherever it's said, on any path, and what defines it holds in every
     /// state (lemma Q2 of docs/72-division.md). Made anew each time, each
-    /// would add two disjunctions for a proof to split, so a measure with an
+    /// would add a disjunction for a proof to split, so a measure with an
     /// `if` worked out at each turn of two nested loops, or of a zip of two
-    /// ranges, made the proofs past them take minutes (step 124). `None` if
-    /// a number gets too big.
+    /// ranges, made the proofs past them take minutes (step 124).
+    ///
+    /// The law is one disjunction of two cases, `c && r == a` or `!c && r
+    /// == b`, not two implications, `!c || r == a` and `c || r == b`, which
+    /// say the same but split into three cases that can hold, the third
+    /// `r == a && r == b`. A proof that fails looks at every case until one
+    /// can hold, and with a range's `most()` in each of two nested loops,
+    /// the inner one enumerated, each failed proof of a sum there looked at
+    /// 488 where it looks at 66, and the function took 23 seconds to check
+    /// where it takes 2.6 (retrospective 28). `None` if a number gets too
+    /// big.
     pub(super) fn choose(&mut self, c: Formula, a: Lin, b: Lin) -> Option<Var> {
         let key = (c, a, b);
         if let Some(&r) = self.choices.get(&key) {
@@ -5233,10 +5242,9 @@ impl Walk<'_> {
             Lin::constant(i128::from(u64::MAX)),
         ));
         let r = Lin::var(v);
-        let then = Formula::or([c.clone().not(), Formula::eq(&r, &a)?]);
-        let otherwise = Formula::or([c, Formula::eq(&r, &b)?]);
-        self.laws.push(then);
-        self.laws.push(otherwise);
+        let then = Formula::and([c.clone(), Formula::eq(&r, &a)?]);
+        let otherwise = Formula::and([c.not(), Formula::eq(&r, &b)?]);
+        self.laws.push(Formula::or([then, otherwise]));
         self.choices.insert(key, v);
         Some(v)
     }

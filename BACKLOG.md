@@ -2,9 +2,9 @@
 
 ## Now
 
-1. Retrospective 28, of steps 125 to 128 (0.133.0 to 0.136.0), as the repo's `CLAUDE.md` says:
-   the design, CI's times and rounds, `scripts/mutants.py` against 0.132.4's `t`, and the speed
-   of `t check` against 0.132.4.
+1. [A proof that fails, past enumerated ranges](backlog/failed-proofs.md): two nested loops, the
+   inner over `(0..r).enumerate()`, with a sum there that can overflow, take 72 seconds to check
+   (0.2 on 0.131.0, before ranges were bounded iterators); one takes 2.6 since 0.136.1.
 
 ## Later
 
@@ -209,6 +209,9 @@
 - A `let` with a written type declares what its value's type says, not what's written:
   `let mut b: Box<u8> = f()`, where `f` gives a `Box<{ x: u8 | x < 3 }>`, refuses `*b = 5`,
   though nothing else sees the box (retrospective 23).
+- `Box<<D as Two>::Y>` is a syntax error, "expected `;`, found `<<`": a type's `<` followed by a
+  qualified path's lexes as a shift, which Rust's parser splits. `Box< <D as Two>::Y>` works
+  (retrospective 28).
 - A type alias as a path in an expression: `type F = f64;` then `F::from_bits(b)` says an
   alias "can only be used as a type". Natural in float code written for one type.
 - Messages: `greatest::<Self>()` in a signature says "unknown type `Self`"; `old(..)` deeper
@@ -222,7 +225,8 @@
   says "cannot read `check`"; a parameter's refinement naming a later parameter says "cannot
   find value `width` in this refinement", not that it names only the ones before it (t-aoc26's
   third day); a range of literals that nothing gives a type, `for _p in 0..3`, says to write
-  `core::ops::Range::<i64>::new`, where `0usize..3` would do (t-aoc26's fifth day).
+  `core::ops::Range::<i64>::new`, where `0usize..3` would do (t-aoc26's fifth day); a bound on a
+  type that isn't a parameter, `where W<T>: Two`, says "unknown type `W`" (retrospective 28).
 - A closure whose body only panics gives `!`, so where nothing says its result it doesn't meet
   `Fn()`: `S { f: || panic("x") }` then `s.go()` says "`S<{closure}>` doesn't implement `Go`"
   (0.111.0 too). Its result could be `()` where a bound wants one, and the message could say.
@@ -255,6 +259,11 @@
 
 ## Done
 
+- Retrospective 28 (0.136.1): nothing steps 125 to 128 rest on broke (21,158 mutants against
+  0.132.4; probes of lifetimes, overlap, cycles and refined items through equality bounds; 6,698
+  programs renamed to T's words, which t-fmt formats as `t fmt` does). A measure's `if` is one
+  disjunction, not two, so a proof that fails past ranges looks at a seventh of the cases; 0.136.0's
+  pin bumps, which step 128 didn't open (#217).
 - Step 128 (0.136.0): `(a..b).step_by(s)`, a `StepBy<T>` of any integer type, adding a step
   that must be more than 0 (the owner's choices), bounded at `usize`; and a `for` knows of a
   product what a `while` does, as a factor's bounds include those of the names its equations
@@ -297,7 +306,3 @@
   is guessed; a law at one type of a generic impl is proved from what the method says there; a
   measure's `if` is one value, and a call doesn't learn a law its signature says already: two
   nested loops over ranges check in 217 ms, from 312 (#206).
-- Step 123 (0.131.0): a count kept by hand in a `for` over a bounded iterator is proved with
-  no invariant: each variable the loop changes is guessed to move by at most one a value, up or
-  down, and the guesses that hold are kept, as Houdini does; t-aoc26's day-3 count, and 27 of
-  t-fmt's panic sites and 8 of t-nonograms' (#205).
