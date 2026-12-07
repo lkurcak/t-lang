@@ -59,14 +59,11 @@ fn tiled(
     b: { b: &[f64] | b.len() == n * n },
     c: { c: &mut [f64] | c.len() == n * n },
 ) with {} {
-    let mut ii = 0;
-    while ii < n {
+    for ii in (0..n).step_by(TILE) {
         let ie = min(ii + TILE, n);
-        let mut kk = 0;
-        while kk < n {
+        for kk in (0..n).step_by(TILE) {
             let ke = min(kk + TILE, n);
-            let mut jj = 0;
-            while jj < n {
+            for jj in (0..n).step_by(TILE) {
                 let je = min(jj + TILE, n);
                 for i in ii..ie {
                     for k in kk..ke {
@@ -76,11 +73,8 @@ fn tiled(
                         }
                     }
                 }
-                jj = je;
             }
-            kk = ke;
         }
-        ii = ie;
     }
 }
 

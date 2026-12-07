@@ -18,11 +18,11 @@ static void naive(size_t n, const double *a, const double *b, double *c) {
 static size_t min(size_t a, size_t b) { return a < b ? a : b; }
 
 static void tiled(size_t n, const double *a, const double *b, double *c) {
-    for (size_t ii = 0; ii < n; ii = min(ii + TILE, n)) {
+    for (size_t ii = 0; ii < n; ii += TILE) {
         size_t ie = min(ii + TILE, n);
-        for (size_t kk = 0; kk < n; kk = min(kk + TILE, n)) {
+        for (size_t kk = 0; kk < n; kk += TILE) {
             size_t ke = min(kk + TILE, n);
-            for (size_t jj = 0; jj < n; jj = min(jj + TILE, n)) {
+            for (size_t jj = 0; jj < n; jj += TILE) {
                 size_t je = min(jj + TILE, n);
                 for (size_t i = ii; i < ie; i++)
                     for (size_t k = kk; k < ke; k++) {

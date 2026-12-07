@@ -75,7 +75,11 @@ their own, two levels deep: `v == w` makes `v * u` into `w * u`, and only
 then does `w == 2` make it `2 * u`. A square is never negative. *Since
 step 109*, products of factors that equations make equal are equal at any
 depth, and of a factor that's itself a product, as monomials
-(docs/109-what-a-lend-keeps.md).
+(docs/109-what-a-lend-keeps.md). *Since step 128*, a case these don't
+refute is tried again with each factor's bounds and those of every name
+its equations make equal to it: a `for` over `0..n` knows its item is
+below the iterator's `end()`, which is equal to `n`
+(docs/128-step-by.md).
 
 The grid's index is three of these. `y < height` is `y <= height - 1`,
 and `width >= 0`, so `y * width <= height * width - width`; with `x <

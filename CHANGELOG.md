@@ -1,5 +1,32 @@
 # Changelog
 
+## 0.136.0 (2026-12-07)
+
+Step 128: a range by a step. See [docs/128-step-by.md](docs/128-step-by.md).
+
+### Added
+
+- `(a..b).step_by(s)`: `a`, then `a + s`, `a + 2 * s` and so on, each
+  below `b`, a `core::ops::StepBy<T>` of any integer type, adding `s`
+  once a value. Where adding would pass the greatest value of its type,
+  it stops. The step is of the range's type and is `{ s: T | s > 0 }`: a
+  call that can't prove it's more than 0 is refused. A `for` over one
+  knows `a <= x` and `x < b`, as over `a..b`, and of `usize`s it's a
+  `BoundedIterator`, by what's from its start to its end, so `enumerate`
+  and `count` can't panic and a count kept by hand in a `for` over one is
+  guessed. `start()`, `end()` and `step()` say what it has left.
+
+### Changed
+
+- What the checker knows of a product follows the case's equations: a
+  case the lemmas about products don't refute is tried again with the
+  bounds of every name an equation of two names makes equal to a factor.
+  A `for` over `0..n`, or over a stride of it, knows its item is below
+  the iterator's `end()`, which is `n`, where `while i < n` knew `i < n`:
+  so `i + 64` is proved in one, as it was in the other, where `n * n` is
+  a length. A case proved before is proved as it was.
+- `bench/float/matmul.t`'s tiles, and its Rust and C, step by strides.
+
 ## 0.135.0 (2026-12-06)
 
 Step 127: `collect`, and equality bounds between projections. See
