@@ -305,3 +305,121 @@ fn generated_products_agree_with_finite_models() {
     assert!(proved >= 100, "{proved}");
     assert!(product_goals >= 20, "{product_goals}");
 }
+
+/// What a lemma follows from, under splits: random disjunctions of the
+/// bounds, signs and equations lemmas are made of, of four integers in
+/// -2..=2 and their products, with goals that compare a product with a
+/// sum. A proof refutes a case with a lemma that holds only by the
+/// alternatives its case took; if the lemma said it depended on fewer
+/// splits than it does, the case's siblings would be skipped as refuted,
+/// and a sibling that can hold would be missed: the finite model has a
+/// counterexample to every goal proved that way (lemma B1 of
+/// docs/61-proof-search.md).
+#[test]
+fn generated_lemmas_say_what_they_follow_from() {
+    const ATOMS: u32 = 4;
+    let mut kinds: Vec<Kind> = (0..ATOMS)
+        .map(|_| Kind::Int(Lin::constant(-2), Lin::constant(2)))
+        .collect();
+    let mut products = Vec::new();
+    for u in 0..ATOMS {
+        for v in u..ATOMS {
+            products.push((product(&mut kinds, u, v), u, v));
+        }
+    }
+    let value = |v: Var, x: [i128; 4]| -> i128 {
+        match products.iter().find(|&&(p, ..)| p == v) {
+            Some(&(_, a, b)) => x[a as usize] * x[b as usize],
+            None => x[v as usize],
+        }
+    };
+    let holds = |f: &Formula, x: [i128; 4]| -> bool {
+        fn go(f: &Formula, val: &dyn Fn(Var) -> i128) -> bool {
+            match f {
+                Formula::True => true,
+                Formula::False => false,
+                Formula::Le(l) | Formula::Eq(l) => {
+                    let s = l.terms.iter().fold(l.k, |s, &(v, c)| s + c * val(v));
+                    if matches!(f, Formula::Le(_)) {
+                        s <= 0
+                    } else {
+                        s == 0
+                    }
+                }
+                Formula::Not(f) => !go(f, val),
+                Formula::And(fs) => fs.iter().all(|f| go(f, val)),
+                Formula::Or(fs) => fs.iter().any(|f| go(f, val)),
+            }
+        }
+        go(f, &|v| value(v, x))
+    };
+    let mut g = Generator(0x6465_7073_6f66_6c65);
+    let x = |g: &mut Generator| Lin::var(g.pick(ATOMS as usize) as Var);
+    let k = |g: &mut Generator| Lin::constant(g.pick(5) as i128 - 2);
+    // What a lemma is made of: a factor's bound, its sign, or its being
+    // equal to another variable, or another plus one.
+    let fact = |g: &mut Generator| -> Formula {
+        let (a, b) = (x(g), x(g));
+        let f = match g.pick(7) {
+            0 => Formula::le(&a, &k(g)),
+            1 => Formula::le(&k(g), &a),
+            2 => Formula::eq(&a, &k(g)),
+            3 => Formula::le(&Lin::constant(0), &a),
+            4 => Formula::le(&a, &Lin::constant(0)),
+            5 => Formula::eq(&a, &b),
+            _ => Formula::eq(&a, &b.plus(1).expect("small")),
+        };
+        f.expect("small")
+    };
+    let p = |g: &mut Generator| Lin::var(products[g.pick(products.len())].0);
+    let (mut proved, mut split) = (0, 0);
+    for n in 0..4096 {
+        let mut facts = Vec::new();
+        for _ in 0..1 + g.pick(3) {
+            facts.push(match g.pick(3) {
+                0 => fact(&mut g),
+                1 => Formula::or([fact(&mut g), fact(&mut g)]),
+                _ => Formula::or([
+                    Formula::and([fact(&mut g), fact(&mut g)]),
+                    Formula::and([fact(&mut g), fact(&mut g)]),
+                ]),
+            });
+        }
+        let (a, b) = (p(&mut g), x(&mut g));
+        let goal = match g.pick(5) {
+            0 => Formula::le(&a, &b),
+            1 => Formula::le(&b, &a),
+            2 => Formula::le(&a, &b.scale(2).expect("small")),
+            3 => Formula::eq(&a, &p(&mut g)),
+            _ => Formula::le(&a, &k(&mut g)),
+        }
+        .expect("small");
+        let mut witness = None;
+        'search: for a in -2..=2 {
+            for b in -2..=2 {
+                for c in -2..=2 {
+                    for d in -2..=2 {
+                        let x = [a, b, c, d];
+                        if facts.iter().all(|f| holds(f, x)) && !holds(&goal, x) {
+                            witness = Some(x);
+                            break 'search;
+                        }
+                    }
+                }
+            }
+        }
+        if valid(&facts, &goal, &kinds).is_ok() {
+            assert!(
+                witness.is_none(),
+                "case {n}: proved a false implication\nfacts: {facts:?}\ngoal: {goal:?}\n\
+                 counterexample: {witness:?}"
+            );
+            proved += 1;
+            if facts.iter().any(|f| matches!(f, Formula::Or(_))) {
+                split += 1;
+            }
+        }
+    }
+    assert!(proved >= 300, "{proved}");
+    assert!(split >= 150, "{split}");
+}
