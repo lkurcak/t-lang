@@ -467,13 +467,57 @@ fn main() {{}}
 }
 
 // Two disjunctions a choice: 21,201 refutations and 645 cases for one sum;
-// one, 6,895 and 291.
+// one, 6,895 and 291; and a lemma said with the splits it follows from,
+// not all of its case's (0.136.2), 1,364 and 150.
 #[test]
 fn failed_proofs_past_a_ranges_most() {
     let limit = Work {
-        refutations: 8_000,
-        cases: 400,
+        refutations: 2_000,
+        cases: 250,
         carried: 100,
     };
     bounded(&[1], enumerated, limit, 1);
+}
+
+/// Loops over ranges, the inner `depth` of them enumerated, and a sum of a
+/// product of an index that can overflow, in a function whose effects are
+/// inferred. Most cases of each failed proof are refuted only with a
+/// lemma about the product, which until 0.136.2 said it depended on every
+/// split above its case, so nothing was skipped: the search went back
+/// split by split, and every proof here reached the limit of 512 cases.
+/// With two enumerated loops, 0.136.1 took 72 seconds to check it.
+fn enumerated_within(depth: usize) -> String {
+    let mut loops = String::new();
+    let mut close = String::new();
+    let (mut bound, mut indent) = ("r".to_string(), "        ".to_string());
+    for d in 0..depth {
+        loops += &format!("{indent}for (q{d}, i{d}) in (0..{bound}).enumerate() {{\n");
+        close = format!("{indent}}}\n") + &close;
+        bound = format!("i{d}");
+        indent += "    ";
+    }
+    format!(
+        "fn f(n: usize, m: usize) -> u64 {{
+    let mut acc: u64 = 0;
+    for r in 0..m {{
+{loops}{indent}acc = acc + (q0 * n + {bound}) as u64;
+{close}    }}
+    acc
+}}
+
+fn main() {{}}
+"
+    )
+}
+
+// 1,562 refutations and 176 cases for one enumerated loop, 2,320 and 246
+// for two.
+#[test]
+fn failed_proofs_past_two_enumerated_ranges() {
+    let limit = Work {
+        refutations: 3_500,
+        cases: 400,
+        carried: 200,
+    };
+    bounded(&[1, 2], enumerated_within, limit, 3);
 }

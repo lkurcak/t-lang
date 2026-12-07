@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.136.2 (2026-12-07)
+
+A proof that fails past enumerated ranges. See "What a lemma follows
+from" in [docs/61-proof-search.md](docs/61-proof-search.md).
+
+### Fixed
+
+- A proof that fails, where a product's lemmas refute most of its cases,
+  looked at every case up to the limit of 512: each lemma said it
+  depended on every split above its case, so a case refuted with one
+  skipped nothing. Now a lemma says the splits of the atoms it follows
+  from. Two nested loops, the inner over `(0..r).enumerate()`, with a sum
+  of a product of its index there that can overflow, in a function whose
+  effects are inferred, took 2.6 seconds to check, and take 0.24; with a
+  second enumerated loop inside, 70 seconds, and 0.43 (0.131.0 took 0.15
+  and 0.17). Since 0.132.0.
+- How many cases a proof took could change from one run of `t` to the
+  next: Fourier–Motzkin kept one of two equal constraints by the order
+  the standard library's hash visited them in. It hashes with rustc's
+  `FxHasher` now, which takes about half as long: t-fmt's check is a
+  sixteenth quicker.
+
 ## 0.136.1 (2026-12-07)
 
 Retrospective 28, of steps 125 to 128. Nothing those four rest on broke.

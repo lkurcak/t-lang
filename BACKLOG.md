@@ -2,9 +2,11 @@
 
 ## Now
 
-1. [A proof that fails, past enumerated ranges](backlog/failed-proofs.md): two nested loops, the
-   inner over `(0..r).enumerate()`, with a sum there that can overflow, take 72 seconds to check
-   (0.2 on 0.131.0, before ranges were bounded iterators); one takes 2.6 since 0.136.1.
+1. Step 129, guards on `match` arms and `&` in patterns, both from t-aoc26: `Button::Append(d)
+   if v == 0 => ..` says "expected `=>`, found `if`" (its fifth day), and `Some(&L::R(p))`
+   "expected a pattern, found `&`" (its seventh), where `Some(L::R(p))` matches through the
+   reference already. What a guard proves in its arm, what the arms after know, a guarded arm
+   left out of what's exhaustive, and what a guard may borrow; the owner's choices first.
 
 ## Later
 
@@ -27,6 +29,13 @@
   two in one group, where an error loses the note of where an effect comes from and an impl
   found by a function's effects fails. Built, and t-fmt's check takes twice as long with it,
   as true groups wait for what they call: bodies checked ahead of what they call come first.
+- A proof that fails past ranges still costs more than with 0.131.0: two enumerated loops in
+  a range's loop check in 0.43 s, 0.17 then; of 300 random loops, the slowest 2.3 s. Each failed
+  proof splits about 30 disjunctions, a dozen decided by the facts, and runs Fourier–Motzkin at
+  each split, on about 200 atoms. A decided disjunction committed once, above its splits, as
+  unit propagation does (tried at the root alone on 0.136.1: half the time), or an alternative
+  tried by its variables' ranges before Fourier–Motzkin. `!(b == 1)` of a `bool` as one atom
+  ran Fourier–Motzkin a tenth less, and was no faster (0.136.2).
 - Stopping the bodies the threads are checking once the replay has an error: each finishes the
   one it's on, up to t-fmt's slowest, 0.3 s ("What it doesn't do" in
   `docs/121-errors-at-once.md`). Measure the wait first.
@@ -201,8 +210,6 @@
 - A lifetime error names a lifetime implied by the one needed, not that one: `exprs(p: &mut
   Parser, close: Tok)` calling `expect(p, close)` says `close` must outlive `Parser`'s first
   lifetime, which follows from outliving its second, the one `expect` asks for.
-- Guards on `match` arms, `Button::Append(d) if v == 0 => ..`: "expected `=>`, found `if`"
-  (t-aoc26's fifth day, which wrote the arm without one).
 - Patterns, once a use appears: consts of structs and enums (matching by structure), ranges of
   consts (`LO..=HI`), and `..` in slice patterns, which don't exist yet (see "What it doesn't
   do" in `docs/100-patterns.md`).
@@ -233,7 +240,8 @@
 - `IntoIterator` for t-libs' `Grid` and `HashMap` and std's `Args`, so `for` takes them.
 - `Map` and `Set`, once a program needs them: `range`, `retain`, iterators from both ends,
   and `iter_mut`, whose stack of `&mut`s into the tree T's loans can't say without `unsafe`
-  ("What it doesn't do" in `docs/111-maps.md`).
+  ("What it doesn't do" in `docs/111-maps.md`). t-aoc26's seventh day wanted `iter_mut`, to
+  divide every value of a map in place, and rebuilt the map instead.
 - Doctests: the code in doc comments checked and run (`README.md`, Tests, calls them the
   natural next step).
 - The test suite's speed. A pull request waited 16.6, 14.8 and 19.3 minutes (#204 to #206, one
@@ -259,6 +267,10 @@
 
 ## Done
 
+- A proof that fails past enumerated ranges (0.136.2): a product's lemma says the splits of
+  the atoms it follows from, not all of its case's, so a case refuted with one skips its
+  split's other cases; two enumerated loops in a range's loop check in 0.43 s, from 70; and
+  Fourier–Motzkin hashes with `Fx`, half the time a run, the same cases every run (#218).
 - Retrospective 28 (0.136.1): nothing steps 125 to 128 rest on broke (21,158 mutants against
   0.132.4; probes of lifetimes, overlap, cycles and refined items through equality bounds; 6,698
   programs renamed to T's words, which t-fmt formats as `t fmt` does). A measure's `if` is one
@@ -301,8 +313,3 @@
   with a stack that ran out on a closure and two false alarms of the interpreter's;
   `what_never_runs_changes_nothing` tries both holes on every test program, and
   `scripts/mutants.py` is run at each retrospective (#207).
-- Step 124 (0.132.0): a range of `usize`s is an `ExactSizeIterator`: `(a..b).enumerate()` and
-  `count` can't panic, `(a..b).len()` is `b - a`, and a count kept by hand in a `for` over one
-  is guessed; a law at one type of a generic impl is proved from what the method says there; a
-  measure's `if` is one value, and a call doesn't learn a law its signature says already: two
-  nested loops over ranges check in 217 ms, from 312 (#206).
