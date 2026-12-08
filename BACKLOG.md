@@ -2,11 +2,11 @@
 
 ## Now
 
-1. Step 129, guards on `match` arms and `&` in patterns, both from t-aoc26: `Button::Append(d)
-   if v == 0 => ..` says "expected `=>`, found `if`" (its fifth day), and `Some(&L::R(p))`
-   "expected a pattern, found `&`" (its seventh), where `Some(L::R(p))` matches through the
-   reference already. What a guard proves in its arm, what the arms after know, a guarded arm
-   left out of what's exhaustive, and what a guard may borrow; the owner's choices first.
+1. Step 130, what a loop keeps of what it lends: t-aoc26's eighth day reads `values[last]` and
+   pushes onto `values` in a `for`, and `last < values.len()`, known before the loop, is
+   forgotten, as `push` lends `*values`; it says `invariant last < values.len()`. Facts before
+   a loop of what it changes through a `&mut`, guessed as invariants and kept where its body
+   proves them (fields and what's lent, in "What it doesn't do" of `docs/123-counts-inferred.md`).
 
 ## Later
 
@@ -170,7 +170,7 @@
 - Invariants the checker guesses, of other shapes, once a program needs one ("What it doesn't
   do" in `docs/123-counts-inferred.md`): a count across nested loops, bounded by the sum of the
   inner iterators' `most()`; a list pushed one value a value, `out.len() + it.most() == m₀`; a
-  field, or a variable a `&mut` changes; two a value; and `skip`'s law, what it starts with.
+  field, past what step 130 does; two a value; and `skip`'s law, what it starts with.
 - Laws for `count`: at most what a bounded iterator has left, and the `len` of an exact one
   (the same section).
 - Ranges of other integer types as bounded iterators: of `u8`s, `u16`s, `u32`s, their signed
@@ -221,19 +221,24 @@
   (retrospective 28).
 - A type alias as a path in an expression: `type F = f64;` then `F::from_bits(b)` says an
   alias "can only be used as a type". Natural in float code written for one type.
-- Messages: `greatest::<Self>()` in a signature says "unknown type `Self`"; `old(..)` deeper
-  than what's kept says "could not be represented by the supported reasoning" instead of
-  that what a parameter pointed to that deep isn't known; a scenario under nested
-  projections lists every implied bound, eight times; the orphan error for `impl<T> lib::Tr
-  for T` says "`T` is `core`'s"; a pattern in a `for` that can fail to match, `for (C, x)
-  in a`, says "non-exhaustive `match`: `Option::Some(_)` not covered"; a function that says
-  `with panic if n == 0` and calls an open bound's `F` is told to say `with {panic if n == 0,
-  F::e}`, which is refused (a condition beside an effect parameter); `t check` with no file
-  says "cannot read `check`"; a parameter's refinement naming a later parameter says "cannot
-  find value `width` in this refinement", not that it names only the ones before it (t-aoc26's
-  third day); a range of literals that nothing gives a type, `for _p in 0..3`, says to write
-  `core::ops::Range::<i64>::new`, where `0usize..3` would do (t-aoc26's fifth day); a bound on a
-  type that isn't a parameter, `where W<T>: Two`, says "unknown type `W`" (retrospective 28).
+- A multiply-then-divide whose quotient fits where the product doesn't, `n * (n + 1) / 2` of a
+  `u64` near 2^32.5, as a checked function: t-aoc26's eighth day divides the even factor first.
+  `u128` is deliberately missing (`docs/11-integers.md`), as the logic's constants are `i128`s.
+- Messages: `&s[a..b]` of a slice says "expected `usize`, found `Range<usize>`", where
+  `s.slice(a..b)` is the sub-slice (t-aoc26's eighth day); `greatest::<Self>()` in a signature
+  says "unknown type `Self`"; `old(..)` deeper than what's kept says "could not be represented
+  by the supported reasoning" instead of that what a parameter pointed to that deep isn't known;
+  a scenario under nested projections lists every implied bound, eight times; the orphan error
+  for `impl<T> lib::Tr for T` says "`T` is `core`'s"; a pattern in a `for` that can fail to
+  match, `for (C, x) in a`, says "non-exhaustive `match`: `Option::Some(_)` not covered"; a
+  function that says `with panic if n == 0` and calls an open bound's `F` is told to say `with
+  {panic if n == 0, F::e}`, which is refused (a condition beside an effect parameter); `t check`
+  with no file says "cannot read `check`"; a parameter's refinement naming a later parameter
+  says "cannot find value `width` in this refinement", not that it names only the ones before it
+  (t-aoc26's third day); a range of literals that nothing gives a type, `for _p in 0..3`, says
+  to write `core::ops::Range::<i64>::new`, where `0usize..3` would do (t-aoc26's fifth day); a
+  bound on a type that isn't a parameter, `where W<T>: Two`, says "unknown type `W`"
+  (retrospective 28).
 - A closure whose body only panics gives `!`, so where nothing says its result it doesn't meet
   `Fn()`: `S { f: || panic("x") }` then `s.go()` says "`S<{closure}>` doesn't implement `Go`"
   (0.111.0 too). Its result could be `()` where a bound wants one, and the message could say.
@@ -267,6 +272,10 @@
 
 ## Done
 
+- Step 129 (0.137.0): guards on `match` arms, a chain as an `if`'s, reading what the arm binds
+  in place and changing nothing matched, a guarded arm covering nothing; and `&p` and `&mut p`
+  of a reference in the type, binding by value below (the owner's four choices). t-aoc26's
+  fifth and seventh days' patterns; t-fmt and the tree-sitter grammar read both (#220).
 - A proof that fails past enumerated ranges (0.136.2): a product's lemma says the splits of
   the atoms it follows from, not all of its case's, so a case refuted with one skips its
   split's other cases; two enumerated loops in a range's loop check in 0.43 s, from 70; and
@@ -307,9 +316,3 @@
   it checks written ones: a count made to go up by two in the MIR is stopped the second time
   round, where 200 fits its `u8` and nothing else the checker proved fails; `t mono` prints
   them, and the C is the same (#209).
-- Retrospective 27 (0.132.1): nothing steps 122 to 124 rest on broke; two older holes closed, a
-  `for` that proved anything once a path never taken had iterated its iterator's type (since
-  0.99.0) and a nested `fn`'s bounds read as those of the function around it (since 0.8.0),
-  with a stack that ran out on a closure and two false alarms of the interpreter's;
-  `what_never_runs_changes_nothing` tries both holes on every test program, and
-  `scripts/mutants.py` is run at each retrospective (#207).

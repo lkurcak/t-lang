@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.137.0 (2026-12-08)
+
+Step 129: guards on `match` arms, and `&` in patterns. See
+[docs/129-guards.md](docs/129-guards.md).
+
+### Added
+
+- A `match` arm can have a guard, `Some(x) if x > 3 => ..`: the arm runs
+  where its pattern matches and its guard holds, and where it doesn't,
+  the arms after it are tried. A guard is a chain, as an `if`'s
+  condition, `if let Some(y) = f(x) && y > 0`, what its `let`s bind there
+  in the arm too. It reads what the arm's pattern binds in place, as
+  through a `&`: it can't move it, assign it, or borrow it as `&mut`, and
+  it can't change the value matched. An arm with a guard covers nothing,
+  so the arms without one must cover every value. What a guard proves,
+  its arm knows. A measure's arms can't have one.
+- `&p` and `&mut p` in a pattern match a reference of their kind in the
+  value's type, and `p` what it points to, what `p` binds copied out:
+  `Some(&Location::Resolved(point))` of an `Option<&Location>`, `for &(x,
+  y) in pairs.iter()`, `|&(x, _)| x`. `&&p` is `&(&p)`.
+
 ## 0.136.2 (2026-12-07)
 
 A proof that fails past enumerated ranges. See "What a lemma follows

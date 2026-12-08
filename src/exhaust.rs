@@ -134,7 +134,11 @@ pub enum Redundant {
 ///
 /// A range is narrowed to the ints some useful combination can still match
 /// with it (see `reached`), from the first to the last.
-pub fn redundant(adts: &Adts, ty: &Type, arms: &[Pat]) -> Vec<Redundant> {
+///
+/// An arm `guarded` says has a guard: it may be reached, as any arm, but it
+/// covers nothing for the arms after, as whether it matches is up to its
+/// guard (lemma G3 of docs/129-guards.md).
+pub fn redundant(adts: &Adts, ty: &Type, arms: &[Pat], guarded: &[bool]) -> Vec<Redundant> {
     let cx = Cx { adts };
     let mut found = Vec::new();
     let tys = [ty.clone()];
@@ -174,7 +178,7 @@ pub fn redundant(adts: &Adts, ty: &Type, arms: &[Pat]) -> Vec<Redundant> {
             }
             // What it covers for the arms after: nothing, if it's up to a
             // test this can't see through.
-            if !opaque_in(&p) {
+            if !opaque_in(&p) && guarded.get(i) != Some(&true) {
                 rows.push(vec![q]);
             }
         }

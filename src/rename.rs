@@ -432,7 +432,12 @@ fn shorthand_exprs(e: &Expr, out: &mut HashMap<Span, usize>) {
                 }
             }
         }
-        ExprKind::Match(_, arms) => arms.iter().for_each(|a| shorthand_pats(&a.pat, out)),
+        ExprKind::Match(_, arms) => {
+            for a in arms {
+                shorthand_pats(&a.pat, out);
+                a.guard_lets().for_each(|l| shorthand_pats(&l.pat, out));
+            }
+        }
         ExprKind::Lambda(l) => {
             (l.params.iter().flat_map(|p| &p.pat)).for_each(|p| shorthand_pats(p, out));
         }
@@ -458,6 +463,7 @@ fn shorthand_pats(p: &Pattern, out: &mut HashMap<Span, usize>) {
         | PatternKind::Tuple(pats) => {
             pats.iter().for_each(|p| shorthand_pats(p, out));
         }
+        PatternKind::Ref(p, _) => shorthand_pats(p, out),
         PatternKind::Wild
         | PatternKind::Bind(..)
         | PatternKind::Int(..)

@@ -932,6 +932,16 @@ fn describe(b: &Builder, place: &Place) -> String {
     }
     // In a closure's body, what it captured is written as the variable:
     // `x` for `*(*env).x`, where it has a reference to `x`.
+    // What a guard reads a variable through is written as the variable:
+    // `x` for `*v`, where `x` is bound by value, and for `v`, where it's
+    // bound by reference.
+    if let Some((name, by_value)) = b.views.get(&place.local) {
+        out = name.clone();
+        if *by_value && proj.first() == Some(&Proj::Deref) {
+            t = build::project(b.adts(), &t, Proj::Deref);
+            proj = &proj[1..];
+        }
+    }
     if let Some(v) = moves::env_var(b, place) {
         out = v.name.clone();
         let mut skip = usize::from(matches!(t, Type::Ref(..))) + 1;

@@ -66,6 +66,30 @@ fn main(os: std::Os) -> Result<(), std::io::Error> {
 }
 ```
 
+A `match` arm can have a guard after its pattern, `Some(x) if x > 3 =>
+..`: a condition, or a chain of them as an `if` has, that must hold too.
+Where it doesn't, the arms after it are tried. A guard reads what the
+pattern binds in place, as through `&`, and cannot change the value
+matched. An arm with a guard covers nothing, so the arms without one
+must cover every value. `&p` matches a `&T` and `&mut p` a `&mut T`, in
+the value's type, `p` matching what it points to, and binding by value,
+so what it binds must be `Copy`. See [guards](129-guards.md).
+
+```rust
+fn rank(o: Option<&u8>) -> u8 {
+    match o {
+        Some(&x) if x > 9 => 2,
+        Some(_) => 1,
+        None => 0,
+    }
+}
+
+fn main(os: std::Os) -> Result<(), std::io::Error> {
+    let mut out = os.stdout;
+    out.line(&rank(Some(&12))) // expect: 2
+}
+```
+
 | Type | Meaning |
 |---|---|
 | `i8`, `i16`, `i32`, `i64` | Signed integers of the stated width |

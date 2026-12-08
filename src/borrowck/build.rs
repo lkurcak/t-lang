@@ -103,6 +103,15 @@ pub(crate) struct Builder<'a> {
     temps: Vec<Vec<Local>>,
     /// Each variable's local, by its id.
     vars: HashMap<NodeId, Local>,
+    /// In a `match` arm's guard, where each variable its pattern binds is,
+    /// by its id: read through a reference to where it'll be bound from,
+    /// `*v`, or that reference, `v`, for one bound by reference (lemma G1
+    /// of docs/129-guards.md).
+    in_guard: HashMap<NodeId, Place>,
+    /// Each reference a guard reads a variable through (`in_guard`), with
+    /// the variable's name and whether it's bound by value, for messages,
+    /// which write `*v` as the variable, or `v` for one bound by reference.
+    pub(crate) views: HashMap<Local, (String, bool)>,
     /// What each const pattern of the `match` being lowered compares with,
     /// worked out before it, by the pattern's id (`Builder::const_values`).
     consts: HashMap<NodeId, Local>,
@@ -193,6 +202,8 @@ impl<'a> Builder<'a> {
             }],
             temps: Vec::new(),
             vars: HashMap::new(),
+            in_guard: HashMap::new(),
+            views: HashMap::new(),
             consts: HashMap::new(),
             captured: HashMap::new(),
             loops: Vec::new(),
@@ -1695,6 +1706,11 @@ impl<'a> Builder<'a> {
     /// it's in, which there is one of (lemma K4 of
     /// docs/76-widths-and-captures.md).
     fn captured_place(&self, id: NodeId, path: &[Proj]) -> Place {
+        if let Some(p) = self.in_guard.get(&id) {
+            let mut p = p.clone();
+            path.iter().for_each(|proj| p = p.project(*proj));
+            return p;
+        }
         let Some(places) = self.captured.get(&id) else {
             let mut p = Place::local(self.vars[&id]);
             path.iter().for_each(|proj| p = p.project(*proj));
@@ -1913,6 +1929,13 @@ impl<'a> Builder<'a> {
 
     /// `match scrutinee { arms }`, into `dest`. The scrutinee is looked at
     /// where it is, then one arm runs, binding its variables from it.
+    ///
+    /// An arm with a guard runs only where the guard holds too, worked out
+    /// once its pattern has matched, before it binds anything; where it
+    /// doesn't, the arms after it are tried. So the arms are tested a run
+    /// at a time, each run up to one with a guard, with what none of them
+    /// matches, and what the guard turns down, going on to the next run
+    /// (lemma G2 of docs/129-guards.md).
     fn match_into(&mut self, scrutinee: &'a Expr, arms: &'a [Arm], dest: &Place, span: Span) {
         self.temps.push(Vec::new());
         let p = self.place(scrutinee);
@@ -1922,21 +1945,217 @@ impl<'a> Builder<'a> {
         for arm in arms {
             self.const_values(&arm.pat);
         }
+        // While the guards run, a shared borrow of what's matched, read at
+        // the end of each, so that none of them can change it (lemma G2).
+        let held = arms.iter().any(|a| a.guard.is_some()).then(|| {
+            let at = scrutinee.span;
+            let (r, t) = self.borrow(&p, false, at);
+            if let Some(loan) = self.loans.last_mut() {
+                loan.why = Some(
+                    "by the `match`, so that none of its guards can change what it matches".into(),
+                );
+            }
+            let l = self.temp(t.clone(), at);
+            self.assign(
+                &Place::local(l),
+                Rvalue::Ref(r, false, p.clone()),
+                &t,
+                at,
+                true,
+            );
+            Place::local(l).project(Proj::Deref)
+        });
         let blocks: Vec<Bb> = arms.iter().map(|_| self.new_block()).collect();
         let join = self.new_block();
-        let pats = arms.iter().map(|arm| self.pat(&arm.pat, &p)).collect();
-        self.terminate(Term::Match(p.clone(), pats, blocks.clone()));
-        for (arm, b) in arms.iter().zip(blocks) {
-            self.block = b;
-            self.push_scope();
-            self.declare(&arm.pat);
-            self.bind(&arm.pat, &p);
-            self.expr_into(&arm.body, dest);
-            self.end_scope(arm.body.span);
-            self.goto(join);
+        // A run at least: a `match` with no arms is a `Term::Match` too.
+        let mut from = 0;
+        loop {
+            let to = (arms[from..].iter())
+                .position(|a| a.guard.is_some())
+                .map_or(arms.len(), |i| from + i + 1);
+            let next = (to < arms.len()).then(|| self.new_block());
+            let mut pats: Vec<Pat> = (arms[from..to].iter())
+                .map(|arm| self.pat(&arm.pat, &p))
+                .collect();
+            let mut targets = blocks[from..to].to_vec();
+            if let Some(next) = next {
+                pats.push(Pat::Any);
+                targets.push(next);
+            }
+            self.terminate(Term::Match(p.clone(), pats, targets));
+            for (arm, &b) in arms[from..to].iter().zip(&blocks[from..to]) {
+                self.block = b;
+                let (scopes, temps) = (self.scopes.len(), self.temps.len());
+                self.push_scope();
+                // A guard's temporaries, its `let`s' values among them, last
+                // as long as the arm, and so do the arm's then.
+                if let Some(g) = &arm.guard {
+                    self.temps.push(Vec::new());
+                    let held = held.as_ref().expect("made where an arm has a guard");
+                    self.guard(arm, g, &p, held, (scopes, temps), next);
+                }
+                self.declare(&arm.pat);
+                self.bind(&arm.pat, &p);
+                self.expr_into(&arm.body, dest);
+                if arm.guard.is_some() {
+                    self.end_temps(arm.body.span);
+                }
+                self.end_scope(arm.body.span);
+                self.goto(join);
+            }
+            match next {
+                Some(next) => self.block = next,
+                None => break,
+            }
+            from = to;
         }
         self.block = join;
         self.end_temps(span);
+    }
+
+    /// The guard `g` of `arm`, whose pattern matched the value at `p`:
+    /// each of its conditions in turn, going on to `next`, the arms after,
+    /// where one doesn't hold, out of the scopes and statements `out` says
+    /// how many of are outside the arm, and to what's after it where they
+    /// all do (lemma G2 of docs/129-guards.md). What the pattern binds is
+    /// read where it is, through references to it; what a `let` in it
+    /// binds lasts as long as the arm. `held` is read at the end, either
+    /// way, so the borrow of the value lasts as long as the guard.
+    fn guard(
+        &mut self,
+        arm: &'a Arm,
+        g: &'a Chain,
+        p: &Place,
+        held: &Place,
+        out: (usize, usize),
+        next: Option<Bb>,
+    ) {
+        // A guard in this one puts back what this one sees.
+        let outer = self.in_guard.clone();
+        self.guard_views(&arm.pat, p);
+        // With no arms after, the guard of one the arms before cover all of
+        // can't be turned down, as it's never reached.
+        let next = next.unwrap_or_else(|| {
+            let b = self.new_block();
+            let here = self.block;
+            self.block = b;
+            self.terminate(Term::Unreachable);
+            self.block = here;
+            b
+        });
+        let mut fails = Vec::new();
+        for cond in &g.conds {
+            let no = self.new_block();
+            let yes = self.new_block();
+            match cond {
+                Cond::Bool(e) => {
+                    let test = self.condition(e);
+                    self.terminate(Term::Branch(test, yes, no));
+                    self.block = yes;
+                }
+                Cond::Let(l) => {
+                    let v = self.place(&l.expr);
+                    self.inspect(&l.pat, &v);
+                    self.const_values(&l.pat);
+                    let pats = vec![self.pat(&l.pat, &v), Pat::Any];
+                    self.terminate(Term::Match(v.clone(), pats, vec![yes, no]));
+                    self.block = yes;
+                    self.declare(&l.pat);
+                    self.bind(&l.pat, &v);
+                }
+            }
+            fails.push(no);
+        }
+        let here = self.block;
+        for no in fails {
+            self.block = no;
+            self.push(StmtKind::Inspect(held.clone()), g.span());
+            self.unwind(out.0, out.1, g.span());
+            self.goto(next);
+        }
+        self.block = here;
+        self.push(StmtKind::Inspect(held.clone()), g.span());
+        self.in_guard = outer;
+    }
+
+    /// Where each variable pattern `p` binds is to the guard of its arm, as
+    /// `p` matched the value at `place`: through a shared reference to the
+    /// place it'll be bound from, made here, read through for one bound by
+    /// value (`in_guard`).
+    fn guard_views(&mut self, p: &Pattern, place: &Place) {
+        let mut place = place.clone();
+        for _ in 0..self.peels(p) {
+            place = place.project(Proj::Deref);
+        }
+        match &p.kind {
+            PatternKind::Bind(..) => {
+                let typed = self.cx.typed();
+                let id = typed.sites[&p.id];
+                let by_value = typed.binds[&id].by_ref.is_none();
+                let name = typed.binds[&id].name.clone();
+                let (r, t) = self.borrow(&place, false, p.span);
+                if let Some(loan) = self.loans.last_mut() {
+                    loan.why = Some(format!("by the guard, which reads `{name}` where it is"));
+                }
+                let view = match self.in_guard.get(&id) {
+                    Some(v) => v.local,
+                    None => {
+                        let decl = self.regions.fresh_regions(&t);
+                        let l = self.new_local(decl, LocalKind::Temp, None, p.span);
+                        self.scope().push(l);
+                        self.views.insert(l, (name, by_value));
+                        let v = match by_value {
+                            true => Place::local(l).project(Proj::Deref),
+                            false => Place::local(l),
+                        };
+                        self.in_guard.insert(id, v);
+                        l
+                    }
+                };
+                self.assign(
+                    &Place::local(view),
+                    Rvalue::Ref(r, false, place),
+                    &t,
+                    p.span,
+                    true,
+                );
+            }
+            PatternKind::Variant(_, _, v, pats) => {
+                let t = self.place_ty(&place);
+                let i = variant_index(self.adts(), &t, &v.name);
+                for (j, q) in self.placed(pats, &t, Some(i)) {
+                    self.guard_views(q, &place.project(Proj::Variant(i, j)));
+                }
+            }
+            PatternKind::Struct(_, _, fields, _) => {
+                let t = self.place_ty(&place);
+                for fp in fields {
+                    let j = field_index(self.adts(), &t, &fp.name.name);
+                    self.guard_views(&fp.pat, &place.project(Proj::Field(j)));
+                }
+            }
+            PatternKind::Array(pats) | PatternKind::Tuple(pats) => {
+                let t = self.place_ty(&place);
+                for (j, q) in self.placed(pats, &t, None) {
+                    self.guard_views(q, &place.project(Proj::Field(j)));
+                }
+            }
+            PatternKind::Ref(inner, _) => self.guard_views(inner, &place.project(Proj::Deref)),
+            // Each variable is where the alternative that matched has it.
+            PatternKind::Or(alts) if has_binds(p) => {
+                let blocks: Vec<Bb> = alts.iter().map(|_| self.new_block()).collect();
+                let join = self.new_block();
+                let pats = alts.iter().map(|alt| self.pat(alt, &place)).collect();
+                self.terminate(Term::Match(place.clone(), pats, blocks.clone()));
+                for (alt, b) in alts.iter().zip(blocks) {
+                    self.block = b;
+                    self.guard_views(alt, &place);
+                    self.goto(join);
+                }
+                self.block = join;
+            }
+            _ => {}
+        }
     }
 
     /// How many references pattern `p` looks through (match ergonomics).
@@ -1983,6 +2202,7 @@ impl<'a> Builder<'a> {
                 }
             }
             PatternKind::Or(alts) => alts.iter().for_each(|a| self.inspect(a, &place)),
+            PatternKind::Ref(inner, _) => self.inspect(inner, &place.project(Proj::Deref)),
             PatternKind::Wild | PatternKind::Bind(..) => {}
         }
     }
@@ -2042,6 +2262,9 @@ impl<'a> Builder<'a> {
                 )
             }
             PatternKind::Or(alts) => Pat::Or(alts.iter().map(|a| self.pat(a, &place)).collect()),
+            PatternKind::Ref(inner, _) => {
+                Pat::Deref(Box::new(self.pat(inner, &place.project(Proj::Deref))))
+            }
         };
         (0..peels).fold(pat, |pat, _| Pat::Deref(Box::new(pat)))
     }
@@ -2060,6 +2283,7 @@ impl<'a> Builder<'a> {
             }
             // Each alternative binds the same variables.
             PatternKind::Or(alts) => self.declare(&alts[0]),
+            PatternKind::Ref(inner, _) => self.declare(inner),
             _ => {}
         }
     }
@@ -2142,6 +2366,9 @@ impl<'a> Builder<'a> {
                 }
                 self.consume(&place, None, p);
             }
+            // What's behind a reference isn't the body's own, so nothing
+            // under one is used up.
+            PatternKind::Ref(inner, _) => self.bind(inner, &place.project(Proj::Deref)),
             // Whichever alternative matched binds the variables, and uses up
             // what it takes apart.
             PatternKind::Or(alts)
@@ -2211,6 +2438,7 @@ impl<'a> Builder<'a> {
             PatternKind::Struct(_, _, fields, _) => {
                 fields.iter().for_each(|f| self.const_values(&f.pat))
             }
+            PatternKind::Ref(inner, _) => self.const_values(inner),
             _ => {}
         }
     }
@@ -2274,6 +2502,7 @@ impl Builder<'_> {
                         .any(|(j, q)| self.consumes(q, &place.project(Proj::Field(j))))
             }
             PatternKind::Or(alts) => alts.iter().any(|a| self.consumes(a, &place)),
+            PatternKind::Ref(inner, _) => self.consumes(inner, &place.project(Proj::Deref)),
             _ => false,
         }
     }

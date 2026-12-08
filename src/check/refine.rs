@@ -3466,7 +3466,8 @@ impl Checker {
                     path: p,
                     whole: false,
                 });
-                (arms.iter()).all(|a| self.body_reads(&a.body, recv, path, depth, out))
+                (arms.iter())
+                    .all(|a| a.guard.is_none() && self.body_reads(&a.body, recv, path, depth, out))
             }
             _ => false,
         }
@@ -3910,6 +3911,13 @@ impl Checker {
                             a.pat.span,
                             "a measure's `match` can only say which variant a value is: its \
                              patterns can't bind or test what's in one",
+                        ));
+                    }
+                    if let Some(g) = &a.guard {
+                        return Err(Error::ty(
+                            g.span(),
+                            "a measure's `match` can only say which variant a value is: its \
+                             arms can't have guards",
                         ));
                     }
                     self.measure_term(&a.body, false, uses)?;

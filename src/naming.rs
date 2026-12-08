@@ -264,7 +264,12 @@ fn variables<'a>(e: &'a Expr, out: &mut Vec<Decl<'a>>) {
                 }
             }
         }
-        ExprKind::Match(_, arms) => arms.iter().for_each(|a| bindings(&a.pat, out)),
+        ExprKind::Match(_, arms) => {
+            for a in arms {
+                bindings(&a.pat, out);
+                a.guard_lets().for_each(|l| bindings(&l.pat, out));
+            }
+        }
         ExprKind::Lambda(l) => {
             for p in &l.params {
                 match &p.pat {
@@ -293,6 +298,7 @@ fn bindings<'a>(p: &'a Pattern, out: &mut Vec<Decl<'a>>) {
         | PatternKind::Array(pats)
         | PatternKind::Tuple(pats) => pats.iter().for_each(|p| bindings(p, out)),
         PatternKind::Struct(_, _, fields, _) => fields.iter().for_each(|f| bindings(&f.pat, out)),
+        PatternKind::Ref(p, _) => bindings(p, out),
         PatternKind::Wild
         | PatternKind::Int(..)
         | PatternKind::Range(..)

@@ -997,7 +997,7 @@ module.exports = grammar({
       seq('|', commaSep($.closure_parameter), '|'),
     ),
 
-    // `x`, `mut x`, or a pattern that always matches, `(a, b)`.
+    // `x`, `mut x`, or a pattern that always matches, `(a, b)`, `&(a, b)`.
     closure_parameter: $ => seq(
       choice(
         seq(optional($.mutable_specifier), field('pattern', $._name)),
@@ -1006,6 +1006,7 @@ module.exports = grammar({
           $.struct_pattern,
           $.array_pattern,
           $.variant_pattern,
+          $.reference_pattern,
         )),
       ),
       optional(seq(':', field('type', $._type))),
@@ -1114,10 +1115,15 @@ module.exports = grammar({
 
     match_arm: $ => prec.right(seq(
       field('pattern', $._pattern),
+      optional(field('guard', $.match_guard)),
       '=>',
       field('value', $._expression),
       optional(','),
     )),
+
+    // `if c`, after an arm's pattern: a condition, or a chain of them, as
+    // an `if` has.
+    match_guard: $ => seq('if', field('condition', $._condition)),
 
     // Patterns
 
@@ -1135,12 +1141,21 @@ module.exports = grammar({
       $.struct_pattern,
       $.array_pattern,
       $.or_pattern,
+      $.reference_pattern,
+      $.parenthesized_pattern,
     ),
 
     wildcard_pattern: _ => '_',
 
-    // `mut x`
-    mut_pattern: $ => seq($.mutable_specifier, $._name),
+    // `&p` or `&mut p`, of a reference in the value's type; `&&p` is two.
+    reference_pattern: $ => prec(PREC.unary, seq(
+      choice('&', '&&'),
+      optional($.mutable_specifier),
+      $._pattern,
+    )),
+
+    // `mut x`. After a `&`, the `mut` is the reference's: `&mut x`.
+    mut_pattern: $ => prec(-1, seq($.mutable_specifier, $._name)),
 
     integer_pattern: $ => choice(
       seq(optional('-'), $.integer_literal),
@@ -1155,6 +1170,9 @@ module.exports = grammar({
     )),
 
     unit_pattern: _ => seq('(', ')'),
+
+    // `(p)`, which only groups: `&(mut x)`, `(a | b)`.
+    parenthesized_pattern: $ => seq('(', $._pattern, ')'),
 
     // `(a, b)`: a tuple's values, two or more; `(..)`, any tuple's.
     tuple_pattern: $ => choice(

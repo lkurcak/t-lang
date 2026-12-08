@@ -2337,6 +2337,11 @@ impl Rewrite<'_> {
             ExprKind::Match(_, arms) => {
                 for a in arms.iter_mut() {
                     self.pattern(&mut a.pat)?;
+                    for cond in a.guard.iter_mut().flat_map(|g| &mut g.conds) {
+                        if let Cond::Let(l) = cond {
+                            self.pattern(&mut l.pat)?;
+                        }
+                    }
                 }
             }
             ExprKind::Lambda(l) => {
@@ -2778,10 +2783,12 @@ impl Rewrite<'_> {
         let arms = vec![
             Arm {
                 pat: some,
+                guard: None,
                 body: f.body,
             },
             Arm {
                 pat: none,
+                guard: None,
                 body: Expr {
                     kind: ExprKind::Break(None, None),
                     span: at(k + 2, k + 2),
@@ -2835,6 +2842,7 @@ impl Rewrite<'_> {
             Box::new(head),
             vec![Arm {
                 pat: bind,
+                guard: None,
                 body: looped,
             }],
         )
@@ -2935,7 +2943,11 @@ impl Rewrite<'_> {
                 span: q,
                 id: cx.id(),
             };
-            Arm { pat, body }
+            Arm {
+                pat,
+                guard: None,
+                body,
+            }
         };
         let value = var(self);
         let go_on = arm(self, "Continue", value);
@@ -3052,6 +3064,7 @@ impl Rewrite<'_> {
                     span: at,
                     id: self.id(),
                 },
+                guard: None,
                 body: Expr {
                     kind: ExprKind::Var(CHAIN_VALUE.into(), Vec::new()),
                     span: at,
@@ -3064,6 +3077,7 @@ impl Rewrite<'_> {
                     span: at,
                     id: self.id(),
                 },
+                guard: None,
                 body: els,
             },
         ];
@@ -3147,10 +3161,12 @@ impl Rewrite<'_> {
             vec![
                 Arm {
                     pat: c.pat,
+                    guard: None,
                     body: then,
                 },
                 Arm {
                     pat: other,
+                    guard: None,
                     body: els,
                 },
             ],
@@ -3537,6 +3553,7 @@ impl Rewrite<'_> {
                 pats.iter().any(|p| self.refutable(p))
             }
             PatternKind::Or(alts) => alts.iter().all(|p| self.refutable(p)),
+            PatternKind::Ref(p, _) => self.refutable(p),
         }
     }
 
@@ -3629,6 +3646,7 @@ impl Rewrite<'_> {
                     self.pattern(p)?;
                 }
             }
+            PatternKind::Ref(p, _) => self.pattern(p)?,
             // Made here, its value resolved as it was made.
             PatternKind::Const(_) => {}
             PatternKind::Wild
@@ -3854,7 +3872,10 @@ pub(crate) fn children_mut(e: &mut Expr) -> Vec<&mut Expr> {
         | ExprKind::Tuple(args) => args.iter_mut().collect(),
         ExprKind::Repeat(v, n) => vec![&mut **v, &mut **n],
         ExprKind::Match(scrutinee, arms) => std::iter::once(&mut **scrutinee)
-            .chain(arms.iter_mut().map(|a| &mut a.body))
+            .chain(arms.iter_mut().flat_map(|a| {
+                let guard = a.guard.as_mut().map_or(Vec::new(), chain_exprs);
+                guard.into_iter().chain([&mut a.body])
+            }))
             .collect(),
         ExprKind::Lambda(l) => vec![&mut std::sync::Arc::make_mut(l).body],
     }

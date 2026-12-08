@@ -51,7 +51,8 @@ impl Checker {
         // The patterns may have told us what the scrutinee is.
         let t = self.solved(&t);
         let written: Vec<Pattern> = arms.iter().map(|a| a.pat.clone()).collect();
-        for r in exhaust::redundant(&self.adts, &t, &pats) {
+        let guarded: Vec<bool> = arms.iter().map(|a| a.guard.is_some()).collect();
+        for r in exhaust::redundant(&self.adts, &t, &pats, &guarded) {
             self.warnings.push(match r {
                 // A `let` of a chain that always matches is worth one only
                 // between others, where it names something for them.
@@ -70,11 +71,21 @@ impl Checker {
                 Redundant::Trim(span, lo, hi) => narrowable(span, lo, hi, &written),
             });
         }
-        if let Some(missing) = exhaust::missing(&self.adts, &t, &pats) {
-            return Err(Error::ty(
-                scrutinee.span,
-                format!("non-exhaustive `match`: `{missing}` not covered"),
-            ));
+        // An arm with a guard covers nothing: whether it matches is up to
+        // its guard (lemma G3 of docs/129-guards.md).
+        let unguarded: Vec<Pat> = (pats.iter().zip(&guarded))
+            .filter(|(_, g)| !**g)
+            .map(|(p, _)| p.clone())
+            .collect();
+        if let Some(missing) = exhaust::missing(&self.adts, &t, &unguarded) {
+            let mut message = format!("non-exhaustive `match`: `{missing}` not covered");
+            if guarded.contains(&true) && exhaust::missing(&self.adts, &t, &pats).is_none() {
+                message.push_str(
+                    ", as an arm with a guard covers nothing: whether it matches is up to its \
+                     guard; make the last of them an arm without one",
+                );
+            }
+            return Err(Error::ty(scrutinee.span, message));
         }
 
         // No arms: `match n {}`, on a value that can't exist, so it's
@@ -86,9 +97,25 @@ impl Checker {
         };
         let before = self.diverges.take();
         let mut all_diverge = true;
-        for (arm, b) in arms.iter().zip(binds) {
+        for (arm, mut b) in arms.iter().zip(binds) {
             let scope = self.locals.len();
-            self.locals.extend(b);
+            match &arm.guard {
+                // What the pattern binds is there in the guard to read, and
+                // what the guard's `let`s bind is there in the arm too.
+                Some(g) => {
+                    self.locals.extend(b.iter().map(Local::in_guard));
+                    let at = self.locals.len();
+                    self.guard(g)?;
+                    let lets = self.locals.split_off(at);
+                    let seen = self.locals.split_off(scope);
+                    for (l, v) in b.iter_mut().zip(seen) {
+                        l.used |= v.used;
+                    }
+                    self.locals.extend(b);
+                    self.locals.extend(lets);
+                }
+                None => self.locals.extend(b),
+            }
             match (&result, want) {
                 (Some(r), Some(_)) => self.check(&arm.body, &r.clone())?,
                 (Some(r), None) => {
@@ -114,6 +141,37 @@ impl Checker {
         Ok(result.expect("an arm, or none and `!`"))
     }
 
+    /// Checks guard `g` of a `match` arm, a chain of conditions, each a
+    /// `bool` or a `let`, whose variables it adds to the scope for the
+    /// conditions after it, and the arm (docs/129-guards.md).
+    fn guard(&mut self, g: &Chain) -> Result<(), Error> {
+        for cond in &g.conds {
+            match cond {
+                Cond::Bool(e) => self.check(e, &Type::Bool)?,
+                Cond::Let(l) => {
+                    let t = self.synth(&l.expr)?;
+                    let mut b = Vec::new();
+                    let p = self.pattern(&l.pat, &t, None, &mut b)?;
+                    let t = self.solved(&t);
+                    let pats = std::slice::from_ref(&l.pat);
+                    for r in exhaust::redundant(&self.adts, &t, std::slice::from_ref(&p), &[]) {
+                        match r {
+                            Redundant::Alt(span) => self.warnings.push(unreachable_alt(span, pats)),
+                            Redundant::Trim(span, lo, hi) => {
+                                self.warnings.push(narrowable(span, lo, hi, pats))
+                            }
+                            Redundant::Arm(_) => {}
+                        }
+                    }
+                    self.note_binds(&b, true);
+                    b.iter().for_each(|l| self.bind(l));
+                    self.locals.extend(b);
+                }
+            }
+        }
+        Ok(())
+    }
+
     /// Checks that pattern `p` can match values of type `ty`, and adds the
     /// variables it binds to `binds`. This is the judgment `p : T ⊣ Δ` from
     /// T-Match, with `binds` as Δ.
@@ -137,7 +195,7 @@ impl Checker {
     ) -> Result<Pat, Error> {
         let looks_inside = !matches!(
             p.kind,
-            PatternKind::Wild | PatternKind::Bind(..) | PatternKind::Or(_)
+            PatternKind::Wild | PatternKind::Bind(..) | PatternKind::Or(_) | PatternKind::Ref(..)
         );
         let mut ty = ty.clone();
         // A const's type, which it's compared at.
@@ -334,6 +392,48 @@ impl Checker {
                 self.warnings.extend(mergeable(p, alts));
                 binds.extend(first.unwrap_or_default());
                 Pat::Or(pats)
+            }
+            // A reference in the value's type, which `inner` matches what
+            // it points to of: never one the pattern looks through, which
+            // `looks_inside` leaves alone. What `inner` binds, it binds by
+            // value, copied out from behind it (lemma R1 of
+            // docs/129-guards.md).
+            PatternKind::Ref(inner, mutable) => {
+                let amp = if *mutable { "&mut" } else { "&" };
+                let pointee = match self.shallow(ty) {
+                    Type::Ref(_, m, pointee) if m == *mutable => *pointee,
+                    Type::Ref(_, m, _) => {
+                        let want = if m { "&mut" } else { "&" };
+                        return Err(Error::ty(
+                            p.span,
+                            format!(
+                                "this pattern matches a `{amp}` reference, but the value is \
+                                 `{ty}`: write `{want}` for its `{amp}`"
+                            ),
+                        ));
+                    }
+                    Type::Var(_) => {
+                        let what = "the type of what this reference points to".to_string();
+                        let hint = "annotate the value's type".to_string();
+                        let pointee = self.fresh(p.span, what, hint);
+                        let t = Type::Ref(Region::Erased, *mutable, Box::new(pointee.clone()));
+                        self.pattern_is(p, ty, t)?;
+                        pointee
+                    }
+                    found => {
+                        let mut message = format!(
+                            "this pattern matches a `{amp}` reference, but the value is `{found}`"
+                        );
+                        if by_ref.is_some() {
+                            message.push_str(
+                                ": the pattern looks through a reference already, to get to \
+                                 it, so what it binds there is a reference; leave out the `&`",
+                            );
+                        }
+                        return Err(Error::ty(p.span, message));
+                    }
+                };
+                self.pattern(inner, &pointee, None, binds)?
             }
             PatternKind::Struct(name, targs, field_pats, rest) => {
                 let t = self.struct_type(name, targs)?;
