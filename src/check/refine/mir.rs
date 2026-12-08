@@ -343,7 +343,10 @@ impl Checker {
         if some.counted.is_empty() || !some.done {
             return best;
         }
-        match self.houdini(f, &sig, &best, some.refuted, &some.counted).kept {
+        match self
+            .houdini(f, &sig, &best, some.refuted, &some.counted)
+            .kept
+        {
             Some(all) => all,
             None => best,
         }
@@ -390,7 +393,9 @@ impl Checker {
             // would be the first's again, or the first stage's last.
             let own = (counted.iter()).all(|&(span, v, up)| {
                 (walked.refuted.iter()).any(|(k, _)| {
-                    k.span == span && k.up == up && k.of == super::guesses::Of::Value(Place::local(v))
+                    k.span == span
+                        && k.up == up
+                        && k.of == super::guesses::Of::Value(Place::local(v))
                 })
             });
             if walked.result.is_err() {
@@ -440,7 +445,13 @@ impl Checker {
     ) -> Walked {
         let mut failed = Vec::new();
         let mut known = None;
-        let mut guessed = (Vec::new(), Vec::new(), HashSet::new(), Vec::new(), Vec::new());
+        let mut guessed = (
+            Vec::new(),
+            Vec::new(),
+            HashSet::new(),
+            Vec::new(),
+            Vec::new(),
+        );
         let found = self.mir_walk(f, sig, refuted, at, &mut failed, &mut known, &mut guessed);
         let (result, (proved, failures, cut)) = match found {
             Ok(found) => (Ok(()), found),

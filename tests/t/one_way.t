@@ -4,6 +4,7 @@
 // was, and an index counted down from a length is at most it (step 130,
 // docs/130-one-way.md).
 use alloc::list::List;
+use core::iter::BoundedIterator;
 
 // Advent of Code's eighth day (t-aoc26): what was last before the loop
 // is still there, as `push` only makes the list longer.
@@ -46,9 +47,7 @@ fn largest(s: &[u8]) -> u8 with {} {
 
 // A field, through a reference.
 #[derive(Discard)]
-struct Tally {
-    n: u64,
-}
+struct Tally { n: u64 }
 
 fn per(t: &mut Tally, k: u32) -> u64 with {} {
     if t.n == 0 {
@@ -123,26 +122,47 @@ fn in_closure(n: u32) -> u32 with {} {
     f(3)
 }
 
+// A trait's measure, in code generic in its type: `next` says `most()`
+// never grows, so it stays below what it was below as the loop started.
+// The interpreter checks the guess of each copy's own `most`.
+fn last_left<I: BoundedIterator<Item: Discard>>(it: &mut I, a: &[u8]) -> u8 with I::e {
+    if it.most() >= a.len() {
+        return 0;
+    }
+    let mut s: u8 = 0;
+    loop {
+        match it.next() {
+            Some(_) => {},
+            None => break,
+        }
+        s = a[it.most()];
+    }
+    s
+}
+
 fn main(os: std::Os) -> Result<(), std::io::Error> with alloc {
     let mut out = os.stdout;
     let mut values: List<u64> = List::new();
     values.push(4);
     values.push(7);
     repeat_last(&mut values, &[1, 2]);
-    out.line(&values.len())?; // expect: 4
-    out.line(&halve(100, 3))?; // expect: 12
+    out.line(&values.len())?;        // expect: 4
+    out.line(&halve(100, 3))?;       // expect: 12
     out.line(&largest(&[3, 9, 2]))?; // expect: 9
     let mut t = Tally { n: 5 };
     out.line(&per(&mut t, 5))?; // expect: 100
     let mut l: List<u8> = List::new();
     l.push(6);
     grow(&mut l, 3);
-    out.line(&l.len())?; // expect: 4
+    out.line(&l.len())?;           // expect: 4
     out.line(&above(&[1, 2, 3]))?; // expect: 3
     let mut w: List<u8> = List::new();
     w.push(1);
     again(&mut w, 2);
-    out.line(&w.len())?; // expect: 3
+    out.line(&w.len())?;        // expect: 3
     out.line(&in_closure(80))?; // expect: 10
+    let v = [1u8, 2, 3];
+    let mut it = v.iter();
+    out.line(&last_left(&mut it, &[5, 6, 7, 8]))?; // expect: 5
     Ok(())
 }

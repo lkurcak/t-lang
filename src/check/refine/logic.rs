@@ -174,8 +174,12 @@ fn reach(l: &Lin, kinds: &[Kind]) -> (Option<i128>, Option<i128>) {
             true => (vlo, vhi),
             false => (vhi, vlo),
         };
-        lo = lo.zip(least).and_then(|(s, x)| s.checked_add(c.checked_mul(x)?));
-        hi = hi.zip(most).and_then(|(s, x)| s.checked_add(c.checked_mul(x)?));
+        lo = lo
+            .zip(least)
+            .and_then(|(s, x)| s.checked_add(c.checked_mul(x)?));
+        hi = hi
+            .zip(most)
+            .and_then(|(s, x)| s.checked_add(c.checked_mul(x)?));
     }
     (lo, hi)
 }

@@ -524,3 +524,58 @@ fn failed_proofs_past_two_enumerated_ranges() {
     };
     bounded(&[1, 2], enumerated_within, limit, 3);
 }
+
+/// Loops whose proofs fail, as they take from what nothing bounds: each is
+/// walked once with guesses, of only what its failed proof could use
+/// (docs/130-one-way.md). Not a range's fields, which are private to
+/// core, so nothing here could say they only go one way; nor that a count
+/// that goes up only goes down, which its proof would use, nor one that
+/// goes down that it only goes up.
+fn failing_loops(k: usize) -> String {
+    let mut src = String::new();
+    for j in 0..k {
+        src += &format!(
+            "fn over{j}(n: usize, m: usize) -> usize {{
+    let mut s: usize = 0;
+    for i in 0..n {{
+        s = m - i;
+    }}
+    s
+}}
+
+fn up{j}(a: &[u8], m: usize) -> usize {{
+    let mut v: usize = 0;
+    let mut s: usize = 0;
+    for _x in a {{
+        v = v + 1;
+        s = m - v;
+    }}
+    s
+}}
+
+fn down{j}(a: &[u8], m: usize) -> usize {{
+    let mut v: usize = 100;
+    let mut s: usize = 0;
+    for _x in a {{
+        if v > 0 {{
+            v = v - 1;
+        }}
+        s = v - m;
+    }}
+    s
+}}
+
+"
+        );
+    }
+    src + "fn main() {}\n"
+}
+
+// Two of each: 1,248 refutations and 320 cases. Guessing a range's
+// fields, 1,278 and 334; a count that went up, by the step test, where it
+// didn't, 1,340 and 342; down, 1,318 and 342. So the bound is close.
+#[test]
+fn failed_proofs_guess_only_what_they_take() {
+    let w = work_of(&failing_loops(2));
+    assert!(w.refutations <= 1_265 && w.cases <= 326, "{w:?}");
+}

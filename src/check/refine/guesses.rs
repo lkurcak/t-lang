@@ -62,13 +62,16 @@ impl Key {
     }
 }
 
+/// A measure at a type: the impl's symbol, with its type arguments.
+type Resolved = (String, Option<Rc<Subst>>);
+
 /// A guess assumed in this walk: of a count, the loop's iterator and its
 /// `most` (the impl's, with its type arguments); `v₀ + m₀`, or `v₀ - m₀`,
 /// or `t₀`, from as the loop started; and where it is in the MIR, for the
 /// interpreter to check if this walk is the one kept (`Kept`).
 #[derive(Clone)]
 pub(super) struct Active {
-    count: Option<(Place, (String, Option<Rc<Subst>>))>,
+    count: Option<(Place, Resolved)>,
     start: Lin,
     kept: Option<Kept>,
 }
@@ -341,15 +344,21 @@ impl Walk<'_> {
         let asked = |q: &Place| {
             (about.iter())
                 .filter(|(p, _)| q.within(p) || p.within(q))
-                .fold([false, false], |w, (_, ways)| [w[0] || ways[0], w[1] || ways[1]])
+                .fold([false, false], |w, (_, ways)| {
+                    [w[0] || ways[0], w[1] || ways[1]]
+                })
         };
         // Of a variable the loop counts with, as well as a count, only
         // where an earlier walk found the way it guesses was the way the
         // variable went, and a proof that failed takes the bound it gives.
         let count = |q: &Place| {
             q.path.is_empty()
-                && (self.guesses.active.keys().chain(self.guesses.refuted.keys()))
-                    .any(|k| k.span == span && k.of == Of::Count(q.root))
+                && (self
+                    .guesses
+                    .active
+                    .keys()
+                    .chain(self.guesses.refuted.keys()))
+                .any(|k| k.span == span && k.of == Of::Count(q.root))
         };
         let mut steps = Vec::new();
         let mut terms: Vec<(Of, Lin, [bool; 2])> = Vec::new();
@@ -365,15 +374,15 @@ impl Walk<'_> {
             let ways = [true, false].map(|up| self.guesses.counted.contains(&(span, q.root, up)));
             if ways.contains(&true) {
                 terms.push((Of::Value(q), start, ways));
-            } else if let Some(&head) = self.cur.get(&q)
-            {
+            } else if let Some(&head) = self.cur.get(&q) {
                 steps.push((q.root, head));
             }
         }
         for (root, head) in steps {
             let [up, down] = [true, false].map(|up| self.guesses.asked.contains(&(root, up)));
             if up || down {
-                let step = (self.guesses.steps.entry((span, root))).or_insert(Step { head, up, down });
+                let step =
+                    (self.guesses.steps.entry((span, root))).or_insert(Step { head, up, down });
                 step.head = head;
             }
         }
@@ -529,7 +538,6 @@ impl Walk<'_> {
         out
     }
 
-
     /// The guesses this walk assumed, as the MIR says them, in the order
     /// of their loops: what the interpreter checks, if the walk is kept.
     pub(super) fn kept_guesses(&self) -> Vec<Kept> {
@@ -590,7 +598,7 @@ impl Walk<'_> {
     }
 
     /// What iterator `iter` has left at most here, by `most`, the impl's.
-    fn most_of(&mut self, iter: &Place, most: &(String, Option<Rc<Subst>>)) -> Option<Lin> {
+    fn most_of(&mut self, iter: &Place, most: &Resolved) -> Option<Lin> {
         let recv = Val::Ref(self.new_obj(), Pointee::Place(iter.clone()));
         match self.measure_with(&most.0, recv, most.1.clone()) {
             Val::Int(l) => Some(l),
@@ -619,7 +627,6 @@ impl Walked {
             && covers(&self.cut.excused, &first.cut.excused)
             && covers(&self.cut.covered, &first.cut.covered)
     }
-
 }
 
 #[cfg(test)]
@@ -819,7 +826,10 @@ mod tests {
             assert!(why.contains("type soundness violated"), "{count}\n{why}");
             let stopped = format!("that `{name}` only goes up, doesn't hold at the loop's head");
             assert!(why.contains(&stopped), "{count}\n{why}");
-            assert!(why.contains("it was 1 as the loop started, and is 0"), "{count}\n{why}");
+            assert!(
+                why.contains("it was 1 as the loop started, and is 0"),
+                "{count}\n{why}"
+            );
             unchecked(&mut exe);
             let why = run(&exe).expect_err("a division by 0");
             assert!(!why.contains("only goes up"), "{count}\n{why}");

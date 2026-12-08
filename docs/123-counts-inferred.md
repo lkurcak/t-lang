@@ -338,11 +338,14 @@ variable a closure captured.
   `out.len() + it.most() == m₀`. That's a guess of another shape, of a
   measure where these are of a variable.
 - **Fields and what's lent**: `self.n += 1`, and a variable changed
-  through a `&mut` a call or a closure is given, are guessed nothing of.
-- **Other loops**: a `while`, a `while let` and a `loop` get no guesses,
-  nor, until step 124, a `for` over a range, which wasn't a
+  through a `&mut` a call or a closure is given, are guessed nothing of as
+  a count. (Since step 130 each is guessed to only go up, and to only go
+  down: docs/130-one-way.md.)
+- **Other loops**: a `while`, a `while let` and a `loop` get no count
+  guesses, nor, until step 124, a `for` over a range, which wasn't a
   `BoundedIterator`: one of `usize`s is now (docs/124-ranges-bounded.md),
-  and one of another type still isn't.
+  and one of another type still isn't. (Since step 130 they get one-way
+  guesses.)
 - **`skip`** says nothing of what it starts with, so a count of what it
   gives isn't bounded.
 - **More than one a value**: `n += 2` with each value is bounded by twice
