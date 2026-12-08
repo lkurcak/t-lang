@@ -4316,7 +4316,13 @@ struct Walked {
     refuted: Vec<(guesses::Key, Span)>,
     /// What guesses may prove what it couldn't of: the places of the
     /// proofs it left undone that a loop changes (`guesses::Guesses::about`).
-    about: Vec<Place>,
+    about: Vec<(Place, [bool; 2])>,
+    /// Of the variables a `for` counts with, which bounds its proofs that
+    /// failed may take (`guesses::Guesses::needs`).
+    needs: HashSet<(NodeId, bool)>,
+    /// Of the variables a `for` counts with that `needs` of the first walk
+    /// asked of, each way it went each time round (`Walk::went`).
+    went: Vec<guesses::Counted>,
     /// The guesses it assumed, as the MIR says them (`guesses::Kept`):
     /// each proved wherever its loop goes round again, if none is in
     /// `refuted`.
@@ -6147,6 +6153,31 @@ impl Walk<'_> {
             };
         }
         t
+    }
+
+    /// Whether each field on the way to place `p` can be seen here, as its
+    /// `pub` or `export` says: whether an invariant written here could say
+    /// what's at `p`.
+    fn fields_seen(&self, p: &Place) -> bool {
+        let mut t = self.ty_of_bind(p.root);
+        for proj in &p.path {
+            if let (Proj::Field(i), Type::Adt(symbol, ..)) = (proj, &t)
+                && let Some(def) = self.cx.types.iter().find(|d| d.symbol == *symbol)
+                && let Some((_, level)) = def.fields.get(*i)
+                && !self.cx.modules.visible(def.module, *level, self.cx.module)
+            {
+                return false;
+            }
+            t = match (proj, t) {
+                (Proj::Deref, Type::Ref(_, _, inner) | Type::Box(inner)) => self.cx.solved(&inner),
+                (Proj::Field(i), t) => match struct_fields(&self.cx.adts, &t) {
+                    Some(fields) if *i < fields.len() => self.cx.solved(&fields[*i].1),
+                    _ => return true,
+                },
+                _ => return true,
+            };
+        }
+        true
     }
 
     /// What `p` points to: if `p` is a local bound to a `&` of a place,

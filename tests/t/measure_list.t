@@ -4,7 +4,7 @@
 // nothing: a slice's length can't change, so writes go through one.
 use alloc::list::List;
 
-fn main(os: std::Os) -> Result<(), std::io::Error> with {alloc, panic} {
+fn main(os: std::Os) -> Result<(), std::io::Error> with alloc {
     let mut out = os.stdout;
     let mut l: List<i64> = List::new();
     let mut i: i64 = 0;

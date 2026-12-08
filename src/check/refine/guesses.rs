@@ -90,6 +90,33 @@ pub(in crate::check) struct Kept {
 /// head, and the variable's place there.
 pub(super) type Site = (crate::mir::Key, crate::mir::Bb, crate::mir::Place);
 
+/// What a walk that guesses is asked to guess: not those an earlier walk
+/// found don't hold; one-way, only of what the first walk's proofs left
+/// undone were of (`Guesses::about`), and of a variable a `for` counts
+/// with only the ones of `counted`; and of the others, which ways to find
+/// the `steps` of.
+#[derive(Clone, Copy)]
+pub(super) struct Wanted<'a> {
+    pub(super) refuted: &'a HashMap<Key, Span>,
+    pub(super) about: &'a [(Place, [bool; 2])],
+    pub(super) counted: &'a [Counted],
+    pub(super) steps: &'a HashSet<(NodeId, bool)>,
+}
+
+/// A one-way guess of a variable a `for` counts with: of the loop at the
+/// span, of the variable, and whether that it only goes up.
+pub(super) type Counted = (Span, NodeId, bool);
+
+/// Of a variable a `for` counts with, that a walk doesn't guess of one way
+/// (`Guesses::steps`): the variable the loop's head gives it, and whether
+/// each time round it went up, or stayed, and whether down, or stayed.
+#[derive(Clone, Copy)]
+pub(super) struct Step {
+    head: Var,
+    up: bool,
+    down: bool,
+}
+
 /// What a walk guesses, and what it found of its guesses.
 #[derive(Default)]
 pub(super) struct Guesses {
@@ -103,9 +130,28 @@ pub(super) struct Guesses {
     /// The guesses this walk found don't hold, each with where.
     pub(super) found: Vec<(Key, Span)>,
     /// Of a body's first walk, the places of the proofs that failed that a
-    /// loop changes, where guesses may help; of a walk that guesses, those
-    /// of the first walk, which its one-way guesses are of (`one_way_at`).
-    pub(super) about: std::cell::RefCell<Vec<Place>>,
+    /// loop changes, where guesses may help, each with whether one may
+    /// take a lower bound of it, and an upper one; of a walk that guesses,
+    /// those of the first walk, which its one-way guesses are of
+    /// (`one_way_at`): that it only goes up, or down, as they take.
+    pub(super) about: std::cell::RefCell<Vec<(Place, [bool; 2])>>,
+    /// Of a walk that guesses, which ways of the variables a `for` counts
+    /// with its `steps` are of.
+    pub(super) asked: HashSet<(NodeId, bool)>,
+    /// The variables a `for` over a bounded iterator gives a new value,
+    /// which a count's guesses are of, that a proof that failed was of,
+    /// each with whether it may take a lower bound of it (`true`), or an
+    /// upper one: a one-way guess of it that goes up, or down, gives one.
+    pub(super) needs: std::cell::RefCell<HashSet<(NodeId, bool)>>,
+    /// The one-way guesses this walk makes of a variable a `for` counts
+    /// with: none but these.
+    pub(super) counted: Vec<Counted>,
+    /// Of each loop and variable it counts with that this walk could guess
+    /// of one way and doesn't, which way it went each time round. A walk
+    /// that guesses that it only goes that way, where a proof that failed
+    /// takes that bound of it, assumes no more than this one and the
+    /// guess, so finds each of this one's guesses holds, and that one.
+    pub(super) steps: HashMap<(Span, NodeId), Step>,
 }
 
 /// The iterator of a `for` (`Walk::for_iterator`).
@@ -234,7 +280,12 @@ impl Walk<'_> {
         if !self.guesses.on {
             return None;
         }
-        let near = |q: &Place| (changed.iter()).any(|c| q.within(c.place()) || c.place().within(q));
+        // Of what an invariant written here could say: not of a field it
+        // can't see.
+        let near = |q: &Place| {
+            (changed.iter()).any(|c| q.within(c.place()) || c.place().within(q))
+                && self.fields_seen(q)
+        };
         let near_cur: Vec<(Place, Var)> = (self.cur.iter())
             .filter(|(q, _)| near(q))
             .map(|(q, &v)| (q.clone(), v))
@@ -264,17 +315,15 @@ impl Walk<'_> {
     /// forgotten: the one-way guesses of it, of each integer `before` has
     /// that the head forgot, and that something known as the loop started
     /// was of (else what it was then says nothing); but for a measure the
-    /// loop's frame keeps (`frames`), which is what it was, and a variable
-    /// it counts with (`counted`, or one an earlier walk found doesn't),
-    /// which is guessed of as a count. Each that no earlier walk refuted,
-    /// and that `site` says where it is in the MIR (a guess the
-    /// interpreter can't check isn't made).
+    /// loop's frame keeps (`frames`), which is what it was; and only of
+    /// what a proof the first walk left undone was of (`Guesses::about`).
+    /// Each that no earlier walk refuted, and that `site` says where it is
+    /// in the MIR (a guess the interpreter can't check isn't made).
     pub(super) fn one_way_at(
         &mut self,
         span: Span,
         before: Option<Before>,
         frames: &[(Place, Vec<String>)],
-        counted: &[NodeId],
         site: impl Fn(&Self, &Place) -> Option<Site>,
     ) -> Vec<(Key, Active)> {
         let Some(before) = before else {
@@ -289,27 +338,54 @@ impl Walk<'_> {
         }
         let said = |l: &Lin| l.as_constant().is_some() || l.vars().any(|v| known.contains(&v));
         let about = self.guesses.about.borrow().clone();
-        let asked = |q: &Place| (about.iter()).any(|p| q.within(p) || p.within(q));
-        let mut terms: Vec<(Of, Lin)> = Vec::new();
+        let asked = |q: &Place| {
+            (about.iter())
+                .filter(|(p, _)| q.within(p) || p.within(q))
+                .fold([false, false], |w, (_, ways)| [w[0] || ways[0], w[1] || ways[1]])
+        };
+        // Of a variable the loop counts with, as well as a count, only
+        // where an earlier walk found the way it guesses was the way the
+        // variable went, and a proof that failed takes the bound it gives.
         let count = |q: &Place| {
             q.path.is_empty()
-                && (counted.contains(&q.root)
-                    || (self.guesses.refuted.keys())
-                        .any(|k| k.span == span && k.of == Of::Count(q.root)))
+                && (self.guesses.active.keys().chain(self.guesses.refuted.keys()))
+                    .any(|k| k.span == span && k.of == Of::Count(q.root))
         };
+        let mut steps = Vec::new();
+        let mut terms: Vec<(Of, Lin, [bool; 2])> = Vec::new();
         for (q, v, start) in before.values {
-            if self.cur.get(&q) != Some(&v) && said(&start) && asked(&q) && !count(&q) {
-                terms.push((Of::Value(q), start));
+            let ways = asked(&q);
+            if self.cur.get(&q) == Some(&v) || !said(&start) || ways == [false, false] {
+                continue;
+            }
+            if !count(&q) {
+                terms.push((Of::Value(q), start, ways));
+                continue;
+            }
+            let ways = [true, false].map(|up| self.guesses.counted.contains(&(span, q.root, up)));
+            if ways.contains(&true) {
+                terms.push((Of::Value(q), start, ways));
+            } else if let Some(&head) = self.cur.get(&q)
+            {
+                steps.push((q.root, head));
+            }
+        }
+        for (root, head) in steps {
+            let [up, down] = [true, false].map(|up| self.guesses.asked.contains(&(root, up)));
+            if up || down {
+                let step = (self.guesses.steps.entry((span, root))).or_insert(Step { head, up, down });
+                step.head = head;
             }
         }
         for (q, o, m, start) in before.measures {
             let kept = (frames.iter()).any(|(p, ms)| *p == q && ms.contains(&m));
-            if self.objs.get(&q) != Some(&o) && !kept && said(&start) && asked(&q) {
-                terms.push((Of::Measure(q, m), start));
+            let ways = asked(&q);
+            if self.objs.get(&q) != Some(&o) && !kept && said(&start) && ways != [false, false] {
+                terms.push((Of::Measure(q, m), start, ways));
             }
         }
         let mut out = Vec::new();
-        for (of, start) in terms {
+        for (of, start, ways) in terms {
             let (q, measure) = match &of {
                 Of::Value(q) => (q.clone(), None),
                 Of::Measure(q, m) => (q.clone(), Some(m.clone())),
@@ -333,12 +409,15 @@ impl Walk<'_> {
                     )
                 }
             };
-            for up in [true, false] {
+            for (up, way) in [true, false].into_iter().zip(ways) {
                 let key = Key {
                     span,
                     of: of.clone(),
                     up,
                 };
+                if !way {
+                    continue;
+                }
                 if self.guesses.refuted.contains_key(&key) {
                     continue;
                 }
@@ -412,7 +491,44 @@ impl Walk<'_> {
                 self.guesses.found.push((key, at));
             }
         }
+        let mut steps: Vec<((Span, NodeId), Step)> = (self.guesses.steps.iter())
+            .filter(|((s, _), _)| *s == span)
+            .map(|(k, step)| (*k, *step))
+            .collect();
+        steps.sort_by_key(|(k, _)| k.1);
+        for ((_, root), mut step) in steps {
+            let Val::Int(now) = self.read_place(&Place::local(root)) else {
+                step.up = false;
+                step.down = false;
+                self.guesses.steps.insert((span, root), step);
+                continue;
+            };
+            let head = Lin::var(step.head);
+            if step.up {
+                step.up = self.proves(Formula::le(&head, &now).as_ref()).is_ok();
+            }
+            if step.down {
+                step.down = self.proves(Formula::le(&now, &head).as_ref()).is_ok();
+            }
+            self.guesses.steps.insert((span, root), step);
+        }
     }
+
+    /// Of the variables a `for` counts with that this walk found the steps
+    /// of, each way one went each time round its loop.
+    pub(super) fn went(&self) -> Vec<Counted> {
+        let mut out = Vec::new();
+        for (&(span, root), step) in &self.guesses.steps {
+            for (up, went) in [(true, step.up), (false, step.down)] {
+                if went {
+                    out.push((span, root, up));
+                }
+            }
+        }
+        out.sort_by_key(|&(s, v, up)| (s.start, s.end, v, up));
+        out
+    }
+
 
     /// The guesses this walk assumed, as the MIR says them, in the order
     /// of their loops: what the interpreter checks, if the walk is kept.
@@ -503,6 +619,7 @@ impl Walked {
             && covers(&self.cut.excused, &first.cut.excused)
             && covers(&self.cut.covered, &first.cut.covered)
     }
+
 }
 
 #[cfg(test)]
@@ -581,6 +698,34 @@ mod tests {
         found
     }
 
+    /// Makes each `+` in the program's own bodies that have guesses a `-`,
+    /// as if the checker had kept its guess that a value only goes up of
+    /// one that goes down; and says how many it found.
+    fn flipped(exe: &mut Executable) -> usize {
+        let mut found = 0;
+        let library = |name: &str| {
+            ["core::", "alloc::", "std::"]
+                .iter()
+                .any(|l| name.contains(l))
+        };
+        for (name, body) in exe.bodies_mut() {
+            if body.guesses.is_empty() || library(name) {
+                continue;
+            }
+            for s in body.blocks.iter_mut().flat_map(|b| &mut b.stmts) {
+                if let StmtKind::Assign {
+                    value: Rvalue::Binary(op @ BinOp::Add, ..),
+                    ..
+                } = &mut s.kind
+                {
+                    *op = BinOp::Sub;
+                    found += 1;
+                }
+            }
+        }
+        found
+    }
+
     /// Takes the statements that check guesses out of every body.
     fn unchecked(exe: &mut Executable) {
         for (_, body) in exe.bodies_mut() {
@@ -636,6 +781,49 @@ mod tests {
             down,
             "55",
         );
+    }
+
+    /// A guess that a value only goes up is checked at its loop's head too
+    /// (docs/130-one-way.md, "What the interpreter checks"). A value the
+    /// checker proved only goes up from 1, so `100 / r` can't divide by 0,
+    /// made in the MIR to go down, is stopped at the head the first time
+    /// it's below 1: but for that check, the next time round divides by 0.
+    /// Of a variable a `for` counts with, and of a field through a
+    /// reference.
+    #[test]
+    #[cfg_attr(
+        not(target_os = "linux"),
+        ignore = "the same on every platform: run on Linux"
+    )]
+    fn a_one_way_guess_that_fails_stops_the_program() {
+        for (count, name) in [
+            (
+                "fn count(a: &[u8; 100]) -> u8 with {} {\n    let mut r: u8 = 1;\n    let mut q: \
+                 u8 = 0;\n    for _x in a {\n        q = 100 / r;\n        if r < 100 {\n          \
+                   r = r + 1;\n        }\n    }\n    q\n}",
+                "r",
+            ),
+            (
+                "#[derive(Discard)]\nstruct T {\n    r: u8,\n}\n\nfn up(t: &mut T, a: &[u8; \
+                 100]) -> u8 with {} {\n    if t.r == 0 {\n        return 0;\n    }\n    let mut \
+                 q: u8 = 0;\n    for _x in a {\n        q = 100 / t.r;\n        if t.r < 100 {\n  \
+                           t.r = t.r + 1;\n        }\n    }\n    q\n}\n\nfn count(a: &[u8; \
+                 100]) -> u8 with {} {\n    let mut t = T { r: 1 };\n    up(&mut t, a)\n}",
+                "(*t).r",
+            ),
+        ] {
+            let mut exe = program(count);
+            assert_eq!(run(&exe).as_deref(), Ok("1"), "{count}");
+            assert!(flipped(&mut exe) >= 1, "{count}");
+            let why = run(&exe).expect_err("a guess that doesn't hold");
+            assert!(why.contains("type soundness violated"), "{count}\n{why}");
+            let stopped = format!("that `{name}` only goes up, doesn't hold at the loop's head");
+            assert!(why.contains(&stopped), "{count}\n{why}");
+            assert!(why.contains("it was 1 as the loop started, and is 0"), "{count}\n{why}");
+            unchecked(&mut exe);
+            let why = run(&exe).expect_err("a division by 0");
+            assert!(!why.contains("only goes up"), "{count}\n{why}");
+        }
     }
 
     /// A guess is checked wherever its variable is: one a closure borrows

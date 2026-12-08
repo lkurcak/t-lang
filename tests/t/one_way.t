@@ -1,0 +1,148 @@
+// What a loop changes, known as it starts, is guessed to only go up, and
+// to only go down, and each guess the body proves is kept as an invariant,
+// with none written: a list a loop pushes to is at least as long as it
+// was, and an index counted down from a length is at most it (step 130,
+// docs/130-one-way.md).
+use alloc::list::List;
+
+// Advent of Code's eighth day (t-aoc26): what was last before the loop
+// is still there, as `push` only makes the list longer.
+fn repeat_last(values: &mut List<u64>, times: &[u8]) with alloc {
+    if values.len() == 0 {
+        return;
+    }
+    let last = values.len() - 1;
+    for _t in times {
+        let v = values[last];
+        values.push(v);
+    }
+}
+
+// t-life's: a power of two, from 1, is never 0.
+fn halve(n: u32, k: u32) -> u32 with {} {
+    let mut r: u32 = 1;
+    let mut i: u32 = 0;
+    while i < k {
+        if r < 1000 {
+            r = r * 2;
+        }
+        i = i + 1;
+    }
+    n / r
+}
+
+// t-libs' rand: counting down from the length, an index is in range.
+fn largest(s: &[u8]) -> u8 with {} {
+    let mut i = s.len();
+    let mut best: u8 = 0;
+    while i > 0 {
+        i -= 1;
+        if s[i] > best {
+            best = s[i];
+        }
+    }
+    best
+}
+
+// A field, through a reference.
+#[derive(Discard)]
+struct Tally {
+    n: u64,
+}
+
+fn per(t: &mut Tally, k: u32) -> u64 with {} {
+    if t.n == 0 {
+        return 0;
+    }
+    let mut i: u32 = 0;
+    while i < k {
+        if t.n < 1000 {
+            t.n = t.n + 1;
+        }
+        i = i + 1;
+    }
+    1000 / t.n
+}
+
+// A list lent `&mut`, grown in a `loop`.
+fn grow(l: &mut List<u8>, k: usize) with alloc {
+    if l.len() == 0 {
+        return;
+    }
+    let mut i: usize = 0;
+    loop {
+        if i >= k {
+            break;
+        }
+        let first = l[0];
+        l.push(first);
+        i = i + 1;
+    }
+}
+
+// A variable a `for` counts with, which only goes up as well: a count's
+// guesses bound it above, and that it only goes up below.
+fn above(a: &[u8]) -> u8 with {} {
+    let mut v: u8 = 10;
+    let mut s: u8 = 0;
+    for _x in a {
+        if v < 200 {
+            v = v + 1;
+        }
+        s = v - 10;
+    }
+    s
+}
+
+// Generic in what the list holds: `len` is `List<T>`'s in each copy.
+fn again<T: Copy>(values: &mut List<T>, times: usize) with alloc {
+    if values.len() == 0 {
+        return;
+    }
+    let mut i: usize = 0;
+    while i < times {
+        let v = values[0];
+        values.push(v);
+        i = i + 1;
+    }
+}
+
+// In a closure's body.
+fn in_closure(n: u32) -> u32 with {} {
+    let f = |k: u32| {
+        let mut r: u32 = 1;
+        let mut i: u32 = 0;
+        while i < k {
+            if r < 100 {
+                r = r + r;
+            }
+            i = i + 1;
+        }
+        n / r
+    };
+    f(3)
+}
+
+fn main(os: std::Os) -> Result<(), std::io::Error> with alloc {
+    let mut out = os.stdout;
+    let mut values: List<u64> = List::new();
+    values.push(4);
+    values.push(7);
+    repeat_last(&mut values, &[1, 2]);
+    out.line(&values.len())?; // expect: 4
+    out.line(&halve(100, 3))?; // expect: 12
+    out.line(&largest(&[3, 9, 2]))?; // expect: 9
+    let mut t = Tally { n: 5 };
+    out.line(&per(&mut t, 5))?; // expect: 100
+    let mut l: List<u8> = List::new();
+    l.push(6);
+    grow(&mut l, 3);
+    out.line(&l.len())?; // expect: 4
+    out.line(&above(&[1, 2, 3]))?; // expect: 3
+    let mut w: List<u8> = List::new();
+    w.push(1);
+    again(&mut w, 2);
+    out.line(&w.len())?; // expect: 3
+    out.line(&in_closure(80))?; // expect: 10
+    Ok(())
+}

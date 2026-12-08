@@ -263,16 +263,33 @@ fn reverse_postorder(body: &Body) -> Vec<Bb> {
 
 /// What a walk found of its guesses (`guesses.rs`): those it found don't
 /// hold, each with where; what the proofs it left undone that guesses may
-/// help were of; and those it assumed, as the MIR says them.
+/// help were of, and which bounds they take of each, and of the variables
+/// a `for` counts with; which ways those went (`Walk::went`); and those it
+/// assumed, as the MIR says them.
 type Guessed = (
     Vec<(super::guesses::Key, Span)>,
-    Vec<Place>,
+    Vec<(Place, [bool; 2])>,
+    HashSet<(NodeId, bool)>,
+    Vec<super::guesses::Counted>,
     Vec<super::guesses::Kept>,
 );
 
-/// Whether a walk guesses: if it does, the guesses an earlier walk found
-/// don't hold, and what the first walk's proofs left undone were of.
-type Refuted<'a> = Option<(&'a HashMap<super::guesses::Key, Span>, &'a [Place])>;
+/// Whether a walk guesses: if it does, what it's asked to.
+type Refuted<'a> = Option<super::guesses::Wanted<'a>>;
+
+/// What `Checker::houdini` found: the walk it keeps, if one; the guesses
+/// it found don't hold; whether it's done; and the one-way guesses of a
+/// variable a `for` counts with that a walk after it may make: each way
+/// its last walk found the variable went (`Walk::went`) that gives a
+/// bound that a proof it left undone takes.
+struct Houdini {
+    kept: Option<Walked>,
+    refuted: HashMap<super::guesses::Key, Span>,
+    counted: Vec<super::guesses::Counted>,
+    /// Whether it found what holds: not past `GUESS_WALKS`, nor stopped by
+    /// a walk that failed.
+    done: bool,
+}
 
 /// What's known on one path to a point: what the walk's state is, there.
 #[derive(Clone, Default)]
@@ -304,35 +321,100 @@ impl Checker {
     /// `walk_mir`, with `sig` for the function's signature's refinements:
     /// a law's promises, say, for an impl's method keeping it (`keep_laws`).
     ///
-    /// If the walk leaves a proof undone that guesses of its `for`s' loops
-    /// may do (`guesses.rs`), the body is walked again with every guess,
-    /// and again without each one found not to hold, until each assumed is
-    /// proved: then that walk is what was found, if it's no worse than the
-    /// first; or, past `GUESS_WALKS`, the first is.
+    /// If the walk leaves a proof undone that guesses of its loops may do
+    /// (`guesses.rs`), the body is walked again with guesses, and again
+    /// without each one found not to hold, until each assumed is proved:
+    /// then that walk is what was found, if it's no worse than the first;
+    /// or, past `GUESS_WALKS`, the first is. Of a variable a `for` counts
+    /// with, a count's guesses (docs/123-counts-inferred.md); of every
+    /// other value a loop changes, one-way guesses (docs/130-one-way.md);
+    /// and if that leaves a proof undone that's of a variable a `for`
+    /// counts with, again with one-way guesses of those too.
     pub(super) fn walk_mir_as(&self, f: &FnDecl, sig: Option<RefinedSig>) -> Walked {
         let first = self.walk_guessing(f, sig.clone(), None);
         if first.about.is_empty() {
             return first;
         }
-        let mut refuted = HashMap::new();
+        let some = self.houdini(f, &sig, &first, HashMap::new(), &[]);
+        // The second stage: one-way guesses of a variable a `for` counts
+        // with, each that a first-stage walk found the variable went the
+        // way of, where a proof that failed takes the bound it gives.
+        let best = some.kept.unwrap_or(first);
+        if some.counted.is_empty() || !some.done {
+            return best;
+        }
+        match self.houdini(f, &sig, &best, some.refuted, &some.counted).kept {
+            Some(all) => all,
+            None => best,
+        }
+    }
+
+    /// Walks the body of `f` with guesses of the places `first` asks for
+    /// (`Walked::about`), and of the variables a `for` counts with, the
+    /// one-way ones of `counted`; and again without each one found not to
+    /// hold, until each assumed is proved: that walk, if it's no worse than
+    /// `first`; not past `GUESS_WALKS`, or where none is left to guess.
+    fn houdini(
+        &self,
+        f: &FnDecl,
+        sig: &Option<RefinedSig>,
+        first: &Walked,
+        mut refuted: HashMap<super::guesses::Key, Span>,
+        counted: &[super::guesses::Counted],
+    ) -> Houdini {
+        let mut went = Vec::new();
+        let mut kept = None;
+        let mut last = HashSet::new();
+        let mut done = false;
+        // Which way each variable a `for` counts with went, in the first
+        // stage: in its first walk, each way the first walk's proofs that
+        // failed take; in each after, each way found so far, as a walk
+        // may find a way a variable went only from a guess that it then
+        // finds doesn't hold.
+        let mut steps: HashSet<(NodeId, bool)> = match counted.is_empty() {
+            true => first.needs.clone(),
+            false => HashSet::new(),
+        };
         for _ in 0..super::guesses::GUESS_WALKS {
-            let walked = self.walk_guessing(f, sig.clone(), Some((&refuted, &first.about)));
+            let wanted = super::guesses::Wanted {
+                refuted: &refuted,
+                about: &first.about,
+                counted,
+                steps: &steps,
+            };
+            let walked = self.walk_guessing(f, sig.clone(), Some(wanted));
+            went = walked.went.clone();
+            steps = went.iter().map(|&(_, v, up)| (v, up)).collect();
+            last = walked.needs.clone();
+            // None left, or none of the second stage's: the next walk
+            // would be the first's again, or the first stage's last.
+            let own = (counted.iter()).all(|&(span, v, up)| {
+                (walked.refuted.iter()).any(|(k, _)| {
+                    k.span == span && k.up == up && k.of == super::guesses::Of::Value(Place::local(v))
+                })
+            });
             if walked.result.is_err() {
                 break;
             }
-            // None left: the next walk would be the first's again.
-            if walked.refuted.len() >= walked.guessed.len() {
+            if walked.refuted.len() >= walked.guessed.len() || (!counted.is_empty() && own) {
+                done = true;
                 break;
             }
             if walked.refuted.is_empty() {
-                return match walked.no_worse_than(&first) {
-                    true => walked,
-                    false => first,
-                };
+                kept = walked.no_worse_than(first).then_some(walked);
+                done = true;
+                break;
             }
             refuted.extend(walked.refuted);
         }
-        first
+        // Of those, the ways that give a bound the proofs that failed take.
+        went.retain(|&(_, v, up)| last.contains(&(v, up)));
+        Houdini {
+            kept,
+            refuted,
+            counted: went,
+            done,
+        }
     }
 
     /// A walk of the body `at` has in place of `f`'s, of a law at one type
@@ -358,7 +440,7 @@ impl Checker {
     ) -> Walked {
         let mut failed = Vec::new();
         let mut known = None;
-        let mut guessed = (Vec::new(), Vec::new(), Vec::new());
+        let mut guessed = (Vec::new(), Vec::new(), HashSet::new(), Vec::new(), Vec::new());
         let found = self.mir_walk(f, sig, refuted, at, &mut failed, &mut known, &mut guessed);
         let (result, (proved, failures, cut)) = match found {
             Ok(found) => (Ok(()), found),
@@ -373,7 +455,9 @@ impl Checker {
             cut,
             refuted: guessed.0,
             about: guessed.1,
-            guessed: guessed.2,
+            needs: guessed.2,
+            went: guessed.3,
+            guessed: guessed.4,
         }
     }
 
@@ -472,10 +556,12 @@ impl Checker {
         {
             w.ensures = Some((sig.ensures.clone(), sig.name.clone()));
         }
-        if let Some((refuted, about)) = refuted {
+        if let Some(wanted) = refuted {
             w.guesses.on = true;
-            w.guesses.refuted = refuted.clone();
-            w.guesses.about = std::cell::RefCell::new(about.to_vec());
+            w.guesses.refuted = wanted.refuted.clone();
+            w.guesses.about = std::cell::RefCell::new(wanted.about.to_vec());
+            w.guesses.counted = wanted.counted.to_vec();
+            w.guesses.asked = wanted.steps.clone();
         }
         let done = w.walk_cfg(&fr, bodies, f.is_const());
         failed.append(&mut w.errors);
@@ -483,6 +569,8 @@ impl Checker {
         *guessed = (
             std::mem::take(&mut w.guesses.found),
             w.guesses.about.take(),
+            w.guesses.needs.take(),
+            w.went(),
             kept,
         );
         done?;
@@ -783,13 +871,8 @@ impl Walk<'_> {
         };
         let before = self.terms_before(&changed);
         self.loop_start(&changed, &frames, fr.invariant(self.cx, lp.head), lp.span)?;
-        let counted: Vec<NodeId> = (starts.iter())
-            .filter_map(|(k, _)| match k.of {
-                super::guesses::Of::Count(v) => Some(v),
-                _ => None,
-            })
-            .collect();
-        let one_way = self.one_way_at(lp.span, before, &frames, &counted, |w, q| {
+        self.assume_guesses(starts);
+        let one_way = self.one_way_at(lp.span, before, &frames, |w, q| {
             // Where the place is, if that's the place the walk reads there.
             let mut place = fr.var_place(q.root)?;
             for step in &q.path {
@@ -801,7 +884,6 @@ impl Walk<'_> {
             (w.static_place(fr, &place).as_ref() == Some(q))
                 .then(|| (fr.key.clone(), lp.head, place))
         });
-        self.assume_guesses(starts);
         self.assume_guesses(one_way);
         Ok(())
     }

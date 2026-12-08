@@ -468,7 +468,8 @@ fn main() {{}}
 
 // Two disjunctions a choice: 21,201 refutations and 645 cases for one sum;
 // one, 6,895 and 291; and a lemma said with the splits it follows from,
-// not all of its case's (0.136.2), 1,364 and 150.
+// not all of its case's (0.136.2), 1,364 and 150; with one-way guesses
+// (0.138.0), 1,557 and 162.
 #[test]
 fn failed_proofs_past_a_ranges_most() {
     let limit = Work {
@@ -511,11 +512,13 @@ fn main() {{}}
 }
 
 // 1,562 refutations and 176 cases for one enumerated loop, 2,320 and 246
-// for two.
+// for two; with one-way guesses (0.138.0), each of which the first walk's
+// failed proofs ask of what's at both ends of a fact, a walk more, 2,361
+// and 245, and 3,662 and 348.
 #[test]
 fn failed_proofs_past_two_enumerated_ranges() {
     let limit = Work {
-        refutations: 3_500,
+        refutations: 4_200,
         cases: 400,
         carried: 200,
     };
