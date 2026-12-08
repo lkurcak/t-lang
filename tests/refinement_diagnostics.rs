@@ -241,13 +241,20 @@ fn loops_explain_which_change_invalidated_the_entry_facts() {
     }
 }
 
+// Of a `bool`, which nothing's guessed of (docs/130-one-way.md): an
+// integer that's 1 as the loop starts is guessed to only go up, which
+// holds where the loop never goes round, and the note is then at the
+// assignment.
 #[test]
 fn loop_provenance_survives_restoring_the_state_after_a_break() {
-    for loop_text in ["while stop { d = 0; break; }", "loop { d = 0; break; }"] {
+    for loop_text in [
+        "while stop { d = false; break; }",
+        "loop { d = false; break; }",
+    ] {
         let source = format!(
             "\
-fn positive(d: {{ v: i64 | v > 0 }}) {{ let _ = d; }}
-fn f(stop: bool) {{ let _ = stop; let mut d = 1; {loop_text} positive(d); }}
+fn holds(d: {{ v: bool | v }}) {{ let _ = d; }}
+fn f(stop: bool) {{ let _ = stop; let mut d = true; {loop_text} holds(d); }}
 fn main() {{ f(false); }}
 "
         );
@@ -279,13 +286,14 @@ fn loop_provenance_is_relevant_and_restored_with_its_branch() {
     }
 }
 
+// Of a `bool`, as above.
 #[test]
 fn changes_in_the_loop_condition_have_a_source_note() {
     let (_, rendered) = rejected(
         "\
-fn clear(d: &mut i64) -> bool { *d = 0; true }
-fn positive(d: { v: i64 | v > 0 }) { let _ = d; }
-fn main() { let mut d = 1; while clear(&mut d) { positive(d); } }
+fn clear(d: &mut bool) -> bool { *d = false; true }
+fn holds(d: { v: bool | v }) { let _ = d; }
+fn main() { let mut d = true; while clear(&mut d) { holds(d); } }
 ",
     );
     assert!(
@@ -298,6 +306,9 @@ fn main() { let mut d = 1; while clear(&mut d) { positive(d); } }
     );
 }
 
+// The inner loop goes round, so the guess that `d` only goes up doesn't
+// hold there (docs/130-one-way.md): one that never went round would keep
+// it, and `positive(d)` would be proved.
 #[test]
 fn nested_loops_point_to_the_loop_that_forgot_the_reestablished_fact() {
     let checked = t_lang::check_source(
@@ -305,9 +316,10 @@ fn nested_loops_point_to_the_loop_that_forgot_the_reestablished_fact() {
 fn positive(d: { v: i64 | v > 0 }) { let _ = d; }
 fn main() {
     let mut d = 1;
+    let mut n: u8 = 0;
     loop {
         if d > 0 {
-            loop { positive(d); d = 0; break; }
+            while n < 2 { positive(d); d = 0; n = n + 1; }
         }
         break;
     }
@@ -324,7 +336,7 @@ fn main() {
     assert_eq!(loops.len(), 1, "{rendered}");
     let span = loops[0].0;
     assert!(
-        checked.sources.text()[span.start..span.end].starts_with("loop { positive(d)"),
+        checked.sources.text()[span.start..span.end].starts_with("while n < 2 { positive(d)"),
         "{rendered}"
     );
 }

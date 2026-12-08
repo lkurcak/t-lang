@@ -84,24 +84,60 @@ pub(crate) struct Body {
     pub(crate) guesses: Vec<Guess>,
 }
 
-/// An invariant the refinement checker guessed of a `for`'s loop, and kept
-/// (docs/123-counts-inferred.md): that variable `var` moves by at most one
-/// with each value the loop's iterator, the local `iter`, gives, up (`up`)
-/// or down. So `var + iter.most()` is never more than it was as the loop
-/// started, or `var - iter.most()` never less: `most` is
-/// `BoundedIterator`'s measure, what an iterator has left at most, which
-/// monomorphisation writes as the one of the iterator's type in each copy
-/// (`Mono::measure_copy`).
+/// An invariant the refinement checker guessed of a loop, and kept: what
+/// it's of (`GuessOf`), the value at `var` or one worked out from it, which
+/// as the loop started was what `StmtKind::Starts` kept, and is never more
+/// or never less than that at the loop's head (`Guess::holds`).
 #[derive(Clone)]
 pub(crate) struct Guess {
-    /// Where the variable is: a local, or in a closure's body, maybe what
-    /// the closure captured.
+    /// Where the value is: a local, or a place in one, or in a closure's
+    /// body, maybe in what the closure captured.
     pub(crate) var: Place,
-    /// The variable's name, for the interpreter to say.
+    /// The value's name, for the interpreter to say.
     pub(crate) name: String,
-    pub(crate) iter: Local,
-    pub(crate) most: String,
+    pub(crate) of: GuessOf,
     pub(crate) up: bool,
+}
+
+/// What a guess is of.
+#[derive(Clone)]
+pub(crate) enum GuessOf {
+    /// That variable `var` moves by at most one with each value the loop's
+    /// iterator, the local `iter`, gives, up (`up`) or down
+    /// (docs/123-counts-inferred.md). So `var + iter.most()` is never more
+    /// than it was as the loop started, or `var - iter.most()` never less:
+    /// `most` is `BoundedIterator`'s measure, what an iterator has left at
+    /// most, which monomorphisation writes as the one of the iterator's
+    /// type in each copy (`Mono::measure_copy`).
+    Count { iter: Local, most: String },
+    /// That the integer at `var` only goes up (`up`), or only down, from
+    /// what it was as the loop started (docs/130-one-way.md).
+    Value,
+    /// That measure `.0` of the value at `var` only goes up, or only down:
+    /// as `Value`, of the measure, which monomorphisation writes as the
+    /// one of the value's type in each copy.
+    Measure(String),
+}
+
+impl Guess {
+    /// Whether it holds, of what it's of `now` at the loop's head and what
+    /// that was as the loop started, `start`.
+    pub(crate) fn holds(&self, now: i128, start: i128) -> bool {
+        match self.op() {
+            "<=" => now <= start,
+            _ => now >= start,
+        }
+    }
+
+    /// How what it's of compares, at the loop's head, with what it was as
+    /// the loop started: a count up plus what's left, or a value that only
+    /// goes down, is never more; the others never less.
+    pub(crate) fn op(&self) -> &'static str {
+        match (&self.of, self.up) {
+            (GuessOf::Count { .. }, true) | (GuessOf::Value | GuessOf::Measure(_), false) => "<=",
+            _ => ">=",
+        }
+    }
 }
 
 /// A refinement a `let` gives its variable, `{ binder: T | pred }`, and
@@ -802,7 +838,7 @@ impl Body {
                     StmtKind::Starts(g) => format!("starts {}", self.guesses[*g].sum()),
                     StmtKind::Guessed(g) => {
                         let g = &self.guesses[*g];
-                        let (sum, op) = (g.sum(), if g.up { "<=" } else { ">=" });
+                        let (sum, op) = (g.sum(), g.op());
                         format!("guessed {sum} {op} what it started as")
                     }
                     StmtKind::Refine(l, r) => {
@@ -840,10 +876,17 @@ impl Body {
 
 impl Guess {
     /// What it's of, as `t mono` prints it: the variable plus or minus what
-    /// the iterator has left at most.
+    /// the iterator has left at most; the value; or the measure of it.
     fn sum(&self) -> String {
-        let op = if self.up { "+" } else { "-" };
-        format!("{} {op} _{}.most()", show_place(&self.var), self.iter.0)
+        let var = show_place(&self.var);
+        match &self.of {
+            GuessOf::Count { iter, .. } => {
+                let op = if self.up { "+" } else { "-" };
+                format!("{var} {op} _{}.most()", iter.0)
+            }
+            GuessOf::Value => var,
+            GuessOf::Measure(m) => format!("{m}({var})"),
+        }
     }
 }
 

@@ -1,0 +1,365 @@
+# Step 130: what a loop keeps of what it lends
+
+Code: `src/check/refine/guesses.rs`, the one-way guesses of a loop's
+values (`Walk::terms_before`, `one_way_at`, `check_guesses`, `went`);
+`Checker::walk_mir_as` and `Checker::houdini`
+(`src/check/refine/mir.rs`), which walk a body again with them, in two
+stages; `logic::bounds_taken` (`src/check/refine/logic.rs`), which bounds
+a failed proof may take; `Walk::proof_failure`
+(`src/check/refine/diagnostics.rs`), which asks for them; and, for the
+interpreter, `GuessOf` (`src/mir.rs`) and `Interp::guess_sum`
+(`src/interp.rs`).
+
+Advent of Code's eighth day, in t-aoc26, copied letters from a list back
+onto its end. What it copied was known to be in the list before the loop,
+`last < values.len()`, but `push` lends the list `&mut`, so the loop's
+head forgot its length, and `values[last]` couldn't be proved. Now it is:
+
+```rust
+use alloc::list::List;
+
+fn append(values: &mut List<char>, last: usize) with alloc {
+    if last >= values.len() {
+        return;
+    }
+    for _ in 0u8..2 {
+        let letter = values[last]; // on 0.137: can't prove `i < self.len()`
+        values.push(letter);
+    }
+}
+
+fn main(os: std::Os) -> Result<(), std::io::Error> with alloc {
+    let mut out = os.stdout;
+    let mut values: List<char> = List::new();
+    values.push('a');
+    values.push('b');
+    append(&mut values, 1);
+    out.line(&values.len())?; // expect: 4
+    Ok(())
+}
+```
+
+`values.len()` was more than `last` as the loop started, and `push` only
+makes it longer: so it's more than `last` each time round. That's an
+invariant, `values.len() >= n₀`, of what the length was then. The checker
+now guesses it.
+
+## What it guesses
+
+At the head of each loop, `for`, `while` or `loop`, the checker forgets
+what it knew of each place the loop changes, a variable it assigns or a
+place it lends `&mut` (docs/54-loop-invariants.md). Before it does, it
+notes each integer it knew there: a variable, a field, and a measure of
+what's at such a place, `values.len()` or a slice reference's `len()`.
+Each, `t`, with `t₀` what it was as the loop started, is guessed to only
+go up, and to only go down:
+
+```text
+t >= t₀    // up
+t <= t₀    // down
+```
+
+Each is assumed at the head, as a written invariant is, and must hold
+wherever the loop goes round again; those that don't are dropped, and the
+body walked again without them, as step 123's counts are
+(docs/123-counts-inferred.md, "Which guesses it keeps"). What's left is
+the greatest set of them that holds together.
+
+So a power of two from 1 is never 0, which t-life wrote as `invariant r
+>= 1`; an index counted down from a length is in range, which t-libs'
+`rand` wrote as `invariant i <= s.len()`; and a field, through a
+reference, that only grows stays above what it was:
+
+```rust
+fn halve(n: u32, k: u32) -> u32 with {} {
+    let mut r: u32 = 1;
+    let mut i: u32 = 0;
+    while i < k {
+        if r < 1000 {
+            r = r * 2;
+        }
+        i = i + 1;
+    }
+    n / r
+}
+
+fn largest(s: &[u8]) -> u8 with {} {
+    let mut i = s.len();
+    let mut best: u8 = 0;
+    while i > 0 {
+        i -= 1;
+        if s[i] > best {
+            best = s[i];
+        }
+    }
+    best
+}
+
+#[derive(Discard)]
+struct Tally { n: u64 }
+
+fn per(t: &mut Tally, k: u32) -> u64 with {} {
+    if t.n == 0 {
+        return 0;
+    }
+    let mut i: u32 = 0;
+    while i < k {
+        if t.n < 1000 {
+            t.n = t.n + 1;
+        }
+        i = i + 1;
+    }
+    1000 / t.n
+}
+
+fn main(os: std::Os) -> Result<(), std::io::Error> {
+    let mut out = os.stdout;
+    out.line(&halve(100, 3))?;       // expect: 12
+    out.line(&largest(&[3, 9, 2]))?; // expect: 9
+    let mut t = Tally { n: 5 };
+    out.line(&per(&mut t, 5))?; // expect: 100
+    Ok(())
+}
+```
+
+A value that goes down on some path, at a `continue` too, or that's
+lent to a call that says nothing of it, keeps neither guess:
+
+```rust,error
+fn clear(n: &mut u64) with {} {
+    *n = 0;
+}
+
+fn per(n: &mut u64, k: u32) -> u64 with {} {
+    if *n == 0 {
+        return 0;
+    }
+    let mut i: u32 = 0;
+    let mut q: u64 = 0;
+    while i < k {
+        q = 1000 / *n;
+        clear(n);
+        i = i + 1;
+    }
+    q
+}
+
+fn main() {}
+// error: `/` may panic, but `per` doesn't say `with panic`
+```
+
+What it guesses of, and of what:
+
+- **Only what the loop changes**, that the head forgot, and only an
+  integer: not a `bool`, nor what a loop's frame keeps
+  (docs/52-loop-frames.md), which is what it was anyway.
+- **Only what's said as the loop starts.** A start that's a constant, or
+  that some fact then mentions; one nothing's known of says nothing.
+- **Only what a proof the first walk left undone takes**, below.
+- **Only what an invariant written there could say**: not a field the
+  function can't see, a range's or an `Enumerate`'s inside, which
+  nothing it calls says anything of.
+
+## Which bounds a proof takes
+
+Guessing costs a walk of the body for each round, and a guess found not
+to hold is a proof that failed, which looks at every case. So, as step
+123's counts, nothing is guessed where the first walk, which guesses
+nothing, proved everything; and only what a proof it left undone could
+use (D3). A proof of `last < values.len()` can use a lower bound of
+`values.len()`, which `values.len() >= n₀` gives, and an upper bound of
+`last`; never the other two. `logic::bounds_taken` works out which: of the
+goal's `lin <= 0`, an upper bound of a variable with a positive coefficient
+and a lower one of a variable with a negative one; and through each fact
+the proof could use, `x <= e` taking an upper bound of `x` from upper
+bounds of what's added in `e`. An atom the variables' types settle, `v +
+1 <= 256` of a `u8` `v`, takes nothing. Each place is guessed of only the
+ways one of those takes.
+
+## A variable a `for` counts with
+
+A variable a `for` over a bounded iterator assigns has step 123's count
+guesses, that it moves by at most one with each value. Those bound it by
+what it started as and what the iterator had, but say nothing of which way
+it went: from 10, a variable that only goes up is still known only to be
+at least 10 less what the iterator had. Guessing it one way too, in each
+walk, cost T's programs a walk more wherever one failed: a count that goes
+up and whose failed proof takes an upper bound guesses that it only goes
+down, which never holds.
+
+So it's guessed one way in a second stage, only where it may hold and
+help. Each walk of the first notes, of each such variable whose bound a
+failed proof of the first walk takes, whether each time round it went
+that way, as the walk had it at the head and at each edge back: a proof
+of `v ≥ v_head`, of the head's variable. Where it did, and the last walk
+of the first stage still left a proof undone that takes that bound, the
+second stage walks with that guess too: one more walk, which keeps it,
+as the walk that found it went that way assumed no more:
+
+```rust
+fn above(a: &[u8]) -> u8 with {} {
+    let mut v: u8 = 10;
+    let mut s: u8 = 0;
+    for _x in a {
+        if v < 200 {
+            v = v + 1;
+        }
+        s = v - 10;
+    }
+    s
+}
+
+fn main(os: std::Os) -> Result<(), std::io::Error> {
+    let mut out = os.stdout;
+    out.line(&above(&[1, 2, 3]))?; // expect: 3
+    Ok(())
+}
+```
+
+The second stage is Houdini's too: what it guesses is proved where the
+loop goes round, and dropped where it isn't. It runs only where the first
+found what holds, within the walks it takes (D4 of step 123).
+
+## What the interpreter checks
+
+A one-way guess that's kept is checked by the interpreter as a count is
+(docs/123-counts-inferred.md, "What the interpreter checks"): `starts`
+keeps `t` where the loop's entered, and `guessed` compares it at the head,
+each time round. `t mono` prints them, of `halve`'s `r`, `_3`:
+
+```text
+        starts _3;
+    ...
+        guessed _3 >= what it started as;
+```
+
+A measure is the measure of the place's type in each copy, as a count's
+`most` is, so code generic in what a list holds is checked at each type
+it's given. A field through a reference is read through it, and one that
+nothing's in yet, or that's moved, is not checked until the loop starts
+again. A guess that fails stops the program at the head:
+
+```text
+type soundness violated: the invariant guessed of a loop, that `r` only
+goes up, doesn't hold at the loop's head: it was 1 as the loop started,
+and is 0
+```
+
+## Why it's sound
+
+- **Lemma O1 (a one-way guess kept is an invariant).** As step 123's
+  lemma G1: the walk that's kept assumed, at each head, the guesses of it
+  it didn't refute, and proved each at every edge back to the head. It
+  holds as the loop starts with equality: `t₀` is the variable of `t` in
+  the state that reaches the head from outside, before the head forgets
+  `t`, and so a value the loop doesn't change; the head gives `t` a new
+  variable, of which the guess is said. A place read at the head and at
+  each edge back is read the same way, the same place and measure, so it
+  names the same value; one that's moved, or a measure of what isn't
+  there, isn't an integer, and a guess of it isn't proved.
+- **Lemma O2 (what's asked doesn't change what's kept).** Which bounds a
+  failed proof takes, which places are near what the loop changes and
+  seen here, and whether a counted variable went a way, decide only
+  which guesses are made. Each that's made is proved as any other, and
+  the walk kept is one walk's whole, as lemma G2 says. Asking for fewer
+  guesses can prove less, never more than what holds.
+- **Lemma O3 (the second stage).** It starts from what the first found
+  holds and those it refuted, adds guesses, and is kept only if it's no
+  worse than the first stage's: so it's a walk of lemma O1's kind. Within
+  the walks it takes, or it isn't kept, and the first stage's is.
+- **The interpreter reads what's there.** As lemma G5: a place a guess
+  is of is an integer, or what a measure's of, read without a borrow
+  check or a refinement, and only where there's a value; the statements
+  are added once the borrow checker and drop elaboration are done, and
+  the C is the same.
+
+The tests are `tests/t/one_way.t`, of day 8's copy, a power of two, an
+index counted down, a field, a list grown in a `loop`, a count that only
+goes up, code generic in what a list holds, a closure's body, and a
+bounded iterator's `most()` in code generic in the iterator, each refused
+on 0.137.0; and `err_soundness_one_way_*.t`: a list popped, a
+value set below where it started, one that goes up and down, down at a
+`continue`, or lent to a call that says nothing of it, a guess that held
+only from one that doesn't, and a counted variable that goes up and then
+down. `tests/generated/one_way.rs` changes a variable, a field, an index
+down and a list's length with eighteen bodies, in a `for`, a `while` and
+a `loop`: each accepted only where it holds, the interpreter's oracle
+checking those run; one accepted wrongly divides by 0 or reads past an
+end. The interpreter's check has a test of its own, in `guesses.rs`: a
+value the checker proved only goes up, made in its MIR to go down, is
+stopped at the head, of a variable and of a field. And
+`failed_proofs_guess_only_what_they_take`, in `tests/proof_work.rs`,
+bounds the work of loops whose proofs fail closely enough that guessing a
+range's fields, or a count one way it didn't go, passes it.
+
+## What it costs
+
+`t check` of t-fmt's `main.t`, best of 7: 0.796 s on 0.137.0, 0.800 s
+now; of `fn main() {}` and t-chess, the same. The C a program compiles
+to is the same. A body whose proofs fail
+anyway, as `tests/proof_work.rs`'s are, walks once more: a loop whose
+failed proof takes what's at both ends of a fact guesses both ways, and
+one of them falls.
+
+## What it doesn't do
+
+- **Two values together**: `i + j == n`, `order.len() == i`,
+  `sorted.len() + h.len() == n` and `best < j` tie two values the loop
+  changes, which one-way guesses don't. They're still written.
+- **A loop's note**: where a one-way guess falls, the note at the loop is
+  the one it was, that facts from before it aren't assumed. A count's
+  says which guess fell and where; a one-way guess's could too.
+- **A start nothing's known of**: a parameter with no fact, a value read
+  from what the loop doesn't change, isn't guessed of.
+
+## Decisions
+
+- **D1 (owner's): one way.** Each value is guessed to only go up, and to
+  only go down. Rejected: keeping the facts from before the loop that are
+  of what it changes, `last < values.len()` itself, which is the same
+  where it holds but says nothing of a value no fact mentions yet; and
+  both, which costs more and finds nothing more in T's programs.
+- **D2 (owner's): every value a loop changes.** Variables, fields and
+  measures of what it lends, in `for`, `while` and `loop` alike. Rejected:
+  measures of what's lent alone, which is what day 8 needed and leaves
+  t-life's `r >= 1` and `rand`'s `i <= s.len()` written.
+- **D3 (Claude's): what a failed proof takes.** A place is guessed of
+  only the ways a proof the first walk left undone could use. Guessing
+  each place both ways cost t-fmt's check 10%, nearly all of it guesses
+  that fell, of directions no proof could use.
+- **D4 (Claude's): a counted variable in a second stage.** Guessing it
+  one way with its count, in one stage, cost t-fmt's check 10% more: every
+  count that goes up, with an index proof that failed, guessed that it
+  only goes down. Rejected: never guessing it one way, which is cheapest
+  and leaves `above` above refused.
+- **D5 (Claude's): only what an invariant written here could say.** Not a
+  field the function can't see: an iterator's inside, a range's `start`
+  and `end`, is changed by `next`, whose `ensures` are of measures, so a
+  guess of it never holds and costs a walk.
+- **D6 (Claude's): the interpreter checks them.** As step 123's D6.
+
+## Exercises
+
+1. Write a loop whose value only goes up, but where the guess is refuted
+   in the first walk with guesses and kept in the second. What made it
+   fall the first time?
+2. Which bounds of `x`, `y` and `z` does a proof of `x + 1 <= y` take,
+   from the fact `y == 2 * z`? Check with `logic::bounds_taken`'s rule.
+3. A loop sets `r = 1` on one path and doubles it on the other, from 1.
+   Is `r >= r₀` kept? And if `r` started at 5?
+4. Write the invariant `i + j == n` would need for a loop that moves `i`
+   up and `j` down together, and say why one-way guesses can't find it.
+5. `t mono` a function whose loop pushes to a list, and find the `starts`
+   and `guessed` of its length. Which measure symbol does it name, in a
+   function generic in what the list holds?
+
+## Reading
+
+- Flanagan and Leino, *Houdini, an Annotation Assistant for ESC/Java*
+  (2001): candidates, refuted and dropped.
+- Bradley and Manna, *The Calculus of Computation* (2007), chapter 6:
+  inductive assertions, and strengthening them.
+- Cousot and Halbwachs, *Automatic Discovery of Linear Restraints Among
+  Variables of a Program* (1978): where one-way facts are what widening
+  keeps of an interval, and relations between two variables what it takes
+  polyhedra to find.

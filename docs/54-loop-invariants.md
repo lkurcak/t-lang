@@ -10,7 +10,7 @@ loop changes (step 8), keeping only what its frame says (step 52). A
 variable assigned in the loop kept nothing, and so the most familiar
 proved loop there is couldn't be written:
 
-```rust,error
+```text
 fn find(a: &[u32], x: u32) -> Option<{ i: usize | i < a.len() }> with {} {
     let mut lo: usize = 0;
     let mut hi: usize = a.len();
@@ -27,12 +27,16 @@ fn find(a: &[u32], x: u32) -> Option<{ i: usize | i < a.len() }> with {} {
     }
     None
 }
-// error: can't prove `i < self.len()` for argument `i` of `index`
+// on 0.53.0: can't prove `i < self.len()` for argument `i` of `index`
 ```
 
 `hi` is `a.len()` before the loop, and only ever made smaller, but at the
-head it's a value nothing's known of. Now a loop can say what stays true
-each time round:
+head it's a value nothing's known of. (Since step 130 the checker guesses
+that a value a loop changes only goes up, or only down, and keeps each
+guess the body proves, so this one checks with nothing written:
+docs/130-one-way.md. An invariant that ties two values together, `i + j
+== n`, is still written.) Now a loop can say what stays true each time
+round:
 
 ```rust
 fn find(a: &[u32], x: u32) -> Option<{ i: usize | i < a.len() }> with {} {

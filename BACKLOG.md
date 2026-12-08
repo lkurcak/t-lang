@@ -2,11 +2,11 @@
 
 ## Now
 
-1. Step 130, what a loop keeps of what it lends: t-aoc26's eighth day reads `values[last]` and
-   pushes onto `values` in a `for`, and `last < values.len()`, known before the loop, is
-   forgotten, as `push` lends `*values`; it says `invariant last < values.len()`. Facts before
-   a loop of what it changes through a `&mut`, guessed as invariants and kept where its body
-   proves them (fields and what's lent, in "What it doesn't do" of `docs/123-counts-inferred.md`).
+1. Retrospective 29, of steps 129 and 130 against 0.136.2: guards that read in place and a
+   shared borrow of what's matched (G1 to G3 of `docs/129-guards.md`), and one-way guesses kept
+   as invariants (O1 to O3 of `docs/130-one-way.md`); `scripts/mutants.py`, random loops whose
+   values go one way and back, timed beside 0.136.2 (`scripts/time_checks.py`), and the
+   process's numbers, as `CLAUDE.md` says.
 
 ## Later
 
@@ -168,9 +168,13 @@
 - `t test` of a program: run `main` with arguments and a file as its stdin, and compare what
   it prints, as t-aoc26's `tests/run.sh` does in bash.
 - Invariants the checker guesses, of other shapes, once a program needs one ("What it doesn't
-  do" in `docs/123-counts-inferred.md`): a count across nested loops, bounded by the sum of the
-  inner iterators' `most()`; a list pushed one value a value, `out.len() + it.most() == m₀`; a
-  field, past what step 130 does; two a value; and `skip`'s law, what it starts with.
+  do" in `docs/123-counts-inferred.md` and `docs/130-one-way.md`): a count across nested loops,
+  bounded by the sum of the inner iterators' `most()`; a list pushed one value a value,
+  `out.len() + it.most() == m₀`; two values a loop changes together, `i + j == n` or `best <
+  j`; one-way guesses of a start nothing's known of; and `skip`'s law, what it starts with.
+- Where a one-way guess falls, the loop's note could say which and where, as a count's does:
+  today it says that facts from before the loop aren't assumed (`docs/130-one-way.md`). It needs
+  the walk that refuted it kept, or a walk more where every guess falls.
 - Laws for `count`: at most what a bounded iterator has left, and the `len` of an exact one
   (the same section).
 - Ranges of other integer types as bounded iterators: of `u8`s, `u16`s, `u32`s, their signed
@@ -272,6 +276,10 @@
 
 ## Done
 
+- Step 130 (0.138.0): what a loop keeps of what it lends. Each integer a loop changes, known as
+  it starts, is guessed to only go up and to only go down, and kept where its body proves it (the
+  owner's two choices); only the ways a failed proof takes, a counted variable's in a second
+  stage. t-aoc26's eighth day checks with no invariant, t-fmt's check within 1% (#221).
 - Step 129 (0.137.0): guards on `match` arms, a chain as an `if`'s, reading what the arm binds
   in place and changing nothing matched, a guarded arm covering nothing; and `&p` and `&mut p`
   of a reference in the type, binding by value below (the owner's four choices). t-aoc26's
@@ -312,7 +320,3 @@
   where a variable's name says they might, and so do an impl's own contract and measure there;
   three programs that a looser rule lets print a value outside what was proved of it are
   refused. Resolving the names instead doubled t-fmt's check, and is under Later (#210).
-- The interpreter checks the invariants the checker guessed (0.132.2), at each loop's head, as
-  it checks written ones: a count made to go up by two in the MIR is stopped the second time
-  round, where 200 fits its `u8` and nothing else the checker proved fails; `t mono` prints
-  them, and the C is the same (#209).

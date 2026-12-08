@@ -350,7 +350,7 @@ a direction for later, with effects.
 overflows, even for a range that ends at the greatest `T`.
 
 ```rust
-fn main(os: std::Os) -> Result<(), std::io::Error> with panic {
+fn main(os: std::Os) -> Result<(), std::io::Error> {
     let mut out = os.stdout;
     let big: i64 = 9223372036854775807;
     let mut last = 0;

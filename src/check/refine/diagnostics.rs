@@ -319,7 +319,7 @@ impl Walk<'_> {
                 facts.push(text);
             }
         };
-        for fact in relevant {
+        for fact in &relevant {
             if let Some(text) = fact.text(&name) {
                 include(text);
             }
@@ -343,20 +343,56 @@ impl Walk<'_> {
                 .filter_map(|v| places.get(v))
                 .any(|p| p.within(&event.place) || event.place.within(p))
         };
-        // Whether a guess may prove it: it's of a variable that a `for`
-        // over a bounded iterator gives a new value (`guesses.rs`).
-        if !self.guesses.on
-            && !self.guesses.wanted.get()
-            && (self.invalidated.iter()).any(|event| {
-                event.is_assignment()
-                    && event.place.path.is_empty()
-                    && (event.loop_span)
-                        .and_then(|s| self.for_loops.get(&s))
-                        .is_some_and(|(_, bounded)| *bounded)
-                    && related(event)
-            })
-        {
-            self.guesses.wanted.set(true);
+        // Whether a guess may prove it: it's of a place a loop changes
+        // (`guesses.rs`). Which places, for the guesses to be of.
+        let looped: Vec<&Invalidation> = (self.invalidated.iter())
+            .filter(|event| event.loop_span.is_some())
+            .collect();
+        let counted = |event: &Invalidation| {
+            event.is_assignment()
+                && event.place.path.is_empty()
+                && (event.loop_span)
+                    .and_then(|s| self.for_loops.get(&s))
+                    .is_some_and(|(_, bounded)| *bounded)
+        };
+        // Which bound of each value it may take, `[lower, upper]`
+        // (`logic::bounds_taken`): a one-way guess that the value only goes
+        // up gives a lower bound, and down an upper one.
+        let taken = goal.map(|g| logic::bounds_taken(g, &relevant, &self.kinds));
+        let takes = |v: Var| -> [bool; 2] {
+            match &taken {
+                Some(taken) => taken.get(&v).copied().unwrap_or([false, false]),
+                None => [true, true],
+            }
+        };
+        let mut needs = self.guesses.needs.borrow_mut();
+        for e in looped.iter().filter(|e| counted(e)) {
+            for &v in &vars {
+                if (places.get(&v)).is_some_and(|p| p.within(&e.place) || e.place.within(p)) {
+                    for (up, takes) in [true, false].into_iter().zip(takes(v)) {
+                        if takes {
+                            needs.insert((e.place.root, up));
+                        }
+                    }
+                }
+            }
+        }
+        drop(needs);
+        if !self.guesses.on {
+            let mut about = self.guesses.about.borrow_mut();
+            for &v in &vars {
+                let Some(p) = places.get(&v) else {
+                    continue;
+                };
+                if !(looped.iter()).any(|e| p.within(&e.place) || e.place.within(p)) {
+                    continue;
+                }
+                let ways = takes(v);
+                match about.iter_mut().find(|(q, _)| q == p) {
+                    Some((_, w)) => *w = [w[0] || ways[0], w[1] || ways[1]],
+                    None => about.push((p.clone(), ways)),
+                }
+            }
         }
         let mut invalidated = Vec::new();
         let mut seen = HashSet::new();
@@ -435,7 +471,7 @@ impl Walk<'_> {
         let way = if up { "up" } else { "down" };
         let key = guesses::Key {
             span: loop_span,
-            var: event.place.root,
+            of: guesses::Of::Count(event.place.root),
             up,
         };
         let iter = match it.as_str() {

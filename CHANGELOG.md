@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.138.0 (2026-12-08)
+
+Step 130: what a loop keeps of what it lends. See
+[docs/130-one-way.md](docs/130-one-way.md).
+
+### Added
+
+- At the head of a `for`, `while` or `loop`, each integer the loop
+  changes that was known as it started, a variable, a field, or a measure
+  of what the loop lends `&mut`, `values.len()`, is guessed to only go up,
+  `t >= t₀`, and to only go down, `t <= t₀`; those that hold wherever the
+  loop goes round are kept as invariants, with none written, as step
+  123's counts are. So what was last in a list before a loop that pushes
+  to it is still in it (t-aoc26's eighth day), a power of two from 1 is
+  never 0, an index counted down from a length is in range, and a binary
+  search's `hi` stays at most the length. A place is guessed of only the
+  ways a proof the first walk left undone could use, and a variable a
+  `for` counts with only where each time round it went that way. The
+  interpreter checks each guess kept at the loop's head.
+
+### Changed
+
+- What a guess now keeps of a loop's values is no longer forgotten at
+  its head, so a `with panic` a loop needed may no longer be: `t check`
+  warns of each that isn't.
+
 ## 0.137.0 (2026-12-08)
 
 Step 129: guards on `match` arms, and `&` in patterns. See

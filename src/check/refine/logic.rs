@@ -144,6 +144,152 @@ pub(crate) fn range_of(l: &Lin, kinds: &[Kind]) -> Option<(i128, i128)> {
     Some((lo, hi))
 }
 
+/// The least and greatest values `l` can have by its variables' ranges
+/// alone, as `range_of`, each if it's a constant; and of a product of two
+/// variables neither of which is below zero, as the least and greatest of
+/// each.
+fn reach(l: &Lin, kinds: &[Kind]) -> (Option<i128>, Option<i128>) {
+    let of = |v: Var| -> (Option<i128>, Option<i128>) {
+        match &kinds[v as usize] {
+            Kind::Int(lo, hi) => (lo.as_constant(), hi.as_constant()),
+            Kind::Bound(lo, hi) => (Some(*lo), Some(*hi)),
+            Kind::Bool => (Some(0), Some(1)),
+            Kind::Integer => (None, None),
+            Kind::Product(..) => (None, None),
+        }
+    };
+    let (mut lo, mut hi) = (Some(l.k), Some(l.k));
+    for &(v, c) in &l.terms {
+        let (vlo, vhi) = match &kinds[v as usize] {
+            Kind::Product(a, b) => match (of(*a), of(*b)) {
+                ((Some(alo), ahi), (Some(blo), bhi)) if alo >= 0 && blo >= 0 => (
+                    alo.checked_mul(blo),
+                    ahi.zip(bhi).and_then(|(x, y)| x.checked_mul(y)),
+                ),
+                _ => (None, None),
+            },
+            _ => of(v),
+        };
+        let (least, most) = match c > 0 {
+            true => (vlo, vhi),
+            false => (vhi, vlo),
+        };
+        lo = lo
+            .zip(least)
+            .and_then(|(s, x)| s.checked_add(c.checked_mul(x)?));
+        hi = hi
+            .zip(most)
+            .and_then(|(s, x)| s.checked_add(c.checked_mul(x)?));
+    }
+    (lo, hi)
+}
+
+/// Which bounds of each variable a proof of `goal` from `facts` may take,
+/// `[lower, upper]` (what a one-way guess of a loop's gives, docs/130-one-way.md):
+/// of the goal's `lin <= 0`, an upper bound of a variable its coefficient
+/// is positive in and a lower one of one it's negative in, but none of one
+/// the variables' ranges settle, as `v + 1 <= 256` of a `u8` `v`; of
+/// `lin == 0`, both. And of a fact `lin <= 0`, which bounds `x` above if
+/// its coefficient is positive by what the others add up to, below if
+/// it's negative, where the proof takes that bound of `x`: those of the
+/// others that bound the sum the same way. Of a product, both of each
+/// factor. A fact's `and`, `or` and `not` are taken apart: what it gives
+/// as one case of several, it may give.
+pub(crate) fn bounds_taken(
+    goal: &Formula,
+    facts: &[&Formula],
+    kinds: &[Kind],
+) -> HashMap<Var, [bool; 2]> {
+    // As `lin <= 0` each, or `lin == 0` where it's `true`.
+    fn atoms(f: &Formula, negated: bool, out: &mut Vec<(Lin, bool)>) {
+        match f {
+            Formula::Le(l) if negated => {
+                // `not (l <= 0)` is `-l + 1 <= 0`.
+                if let Some(n) = l.scale(-1).and_then(|n| n.plus(1)) {
+                    out.push((n, false));
+                }
+            }
+            Formula::Le(l) => out.push((l.clone(), false)),
+            Formula::Eq(l) => out.push((l.clone(), true)),
+            Formula::Not(g) => atoms(g, !negated, out),
+            Formula::And(fs) | Formula::Or(fs) => {
+                for g in fs {
+                    atoms(g, negated, out);
+                }
+            }
+            Formula::True | Formula::False => {}
+        }
+    }
+    let mut taken: HashMap<Var, [bool; 2]> = HashMap::new();
+    let take = |taken: &mut HashMap<Var, [bool; 2]>, v: Var, upper: bool| {
+        let t = taken.entry(v).or_insert([false, false]);
+        let changed = !t[upper as usize];
+        t[upper as usize] = true;
+        changed
+    };
+    let mut goal_atoms = Vec::new();
+    atoms(goal, false, &mut goal_atoms);
+    for (l, eq) in &goal_atoms {
+        let (lo, hi) = reach(l, kinds);
+        if !eq && (hi.is_some_and(|h| h <= 0) || lo.is_some_and(|l| l > 0)) {
+            continue;
+        }
+        for &(v, c) in &l.terms {
+            for upper in [true, false] {
+                if *eq || (c > 0) == upper {
+                    take(&mut taken, v, upper);
+                }
+            }
+        }
+    }
+    let mut fact_atoms = Vec::new();
+    for f in facts {
+        atoms(f, false, &mut fact_atoms);
+    }
+    // An equation is `lin <= 0` and `-lin <= 0`.
+    let mut sides = Vec::new();
+    for (l, eq) in fact_atoms {
+        if eq && let Some(n) = l.scale(-1) {
+            sides.push(n);
+        }
+        sides.push(l);
+    }
+    loop {
+        let mut changed = false;
+        for v in 0..kinds.len() as Var {
+            if let Kind::Product(a, b) = kinds[v as usize]
+                && taken.get(&v).is_some_and(|t| t[0] || t[1])
+            {
+                for f in [a, b] {
+                    for upper in [true, false] {
+                        changed |= take(&mut taken, f, upper);
+                    }
+                }
+            }
+        }
+        for l in &sides {
+            for &(x, cx) in &l.terms {
+                // `cx · x <= -(the rest)`: an upper bound of `x` if `cx` is
+                // positive, else a lower one.
+                let upper = cx > 0;
+                if !taken.get(&x).is_some_and(|t| t[upper as usize]) {
+                    continue;
+                }
+                for &(y, cy) in &l.terms {
+                    if y != x {
+                        // `y`'s coefficient in the bound is `-cy / cx`.
+                        let same = (cy > 0) != (cx > 0);
+                        changed |= take(&mut taken, y, if same { upper } else { !upper });
+                    }
+                }
+            }
+        }
+        if !changed {
+            return taken;
+        }
+    }
+}
+
 /// `a · b`, if the logic has it: products of two variables, but none of
 /// three. `None` too if a number gets too big; `Product` says which.
 pub(crate) fn times(a: &Lin, b: &Lin, kinds: &mut Vec<Kind>) -> Result<Lin, Failure> {

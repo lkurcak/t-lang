@@ -30,6 +30,8 @@ mod laws;
 mod loans;
 #[path = "generated/maps.rs"]
 mod maps;
+#[path = "generated/one_way.rs"]
+mod one_way;
 #[path = "generated/overflow.rs"]
 mod overflow;
 #[path = "generated/places.rs"]
