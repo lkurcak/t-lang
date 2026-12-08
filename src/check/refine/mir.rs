@@ -262,13 +262,17 @@ fn reverse_postorder(body: &Body) -> Vec<Bb> {
 }
 
 /// What a walk found of its guesses (`guesses.rs`): those it found don't
-/// hold, each with where; whether a proof it left undone wanted them; and
-/// those it assumed, as the MIR says them.
+/// hold, each with where; what the proofs it left undone that guesses may
+/// help were of; and those it assumed, as the MIR says them.
 type Guessed = (
     Vec<(super::guesses::Key, Span)>,
-    bool,
+    Vec<Place>,
     Vec<super::guesses::Kept>,
 );
+
+/// Whether a walk guesses: if it does, the guesses an earlier walk found
+/// don't hold, and what the first walk's proofs left undone were of.
+type Refuted<'a> = Option<(&'a HashMap<super::guesses::Key, Span>, &'a [Place])>;
 
 /// What's known on one path to a point: what the walk's state is, there.
 #[derive(Clone, Default)]
@@ -307,13 +311,17 @@ impl Checker {
     /// first; or, past `GUESS_WALKS`, the first is.
     pub(super) fn walk_mir_as(&self, f: &FnDecl, sig: Option<RefinedSig>) -> Walked {
         let first = self.walk_guessing(f, sig.clone(), None);
-        if !first.wanted {
+        if first.about.is_empty() {
             return first;
         }
         let mut refuted = HashMap::new();
         for _ in 0..super::guesses::GUESS_WALKS {
-            let walked = self.walk_guessing(f, sig.clone(), Some(&refuted));
+            let walked = self.walk_guessing(f, sig.clone(), Some((&refuted, &first.about)));
             if walked.result.is_err() {
+                break;
+            }
+            // None left: the next walk would be the first's again.
+            if walked.refuted.len() >= walked.guessed.len() {
                 break;
             }
             if walked.refuted.is_empty() {
@@ -336,12 +344,7 @@ impl Checker {
 
     /// A walk of the body of `f`, as `walk_mir_as`: with guesses if
     /// `refuted` is given, but not those in it.
-    fn walk_guessing(
-        &self,
-        f: &FnDecl,
-        sig: Option<RefinedSig>,
-        refuted: Option<&HashMap<super::guesses::Key, Span>>,
-    ) -> Walked {
+    fn walk_guessing(&self, f: &FnDecl, sig: Option<RefinedSig>, refuted: Refuted) -> Walked {
         self.walk_in(f, sig, refuted, None)
     }
 
@@ -350,12 +353,12 @@ impl Checker {
         &self,
         f: &FnDecl,
         sig: Option<RefinedSig>,
-        refuted: Option<&HashMap<super::guesses::Key, Span>>,
+        refuted: Refuted,
         at: Option<&LawInstance>,
     ) -> Walked {
         let mut failed = Vec::new();
         let mut known = None;
-        let mut guessed = (Vec::new(), false, Vec::new());
+        let mut guessed = (Vec::new(), Vec::new(), Vec::new());
         let found = self.mir_walk(f, sig, refuted, at, &mut failed, &mut known, &mut guessed);
         let (result, (proved, failures, cut)) = match found {
             Ok(found) => (Ok(()), found),
@@ -369,7 +372,7 @@ impl Checker {
             failures,
             cut,
             refuted: guessed.0,
-            wanted: guessed.1,
+            about: guessed.1,
             guessed: guessed.2,
         }
     }
@@ -386,7 +389,7 @@ impl Checker {
         &self,
         f: &FnDecl,
         sig: Option<RefinedSig>,
-        refuted: Option<&HashMap<super::guesses::Key, Span>>,
+        refuted: Refuted,
         at: Option<&LawInstance>,
         failed: &mut Vec<Error>,
         known_value: &mut Option<Known>,
@@ -469,16 +472,17 @@ impl Checker {
         {
             w.ensures = Some((sig.ensures.clone(), sig.name.clone()));
         }
-        if let Some(refuted) = refuted {
+        if let Some((refuted, about)) = refuted {
             w.guesses.on = true;
             w.guesses.refuted = refuted.clone();
+            w.guesses.about = std::cell::RefCell::new(about.to_vec());
         }
         let done = w.walk_cfg(&fr, bodies, f.is_const());
         failed.append(&mut w.errors);
         let kept = w.kept_guesses();
         *guessed = (
             std::mem::take(&mut w.guesses.found),
-            w.guesses.wanted.get(),
+            w.guesses.about.take(),
             kept,
         );
         done?;
@@ -777,8 +781,28 @@ impl Walk<'_> {
             }),
             None => Vec::new(),
         };
+        let before = self.terms_before(&changed);
         self.loop_start(&changed, &frames, fr.invariant(self.cx, lp.head), lp.span)?;
+        let counted: Vec<NodeId> = (starts.iter())
+            .filter_map(|(k, _)| match k.of {
+                super::guesses::Of::Count(v) => Some(v),
+                _ => None,
+            })
+            .collect();
+        let one_way = self.one_way_at(lp.span, before, &frames, &counted, |w, q| {
+            // Where the place is, if that's the place the walk reads there.
+            let mut place = fr.var_place(q.root)?;
+            for step in &q.path {
+                place.proj.push(match step {
+                    Proj::Deref => crate::mir::Proj::Deref,
+                    Proj::Field(i) => crate::mir::Proj::Field(*i),
+                });
+            }
+            (w.static_place(fr, &place).as_ref() == Some(q))
+                .then(|| (fr.key.clone(), lp.head, place))
+        });
         self.assume_guesses(starts);
+        self.assume_guesses(one_way);
         Ok(())
     }
 

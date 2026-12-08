@@ -4314,9 +4314,9 @@ struct Walked {
     /// The guesses it assumed that it found don't hold, each with where
     /// (`guesses::Guesses::found`).
     refuted: Vec<(guesses::Key, Span)>,
-    /// Whether guesses may prove what it couldn't
-    /// (`guesses::Guesses::wanted`).
-    wanted: bool,
+    /// What guesses may prove what it couldn't of: the places of the
+    /// proofs it left undone that a loop changes (`guesses::Guesses::about`).
+    about: Vec<Place>,
     /// The guesses it assumed, as the MIR says them (`guesses::Kept`):
     /// each proved wherever its loop goes round again, if none is in
     /// `refuted`.

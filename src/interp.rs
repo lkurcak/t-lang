@@ -2749,20 +2749,54 @@ impl<'p> Interp<'p, '_> {
         }
     }
 
-    /// What guess `g` of `fr`'s body is of, now
-    /// (docs/123-counts-inferred.md): its variable's value, plus what its
+    /// What guess `g` of `fr`'s body is of, now: of a count
+    /// (docs/123-counts-inferred.md), its variable's value, plus what its
     /// loop's iterator has left at most, if it's of a count up, or minus
-    /// that, of one down. Nothing, where the variable has no value yet:
-    /// one declared before the loop and first given a value in it, which
-    /// nothing reads until then.
+    /// that, of one down; of a value (docs/130-one-way.md), the value, or
+    /// its measure. Nothing, where there's no value there yet: a variable
+    /// declared before the loop and first given a value in it, which
+    /// nothing reads until then, or one moved out of and not yet given
+    /// another, which nothing reads either.
     fn guess_sum(&self, fr: &Frame, g: &crate::mir::Guess) -> Option<i128> {
-        fr.slots[g.var.local.0].as_ref()?;
-        let Value::Int(v, _) = self.memory.get(&self.ptr(fr, &g.var)) else {
-            return None;
-        };
-        let it = self.ptr(fr, &crate::mir::Place::local(g.iter));
-        let most = self.measure(&g.most, self.memory.get(&it).clone()).int();
-        Some(if g.up { v + most } else { v - most })
+        use crate::mir::GuessOf;
+        let at = self.peek(fr, &g.var)?;
+        let value = self.memory.get(&at);
+        match &g.of {
+            GuessOf::Count { iter, most } => {
+                let Value::Int(v, _) = value else {
+                    return None;
+                };
+                let it = self.ptr(fr, &crate::mir::Place::local(*iter));
+                let most = self.measure(most, self.memory.get(&it).clone()).int();
+                Some(if g.up { v + most } else { v - most })
+            }
+            GuessOf::Value => match value {
+                Value::Int(v, _) => Some(*v),
+                _ => None,
+            },
+            GuessOf::Measure(m) => match value {
+                Value::Moved => None,
+                v => Some(self.measure(m, v.clone()).int()),
+            },
+        }
+    }
+
+    /// Where `place` is in `fr`, if there's a value there: as `ptr`, but
+    /// reading nothing that's moved, or not yet given a value, and checking
+    /// no refinement on the way, as a guess's check only looks.
+    fn peek(&self, fr: &Frame, place: &crate::mir::Place) -> Option<Ptr> {
+        use crate::mir::Proj;
+        let mut p = fr.slots[place.local.0].clone()?;
+        for proj in &place.proj {
+            p = match (proj, self.memory.get(&p)) {
+                (Proj::Deref, Value::Ref(q) | Value::Box(q)) => q.clone(),
+                (Proj::Field(i), Value::Struct(..) | Value::Closure(_) | Value::Slots(_)) => {
+                    p.field(*i)
+                }
+                _ => return None,
+            };
+        }
+        Some(p)
     }
 
     /// The loop guess `g` of `fr`'s body is of starts: what it's of is
@@ -2777,29 +2811,40 @@ impl<'p> Interp<'p, '_> {
     /// Stops the program, as the checker is wrong, unless guess `g` of
     /// `fr`'s body holds now, at its loop's head: an invariant the checker
     /// guessed, assumed there and kept, so one it proved wherever the loop
-    /// goes round again. Its variable has moved by no more than what its
-    /// iterator had left at most has gone down, since the loop started.
+    /// goes round again. A count has moved by no more than what its
+    /// iterator had left at most has gone down, since the loop started; a
+    /// value has gone only the way guessed.
     fn guessed(&self, fr: &Frame, g: usize) {
+        use crate::mir::GuessOf;
         let guess = &fr.body.guesses[g];
         let (Some(&start), Some(now)) = (fr.starts.get(&g), self.guess_sum(fr, guess)) else {
             return;
         };
-        let holds = match guess.up {
-            true => now <= start,
-            false => now >= start,
-        };
-        if !holds {
-            let (way, op) = match guess.up {
-                true => ("up", "plus"),
-                false => ("down", "minus"),
-            };
-            unsound(&format!(
-                "the invariant guessed of a `for`, that `{name}` goes {way} by at most one with \
-                 each value its iterator gives, doesn't hold at the loop's head: `{name}` {op} \
-                 what the iterator has left at most was {start} as the loop started, and is {now}",
-                name = guess.name
-            ));
+        if guess.holds(now, start) {
+            return;
         }
+        let name = &guess.name;
+        unsound(&match &guess.of {
+            GuessOf::Count { .. } => {
+                let (way, op) = match guess.up {
+                    true => ("up", "plus"),
+                    false => ("down", "minus"),
+                };
+                format!(
+                    "the invariant guessed of a `for`, that `{name}` goes {way} by at most one with \
+                     each value its iterator gives, doesn't hold at the loop's head: `{name}` {op} \
+                     what the iterator has left at most was {start} as the loop started, and is \
+                     {now}"
+                )
+            }
+            GuessOf::Value | GuessOf::Measure(_) => {
+                let way = if guess.up { "up" } else { "down" };
+                format!(
+                    "the invariant guessed of a loop, that `{name}` only goes {way}, doesn't hold \
+                     at the loop's head: it was {start} as the loop started, and is {now}"
+                )
+            }
+        });
     }
 
     /// Does the value at `v` match `pat`?

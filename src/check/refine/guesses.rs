@@ -1,26 +1,29 @@
-//! The invariants the checker guesses for a `for`'s loop
-//! (docs/123-counts-inferred.md): of each variable of an integer type the
-//! loop gives a new value, `v`, with the loop's iterator, `it`, a
-//! `BoundedIterator`, that `v` moves by at most one with each value `it`
-//! gives:
+//! The invariants the checker guesses for a loop. Two kinds:
 //!
-//! - up, `v + it.most() <= v₀ + m₀`, and
-//! - down, `v - it.most() >= v₀ - m₀`,
+//! - Of a `for` over a `BoundedIterator`, `it` (docs/123-counts-inferred.md):
+//!   of each variable of an integer type the loop gives a new value, `v`,
+//!   that it moves by at most one with each value `it` gives: up,
+//!   `v + it.most() <= v₀ + m₀`, and down, `v - it.most() >= v₀ - m₀`, where
+//!   `v₀` and `m₀` are what `v` and `it.most()` were as the loop started.
+//! - Of any loop (docs/130-one-way.md): of each integer the loop changes
+//!   that was known as it started, a *term*, the value at a place or a
+//!   measure of one, `t`, that it only goes up, `t >= t₀`, and only down,
+//!   `t <= t₀`, where `t₀` is what it was then. So what was known of `t₀`
+//!   as the loop started bounds `t` in it: `last < values.len()` before a
+//!   loop that only pushes onto `values` is known in it.
 //!
-//! where `v₀` and `m₀` are what `v` and `it.most()` were as the loop
-//! started. It's Houdini's way (Flanagan and Leino): each guess is
-//! assumed at the loop's head and proved at each edge back to it, and one
-//! that isn't proved is dropped, and the body walked again without it, until
-//! every one assumed is proved (`Checker::walk_mir_as`). What's left is an
-//! invariant as one written is, checked by docs/54's rule (lemma I1): it
-//! holds as the loop starts, where it's of the values then, and wherever
-//! the loop goes round again. So a guess is never more than an invariant
-//! the walk proved.
+//! It's Houdini's way (Flanagan and Leino): each guess is assumed at the
+//! loop's head and proved at each edge back to it, and one that isn't
+//! proved is dropped, and the body walked again without it, until every one
+//! assumed is proved (`Checker::walk_mir_as`). What's left is an invariant
+//! as one written is, checked by docs/54's rule (lemma I1): it holds as the
+//! loop starts, where it's of the values then, and wherever the loop goes
+//! round again. So a guess is never more than an invariant the walk proved.
 //!
 //! A body is walked with guesses only if its first walk, with none, left a
-//! proof undone that's of a variable such a loop changes (`wanted`); and
-//! then with every guess of every such loop of the body, so what's proved
-//! is the same whichever proof wanted them.
+//! proof undone that's of a place a loop changes (`wanted`); and then with
+//! every guess of every loop of the body, so what's proved is the same
+//! whichever proof wanted them.
 
 use super::*;
 use std::rc::Rc;
@@ -31,29 +34,41 @@ use std::rc::Rc;
 /// known, as if none had been guessed.
 pub(super) const GUESS_WALKS: usize = 4;
 
-/// A guess: of the `for` at `span`, that variable `var` moves by at most
-/// one with each value its iterator gives, up or down.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+/// A guess: of the loop at `span`, that what `of` says moves only up, or
+/// only down (`up`), as `Of` says.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(super) struct Key {
     pub(super) span: Span,
-    pub(super) var: NodeId,
+    pub(super) of: Of,
     pub(super) up: bool,
 }
 
+/// What a guess is of.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub(super) enum Of {
+    /// A count, in a `for` over a bounded iterator: that the variable moves
+    /// by at most one with each value the iterator gives.
+    Count(NodeId),
+    /// That the integer at the place only goes up, or only down.
+    Value(Place),
+    /// That measure `.1` of the value at place `.0` only goes up, or only
+    /// down.
+    Measure(Place, String),
+}
+
 impl Key {
-    fn order(&self) -> (usize, usize, NodeId, bool) {
-        (self.span.start, self.span.end, self.var, self.up)
+    fn order(&self) -> (usize, usize, &Of, bool) {
+        (self.span.start, self.span.end, &self.of, self.up)
     }
 }
 
-/// A guess assumed in this walk: the loop's iterator, its `most` (the
-/// impl's, with its type arguments), and `v₀ + m₀`, or `v₀ - m₀`, from as
-/// the loop started; and where it is in the MIR, for the interpreter to
-/// check if this walk is the one kept (`Kept`).
+/// A guess assumed in this walk: of a count, the loop's iterator and its
+/// `most` (the impl's, with its type arguments); `v₀ + m₀`, or `v₀ - m₀`,
+/// or `t₀`, from as the loop started; and where it is in the MIR, for the
+/// interpreter to check if this walk is the one kept (`Kept`).
 #[derive(Clone)]
 pub(super) struct Active {
-    iter: Place,
-    most: (String, Option<Rc<Subst>>),
+    count: Option<(Place, (String, Option<Rc<Subst>>))>,
     start: Lin,
     kept: Option<Kept>,
 }
@@ -87,9 +102,10 @@ pub(super) struct Guesses {
     pub(super) active: HashMap<Key, Active>,
     /// The guesses this walk found don't hold, each with where.
     pub(super) found: Vec<(Key, Span)>,
-    /// Whether a proof that failed was of a variable that a `for` over a
-    /// bounded iterator gives a new value: whether guesses may help.
-    pub(super) wanted: std::cell::Cell<bool>,
+    /// Of a body's first walk, the places of the proofs that failed that a
+    /// loop changes, where guesses may help; of a walk that guesses, those
+    /// of the first walk, which its one-way guesses are of (`one_way_at`).
+    pub(super) about: std::cell::RefCell<Vec<Place>>,
 }
 
 /// The iterator of a `for` (`Walk::for_iterator`).
@@ -104,6 +120,14 @@ pub(super) struct ForIter {
     pub(super) bounded: bool,
     /// The variables the loop declares, which no guess is of.
     pub(super) declared: HashSet<NodeId>,
+}
+
+/// The integers known as a loop starts, before what it changes is
+/// forgotten (`Walk::terms_before`): each place's, and each measure's of
+/// the value at a place, with what it was.
+pub(super) struct Before {
+    values: Vec<(Place, Var, Lin)>,
+    measures: Vec<(Place, Obj, String, Lin)>,
 }
 
 impl Walk<'_> {
@@ -160,7 +184,11 @@ impl Walk<'_> {
             let at = site(self, var);
             debug_assert!(at.is_some(), "a guess of a variable at no place");
             for up in [true, false] {
-                let key = Key { span, var, up };
+                let key = Key {
+                    span,
+                    of: Of::Count(var),
+                    up,
+                };
                 if self.guesses.refuted.contains_key(&key) {
                     continue;
                 }
@@ -177,17 +205,16 @@ impl Walk<'_> {
                     guess: crate::mir::Guess {
                         var: place,
                         name: self.place_name(&p).unwrap_or_else(|| "_".to_string()),
-                        iter: it.local,
-                        most: of_trait.clone(),
+                        of: crate::mir::GuessOf::Count {
+                            iter: it.local,
+                            most: of_trait.clone(),
+                        },
                         up,
                     },
                 });
                 if let Some(start) = start {
-                    let iter = iter.clone();
-                    let most = most.clone();
                     let active = Active {
-                        iter,
-                        most,
+                        count: Some((iter.clone(), most.clone())),
                         start,
                         kept,
                     };
@@ -196,6 +223,162 @@ impl Walk<'_> {
             }
         }
         out
+    }
+
+    /// The integers known as a loop that changes `changed` starts, if this
+    /// walk guesses: each at a place in, or around, a place it changes, as
+    /// those are what the loop's head forgets (`Walk::kill`); and each
+    /// measure of a value at one. Taken before they're forgotten, for
+    /// `one_way_at`.
+    pub(super) fn terms_before(&mut self, changed: &[Invalidation]) -> Option<Before> {
+        if !self.guesses.on {
+            return None;
+        }
+        let near = |q: &Place| (changed.iter()).any(|c| q.within(c.place()) || c.place().within(q));
+        let near_cur: Vec<(Place, Var)> = (self.cur.iter())
+            .filter(|(q, _)| near(q))
+            .map(|(q, &v)| (q.clone(), v))
+            .collect();
+        let mut values: Vec<(Place, Var, Lin)> = Vec::new();
+        for (q, v) in near_cur {
+            if matches!(self.place_ty(&q), Type::Int(_)) {
+                values.push((q, v, Lin::var(v)));
+            }
+        }
+        let objs: HashMap<Obj, Place> = (self.objs.iter())
+            .filter(|(q, _)| near(q))
+            .map(|(q, &o)| (o, q.clone()))
+            .collect();
+        let mut measures = Vec::new();
+        for ((o, m), v) in &self.measured {
+            if let (Some(q), Val::Int(l)) = (objs.get(o), v) {
+                measures.push((q.clone(), *o, m.clone(), l.clone()));
+            }
+        }
+        values.sort_by(|a, b| a.0.cmp(&b.0));
+        measures.sort_by(|a, b| (&a.0, &a.2).cmp(&(&b.0, &b.2)));
+        Some(Before { values, measures })
+    }
+
+    /// At the head of the loop at `span`, once what it changes is
+    /// forgotten: the one-way guesses of it, of each integer `before` has
+    /// that the head forgot, and that something known as the loop started
+    /// was of (else what it was then says nothing); but for a measure the
+    /// loop's frame keeps (`frames`), which is what it was, and a variable
+    /// it counts with (`counted`, or one an earlier walk found doesn't),
+    /// which is guessed of as a count. Each that no earlier walk refuted,
+    /// and that `site` says where it is in the MIR (a guess the
+    /// interpreter can't check isn't made).
+    pub(super) fn one_way_at(
+        &mut self,
+        span: Span,
+        before: Option<Before>,
+        frames: &[(Place, Vec<String>)],
+        counted: &[NodeId],
+        site: impl Fn(&Self, &Place) -> Option<Site>,
+    ) -> Vec<(Key, Active)> {
+        let Some(before) = before else {
+            return Vec::new();
+        };
+        let mut known: HashSet<Var> = HashSet::new();
+        let mut vars = Vec::new();
+        for f in self.facts.iter() {
+            vars.clear();
+            f.vars(&mut vars);
+            known.extend(vars.iter().copied());
+        }
+        let said = |l: &Lin| l.as_constant().is_some() || l.vars().any(|v| known.contains(&v));
+        let about = self.guesses.about.borrow().clone();
+        let asked = |q: &Place| (about.iter()).any(|p| q.within(p) || p.within(q));
+        let mut terms: Vec<(Of, Lin)> = Vec::new();
+        let count = |q: &Place| {
+            q.path.is_empty()
+                && (counted.contains(&q.root)
+                    || (self.guesses.refuted.keys())
+                        .any(|k| k.span == span && k.of == Of::Count(q.root)))
+        };
+        for (q, v, start) in before.values {
+            if self.cur.get(&q) != Some(&v) && said(&start) && asked(&q) && !count(&q) {
+                terms.push((Of::Value(q), start));
+            }
+        }
+        for (q, o, m, start) in before.measures {
+            let kept = (frames.iter()).any(|(p, ms)| *p == q && ms.contains(&m));
+            if self.objs.get(&q) != Some(&o) && !kept && said(&start) && asked(&q) {
+                terms.push((Of::Measure(q, m), start));
+            }
+        }
+        let mut out = Vec::new();
+        for (of, start) in terms {
+            let (q, measure) = match &of {
+                Of::Value(q) => (q.clone(), None),
+                Of::Measure(q, m) => (q.clone(), Some(m.clone())),
+                Of::Count(_) => unreachable!("a term is a place's"),
+            };
+            let Some((body, head, place)) = site(self, &q) else {
+                continue;
+            };
+            let name = self.place_name(&q).unwrap_or_else(|| "_".to_string());
+            let (name, of_mir) = match &measure {
+                None => (
+                    super::diagnostics::bare(&name).to_string(),
+                    crate::mir::GuessOf::Value,
+                ),
+                Some(m) => {
+                    let method = &self.cx.measures[m].name;
+                    let symbol = self.trait_measure(m);
+                    (
+                        format!("{name}.{method}()"),
+                        crate::mir::GuessOf::Measure(symbol),
+                    )
+                }
+            };
+            for up in [true, false] {
+                let key = Key {
+                    span,
+                    of: of.clone(),
+                    up,
+                };
+                if self.guesses.refuted.contains_key(&key) {
+                    continue;
+                }
+                let kept = Kept {
+                    body: body.clone(),
+                    head,
+                    span,
+                    guess: crate::mir::Guess {
+                        var: place.clone(),
+                        name: name.clone(),
+                        of: of_mir.clone(),
+                        up,
+                    },
+                };
+                let active = Active {
+                    count: None,
+                    start: start.clone(),
+                    kept: Some(kept),
+                };
+                out.push((key, active));
+            }
+        }
+        out
+    }
+
+    /// The trait's measure an impl's measure `symbol` is, if it's one, as
+    /// monomorphisation makes a trait's the impl's of each copy's type
+    /// (`Mono::measure_copy`); or `symbol`.
+    fn trait_measure(&self, symbol: &str) -> String {
+        for d in &self.cx.traits.impls {
+            let Some(tr) = &d.trait_name else {
+                continue;
+            };
+            if let Some((name, _)) = d.methods.iter().find(|(_, s)| s == symbol)
+                && let Some(m) = self.cx.traits.method(tr, name)
+            {
+                return m.symbol.clone();
+            }
+        }
+        symbol.to_string()
     }
 
     /// At the loop's head, once what it changes is forgotten: each guess
@@ -216,9 +399,9 @@ impl Walk<'_> {
     pub(super) fn check_guesses(&mut self, span: Span, at: Span) {
         let mut keys: Vec<Key> = (self.guesses.active.keys())
             .filter(|k| k.span == span)
-            .copied()
+            .cloned()
             .collect();
-        keys.sort_by_key(Key::order);
+        keys.sort_by(|a, b| a.order().cmp(&b.order()));
         for key in keys {
             if self.guesses.found.iter().any(|(k, _)| *k == key) {
                 continue;
@@ -235,22 +418,58 @@ impl Walk<'_> {
     /// of their loops: what the interpreter checks, if the walk is kept.
     pub(super) fn kept_guesses(&self) -> Vec<Kept> {
         let mut all: Vec<(&Key, &Active)> = self.guesses.active.iter().collect();
-        all.sort_by_key(|(k, _)| k.order());
+        all.sort_by(|a, b| a.0.order().cmp(&b.0.order()));
         (all.into_iter())
             .filter_map(|(_, a)| a.kept.clone())
             .collect()
     }
 
     /// Guess `key` of the values here: `v + it.most() <= v₀ + m₀`, or
-    /// `v - it.most() >= v₀ - m₀`.
+    /// `v - it.most() >= v₀ - m₀`; or `t >= t₀`, or `t <= t₀`.
     fn guess(&mut self, key: &Key, a: &Active) -> Option<Formula> {
-        let Val::Int(v) = self.read_place(&Place::local(key.var)) else {
-            return None;
+        match &key.of {
+            Of::Count(var) => {
+                let Val::Int(v) = self.read_place(&Place::local(*var)) else {
+                    return None;
+                };
+                let (iter, most) = a.count.as_ref()?;
+                let m = self.most_of(iter, most)?;
+                match key.up {
+                    true => Formula::le(&v.add(&m)?, &a.start),
+                    false => Formula::le(&a.start, &v.sub(&m)?),
+                }
+            }
+            Of::Value(q) => {
+                let Val::Int(t) = self.read_place(q) else {
+                    return None;
+                };
+                self.one_way(key.up, &t, &a.start)
+            }
+            Of::Measure(q, m) => {
+                let t = self.measure_at(q, m)?;
+                self.one_way(key.up, &t, &a.start)
+            }
+        }
+    }
+
+    /// `t >= t₀` if `up`, else `t <= t₀`.
+    fn one_way(&self, up: bool, t: &Lin, t0: &Lin) -> Option<Formula> {
+        match up {
+            true => Formula::le(t0, t),
+            false => Formula::le(t, t0),
+        }
+    }
+
+    /// Measure `m` of the value at place `q`, here: of the reference
+    /// there, for a slice's or a string's, which is of the reference.
+    fn measure_at(&mut self, q: &Place, m: &str) -> Option<Lin> {
+        let recv = match self.cx.measures[m].unsized_self {
+            true => self.read_place(q),
+            false => Val::Ref(self.new_obj(), Pointee::Place(q.clone())),
         };
-        let m = self.most_of(&a.iter, &a.most)?;
-        match key.up {
-            true => Formula::le(&v.add(&m)?, &a.start),
-            false => Formula::le(&a.start, &v.sub(&m)?),
+        match self.measure(m, recv) {
+            Val::Int(l) => Some(l),
+            _ => None,
         }
     }
 

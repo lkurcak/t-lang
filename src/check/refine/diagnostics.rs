@@ -343,20 +343,20 @@ impl Walk<'_> {
                 .filter_map(|v| places.get(v))
                 .any(|p| p.within(&event.place) || event.place.within(p))
         };
-        // Whether a guess may prove it: it's of a variable that a `for`
-        // over a bounded iterator gives a new value (`guesses.rs`).
-        if !self.guesses.on
-            && !self.guesses.wanted.get()
-            && (self.invalidated.iter()).any(|event| {
-                event.is_assignment()
-                    && event.place.path.is_empty()
-                    && (event.loop_span)
-                        .and_then(|s| self.for_loops.get(&s))
-                        .is_some_and(|(_, bounded)| *bounded)
-                    && related(event)
-            })
-        {
-            self.guesses.wanted.set(true);
+        // Whether a guess may prove it: it's of a place a loop changes
+        // (`guesses.rs`). Which places, for the guesses to be of.
+        if !self.guesses.on {
+            let looped: Vec<&Invalidation> = (self.invalidated.iter())
+                .filter(|event| event.loop_span.is_some())
+                .collect();
+            let mut about = self.guesses.about.borrow_mut();
+            for p in vars.iter().filter_map(|v| places.get(v)) {
+                if (looped.iter()).any(|e| p.within(&e.place) || e.place.within(p))
+                    && !about.contains(p)
+                {
+                    about.push(p.clone());
+                }
+            }
         }
         let mut invalidated = Vec::new();
         let mut seen = HashSet::new();
@@ -435,7 +435,7 @@ impl Walk<'_> {
         let way = if up { "up" } else { "down" };
         let key = guesses::Key {
             span: loop_span,
-            var: event.place.root,
+            of: guesses::Of::Count(event.place.root),
             up,
         };
         let iter = match it.as_str() {

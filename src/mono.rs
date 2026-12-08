@@ -2541,13 +2541,21 @@ impl Cx<'_, '_, '_, '_> {
             }
         }
         // What a guess's iterator has left at most is its type's `most`
-        // here, as a predicate's call of it would be.
-        for g in &mut out.guesses {
-            let ty = self.subst(&b.locals[g.iter.0].ty);
-            if let Some(copy) = self.m.measure_copy(&g.most, &ty) {
-                g.most = copy;
+        // here, as a predicate's call of it would be; and a measure of a
+        // value, its type's.
+        let mut guesses = std::mem::take(&mut out.guesses);
+        for g in &mut guesses {
+            use crate::mir::GuessOf;
+            let (ty, m) = match &mut g.of {
+                GuessOf::Count { iter, most } => (self.subst(&b.locals[iter.0].ty), most),
+                GuessOf::Measure(m) => (self.place_ty(&out.locals, &g.var), m),
+                GuessOf::Value => continue,
+            };
+            if let Some(copy) = self.m.measure_copy(m, &ty) {
+                *m = copy;
             }
         }
+        out.guesses = guesses;
         tidy(&mut out);
         out
     }
