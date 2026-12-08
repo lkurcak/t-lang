@@ -3689,8 +3689,10 @@ impl Parser {
                     true => Span::new(start.start + 1, start.end),
                     false => start,
                 };
+                // To its last token, the `)` of `&(mut x)`.
+                let end = self.toks[self.pos - 1].span;
                 let mut p = Pattern {
-                    span: from.to(inner.span),
+                    span: from.to(end),
                     kind: PatternKind::Ref(Box::new(inner), mutable),
                     id: self.id(),
                 };
@@ -3742,7 +3744,10 @@ impl Parser {
                         span: start.to(end),
                         id: self.id(),
                     },
-                    // Only grouped: `(a | b)`.
+                    // Only grouped: `(a | b)`. A variable keeps its own
+                    // span, which says where its name is
+                    // (`Pattern::name_span`): `&(mut x)`.
+                    Some(inner) if matches!(inner.kind, PatternKind::Bind(..)) => inner,
                     Some(inner) => Pattern {
                         span: start.to(end),
                         ..inner

@@ -1967,8 +1967,9 @@ impl<'a> Builder<'a> {
         });
         let blocks: Vec<Bb> = arms.iter().map(|_| self.new_block()).collect();
         let join = self.new_block();
+        // A run at least: a `match` with no arms is a `Term::Match` too.
         let mut from = 0;
-        while from < arms.len() {
+        loop {
             let to = (arms[from..].iter())
                 .position(|a| a.guard.is_some())
                 .map_or(arms.len(), |i| from + i + 1);
@@ -1986,20 +1987,25 @@ impl<'a> Builder<'a> {
                 self.block = b;
                 let (scopes, temps) = (self.scopes.len(), self.temps.len());
                 self.push_scope();
-                self.temps.push(Vec::new());
+                // A guard's temporaries, its `let`s' values among them, last
+                // as long as the arm, and so do the arm's then.
                 if let Some(g) = &arm.guard {
+                    self.temps.push(Vec::new());
                     let held = held.as_ref().expect("made where an arm has a guard");
                     self.guard(arm, g, &p, held, (scopes, temps), next);
                 }
                 self.declare(&arm.pat);
                 self.bind(&arm.pat, &p);
                 self.expr_into(&arm.body, dest);
-                self.end_temps(arm.body.span);
+                if arm.guard.is_some() {
+                    self.end_temps(arm.body.span);
+                }
                 self.end_scope(arm.body.span);
                 self.goto(join);
             }
-            if let Some(next) = next {
-                self.block = next;
+            match next {
+                Some(next) => self.block = next,
+                None => break,
             }
             from = to;
         }
