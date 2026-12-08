@@ -1137,6 +1137,15 @@ fn each_annotation<'e>(e: &'e Expr, f: &mut impl FnMut(&TypeExpr), heads: &mut V
             each_annotation(scrutinee, f, heads);
             for arm in arms {
                 pattern_annotations(&arm.pat, f);
+                for cond in arm.guard.iter().flat_map(|g| &g.conds) {
+                    match cond {
+                        Cond::Let(l) => {
+                            each_annotation(&l.expr, f, heads);
+                            pattern_annotations(&l.pat, f);
+                        }
+                        Cond::Bool(e) => each_annotation(e, f, heads),
+                    }
+                }
                 each_annotation(&arm.body, f, heads);
             }
         }
@@ -1169,6 +1178,7 @@ fn pattern_annotations(p: &Pattern, f: &mut impl FnMut(&TypeExpr)) {
         PatternKind::Or(alts) | PatternKind::Array(alts) | PatternKind::Tuple(alts) => {
             alts.iter().for_each(|p| pattern_annotations(p, f))
         }
+        PatternKind::Ref(p, _) => pattern_annotations(p, f),
         PatternKind::Wild
         | PatternKind::Bind(..)
         | PatternKind::Int(..)

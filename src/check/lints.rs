@@ -282,6 +282,7 @@ fn alternatives(p: &Pattern, span: Span) -> Option<(&[Pattern], usize)> {
         PatternKind::Struct(_, _, fields, _) => {
             fields.iter().find_map(|f| alternatives(&f.pat, span))
         }
+        PatternKind::Ref(inner, _) => alternatives(inner, span),
         _ => None,
     }
 }
@@ -389,6 +390,7 @@ fn written_range(p: &Pattern, span: Span) -> Option<(bool, Lit)> {
         PatternKind::Struct(_, _, fields, _) => {
             fields.iter().find_map(|f| written_range(&f.pat, span))
         }
+        PatternKind::Ref(inner, _) => written_range(inner, span),
         _ => None,
     }
 }

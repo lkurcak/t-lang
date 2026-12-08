@@ -147,7 +147,7 @@ structs! {
     Lambda { id, moves, params, ret, body, captures };
     LambdaParam { mutable, name, ty, pat };
     FieldInit { name, value };
-    Arm { pat, body };
+    Arm { pat, guard, body };
     Pattern { kind, span, id };
     FieldPat { name, pat };
 }
@@ -193,7 +193,7 @@ enums! {
     };
     PatternKind {
         Wild, Bind(name, mutable), Int(n, kind), Range(start, end, inclusive, kind), Bool(b), Unit, Str(s),
-        Variant(ty, types, name, fields), Path(name, fields, called), Struct(ty, types, fields, rest), Array(elems), Tuple(elems), Or(alts),
+        Variant(ty, types, name, fields), Path(name, fields, called), Struct(ty, types, fields, rest), Array(elems), Tuple(elems), Or(alts), Ref(pat, mutable),
         Rest, Const(value),
     };
     Cond { Let(cond), Bool(cond) };

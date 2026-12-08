@@ -925,7 +925,18 @@ impl Checker {
             ExprKind::Match(scrutinee, arms) => {
                 let moves = arms.iter().any(|a| self.pattern_moves(&a.pat, scrutinee));
                 go(scrutinee, if moves { Use::Move } else { Use::Read }, false);
-                arms.iter().for_each(|a| go(&a.body, Use::Read, true));
+                for a in arms {
+                    for cond in a.guard.iter().flat_map(|g| &g.conds) {
+                        match cond {
+                            Cond::Let(l) => {
+                                let moves = self.pattern_moves(&l.pat, &l.expr);
+                                go(&l.expr, if moves { Use::Move } else { Use::Read }, false);
+                            }
+                            Cond::Bool(e) => go(e, Use::Read, true),
+                        }
+                    }
+                    go(&a.body, Use::Read, true);
+                }
             }
             ExprKind::Block(stmts, tail) => {
                 for s in stmts {
@@ -1143,7 +1154,9 @@ fn names_in(e: &Expr, out: &mut Vec<String>) {
     e.children().into_iter().for_each(|c| names_in(c, out));
 }
 
-/// Calls `f` with where each variable `p` binds is bound.
+/// Calls `f` with where each variable `p` binds is bound, out of the value
+/// it matches: not under a `&` or `&mut` pattern, whose variables are copied
+/// out from behind the reference, moving nothing of the value.
 fn pattern_sites(p: &Pattern, f: &mut impl FnMut(NodeId)) {
     match &p.kind {
         PatternKind::Bind(..) => f(p.id),

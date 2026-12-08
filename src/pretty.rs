@@ -1806,7 +1806,32 @@ impl Printer<'_> {
 
     fn arm(&mut self, arm: &Arm) -> Doc {
         let pat = self.pattern(&arm.pat);
-        pat + " => " + self.expr(&arm.body, 0, Ctx::default())
+        let guard = match &arm.guard {
+            Some(g) => text(" if ") + self.arm_guard(g),
+            None => Doc::nil(),
+        };
+        pat + guard + " => " + self.expr(&arm.body, 0, Ctx::default())
+    }
+
+    /// A `match` arm's guard, after its `if`: a `bool` as any expression,
+    /// and a chain as `chain` prints one, each condition after the first
+    /// on a line of its own if they don't fit on one.
+    fn arm_guard(&mut self, g: &Chain) -> Doc {
+        let ctx = Ctx::default();
+        if let [Cond::Bool(e)] = &g.conds[..] {
+            return self.expr(e, 0, ctx);
+        }
+        let min = prec(BinOp::And) + 1;
+        let mut docs = g.conds.iter().map(|cond| match cond {
+            Cond::Let(l) => {
+                let value = self.expr(&l.expr, min, ctx);
+                text("let ") + self.pattern(&l.pat) + " = " + value
+            }
+            Cond::Bool(e) => self.expr(e, min, ctx),
+        });
+        let first = docs.next().expect("a condition at least");
+        let rest = docs.fold(Doc::nil(), |rest, d| rest + Doc::Line + "&& " + d);
+        group(first + nest(rest))
     }
 
     /// `::<i64, bool>` after a name, or nothing if there are no type
@@ -1975,6 +2000,18 @@ impl Printer<'_> {
                 None,
                 |p, a| p.pattern(a),
             ),
+            // `&(mut x)`, as `&mut x` is a pattern of a `&mut`, and `&(a |
+            // b)`, as an alternative binds less tightly than a `&`.
+            PatternKind::Ref(inner, mutable) => {
+                let amp = text(if *mutable { "&mut " } else { "&" });
+                match &inner.kind {
+                    PatternKind::Bind(_, true) if !*mutable => {
+                        amp + "(" + self.pattern(inner) + ")"
+                    }
+                    PatternKind::Or(_) => amp + "(" + self.pattern(inner) + ")",
+                    _ => amp + self.pattern(inner),
+                }
+            }
             // Not indented when it breaks, so that in a `match` the body
             // stands out from the alternatives.
             PatternKind::Or(alts) => {

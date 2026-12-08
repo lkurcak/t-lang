@@ -45,6 +45,17 @@ pub(super) fn owned(b: &Builder, place: &Place) -> (Place, bool) {
     (place.clone(), false)
 }
 
+/// That place `p`, of a variable a `match` arm's pattern binds, read
+/// through the reference its guard has (`Builder::views`), can't be the
+/// object of `act` there.
+fn in_guard(b: &Builder, p: &Place, act: &str) -> String {
+    format!(
+        "cannot {act} `{}` in its arm's guard: what the pattern binds is only read there, as \
+         it's bound once the guard holds",
+        describe(b, p)
+    )
+}
+
 /// Checks that nothing is moved out from behind a reference.
 pub(crate) fn behind_references(b: &Builder) -> Result<(), Error> {
     for block in &b.body.blocks {
@@ -57,6 +68,9 @@ pub(crate) fn behind_references(b: &Builder) -> Result<(), Error> {
                     && owned(b, p).1
                 {
                     let t = b.place_ty(p);
+                    if b.views.contains_key(&p.local) {
+                        return Err(Error::ty(s.span, in_guard(b, p, "move")));
+                    }
                     // What a reference a call gave points to, as `s[i]` is
                     // `*s.index(i)`, has no name of its own.
                     let decl = &b.body.locals[p.local.0];
@@ -231,6 +245,14 @@ pub(crate) fn mutability(b: &Builder) -> Result<(Vec<Local>, Vec<crate::ast::Nod
                             act(&describe(b, place)),
                         ),
                     ));
+                }
+                Some((false, 0)) if b.views.contains_key(&place.local) => {
+                    let act = if borrow {
+                        "borrow as mutable"
+                    } else {
+                        "assign to"
+                    };
+                    return Err(Error::ty(s.span, in_guard(b, place, act)));
                 }
                 Some((false, i)) => {
                     let through = Place {

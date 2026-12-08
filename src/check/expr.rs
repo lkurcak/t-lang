@@ -2053,7 +2053,7 @@ impl Checker {
                     // `Never` parameter, and then nothing is wrong.
                     let p = [p];
                     let pats = std::slice::from_ref(pat);
-                    for r in exhaust::redundant(&self.adts, &t, &p) {
+                    for r in exhaust::redundant(&self.adts, &t, &p, &[]) {
                         match r {
                             Redundant::Alt(span) => self.warnings.push(unreachable_alt(span, pats)),
                             Redundant::Trim(span, lo, hi) => {

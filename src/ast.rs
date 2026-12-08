@@ -1709,7 +1709,10 @@ impl Expr {
             }
             ExprKind::Match(scrutinee, arms) => {
                 f(scrutinee);
-                arms.iter().for_each(|a| f(&a.body));
+                for a in arms {
+                    a.guard.iter().flat_map(Chain::exprs).for_each(&mut *f);
+                    f(&a.body);
+                }
             }
             ExprKind::Lambda(l) => f(&l.body),
             ExprKind::Assign(_, l, r)
@@ -1807,7 +1810,10 @@ impl Expr {
             | ExprKind::Tuple(args) => args.iter_mut().for_each(f),
             ExprKind::Match(scrutinee, arms) => {
                 f(scrutinee);
-                arms.iter_mut().for_each(|a| f(&mut a.body));
+                for a in arms {
+                    a.guard.iter_mut().for_each(|g| g.exprs_mut(f));
+                    f(&mut a.body);
+                }
             }
             ExprKind::Lambda(l) => f(&mut Arc::make_mut(l).body),
             ExprKind::For(each) => {
@@ -2235,7 +2241,8 @@ pub struct LetCond {
 /// What an `if` or a `while` with a `let` in it tests: conditions joined
 /// by `&&`, worked out in order until one doesn't hold, each a `let` or a
 /// `bool` (docs/100-patterns.md). What a `let` binds is there in the
-/// conditions after it and in the block. At least one is a `let`.
+/// conditions after it and in the block. At least one is a `let`, but in a
+/// `match` arm's guard, which is a chain whatever it has (`Arm::guard`).
 #[derive(Debug, Clone)]
 pub struct Chain {
     pub conds: Vec<Cond>,
@@ -2264,6 +2271,17 @@ impl Chain {
                 Cond::Bool(e) => f(e),
             }
         }
+    }
+
+    /// From its first condition to its last.
+    pub fn span(&self) -> Span {
+        let at = |c: &Cond| match c {
+            Cond::Let(l) => l.let_span.to(l.expr.span),
+            Cond::Bool(e) => e.span,
+        };
+        let first = self.conds.first().map(at).expect("a condition at least");
+        let last = self.conds.last().map(at).expect("a condition at least");
+        first.to(last)
     }
 
     /// The expressions in it, in order: each `let`'s value, each `bool`.
@@ -2478,6 +2496,15 @@ fn free_vars(e: &Expr, bound: &mut Vec<String>, out: &mut Vec<String>) {
             for arm in arms {
                 let scope = bound.len();
                 pattern_binds(&arm.pat, bound);
+                for cond in arm.guard.iter().flat_map(|g| &g.conds) {
+                    match cond {
+                        Cond::Let(l) => {
+                            go(&l.expr, bound);
+                            pattern_binds(&l.pat, bound);
+                        }
+                        Cond::Bool(e) => go(e, bound),
+                    }
+                }
                 go(&arm.body, bound);
                 bound.truncate(scope);
             }
@@ -2526,6 +2553,7 @@ fn pattern_binds(p: &Pattern, out: &mut Vec<String>) {
         PatternKind::Struct(_, _, fields, _) => {
             fields.iter().for_each(|f| pattern_binds(&f.pat, out))
         }
+        PatternKind::Ref(p, _) => pattern_binds(p, out),
         PatternKind::Wild
         | PatternKind::Int(..)
         | PatternKind::Range(..)
@@ -2590,7 +2618,23 @@ pub struct FieldInit {
 #[derive(Debug, Clone)]
 pub struct Arm {
     pub pat: Pattern,
+    /// `if c`, after the pattern: the arm runs only where the chain holds
+    /// too, which is worked out once the pattern has matched, and where it
+    /// doesn't, the arms after are tried (docs/129-guards.md). What the
+    /// pattern binds is there in it, to read: it's bound once the guard
+    /// holds. A guard that's a `bool` is a chain of one.
+    pub guard: Option<Chain>,
     pub body: Expr,
+}
+
+impl Arm {
+    /// The `let`s of its guard, in order.
+    pub fn guard_lets(&self) -> impl Iterator<Item = &LetCond> {
+        (self.guard.iter().flat_map(|g| &g.conds)).filter_map(|c| match c {
+            Cond::Let(l) => Some(l),
+            Cond::Bool(_) => None,
+        })
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -2747,6 +2791,11 @@ pub enum PatternKind {
     /// `Shape::Circle(r) | Shape::Rect(r, _)`: matches if any alternative
     /// does. Every alternative must bind the same variables, at the same types.
     Or(Vec<Pattern>),
+    /// `&p`, or `&mut p` if the `bool` is set: matches a reference of that
+    /// kind in the value's type, by what it points to, which `p` matches.
+    /// What `p` binds, it binds by value, copied out from behind the
+    /// reference (docs/129-guards.md).
+    Ref(Box<Pattern>, bool),
 }
 
 /// `y: 0` in a struct pattern. Plain `x` is short for `x: x`.

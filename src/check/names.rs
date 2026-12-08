@@ -464,6 +464,15 @@ impl Walk<'_> {
                 self.expr(scrutinee);
                 for arm in arms {
                     self.pattern(&arm.pat);
+                    for cond in arm.guard.iter().flat_map(|g| &g.conds) {
+                        match cond {
+                            Cond::Let(l) => {
+                                self.expr(&l.expr);
+                                self.pattern(&l.pat);
+                            }
+                            Cond::Bool(e) => self.expr(e),
+                        }
+                    }
                     self.expr(&arm.body);
                 }
                 return;
@@ -497,6 +506,7 @@ impl Walk<'_> {
             PatternKind::Or(alts) | PatternKind::Array(alts) | PatternKind::Tuple(alts) => {
                 alts.iter().for_each(|p| self.pattern(p))
             }
+            PatternKind::Ref(p, _) => self.pattern(p),
             PatternKind::Const(e) => self.expr(e),
             PatternKind::Wild
             | PatternKind::Bind(..)

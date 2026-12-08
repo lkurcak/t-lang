@@ -2644,7 +2644,25 @@ impl Parser {
     /// expression goes on from there as any other, so what has no `let`
     /// in it means what it always did.
     fn condition(&mut self) -> Result<Result<Expr, Chain>, Error> {
-        self.structs(false, |p| {
+        self.structs(false, Self::conditions)
+    }
+
+    /// A `match` arm's guard, after its `if`: a chain, as an `if`'s
+    /// condition is, of one `bool` if it has no `let` (docs/129-guards.md).
+    /// A struct's literal can be one of its values, as `=>` ends it.
+    fn arm_guard(&mut self) -> Result<Chain, Error> {
+        Ok(match self.structs(true, Self::conditions)? {
+            Ok(e) => Chain {
+                conds: vec![Cond::Bool(e)],
+            },
+            Err(chain) => chain,
+        })
+    }
+
+    /// `condition`, with struct literals allowed or not as they are.
+    fn conditions(&mut self) -> Result<Result<Expr, Chain>, Error> {
+        {
+            let p = self;
             let mut conds = Vec::new();
             loop {
                 conds.push(match p.peek() {
@@ -2692,7 +2710,7 @@ impl Parser {
             let lhs = p.binary_op_from(lhs, lhs_op, 0)?.0;
             let lhs = p.range_from(lhs)?;
             Ok(Ok(p.expr_from(lhs)?))
-        })
+        }
     }
 
     /// An expression, which may be an assignment: `x = 1`, `p.x += 2`.
@@ -3350,6 +3368,10 @@ impl Parser {
         let mut arms = Vec::new();
         while *self.peek() != Tok::RBrace {
             let pat = self.pattern()?;
+            let guard = match self.eat(&Tok::If) {
+                true => Some(self.arm_guard()?),
+                false => None,
+            };
             self.expect(Tok::FatArrow)?;
             let body = self.structs(true, Self::expr)?;
             let block_like = matches!(
@@ -3360,7 +3382,7 @@ impl Parser {
                     | ExprKind::While(..)
                     | ExprKind::Loop(..)
             );
-            arms.push(Arm { pat, body });
+            arms.push(Arm { pat, guard, body });
             if !self.eat(&Tok::Comma) && !block_like && *self.peek() != Tok::RBrace {
                 return Err(self.unexpected("`,` or `}`"));
             }
@@ -3651,6 +3673,36 @@ impl Parser {
             }
             Tok::True => PatternKind::Bool(true),
             Tok::False => PatternKind::Bool(false),
+            // `&p` or `&mut p`; `&&p` is `&(&p)`, and `&&mut p` is
+            // `&(&mut p)`.
+            Tok::Amp | Tok::AndAnd => {
+                let two = self.bump().tok == Tok::AndAnd;
+                let mutable = self.eat(&Tok::Mut);
+                let inner = self.pat_atom()?;
+                if matches!(inner.kind, PatternKind::Rest) {
+                    return Err(Error::syntax(
+                        inner.span,
+                        "`..` stands for values, so a reference can't be one: `&(a, ..)`",
+                    ));
+                }
+                let from = match two {
+                    true => Span::new(start.start + 1, start.end),
+                    false => start,
+                };
+                let mut p = Pattern {
+                    span: from.to(inner.span),
+                    kind: PatternKind::Ref(Box::new(inner), mutable),
+                    id: self.id(),
+                };
+                if two {
+                    p = Pattern {
+                        span: start.to(p.span),
+                        kind: PatternKind::Ref(Box::new(p), false),
+                        id: self.id(),
+                    };
+                }
+                return Ok(p);
+            }
             Tok::Mut => {
                 self.bump();
                 let name = self.variable()?;

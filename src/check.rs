@@ -624,6 +624,22 @@ impl Local {
         }
     }
 
+    /// What a `match` arm's guard sees of it, bound by the arm's pattern:
+    /// the same variable, to read, as through a `&` (lemma G1 of
+    /// docs/129-guards.md). One bound by `&mut` is a `&` there, as what
+    /// it points to can't change while the guard looks.
+    fn in_guard(&self) -> Local {
+        let mut l = self.clone();
+        l.mutable = false;
+        l.mut_span = None;
+        l.used = false;
+        if let (Some(true), Type::Ref(r, true, inner)) = (l.by_ref, &l.ty) {
+            l.ty = Type::Ref(r.clone(), false, inner.clone());
+            l.by_ref = Some(false);
+        }
+        l
+    }
+
     /// Its id: the node where its name is first bound (see `typed`).
     fn id(&self) -> NodeId {
         self.sites[0].node
