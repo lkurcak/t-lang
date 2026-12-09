@@ -244,7 +244,38 @@ made once the guard holds, from those places, as in an arm without one.
 Before the first run, the `match` takes a shared borrow of the place it
 matches, which each guard reads at its end, whether it held or not. So
 while any guard may still run, the value is borrowed (lemma G2), as
-rustc's "fake borrows" do.
+rustc's "fake borrows" do. And where the place is found through a
+reference or a box, `*r` or `*s.r`, it takes a *shallow* borrow of each,
+`r`, or `s` and `s.r`: of the place alone, not what it points to, so a
+guard can read `r` and change what else `s` points to, but can't point
+`r` at another value. Without it, the next run would test that value,
+and the arm bind from it once its guard held:
+
+```rust,error
+#[derive(Copy, Discard)]
+enum E<'a> { P(&'a u64), Q(usize) }
+
+fn f<'a>(a: &E<'a>, b: &E<'a>) -> u64 {
+    let mut r = a;
+    match *r {
+        E::Q(_) => 0,
+        E::P(x) if {
+            r = b;
+            true
+        } => *x,
+        E::P(_) => 1,
+    }
+}
+
+fn main() {
+    let v = 7u64;
+    let _ = f(&E::P(&v), &E::Q(4096));
+}
+// error: cannot assign to `r` while `r` is borrowed
+```
+
+0.137.0 and 0.138.0 took it, and `*x` read address 4096
+(retrospective 29).
 
 A guard's temporaries, and what its `let`s bind, are its arm's: dropped
 at its end, or on the way to the next run where a condition after them
@@ -274,7 +305,15 @@ doesn't hold.
   `err_soundness_guard_closure_changes_scrutinee.t`); a `&mut` made
   before the `match` and used in a guard is live where the `match` reads
   the place, which conflicts with it
-  (`err_soundness_guard_changes_through_alias.t`). The one thing in T
+  (`err_soundness_guard_changes_through_alias.t`). Nor can a guard change
+  which place it is: each reference or box the place is found through,
+  each prefix of it before a `*`, is borrowed too, shallow, for as long
+  (`Loan::shallow`), so giving it or a place it's in a new value, moving
+  it or lending it `&mut` is refused
+  (`err_soundness_guard_repoints.t`, `..._field.t`, `..._deref.t`,
+  `..._whole.t`). A deep borrow of `*r` alone lets `r = b` through, as it
+  should where nothing finds the place through `r` again: what's
+  borrowed stays where it is. The one thing in T
   that changes behind a `&`, `core::cell::Unsafe`, keeps its value in a
   field private to `core::cell` (lemma U1 of docs/46-unsafe-cell.md), so
   no pattern can test it. So every run tests the value the first did.

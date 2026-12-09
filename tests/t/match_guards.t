@@ -142,6 +142,29 @@ fn linear(o: Option<Fd>) -> u8 {
     }
 }
 
+// What's matched is found through `s` and `s.r`, which no guard may point
+// elsewhere; what else is behind `s` a guard can change, and the arm can
+// point `s.r` elsewhere, as can the next time round a loop.
+#[derive(Discard)]
+struct Shown<'a> { r: &'a Option<u8>, k: u8 }
+
+fn shown<'a>(s: &mut Shown<'a>, b: &'a Option<u8>) -> u8 {
+    let mut n = 0u8;
+    loop {
+        match *s.r {
+            None => return n,
+            Some(x) if {
+                s.k = s.k + 1;
+                x > 100
+            } => return x,
+            Some(y) => {
+                n = n + y + s.k;
+                s.r = b;
+            },
+        }
+    }
+}
+
 fn main(os: std::Os) -> Result<(), std::io::Error> {
     let mut out = os.stdout;
     out.line(&press(Button::Append(String::from("12")), 0))?;   // expect: 2
@@ -184,5 +207,7 @@ fn main(os: std::Os) -> Result<(), std::io::Error> {
     out.line(&first(&Some(l)))?;           // expect: 3
     out.line(&linear(Some(Fd { n: 5 })))?; // expect: 105
     out.line(&linear(Some(Fd { n: 1 })))?; // expect: 1
+    let (a, b) = (Some(4u8), None);
+    out.line(&shown(&mut Shown { r: &a, k: 0 }, &b))?; // expect: 5
     Ok(())
 }
