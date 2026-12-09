@@ -2,6 +2,7 @@
 """Mutants of the programs in `tests/t` and `examples`, for a retrospective.
 
     scripts/mutants.py BEFORE AFTER [--same] [--jobs N] [--each N] [--seed S] [--out DIR]
+                       [--only WORD...]
 
 BEFORE is a `t` from before the steps looked at, a release's, and AFTER is
 this checkout's (`target/release/t`). Each mutant, a program of one file with
@@ -20,7 +21,9 @@ Kept, each with what was said of it, under DIR (`mutants`, here):
 - `differs`, with `--same`, for steps that should change no answer: any
   difference in what the two say.
 
-`scripts/shrink.py` makes one of them small.
+`scripts/shrink.py` makes one of them small. With `--only`, the mutants are
+of the programs whose names have one of the words, the steps' own: of all
+3,000 or so, few mutants reach what a step added.
 
 Retrospective 27's 29,005 found two mistakes older than its steps this way,
 neither by a probe written for them: `t check` running out of stack on a
@@ -263,9 +266,12 @@ def main():
     ap.add_argument("--each", type=int, default=1000, help="mutants a job")
     ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--out", default="mutants")
+    ap.add_argument("--only", nargs="+", help="only programs whose names have one of these words")
     args = ap.parse_args()
     files = sorted(glob.glob(ROOT + "/tests/t/*.t")) + sorted(glob.glob(ROOT + "/examples/*.t"))
     files = [f for f in files if os.path.getsize(f) < 20000]
+    if args.only:
+        files = [f for f in files if any(w in os.path.basename(f) for w in args.only)]
     before, after, out = (os.path.abspath(p) for p in (args.before, args.after, args.out))
     jobs = [(args.seed * 100003 + j, files, args.each, before, after, args.same, out) for j in range(args.jobs)]
     started = time.time()

@@ -2,11 +2,10 @@
 
 ## Now
 
-1. Retrospective 29, of steps 129 and 130 against 0.136.2: guards that read in place and a
-   shared borrow of what's matched (G1 to G3 of `docs/129-guards.md`), and one-way guesses kept
-   as invariants (O1 to O3 of `docs/130-one-way.md`); `scripts/mutants.py`, random loops whose
-   values go one way and back, timed beside 0.136.2 (`scripts/time_checks.py`), and the
-   process's numbers, as `CLAUDE.md` says.
+1. [One-way guesses that fall in the first walk with them](backlog/one-way-cost.md): step 130
+   walks 15 more of t-fmt's bodies again, each proving nothing (its C is the same), and its check
+   went 783 → 814 ms, not the 0.5% the step's PR said; nested enumerated loops whose proofs fail
+   take twice as long. Guess only a way each place went.
 
 ## Later
 
@@ -276,6 +275,12 @@
 
 ## Done
 
+- Retrospective 29 (0.138.1): a guard could point the reference a `match` finds what it matches
+  through at another value, `r = b` in a guard of `match *r`, and the arm bound from that value:
+  safe code read address 4096, since 0.137.0. The `match` holds a shallow borrow of each
+  reference or box on the way, as rustc's fake borrows do. Nothing else in steps 129 and 130
+  broke (30,310 mutants, 2,800 random one-way loops run under the interpreter); step 130's cost
+  is under Now.
 - Step 130 (0.138.0): what a loop keeps of what it lends. Each integer a loop changes, known as
   it starts, is guessed to only go up and to only go down, and kept where its body proves it (the
   owner's two choices); only the ways a failed proof takes, a counted variable's in a second

@@ -181,7 +181,8 @@ fn pin_clash(b: &Builder, pin: &build::Pin, place: &Place, access: Access, span:
 }
 
 /// Do loan `loan` and an access to `place` of kind `access` overlap?
-fn overlaps(b: &Builder, loan: &Place, place: &Place, access: Access) -> bool {
+fn overlaps(b: &Builder, loan: &Loan, place: &Place, access: Access) -> bool {
+    let (shallow, loan) = (loan.shallow, &loan.place);
     if loan.local != place.local {
         return false;
     }
@@ -194,6 +195,11 @@ fn overlaps(b: &Builder, loan: &Place, place: &Place, access: Access) -> bool {
             (Proj::Variant(v, a), Proj::Variant(w, b)) if v == w && a != b => return false,
             _ => return true,
         }
+    }
+    // A shallow loan is of the place alone: of what's in it short of a
+    // `*`, and of each place it's in, but not of what it points to.
+    if shallow {
+        return !place.proj[loan.proj.len().min(place.proj.len())..].contains(&Proj::Deref);
     }
     if loan.proj.len() <= place.proj.len() || access.deep() {
         return true;
@@ -382,7 +388,7 @@ fn clashes(
             if !(mutable || access.writes()) {
                 continue;
             }
-            if overlaps(b, &loan.place, &place, access) {
+            if overlaps(b, loan, &place, access) {
                 let escapes = !sol.ends(loan.region, b.regions.universal.len()).is_empty();
                 let e = clash(b, loan, mutable, &place, access, span, escapes);
                 return Err(match dropped_later(b, sol, loan) {

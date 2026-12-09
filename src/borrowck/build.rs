@@ -31,6 +31,7 @@ use std::collections::HashMap;
 
 /// A borrow: of `place`, `&mut` or not, for as long as region variable
 /// `region` says, made at `point`.
+#[derive(Clone)]
 pub(crate) struct Loan {
     pub(crate) place: Place,
     pub(crate) mutable: bool,
@@ -40,6 +41,11 @@ pub(crate) struct Loan {
     /// For a closure's capture short of a place its body names, why
     /// (`Captured::cut`), as a note on a clash with it says.
     pub(crate) why: Option<String>,
+    /// Of the place alone, not what it points to: only giving it, or a
+    /// place it's in, a new value, moving it or lending it `&mut` clashes.
+    /// A `match` with guards holds one of each reference or box what it
+    /// matches is found through (lemma G2 of docs/129-guards.md).
+    pub(crate) shallow: bool,
 }
 
 /// A place a borrow an argument waits for is found through (lemma A5 of
@@ -971,13 +977,9 @@ impl<'a> Builder<'a> {
         }
     }
 
-    /// Pins what place `place`, an argument's borrow that waits for the
-    /// later arguments, is found through (`Pin`): each reference or box it
-    /// dereferences, read here, where the argument is (so a `&mut` to it
-    /// in use here clashes: `loans::check`), and changed by none of the
-    /// later arguments (`loans::pins`). Nothing's added to the body: what
-    /// runs is as before.
-    fn pin(&mut self, place: &Place, span: Span) {
+    /// The references and boxes `place` is found through, each a place
+    /// that `place` dereferences, outermost first.
+    fn through(&self, place: &Place) -> Vec<Place> {
         let mut t = self.body.locals[place.local.0].ty.clone();
         let mut through = Vec::new();
         for (i, p) in place.proj.iter().enumerate() {
@@ -989,8 +991,18 @@ impl<'a> Builder<'a> {
             }
             t = project(self.adts(), &t, *p);
         }
+        through
+    }
+
+    /// Pins what place `place`, an argument's borrow that waits for the
+    /// later arguments, is found through (`Pin`): each reference or box it
+    /// dereferences, read here, where the argument is (so a `&mut` to it
+    /// in use here clashes: `loans::check`), and changed by none of the
+    /// later arguments (`loans::pins`). Nothing's added to the body: what
+    /// runs is as before.
+    fn pin(&mut self, place: &Place, span: Span) {
         let (from, first_block) = (self.point(), self.body.blocks.len());
-        for q in through {
+        for q in self.through(place) {
             self.pins.push(Pin {
                 place: q,
                 borrowed: place.clone(),
@@ -1667,6 +1679,7 @@ impl<'a> Builder<'a> {
             point: self.point(),
             span,
             why: None,
+            shallow: false,
         });
         (r, Type::Ref(Region::Var(r), mutable, Box::new(t)))
     }
@@ -1946,14 +1959,29 @@ impl<'a> Builder<'a> {
             self.const_values(&arm.pat);
         }
         // While the guards run, a shared borrow of what's matched, read at
-        // the end of each, so that none of them can change it (lemma G2).
+        // the end of each, so that none of them can change it (lemma G2);
+        // and of each reference or box it's found through, shallow, so
+        // that none of them can point it at another value.
         let held = arms.iter().any(|a| a.guard.is_some()).then(|| {
             let at = scrutinee.span;
             let (r, t) = self.borrow(&p, false, at);
+            let made = self.loans.last().expect("just made").clone();
             if let Some(loan) = self.loans.last_mut() {
                 loan.why = Some(
                     "by the `match`, so that none of its guards can change what it matches".into(),
                 );
+            }
+            for q in self.through(&p) {
+                self.loans.push(Loan {
+                    place: q,
+                    shallow: true,
+                    why: Some(
+                        "by the `match`, which finds what it matches through it, so that none \
+                         of its guards can change which value that is"
+                            .into(),
+                    ),
+                    ..made.clone()
+                });
             }
             let l = self.temp(t.clone(), at);
             self.assign(

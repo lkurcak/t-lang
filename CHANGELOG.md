@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.138.1 (2026-12-09)
+
+Retrospective 29, of steps 129 and 130. See "How it runs" in
+[docs/129-guards.md](docs/129-guards.md).
+
+### Fixed
+
+- A `match` guard could point the reference what's matched is found
+  through at another value: `r = b` in a guard of `match *r`, or `s.r =
+  b` of `match *s.r`. The arms after it were then tried on that value,
+  which the last of them may have no arm for, and the guarded arm bound
+  what its pattern names from it once the guard held: an `E::P(x)` arm
+  read an `E::Q`'s number as `x`'s reference, and `*x` read whatever
+  address it was, in safe code, since 0.137.0. A `match` with guards now
+  holds a shallow borrow of each reference or box on the way to what it
+  matches, as rustc's fake borrows do, so a guard can read it, and change
+  what else is behind it, but not give it a new value.
+
 ## 0.138.0 (2026-12-08)
 
 Step 130: what a loop keeps of what it lends. See

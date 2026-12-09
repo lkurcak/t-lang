@@ -82,9 +82,12 @@ t-fmt's `main.t`, and what `t build --emit-c` of `fn main() {}` takes, beside th
 release before its first step, each program at its commit pinned to that release: what each
 step calls noise adds up (t-fmt's check, 6.0 s at 0.122.1, was 6.4 s at 0.126.0).
 
-Those are taken as soon as a change works, before its tests and docs are written. 0.132.3's
-first fix, groups by what names mean, had its docs, its mutations and every program's tests
-passing when they showed t-fmt's check had doubled, and wasn't merged (`backlog/groups.md`).
+Those are taken as soon as a change works, before its tests and docs are written, and again on
+the pull request's last commit, its `t` and the release's run in turn, 15 rounds, best and
+median: step 130's said t-fmt's check moved 0.5% where it moved 3 to 4% (retrospective 29).
+0.132.3's first fix, groups by what names mean, had its docs, its mutations and every program's
+tests passing when they showed t-fmt's check had doubled, and wasn't merged
+(`backlog/groups.md`).
 
 Those programs check, so their proofs mostly succeed, and early: a proof that fails looks at
 every case, and none of them times one. A function the checker refuses, or whose effects are
@@ -115,6 +118,17 @@ every `for` over an iterator's type proved anything after it, from 0.99.0 to 0.1
 puts aside for the function a nested one is in (`scope::Outer`): its bounds' equations weren't,
 since 0.8.0. `what_never_runs_changes_nothing` (`tests/golden.rs`) tries both, on every program
 in `tests/t`.
+
+## What a place is found through
+
+A rule that reads one place at two points, with code between that it lets run, holds what the
+place is found through as well as the place: each reference or box short of a `*`, which that
+code could point elsewhere without touching the place. A call's borrows taken after its other
+arguments do (`build::Pin`, lemma A5 of `docs/83-sources.md`), and a `match` whose guards run
+between its runs does (`Loan::shallow`, lemma G2 of `docs/129-guards.md`). Step 129's held `*r`
+alone, and a guard's `r = b` had the arm bind from `*b`: safe code read address 4096
+(retrospective 29). Probe each such rule by re-pointing what its place is found through, `r =
+b`, `s.r = b`, `*rr = b` and `*s = ..`, in the code between.
 
 ## Tests
 
