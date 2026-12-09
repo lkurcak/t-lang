@@ -294,12 +294,17 @@ range's fields, or a count one way it didn't go, passes it.
 
 ## What it costs
 
-`t check` of t-fmt's `main.t`, best of 7: 0.796 s on 0.137.0, 0.800 s
-now; of `fn main() {}` and t-chess, the same. The C a program compiles
-to is the same. A body whose proofs fail
-anyway, as `tests/proof_work.rs`'s are, walks once more: a loop whose
+`t check` of t-fmt's `main.t`, best of 15, run in turn: 0.783 s on
+0.137.0, 0.814 s now (this step's pull request said 0.796 and 0.800, of
+fewer runs; retrospective 29). It walks 15 more of t-fmt's bodies again,
+none of which proves more for it, and its C is the same to the byte. Of
+`fn main() {}` and t-chess, the same. A body whose proofs fail anyway, as
+`tests/proof_work.rs`'s are, walks once more, or twice: a loop whose
 failed proof takes what's at both ends of a fact guesses both ways, and
-one of them falls.
+one of them falls. Three enumerated loops, one in another, whose sum can
+overflow, check in 1.84 s, from 0.97, five walks where there were three.
+Guessing only a way each place went is first in the backlog
+(`backlog/one-way-cost.md`).
 
 ## What it doesn't do
 

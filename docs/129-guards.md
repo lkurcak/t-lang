@@ -376,7 +376,10 @@ are each lemma's files above, with `err_guard_effects.t`,
 Each of these mutations fails them: no shared borrow of what's matched
 (`err_soundness_guard_changes_scrutinee.t` and the closure's; the
 alias's fails without it, as the `&mut` is live where the `match` reads
-what it matches); the guard's views by value, bound before the guard
+what it matches); no shallow borrow of what it's found through, or of the
+outermost only (the `repoints` files), a shallow one that clashes only
+with the place itself, not one it's in (`..._whole.t`), or with
+everything behind it too (`match_guards.t`); the guard's views by value, bound before the guard
 (`err_soundness_guard_moves_binding.t`,
 `err_soundness_guard_changes_through_mut.t` and three more); a `&mut`
 binding a `&mut` in the guard's types
