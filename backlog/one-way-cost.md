@@ -50,7 +50,55 @@ fn f(n: usize, m: usize, k: { k: usize | k > 0 }) -> u64 {
 }
 ```
 
-## What to try
+## What each body's walk with guesses did (9 Dec, 0.138.1, one thread)
+
+Logged with a scratch patch (not kept). The 15 bodies walked again since 0.138.0 are of two kinds.
+Every one of them proves nothing more in the walk that's kept:
+
+- **Nothing guessed** (`binary`, 20 ms; `leading`, 0.7): `binary`'s `about` has only `[false,
+  false]` entries (no proof takes a bound of any place), and `leading`'s one place wasn't known as
+  its loop started (`self.next` is first read in the loop's condition). The walk with guesses is
+  the first walk again.
+- **Every guess falls in the first walk with them** (`dump`, `lex_between`, `number`, `fstring`,
+  `hole`, `quoted`, `format_pieces`, `render`, `flat_width`, `align_comments`, `trailing`): each
+  is a guess that a value only goes down, of one the loop adds to (`i = i + 1`, `width = width +
+  n`), asked because an overflow or index proof takes its upper bound. `fits` and
+  `first_line_fits` guess `width` both ways: up falls (`width = width - n`, `n` maybe 0), down
+  holds and proves nothing, two walks.
+
+The 20 others guess counts (step 123), and those kept walks do prove more (`expr_inner` 3 against
+1): not this item's.
+
+## The design chosen (not built yet)
+
+Simulate the first walk with guesses at the end of the first walk, with no walk:
+
+- **At each loop's head in the first walk** (`one_way_at` when `!guesses.on`): the terms it would
+  guess of (`terms_before` without its `on` check, then what the head forgot, as `one_way_at`
+  filters, but not `said` or `about`), each read at the head (`read_place` or `measure_at`, as
+  `guess()` does), with whether it could be guessed one way (has a `site`, isn't a variable a
+  `for` counts with), and the head's facts (`share()` then `clone()`, cheap) for `said` later.
+  Also note if a count could be guessed (`guesses_at`'s filter: a bounded `for` assigning an
+  integer).
+- **At each reachable edge back** (`back_edge`, beside `check_guesses`): each such term's value
+  read there, and the facts.
+- **At the end of the first walk** (`mir_walk`, if `about` isn't empty): the candidates are the
+  terms whose start is said (by the head's facts) and whose ways `about` asks. Each candidate
+  is proved at each recorded edge as `check_guesses` would, `t >= t₀` or `t <= t₀`, from the edge's
+  facts and *every* term of every loop pinned to its start (`t_head == t₀`): the first time round.
+  One that fails is refuted at that edge. Pass these to `houdini` as its starting `refuted`; if
+  no candidate is left and no count could be guessed, don't walk again.
+- **Why it keeps lemma O2 and loses nothing 0.138 found**: pinning assumes more than the guesses
+  do (`t_head == t₀` implies both ways), so a model where a guess fails with the pins is one where
+  it fails with the guesses: what's refuted here would be refuted in the first walk with guesses,
+  but where that walk's facts differ (a count's `most` isn't pinned). Pinning can miss a
+  refutation (an inner loop's head pinned hides an outer one): that costs a walk, never a guess.
+  The proof is `logic::valid_in(edge facts ++ pins ++ laws, goal, kinds, contradictions)`.
+- Tried first and set aside: a proof that it moved strictly the other way (misses `fits`'s
+  `width - n`); a proof that it went that way each time, as D4 (loses `r = 1` on one path and
+  `r * 2` on the other, the doc's exercise 3); and patterns in the MIR (`i = i + 1`), fragile.
+
+## Other ways considered
 
 - The way each term went, tested in the first walk, as D4 does for a variable a `for` counts
   with in the second stage (`Guesses::steps`): at each edge back, `t <= t_head` and `t >=
