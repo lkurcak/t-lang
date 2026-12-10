@@ -140,6 +140,23 @@ fn last_left<I: BoundedIterator<Item: Discard>>(it: &mut I, a: &[u8]) -> u8 with
     s
 }
 
+// A guess that holds only where a count's does: `v` has counted at most
+// five of `a`'s values, so `5 - v` is never below 0, and `x` only goes up
+// from 1. The first walk, which tries the guesses the first time round
+// before a walk with them is made (0.138.2), assumes as much as the
+// count's guesses there: that `v` is what it was as the loop started.
+fn counted_up(a: &[u8; 5]) -> i64 with {} {
+    let mut v: i64 = 0;
+    let mut x: i64 = 1;
+    for _y in a {
+        if x < 1000 {
+            x = x + (5 - v);
+        }
+        v = v + 1;
+    }
+    100 / x
+}
+
 fn main(os: std::Os) -> Result<(), std::io::Error> with alloc {
     let mut out = os.stdout;
     let mut values: List<u64> = List::new();
@@ -164,5 +181,6 @@ fn main(os: std::Os) -> Result<(), std::io::Error> with alloc {
     let v = [1u8, 2, 3];
     let mut it = v.iter();
     out.line(&last_left(&mut it, &[5, 6, 7, 8]))?; // expect: 5
+    out.line(&counted_up(&[1, 2, 3, 4, 5]))?;      // expect: 6
     Ok(())
 }

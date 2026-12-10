@@ -469,7 +469,8 @@ fn main() {{}}
 // Two disjunctions a choice: 21,201 refutations and 645 cases for one sum;
 // one, 6,895 and 291; and a lemma said with the splits it follows from,
 // not all of its case's (0.136.2), 1,364 and 150; with one-way guesses
-// (0.138.0), 1,557 and 162.
+// (0.138.0), 1,557 and 162; and with those that fall the first time round
+// found by the first walk (0.138.2), 1,460 and 156.
 #[test]
 fn failed_proofs_past_a_ranges_most() {
     let limit = Work {
@@ -514,12 +515,13 @@ fn main() {{}}
 // 1,562 refutations and 176 cases for one enumerated loop, 2,320 and 246
 // for two; with one-way guesses (0.138.0), each of which the first walk's
 // failed proofs ask of what's at both ends of a fact, a walk more, 2,361
-// and 245, and 3,662 and 348.
+// and 245, and 3,662 and 348; with those that fall the first time round
+// found by the first walk (0.138.2), 1,730 and 186, and 2,673 and 268.
 #[test]
 fn failed_proofs_past_two_enumerated_ranges() {
     let limit = Work {
-        refutations: 4_200,
-        cases: 400,
+        refutations: 3_000,
+        cases: 300,
         carried: 200,
     };
     bounded(&[1, 2], enumerated_within, limit, 3);
@@ -571,9 +573,11 @@ fn down{j}(a: &[u8], m: usize) -> usize {{
     src + "fn main() {}\n"
 }
 
-// Two of each: 1,248 refutations and 320 cases. Guessing a range's
-// fields, 1,278 and 334; a count that went up, by the step test, where it
-// didn't, 1,340 and 342; down, 1,318 and 342. So the bound is close.
+// Two of each: 1,248 refutations and 320 cases; 322 since the first walk
+// reads at each loop's head what a guess could be of (0.138.2). Guessing a
+// range's fields, 1,278 and 334; a count that went up, by the step test,
+// where it didn't, 1,340 and 342; down, 1,318 and 342. So the bound is
+// close.
 #[test]
 fn failed_proofs_guess_only_what_they_take() {
     let w = work_of(&failing_loops(2));
@@ -584,11 +588,12 @@ fn failed_proofs_guess_only_what_they_take() {
 /// that no one-way guess can give: `sum`'s `s + i` takes upper bounds of
 /// `s` and `i`, which only go up, so each guess that it only goes down
 /// falls the first time round; and `leading`'s `c.lines + 1` takes one of
-/// `c.lines`, which only goes up, and of `c.next`, which nothing knew of as
-/// the loop started. Their first walk finds there's nothing to guess,
-/// and they're walked once (docs/130-one-way.md, "What a walk with guesses
-/// costs"). `halve`'s `r` is guessed to only go up, which holds, and only
-/// down, which falls: one walk with the one, not two.
+/// `c.lines`, which nothing knew of as the loop started, nor of `c.next`,
+/// so nothing's guessed of either, as t-fmt's `Trivia::leading`. Their
+/// first walk finds there's nothing to guess, and they're walked once
+/// (docs/130-one-way.md, "Which guesses fall the first time round").
+/// `halve`'s `r` is guessed to only go up, which holds, and only down,
+/// which falls: one walk with the one, not two.
 fn guesses_that_fall(k: usize) -> String {
     let mut src = String::new();
     for j in 0..k {
@@ -634,8 +639,10 @@ fn halve{j}(n: u32, k: u32) -> u32 with {{}} {{
     src + "fn main() {}\n"
 }
 
+// Two of each: 110 refutations and 82 cases; 168 and 124 with 0.138.1,
+// which walked each again.
 #[test]
 fn guesses_that_fall_first_time_round_take_no_walk() {
     let w = work_of(&guesses_that_fall(2));
-    assert!(w.refutations <= 1_000_000 && w.cases <= 1_000_000, "{w:?}");
+    assert!(w.refutations <= 115 && w.cases <= 86, "{w:?}");
 }

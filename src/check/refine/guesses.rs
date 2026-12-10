@@ -21,9 +21,14 @@
 //! round again. So a guess is never more than an invariant the walk proved.
 //!
 //! A body is walked with guesses only if its first walk, with none, left a
-//! proof undone that's of a place a loop changes (`wanted`); and then with
-//! every guess of every loop of the body, so what's proved is the same
-//! whichever proof wanted them.
+//! proof undone that's of a place a loop changes (`Guesses::about`); and
+//! then with every guess of every loop of the body that the proofs it left
+//! undone take, so what's proved is the same whichever proof wanted them.
+//! But not with those the first walk found fall the first time round,
+//! of what it read at each loop's head and each edge back to one
+//! (`Walk::ahead`), as a walk with them would find they do (lemma O4 of
+//! docs/130-one-way.md); and not at all if none is left, and no count can
+//! be guessed.
 
 use super::*;
 use std::rc::Rc;
@@ -257,21 +262,26 @@ pub(super) struct Before {
 }
 
 impl Walk<'_> {
-    /// As a `for` over iterator `it`, which changes `changed`, starts, if
-    /// `it` is bounded: what a count is guessed from (`Counting`), read
-    /// before the loop's head forgets what it changes. In a body's first
-    /// walk too, which reads what a walk with guesses reads, for
-    /// `ahead_head`.
-    pub(super) fn counting(&mut self, it: &ForIter, changed: &[Invalidation]) -> Option<Counting> {
+    /// `BoundedIterator`'s measure `most`, what an iterator has left at
+    /// most, and the impl's of `it`'s type, with its type arguments, if `it`
+    /// is bounded.
+    pub(super) fn most_measure(&self, it: &ForIter) -> Option<(String, Resolved)> {
         if !it.bounded {
             return None;
         }
-        let iter = Place::local(it.id);
-        let ty = self.place_ty(&iter);
-        // `BoundedIterator`'s measure, what an iterator has left at most.
+        let ty = self.place_ty(&Place::local(it.id));
         let m = (self.cx.traits).method(super::items::BOUNDED_ITERATOR, "most")?;
         let of_trait = m.symbol.clone();
         let most = self.resolve_measure(&of_trait, &ty);
+        Some((of_trait, most))
+    }
+
+    /// As a `for` over iterator `it`, which changes `changed`, starts, if
+    /// `it` is bounded: what a count is guessed from (`Counting`), read
+    /// before the loop's head forgets what it changes.
+    pub(super) fn counting(&mut self, it: &ForIter, changed: &[Invalidation]) -> Option<Counting> {
+        let (of_trait, most) = self.most_measure(it)?;
+        let iter = Place::local(it.id);
         let m0 = self.most_of(&iter, &most)?;
         let mut vars = Vec::new();
         for var in self.counted_vars(it, changed) {
@@ -553,40 +563,23 @@ impl Walk<'_> {
     }
 
     /// In a body's first walk, at the head of the loop at `span`, once
-    /// what it changes is forgotten: what a walk with guesses would read
-    /// there and guess of. Of a count's variables, of what `counting` read
-    /// as the loop started, that each is what it was then and the
-    /// iterator has no more than it had, which say as much as each count's
-    /// guess (`guesses_at`); what's known then; and of each integer of
-    /// `before` the head forgot, what it was as the loop started and what
-    /// it is here, as `one_way_at` would guess of it.
+    /// what it changes is forgotten: what a walk with guesses would guess
+    /// of there, as `one_way_at` would, of `before`, with what's known
+    /// here (`Head`). And of a `for` that counts with `counted`, over the
+    /// iterator at `iter`, `most` its impl's: that each of those is what it
+    /// was as the loop started, and that the iterator has no more than it
+    /// had, of those known then (`Head::pins`). The walk reads nothing
+    /// before the loop that it wouldn't have read: `counting`'s reads, a
+    /// walk with guesses's, can change what it proves.
     pub(super) fn ahead_head(
         &mut self,
         span: Span,
         before: Before,
         frames: &[(Place, Vec<String>)],
-        counting: Option<Counting>,
+        counted: &[NodeId],
+        most: Option<Of>,
         site: impl Fn(&Self, &Place) -> Option<Site>,
     ) {
-        // A count is guessed of a variable where it says something of the
-        // start, and its guess reads the variable, then the iterator's
-        // `most`.
-        let mut counted = Vec::new();
-        let mut pins = Vec::new();
-        if let Some(c) = counting {
-            for (var, v0) in &c.vars {
-                if v0.add(&c.m0).is_none() && v0.sub(&c.m0).is_none() {
-                    continue;
-                }
-                counted.push(*var);
-                if let Val::Int(v) = self.read_place(&Place::local(*var)) {
-                    pins.extend(Formula::eq(&v, v0));
-                }
-                if let Some(m) = self.most_of(&c.iter, &c.most) {
-                    pins.extend(Formula::le(&m, &c.m0));
-                }
-            }
-        }
         if !counted.is_empty() {
             self.guesses.ahead.counts = true;
         }
@@ -616,15 +609,23 @@ impl Walk<'_> {
             }
         };
         let mut read = Vec::new();
+        let mut pins = Vec::new();
         for (of, start, count) in terms {
-            if let Some(head) = self.term_now(&of) {
-                read.push(Term {
-                    of,
-                    start,
-                    head,
-                    count,
-                });
+            let Some(head) = self.term_now(&of) else {
+                continue;
+            };
+            if count {
+                pins.extend(Formula::eq(&head, &start));
             }
+            if !counted.is_empty() && most.as_ref() == Some(&of) {
+                pins.extend(Formula::le(&head, &start));
+            }
+            read.push(Term {
+                of,
+                start,
+                head,
+                count,
+            });
         }
         self.guesses.ahead.heads.push(Head {
             span,
@@ -673,13 +674,13 @@ impl Walk<'_> {
     /// The guesses are those `one_way_at` makes, but that a term is said as
     /// the loop starts is asked of what's known there and of the guesses of
     /// the heads before, made or not, as a walk with guesses knows those
-    /// too. Each is assumed at its head, and at each edge back to it must
-    /// hold of the facts there, those assumed at each head the walk had got
-    /// to, and of each variable a `for` counts with, that it's what it was
-    /// as the loop started, which says more than its count; one that doesn't
-    /// is dropped, and those left tried again, until none falls. Each that
-    /// falls would fall in a walk with guesses: its facts are these, but
-    /// for the guesses, which here say as much or more (lemma O4 of
+    /// that are, and of its counts. Each is assumed at its head, and at each
+    /// edge back to it must hold of the facts there, those assumed at each
+    /// head the walk had got to, and what's pinned there of each count
+    /// (`Head::pins`), which says more than its guesses; one that doesn't is
+    /// dropped, and those left tried again, until none falls. Each that
+    /// falls would fall in a walk with guesses: its facts are these, but for
+    /// the guesses, which here say as much or more (lemma O4 of
     /// docs/130-one-way.md).
     pub(super) fn ahead(&self) -> Found {
         let ahead = &self.guesses.ahead;
@@ -720,7 +721,8 @@ impl Walk<'_> {
                     }
                     known
                 });
-                let said = t.start.as_constant().is_some() || t.start.vars().any(|v| known.contains(&v));
+                let said =
+                    t.start.as_constant().is_some() || t.start.vars().any(|v| known.contains(&v));
                 if !said {
                     continue;
                 }
@@ -755,14 +757,14 @@ impl Walk<'_> {
                     .filter(|m| m.0 < e.heads && !refuted.contains_key(&key(m)))
                     .map(|m| &m.3)
                     .chain(pins.iter().filter(|p| p.0 < e.heads).map(|p| p.1));
-                let all: Vec<&Formula> = (e.facts.iter())
-                    .chain(assumed)
-                    .chain(&self.laws)
-                    .collect();
+                let all: Vec<&Formula> =
+                    (e.facts.iter()).chain(assumed).chain(&self.laws).collect();
                 for m in left {
                     let t = &ahead.heads[m.0].terms[m.1];
-                    let goal = (e.values[m.1].as_ref()).and_then(|now| self.one_way(m.2, now, &t.start));
-                    let holds = goal.is_some_and(|g| logic::valid_in(&all, &g, &self.kinds, known).is_ok());
+                    let goal =
+                        (e.values[m.1].as_ref()).and_then(|now| self.one_way(m.2, now, &t.start));
+                    let holds =
+                        goal.is_some_and(|g| logic::valid_in(&all, &g, &self.kinds, known).is_ok());
                     if !holds {
                         refuted.entry(key(m)).or_insert(e.at);
                     }

@@ -325,8 +325,9 @@ impl Checker {
     /// a law's promises, say, for an impl's method keeping it (`keep_laws`).
     ///
     /// If the walk leaves a proof undone that guesses of its loops may do
-    /// (`guesses.rs`), the body is walked again with guesses, and again
-    /// without each one found not to hold, until each assumed is proved:
+    /// (`guesses.rs`), the body is walked again with guesses, but those it
+    /// found fall the first time round (`Walk::ahead`), if any's left, and
+    /// again without each one found not to hold, until each assumed is proved:
     /// then that walk is what was found, if it's no worse than the first;
     /// or, past `GUESS_WALKS`, the first is. Of a variable a `for` counts
     /// with, a count's guesses (docs/123-counts-inferred.md); of every
@@ -886,7 +887,13 @@ impl Walk<'_> {
         let frames = self.frames_of(&changes, &changed);
         // What a guess of the loop's is of, from as it starts
         // (`guesses.rs`).
-        let counting = it.as_ref().and_then(|it| self.counting(it, &changed));
+        // What a count is guessed from, read as the loop starts; but not in
+        // a body's first walk, which guesses nothing, and whose proofs
+        // those reads can change.
+        let counting = match self.guesses.on {
+            true => it.as_ref().and_then(|it| self.counting(it, &changed)),
+            false => None,
+        };
         let starts = match (&it, &counting) {
             (Some(it), Some(c)) => self.guesses_at(lp.span, it, c, |w, var| {
                 // Where the variable is, if that's the variable the walk
@@ -916,7 +923,15 @@ impl Walk<'_> {
         // A body's first walk guesses nothing, but notes what a walk with
         // guesses would guess of, to try it first time round at its end.
         if !self.guesses.on {
-            self.ahead_head(lp.span, before, &frames, counting, site);
+            let (counted, most) = match &it {
+                Some(it) => (
+                    self.counted_vars(it, &changed),
+                    (self.most_measure(it))
+                        .map(|(_, most)| super::guesses::Of::Measure(Place::local(it.id), most.0)),
+                ),
+                None => (Vec::new(), None),
+            };
+            self.ahead_head(lp.span, before, &frames, &counted, most, site);
             return Ok(());
         }
         let one_way = self.one_way_at(lp.span, before, &frames, site);
