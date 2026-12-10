@@ -202,14 +202,16 @@ as it did for 13 of t-fmt's: so the first walk, which guesses nothing,
 tries them first. At each loop's head it reads each integer the head
 forgot that a guess could be of, as a walk with guesses reads one there to
 assume its guess; and at each edge back, each of those again, and what's
-known there. At its end, if it left a proof undone that a
-guess may help, it takes the guesses a walk with them would make, assumes
-each at its head, and tries each at each edge back to it, from what was
-known there: as that walk proves it, with no walk. Those that don't hold
-are dropped, and the rest tried again, until none falls (`Walk::ahead`).
-Here `i` at the end of the body is `i_head + 1`, with `i_head <= i₀`
-assumed: not at most `i₀`. A walk with guesses is made only where one is
-left, or a count may be guessed, and it doesn't guess those that fell.
+known there. At its end, if it left a proof undone that a guess may help,
+it takes the guesses a walk with them would make, assumes each at its
+head, and tries each at each edge back to it, from what was known there:
+as that walk proves it, with no walk. Those that don't hold are dropped,
+and the rest tried again, until none falls (`Walk::ahead`). Here `i` at
+the end of the body is `i_head + 1`, with `i_head <= i₀` assumed: not at
+most `i₀`. A walk with guesses is made only where one is left, or a count
+may be guessed, and it doesn't guess those that fell. A variable a `for`
+counts with isn't tried: its guess is made only once a walk has found
+which way it went (below), and the first walk hasn't.
 
 It assumes at each head what a walk with guesses would, or more:
 

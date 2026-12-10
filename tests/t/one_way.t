@@ -142,9 +142,8 @@ fn last_left<I: BoundedIterator<Item: Discard>>(it: &mut I, a: &[u8]) -> u8 with
 
 // A guess that holds only where a count's does: `v` has counted at most
 // five of `a`'s values, so `5 - v` is never below 0, and `x` only goes up
-// from 1. The first walk, which tries the guesses the first time round
-// before a walk with them is made (0.138.2), assumes as much as the
-// count's guesses there: that `v` is what it was as the loop started.
+// from 1. As `x` changes in a loop that counts, its guess is made once a
+// walk has found which way it went, and the first walk doesn't try it.
 fn counted_up(a: &[u8; 5]) -> i64 with {} {
     let mut v: i64 = 0;
     let mut x: i64 = 1;
