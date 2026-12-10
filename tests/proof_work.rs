@@ -593,7 +593,9 @@ fn failed_proofs_guess_only_what_they_take() {
 /// first walk finds there's nothing to guess, and they're walked once
 /// (docs/130-one-way.md, "Which guesses fall the first time round").
 /// `halve`'s `r` is guessed to only go up, which holds, and only down,
-/// which falls: one walk with the one, not two.
+/// which falls: one walk with the one, not two; and so are `chained`'s
+/// `r` and `t` at its second loop, where what `r` starts as is said only
+/// by the guess of it at its first.
 fn guesses_that_fall(k: usize) -> String {
     let mut src = String::new();
     for j in 0..k {
@@ -633,16 +635,39 @@ fn halve{j}(n: u32, k: u32) -> u32 with {{}} {{
     n / r
 }}
 
+fn chained{j}(n: i32, k: u32) -> i32 with {{}} {{
+    let mut r: i32 = 1;
+    let mut i: u32 = 0;
+    while i < k {{
+        if r < 1000 {{
+            r = r * 2;
+        }}
+        i = i + 1;
+    }}
+    let mut t: i32 = 1;
+    let mut j: u32 = 0;
+    while j < k {{
+        if t < 1000 && r < 1000 {{
+            t = t + r;
+        }}
+        if r < 1000 {{
+            r = r * 2;
+        }}
+        j = j + 1;
+    }}
+    n / t
+}}
+
 "
         );
     }
     src + "fn main() {}\n"
 }
 
-// Two of each: 110 refutations and 82 cases; 168 and 124 with 0.138.1,
+// Two of each: 322 refutations and 180 cases; 412 and 248 with 0.138.1,
 // which walked each again.
 #[test]
 fn guesses_that_fall_first_time_round_take_no_walk() {
     let w = work_of(&guesses_that_fall(2));
-    assert!(w.refutations <= 115 && w.cases <= 86, "{w:?}");
+    assert!(w.refutations <= 330 && w.cases <= 185, "{w:?}");
 }
