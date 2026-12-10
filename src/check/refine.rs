@@ -4327,6 +4327,11 @@ struct Walked {
     /// each proved wherever its loop goes round again, if none is in
     /// `refuted`.
     guessed: Vec<guesses::Kept>,
+    /// Of a body's first walk, if it got to its end and left a proof
+    /// undone that guesses may help: the one-way guesses that fall the
+    /// first time round, and whether a walk with guesses would guess
+    /// anything else (`guesses::Walk::ahead`).
+    ahead: Option<guesses::Found>,
 }
 
 /// The operators a walk proved can't panic, and why each other one

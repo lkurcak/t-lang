@@ -1,7 +1,9 @@
 # Step 130: what a loop keeps of what it lends
 
 Code: `src/check/refine/guesses.rs`, the one-way guesses of a loop's
-values (`Walk::terms_before`, `one_way_at`, `check_guesses`, `went`);
+values (`Walk::terms_before`, `one_way_at`, `check_guesses`, `went`),
+and what the first walk tries of them (`ahead_head`, `ahead_edge`,
+`ahead`);
 `Checker::walk_mir_as` and `Checker::houdini`
 (`src/check/refine/mir.rs`), which walk a body again with them, in two
 stages; `logic::bounds_taken` (`src/check/refine/logic.rs`), which bounds
@@ -176,6 +178,62 @@ bounds of what's added in `e`. An atom the variables' types settle, `v +
 1 <= 256` of a `u8` `v`, takes nothing. Each place is guessed of only the
 ways one of those takes.
 
+## Which guesses fall the first time round
+
+Most guesses a failed proof asks for fall at once. A proof that `s + i`
+fits takes upper bounds of `s` and `i`, which a guess that each only goes
+down gives; but each goes up, so at the end of the body, the first time
+round, neither holds:
+
+```rust
+fn sum(a: &[u8]) -> usize {
+    let mut i: usize = 0;
+    let mut s: usize = 0;
+    while i < a.len() {
+        s = s + i; // may overflow: `sum` is `with panic`
+        i = i + 1;
+    }
+    s
+}
+```
+
+A walk with those guesses proved nothing more and cost a walk of the body,
+as it did for 13 of t-fmt's: so the first walk, which guesses nothing,
+tries them first. At each loop's head it reads each integer the head
+forgot that a guess could be of, as a walk with guesses reads one there to
+assume its guess; and at each edge back, each of those again, and what's
+known there. At its end, if it left a proof undone that a guess may help,
+it takes the guesses a walk with them would make, assumes each at its
+head, and tries each at each edge back to it, from what was known there:
+as that walk proves it, with no walk. Those that don't hold are dropped,
+and the rest tried again, until none falls (`Walk::ahead`). Here `i` at
+the end of the body is `i_head + 1`, with `i_head <= i₀` assumed: not at
+most `i₀`. A walk with guesses is made only where one is left, or a count
+may be guessed, and it doesn't guess those that fell. A variable a `for`
+counts with isn't tried: its guess is made only once a walk has found
+which way it went (below), and the first walk hasn't.
+
+It assumes at each head what a walk with guesses would, or more:
+
+- **Every guess left that the walk would make there.** That a value's
+  start is said is asked of what's known at the head and of every guess
+  at a head before it, made or not, as the walk knows those that are.
+- **Of a count's variable, that it's what it was as the loop started;
+  and of the iterator's `most`, that it's at most what it was then**,
+  where each was known as the loop started: which says more than the
+  count's guesses.
+
+So a guess that falls here falls in that walk (lemma O4), which only
+learns sooner what it would have. But for one thing: a walk with guesses
+reads a count's variable and its iterator's `most` as the loop starts,
+known or not, and the first walk doesn't, as what it reads there can
+change what it proves. A stride's `most` is a quotient, and with it read
+before each of `products_through_ranges.t`'s three strides, the proof that
+`jj + TILE` fits failed. So a guess that holds only by what a count's
+guesses say of a value nothing knew of as its loop started falls here,
+and isn't made, where a walk with guesses could keep it. No program of
+T's has one.
+
 ## A variable a `for` counts with
 
 A variable a `for` over a bounded iterator assigns has step 123's count
@@ -267,6 +325,22 @@ and is 0
   holds and those it refuted, adds guesses, and is kept only if it's no
   worse than the first stage's: so it's a walk of lemma O1's kind. Within
   the walks it takes, or it isn't kept, and the first stage's is.
+- **Lemma O4 (what falls the first time round falls in a walk).** A
+  walk with guesses goes the way the first walk did, and knows at each
+  edge back no more than what the first knew there and what its guesses
+  say at the heads before: it reads at each head no more than the first
+  read, a join keeps what each path knew under that path's own condition
+  (lemma J1 of docs/61-proof-search.md), and a branch its guesses rule
+  out is one where what's known with them is contradictory, where every
+  goal holds.
+  The first walk's trial assumes at each head every guess the walk would
+  make there that it hasn't found falls, and more, as above: so a guess it
+  can't prove at an edge back, of what it read there, from those facts,
+  the walk can't prove from fewer, and drops; but where the walk's count
+  guesses say what the trial's don't, of a value nothing knew of as its
+  loop started. By lemma O2, which guesses are made decides only which
+  are kept, whichever the trial drops: it changes how many walks that
+  takes, and the walk kept is one of lemma O1's.
 - **The interpreter reads what's there.** As lemma G5: a place a guess
   is of is an integer, or what a measure's of, read without a borrow
   check or a refinement, and only where there's a value; the statements
@@ -275,9 +349,11 @@ and is 0
 
 The tests are `tests/t/one_way.t`, of day 8's copy, a power of two, an
 index counted down, a field, a list grown in a `loop`, a count that only
-goes up, code generic in what a list holds, a closure's body, and a
-bounded iterator's `most()` in code generic in the iterator, each refused
-on 0.137.0; and `err_soundness_one_way_*.t`: a list popped, a
+goes up, code generic in what a list holds, a closure's body, a
+bounded iterator's `most()` in code generic in the iterator, a guess that
+holds only where a count's does, one at an inner loop that holds only
+where the outer loop's count does, and one whose start is said only by a
+guess before it, each refused on 0.137.0; and `err_soundness_one_way_*.t`: a list popped, a
 value set below where it started, one that goes up and down, down at a
 `continue`, or lent to a call that says nothing of it, a guess that held
 only from one that doesn't, and a counted variable that goes up and then
@@ -290,24 +366,37 @@ value the checker proved only goes up, made in its MIR to go down, is
 stopped at the head, of a variable and of a field. And
 `failed_proofs_guess_only_what_they_take`, in `tests/proof_work.rs`,
 bounds the work of loops whose proofs fail closely enough that guessing a
-range's fields, or a count one way it didn't go, passes it.
+range's fields, or a count one way it didn't go, passes it; and
+`guesses_that_fall_first_time_round_take_no_walk`, of `sum` above, a
+loop of what nothing knew of as it started, and `halve`, closely enough
+that a walk more passes it.
 
 ## What it costs
 
 `t check` of t-fmt's `main.t`, best of 15, run in turn: 0.783 s on
-0.137.0, 0.814 s now (this step's pull request said 0.796 and 0.800, of
-fewer runs; retrospective 29). It walks 15 more of t-fmt's bodies again,
-none of which proves more for it, and its C is the same to the byte. Of
-`fn main() {}` and t-chess, the same. A body whose proofs fail anyway, as
-`tests/proof_work.rs`'s are, walks once more, or twice: a loop whose
-failed proof takes what's at both ends of a fact guesses both ways, and
-one of them falls. Three enumerated loops, one in another, whose sum can
-overflow, check in 1.84 s, from 0.97, five walks where there were three.
-Guessing only a way each place went is first in the backlog
-(`backlog/one-way-cost.md`).
+0.137.0, 0.814 s on 0.138.0 (this step's pull request said 0.796 and
+0.800, of fewer runs; retrospective 29). It walked 15 more of t-fmt's
+bodies again, none of which proved more for it. Since 0.138.2, whose first
+walks try the guesses first time round, 13 of them aren't walked again,
+and two are walked once where they were twice; t-fmt's C is the same to
+the byte. Its check, best of 15 and median, 0.791 s and 0.808 on 0.138.2,
+0.818 and 0.833 on 0.138.1, 0.777 and 0.794 on 0.137.0; its CPU time,
+3.50 s, 3.71 and 3.48 (medians). Of `fn main() {}` and t-chess, within a
+few milliseconds of 0.137.0's. Three enumerated loops, one in another,
+whose sum can overflow, checked in 1.01 s on 0.137.0 and 1.72 s on
+0.138.1, five walks where there were three; three again since 0.138.2, as
+six guesses of what the iterators have left fall the first time round, and
+they check in 1.05 s. 300 random loops of `scripts/loops.py` (seed 29):
+83 s on 0.137.0, 113 on 0.138.1, 93 on 0.138.2, each with the verdict it
+had; what's left is the walks where a guess holds, or falls only once
+another has.
 
 ## What it doesn't do
 
+- **What a count says of what nothing knew of, the first time round**: a
+  one-way guess that holds only from what a count's guesses say of a
+  variable, or of what the iterator has left, that nothing knew of as the
+  loop started falls in the first walk's trial, and isn't made (lemma O4).
 - **Two values together**: `i + j == n`, `order.len() == i`,
   `sorted.len() + h.len() == n` and `best < j` tie two values the loop
   changes, which one-way guesses don't. They're still written.
@@ -342,6 +431,18 @@ Guessing only a way each place went is first in the backlog
   and `end`, is changed by `next`, whose `ensures` are of measures, so a
   guess of it never holds and costs a walk.
 - **D6 (Claude's): the interpreter checks them.** As step 123's D6.
+- **D7 (Claude's, 0.138.2): the first walk finds what falls the first
+  time round.** Its trial assumes each guess left, and pins only a
+  count's values, so what falls there falls in a walk (lemma O4); and it
+  tries again until none falls, as Houdini does. Rejected: pinning every
+  value to what it was as its loop started, which says more than the
+  guesses and hides what falls where an inner loop's value is pinned;
+  testing which way each value went in every first walk, a proof at each
+  edge back of every loop, most of which fail nothing; patterns in the
+  MIR, as `i = i + 1`, which miss `fits`'s `width - n`, with `n` maybe 0;
+  and reading what a count's guesses read before each loop, as a walk
+  with guesses does, which made a proof of `products_through_ranges.t`
+  fail.
 
 ## Exercises
 
@@ -357,6 +458,9 @@ Guessing only a way each place went is first in the backlog
 5. `t mono` a function whose loop pushes to a list, and find the `starts`
    and `guessed` of its length. Which measure symbol does it name, in a
    function generic in what the list holds?
+6. In `sum`, which guesses does the first walk try, and at which edge
+   back does each fall? Give it a value that only goes down, read before
+   the loop and in a proof that fails: how many walks does it take now?
 
 ## Reading
 

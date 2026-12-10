@@ -2,10 +2,9 @@
 
 ## Now
 
-1. [One-way guesses that fall in the first walk with them](backlog/one-way-cost.md): step 130
-   walks 15 more of t-fmt's bodies again, each proving nothing (its C is the same), and its check
-   went 783 → 814 ms, not the 0.5% the step's PR said; nested enumerated loops whose proofs fail
-   take twice as long. Guess only a way each place went.
+1. Step 131, what t-aoc26's tenth day found (its `FRICTION.md`, Day 10): a queue in alloc with
+   `push_back` and `pop_front` in constant time; `Iterator::chain` and `core::iter::once`; and a
+   heap whose priorities can tie, as t-libs' `Heap`, which alloc doesn't have.
 
 ## Later
 
@@ -172,8 +171,12 @@
   `out.len() + it.most() == m₀`; two values a loop changes together, `i + j == n` or `best <
   j`; one-way guesses of a start nothing's known of; and `skip`'s law, what it starts with.
 - Where a one-way guess falls, the loop's note could say which and where, as a count's does:
-  today it says that facts from before the loop aren't assumed (`docs/130-one-way.md`). It needs
-  the walk that refuted it kept, or a walk more where every guess falls.
+  today it says that facts from before the loop aren't assumed (`docs/130-one-way.md`). The first
+  walk knows where each that falls the first time round fell (`Walk::ahead`); the others need the
+  walk that refuted them kept.
+- What step 130 still costs: 300 random loops of `scripts/loops.py` check in 93 s, 83 with
+  0.137.0, and t-fmt's in 808 ms, 794 (its CPU time the same); the walks with guesses where one
+  holds, or falls only once another has. Find which bodies the time goes to before choosing.
 - Laws for `count`: at most what a bounded iterator has left, and the `len` of an exact one
   (the same section).
 - Ranges of other integer types as bounded iterators: of `u8`s, `u16`s, `u32`s, their signed
@@ -241,7 +244,10 @@
   (t-aoc26's third day); a range of literals that nothing gives a type, `for _p in 0..3`, says
   to write `core::ops::Range::<i64>::new`, where `0usize..3` would do (t-aoc26's fifth day); a
   bound on a type that isn't a parameter, `where W<T>: Two`, says "unknown type `W`"
-  (retrospective 28).
+  (retrospective 28); a failed proof of a value a loop assigns before it reads it, as `j4 = j3`,
+  says the assignment invalidated facts about its previous value, which no proof read, where it
+  gave the loop's note before the first walk read at each loop's head what a guess could be of
+  (0.138.2, `err_soundness_counts_chain.t`).
 - A closure whose body only panics gives `!`, so where nothing says its result it doesn't meet
   `Fn()`: `S { f: || panic("x") }` then `s.go()` says "`S<{closure}>` doesn't implement `Go`"
   (0.111.0 too). Its result could be `()` where a bound wants one, and the message could say.
@@ -275,6 +281,10 @@
 
 ## Done
 
+- One-way guesses that fall the first time round (0.138.2): the first walk tries the guesses a
+  walk with them would make, from what it read at each loop's head and edge back, and walks again
+  only where one's left or a count may be guessed. t-fmt's check 833 ms → 808 (0.137.0's 794),
+  three nested enumerated loops 1.72 s → 1.05; what's kept is the same (#224).
 - Retrospective 29 (0.138.1): a guard could point the reference a `match` finds what it matches
   through at another value, `r = b` in a guard of `match *r`, and the arm bound from that value:
   safe code read address 4096, since 0.137.0. The `match` holds a shallow borrow of each
@@ -316,12 +326,3 @@
   no name can be or the token after says which; Rust's stay reserved (the owner's choice of
   all eight). t-fmt's names are t-lang's again, and the tree-sitter grammar reads them so too
   (#212).
-- Types too big for memory are refused (0.132.4): over a 32-bit machine's greatest `isize` of
-  bytes as C lays them out, on every machine (the owner's choice), by `t check` where concrete as
-  written and by lowering at a copy's types, before a const of one is made; a written length
-  must fit in a 32-bit `usize` (#211).
-- A type with a function in it is known as well in the function's group as out of it
-  (0.132.3): `l.iter().map(half)` keeps what `half` gives where the two call each other, or
-  where a variable's name says they might, and so do an impl's own contract and measure there;
-  three programs that a looser rule lets print a value outside what was proved of it are
-  refused. Resolving the names instead doubled t-fmt's check, and is under Later (#210).
