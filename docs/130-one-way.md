@@ -347,9 +347,10 @@ and is 0
 
 The tests are `tests/t/one_way.t`, of day 8's copy, a power of two, an
 index counted down, a field, a list grown in a `loop`, a count that only
-goes up, code generic in what a list holds, a closure's body, and a
-bounded iterator's `most()` in code generic in the iterator, each refused
-on 0.137.0; and `err_soundness_one_way_*.t`: a list popped, a
+goes up, code generic in what a list holds, a closure's body, a
+bounded iterator's `most()` in code generic in the iterator, a guess that
+holds only where a count's does, and one whose start is said only by a
+guess before it, each refused on 0.137.0; and `err_soundness_one_way_*.t`: a list popped, a
 value set below where it started, one that goes up and down, down at a
 `continue`, or lent to a call that says nothing of it, a guess that held
 only from one that doesn't, and a counted variable that goes up and then

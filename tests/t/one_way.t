@@ -157,6 +157,35 @@ fn counted_up(a: &[u8; 5]) -> i64 with {} {
     100 / x
 }
 
+// A start said only by a guess before it: `s` starts as what `r` was at
+// the first loop's head, which no fact mentions but the guess that `r`
+// only goes up from 1. So `s` is guessed to only go up, and `t` with it,
+// from 1, which holds only where `s` does. The first walk's trial takes a
+// value as said as a walk with guesses would (0.138.2).
+fn said_by_a_guess(n: i32, k: u32) -> i32 with {} {
+    let mut r: i32 = 1;
+    let mut i: u32 = 0;
+    while i < k {
+        if r < 1000 {
+            r = r * 2;
+        }
+        i = i + 1;
+    }
+    let mut s = r;
+    let mut t: i32 = 1;
+    let mut j: u32 = 0;
+    while j < k {
+        if t < 1000 && s < 1000 {
+            t = t + s;
+        }
+        if s < 1000 {
+            s = s * 2;
+        }
+        j = j + 1;
+    }
+    n / t
+}
+
 fn main(os: std::Os) -> Result<(), std::io::Error> with alloc {
     let mut out = os.stdout;
     let mut values: List<u64> = List::new();
@@ -182,5 +211,6 @@ fn main(os: std::Os) -> Result<(), std::io::Error> with alloc {
     let mut it = v.iter();
     out.line(&last_left(&mut it, &[5, 6, 7, 8]))?; // expect: 5
     out.line(&counted_up(&[1, 2, 3, 4, 5]))?;      // expect: 6
+    out.line(&said_by_a_guess(1000, 3))?;          // expect: 17
     Ok(())
 }
