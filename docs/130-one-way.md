@@ -378,13 +378,18 @@ that a walk more passes it.
 0.800, of fewer runs; retrospective 29). It walked 15 more of t-fmt's
 bodies again, none of which proved more for it. Since 0.138.2, whose first
 walks try the guesses first time round, 13 of them aren't walked again,
-and two are walked once where they were twice: the check takes what it
-took on 0.137.0, and t-fmt's C is the same to the byte. Of `fn main() {}`
-and t-chess, the same. Three enumerated loops, one in another, whose sum
-can overflow, checked in 0.97 s on 0.137.0 and 1.84 s on 0.138.0, five
-walks where there were three; three again since 0.138.2, as six guesses of
-what the iterators have left fall the first time round, and they check in
-1.06 s.
+and two are walked once where they were twice; t-fmt's C is the same to
+the byte. Its check, best of 15 and median, 0.791 s and 0.808 on 0.138.2,
+0.818 and 0.833 on 0.138.1, 0.777 and 0.794 on 0.137.0; its CPU time,
+3.50 s, 3.71 and 3.48 (medians). Of `fn main() {}` and t-chess, within a
+few milliseconds of 0.137.0's. Three enumerated loops, one in another,
+whose sum can overflow, checked in 1.01 s on 0.137.0 and 1.72 s on
+0.138.1, five walks where there were three; three again since 0.138.2, as
+six guesses of what the iterators have left fall the first time round, and
+they check in 1.05 s. 300 random loops of `scripts/loops.py` (seed 29):
+83 s on 0.137.0, 113 on 0.138.1, 93 on 0.138.2, each with the verdict it
+had; what's left is the walks where a guess holds, or falls only once
+another has.
 
 ## What it doesn't do
 

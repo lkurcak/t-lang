@@ -2,6 +2,10 @@
 
 ## Now
 
+1. Step 131, what t-aoc26's tenth day found (its `FRICTION.md`, Day 10): a queue in alloc with
+   `push_back` and `pop_front` in constant time; `Iterator::chain` and `core::iter::once`; and a
+   heap whose priorities can tie, as t-libs' `Heap`, which alloc doesn't have.
+
 ## Later
 
 - Strides, what step 128 left out (`docs/128-step-by.md`), each once a program needs it: an
@@ -170,6 +174,9 @@
   today it says that facts from before the loop aren't assumed (`docs/130-one-way.md`). The first
   walk knows where each that falls the first time round fell (`Walk::ahead`); the others need the
   walk that refuted them kept.
+- What step 130 still costs: 300 random loops of `scripts/loops.py` check in 93 s, 83 with
+  0.137.0, and t-fmt's in 808 ms, 794 (its CPU time the same); the walks with guesses where one
+  holds, or falls only once another has. Find which bodies the time goes to before choosing.
 - Laws for `count`: at most what a bounded iterator has left, and the `len` of an exact one
   (the same section).
 - Ranges of other integer types as bounded iterators: of `u8`s, `u16`s, `u32`s, their signed
@@ -276,8 +283,8 @@
 
 - One-way guesses that fall the first time round (0.138.2): the first walk tries the guesses a
   walk with them would make, from what it read at each loop's head and edge back, and walks again
-  only where one's left or a count may be guessed. t-fmt's check is back to 0.137.0's, three
-  nested enumerated loops 1.84 s → 1.06; what's kept is the same.
+  only where one's left or a count may be guessed. t-fmt's check 833 ms → 808 (0.137.0's 794),
+  three nested enumerated loops 1.72 s → 1.05; what's kept is the same.
 - Retrospective 29 (0.138.1): a guard could point the reference a `match` finds what it matches
   through at another value, `r = b` in a guard of `match *r`, and the arm bound from that value:
   safe code read address 4096, since 0.137.0. The `match` holds a shallow borrow of each

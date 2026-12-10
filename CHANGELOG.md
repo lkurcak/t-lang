@@ -14,9 +14,10 @@ the first time round" in [docs/130-one-way.md](docs/130-one-way.md).
   make, the first time round its loops, from what it read at each head and
   each edge back, and a walk with guesses is made only where one's left,
   or a count may be guessed, without those that fell. t-fmt's check takes
-  what it took on 0.137.0, 3 to 4% less; three enumerated loops, one in
-  another, whose sum can overflow, take 1.06 seconds, from 1.84 (0.137.0,
-  0.97). What's kept is the same, of every test program and each of T's:
+  808 ms, from 833 (0.137.0, 794), and the CPU time it took on 0.137.0;
+  three enumerated loops, one in another, whose sum can overflow, take
+  1.05 seconds, from 1.72 (0.137.0, 1.01). What's kept is the same, of
+  every test program and each of T's:
   a guess that falls the first time round falls in a walk with guesses,
   but where it holds only by what a count's guesses say of a value nothing
   knew of as its loop started.
