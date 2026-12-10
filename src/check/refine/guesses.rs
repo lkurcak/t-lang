@@ -56,6 +56,16 @@ pub(super) enum Of {
     Measure(Place, String),
 }
 
+impl Of {
+    /// The place a one-way guess is of, or what's at which it's of.
+    fn place(&self) -> &Place {
+        match self {
+            Of::Value(q) | Of::Measure(q, _) => q,
+            Of::Count(_) => unreachable!("a term is a place's"),
+        }
+    }
+}
+
 impl Key {
     fn order(&self) -> (usize, usize, &Of, bool) {
         (self.span.start, self.span.end, &self.of, self.up)
@@ -155,7 +165,61 @@ pub(super) struct Guesses {
     /// takes that bound of it, assumes no more than this one and the
     /// guess, so finds each of this one's guesses holds, and that one.
     pub(super) steps: HashMap<(Span, NodeId), Step>,
+    /// Of a body's first walk, what it found at each loop's head and each
+    /// edge back to one, to try the one-way guesses a walk with them would
+    /// make, the first time round, with no walk (`Walk::ahead`).
+    pub(super) ahead: Ahead,
 }
+
+/// What a body's first walk keeps of its loops for `Walk::ahead`.
+#[derive(Default)]
+pub(super) struct Ahead {
+    /// Each loop head the walk got to, in the order it did.
+    heads: Vec<Head>,
+    /// Each edge back to one of those it got to, in the order it did.
+    edges: Vec<Edge>,
+    /// Whether a walk with guesses would guess a count: a `for` over a
+    /// bounded iterator assigns a variable of an integer type.
+    counts: bool,
+}
+
+/// A loop's head, in a body's first walk: what's known there, as the head
+/// has forgotten what the loop changes, and what a walk with guesses would
+/// guess of there.
+struct Head {
+    span: Span,
+    terms: Vec<Term>,
+    facts: super::facts::Facts,
+}
+
+/// An integer known as a loop starts that its head forgot: what it's of,
+/// `t₀`, what it was then, `t_head`, what it is at the head, read there as
+/// a walk with guesses reads what it guesses of; and whether it's a
+/// variable the `for` counts with, which a first-stage walk with guesses
+/// doesn't guess one way.
+struct Term {
+    of: Of,
+    start: Lin,
+    head: Lin,
+    count: bool,
+}
+
+/// An edge back to a loop's head, in a body's first walk: which of
+/// `Ahead::heads` it goes back to, how many heads the walk had got to, and
+/// where; what's known there, and each of the head's terms here, if it's an
+/// integer, as a walk with guesses reads one to prove its guess.
+struct Edge {
+    head: usize,
+    heads: usize,
+    at: Span,
+    values: Vec<Option<Lin>>,
+    facts: super::facts::Facts,
+}
+
+/// What `Walk::ahead` found: the one-way guesses that don't hold the first
+/// time round, each with where; and whether a walk with guesses would
+/// still guess anything.
+pub(super) type Found = (HashMap<Key, Span>, bool);
 
 /// The iterator of a `for` (`Walk::for_iterator`).
 pub(super) struct ForIter {
@@ -211,19 +275,9 @@ impl Walk<'_> {
         let Some(m0) = self.most_of(&iter, &most) else {
             return Vec::new();
         };
-        let mut vars: Vec<NodeId> = (changed.iter())
-            .filter(|c| c.is_assignment() && c.place().path.is_empty())
-            .map(|c| c.place().root)
-            .filter(|v| *v != it.id && !it.declared.contains(v))
-            .collect();
-        vars.sort();
-        vars.dedup();
         let mut out = Vec::new();
-        for var in vars {
+        for var in self.counted_vars(it, changed) {
             let p = Place::local(var);
-            if !matches!(self.place_ty(&p), Type::Int(_)) {
-                continue;
-            }
             let Val::Int(v0) = self.read_place(&p) else {
                 continue;
             };
@@ -274,15 +328,31 @@ impl Walk<'_> {
         out
     }
 
-    /// The integers known as a loop that changes `changed` starts, if this
-    /// walk guesses: each at a place in, or around, a place it changes, as
-    /// those are what the loop's head forgets (`Walk::kill`); and each
-    /// measure of a value at one. Taken before they're forgotten, for
-    /// `one_way_at`.
-    pub(super) fn terms_before(&mut self, changed: &[Invalidation]) -> Option<Before> {
-        if !self.guesses.on {
-            return None;
+    /// The variables of a `for` over iterator `it`, which changes
+    /// `changed`, that a count is guessed of (`guesses_at`): each of an
+    /// integer type an assignment in the loop changes that it doesn't
+    /// declare, if `it` is bounded.
+    pub(super) fn counted_vars(&self, it: &ForIter, changed: &[Invalidation]) -> Vec<NodeId> {
+        if !it.bounded {
+            return Vec::new();
         }
+        let mut vars: Vec<NodeId> = (changed.iter())
+            .filter(|c| c.is_assignment() && c.place().path.is_empty())
+            .map(|c| c.place().root)
+            .filter(|v| *v != it.id && !it.declared.contains(v))
+            .filter(|v| matches!(self.place_ty(&Place::local(*v)), Type::Int(_)))
+            .collect();
+        vars.sort();
+        vars.dedup();
+        vars
+    }
+
+    /// The integers known as a loop that changes `changed` starts: each at
+    /// a place in, or around, a place it changes, as those are what the
+    /// loop's head forgets (`Walk::kill`); and each measure of a value at
+    /// one. Taken before they're forgotten, for `one_way_at`, or in a
+    /// body's first walk, `ahead_head`.
+    pub(super) fn terms_before(&mut self, changed: &[Invalidation]) -> Before {
         // Of what an invariant written here could say: not of a field it
         // can't see.
         let near = |q: &Place| {
@@ -311,7 +381,7 @@ impl Walk<'_> {
         }
         values.sort_by(|a, b| a.0.cmp(&b.0));
         measures.sort_by(|a, b| (&a.0, &a.2).cmp(&(&b.0, &b.2)));
-        Some(Before { values, measures })
+        Before { values, measures }
     }
 
     /// At the head of the loop at `span`, once what it changes is
@@ -325,13 +395,10 @@ impl Walk<'_> {
     pub(super) fn one_way_at(
         &mut self,
         span: Span,
-        before: Option<Before>,
+        before: Before,
         frames: &[(Place, Vec<String>)],
         site: impl Fn(&Self, &Place) -> Option<Site>,
     ) -> Vec<(Key, Active)> {
-        let Some(before) = before else {
-            return Vec::new();
-        };
         let mut known: HashSet<Var> = HashSet::new();
         let mut vars = Vec::new();
         for f in self.facts.iter() {
@@ -452,6 +519,220 @@ impl Walk<'_> {
         out
     }
 
+    /// In a body's first walk, at the head of the loop at `span`, once
+    /// what it changes is forgotten: of each integer of `before` the head
+    /// forgot, what it was then and what it is here, as `one_way_at` would
+    /// guess of it, and of those that are variables the `for` counts with,
+    /// `counted`, as `guesses_at` would; and what's known here.
+    pub(super) fn ahead_head(
+        &mut self,
+        span: Span,
+        before: Before,
+        frames: &[(Place, Vec<String>)],
+        counted: &[NodeId],
+        site: impl Fn(&Self, &Place) -> Option<Site>,
+    ) {
+        if !counted.is_empty() {
+            self.guesses.ahead.counts = true;
+        }
+        let mut terms: Vec<(Of, Lin, bool)> = Vec::new();
+        for (q, v, start) in before.values {
+            if self.cur.get(&q) == Some(&v) {
+                continue;
+            }
+            let count = q.path.is_empty() && counted.contains(&q.root);
+            if count || site(self, &q).is_some() {
+                terms.push((Of::Value(q), start, count));
+            }
+        }
+        for (q, o, m, start) in before.measures {
+            let kept = (frames.iter()).any(|(p, ms)| *p == q && ms.contains(&m));
+            if self.objs.get(&q) != Some(&o) && !kept && site(self, &q).is_some() {
+                terms.push((Of::Measure(q, m), start, false));
+            }
+        }
+        // What's known before the head's terms are read, as `one_way_at`
+        // asks what's said there before it reads them.
+        let facts = match terms.is_empty() {
+            true => super::facts::Facts::default(),
+            false => {
+                self.facts.share();
+                self.facts.clone()
+            }
+        };
+        let mut read = Vec::new();
+        for (of, start, count) in terms {
+            if let Some(head) = self.term_now(&of) {
+                read.push(Term {
+                    of,
+                    start,
+                    head,
+                    count,
+                });
+            }
+        }
+        self.guesses.ahead.heads.push(Head {
+            span,
+            terms: read,
+            facts,
+        });
+    }
+
+    /// In a body's first walk, along an edge back to the head of the loop
+    /// at `span`, at `at`: each term of the loop's head, here, and what's
+    /// known here, as `check_guesses` would prove a guess of it.
+    pub(super) fn ahead_edge(&mut self, span: Span, at: Span) {
+        if !self.reachable {
+            return;
+        }
+        let ahead = &self.guesses.ahead;
+        let Some(head) = (ahead.heads.iter()).rposition(|h| h.span == span) else {
+            return;
+        };
+        let heads = ahead.heads.len();
+        let ofs: Vec<Of> = (ahead.heads[head].terms.iter())
+            .map(|t| t.of.clone())
+            .collect();
+        if ofs.is_empty() {
+            return;
+        }
+        let values = ofs.iter().map(|of| self.term_now(of)).collect();
+        self.facts.share();
+        let facts = self.facts.clone();
+        self.guesses.ahead.edges.push(Edge {
+            head,
+            heads,
+            at,
+            values,
+            facts,
+        });
+    }
+
+    /// At the end of a body's first walk: the one-way guesses a walk with
+    /// guesses would make that don't hold the first time round its loops,
+    /// each with where, and whether that walk would still guess anything,
+    /// of what the walk found at its loops (`Guesses::ahead`) and what its
+    /// proofs left undone took (`Guesses::about`).
+    ///
+    /// The guesses are those `one_way_at` makes, but that a term is said as
+    /// the loop starts is asked of what's known there and of the guesses of
+    /// the heads before, made or not, as a walk with guesses knows those
+    /// too. Each is assumed at its head, and at each edge back to it must
+    /// hold of the facts there, those assumed at each head the walk had got
+    /// to, and of each variable a `for` counts with, that it's what it was
+    /// as the loop started, which says more than its count; one that doesn't
+    /// is dropped, and those left tried again, until none falls. Each that
+    /// falls would fall in a walk with guesses: its facts are these, but
+    /// for the guesses, which here say as much or more (lemma O4 of
+    /// docs/130-one-way.md).
+    pub(super) fn ahead(&self) -> Found {
+        let ahead = &self.guesses.ahead;
+        let about = self.guesses.about.borrow();
+        let asked = |q: &Place| {
+            (about.iter())
+                .filter(|(p, _)| q.within(p) || p.within(q))
+                .fold([false, false], |w, (_, ways)| {
+                    [w[0] || ways[0], w[1] || ways[1]]
+                })
+        };
+        // Each guess, as which head, which of its terms and which way, and
+        // what it assumes there; and each count's variable, pinned.
+        let mut made: Vec<(usize, usize, bool, Formula)> = Vec::new();
+        let mut pins: Vec<(usize, Formula)> = Vec::new();
+        let mut guessed: HashSet<Var> = HashSet::new();
+        let mut vars = Vec::new();
+        for (k, h) in ahead.heads.iter().enumerate() {
+            for t in h.terms.iter().filter(|t| t.count) {
+                if let Some(f) = Formula::eq(&t.head, &t.start) {
+                    pins.push((k, f));
+                }
+                guessed.extend(t.head.vars().chain(t.start.vars()));
+            }
+            let mut known: Option<HashSet<Var>> = None;
+            let mut here = Vec::new();
+            for (i, t) in h.terms.iter().enumerate() {
+                let ways = asked(t.of.place());
+                if t.count || ways == [false, false] {
+                    continue;
+                }
+                let known = known.get_or_insert_with(|| {
+                    let mut known = guessed.clone();
+                    for f in h.facts.iter() {
+                        vars.clear();
+                        f.vars(&mut vars);
+                        known.extend(vars.iter().copied());
+                    }
+                    known
+                });
+                let said = t.start.as_constant().is_some() || t.start.vars().any(|v| known.contains(&v));
+                if !said {
+                    continue;
+                }
+                for (up, way) in [true, false].into_iter().zip(ways) {
+                    if let (true, Some(f)) = (way, self.one_way(up, &t.head, &t.start)) {
+                        here.push((k, i, up, f));
+                    }
+                }
+            }
+            for &(_, i, _, _) in &here {
+                guessed.extend(h.terms[i].head.vars().chain(h.terms[i].start.vars()));
+            }
+            made.extend(here);
+        }
+        let key = |&(k, i, up, _): &(usize, usize, bool, Formula)| Key {
+            span: ahead.heads[k].span,
+            of: ahead.heads[k].terms[i].of.clone(),
+            up,
+        };
+        let mut refuted: HashMap<Key, Span> = HashMap::new();
+        let known = &mut self.contradictions.borrow_mut();
+        loop {
+            let fell = refuted.len();
+            for e in &ahead.edges {
+                let left: Vec<&(usize, usize, bool, Formula)> = (made.iter())
+                    .filter(|m| m.0 == e.head && !refuted.contains_key(&key(m)))
+                    .collect();
+                if left.is_empty() {
+                    continue;
+                }
+                let assumed = (made.iter())
+                    .filter(|m| m.0 < e.heads && !refuted.contains_key(&key(m)))
+                    .map(|m| &m.3)
+                    .chain(pins.iter().filter(|p| p.0 < e.heads).map(|p| &p.1));
+                let all: Vec<&Formula> = (e.facts.iter())
+                    .chain(assumed)
+                    .chain(&self.laws)
+                    .collect();
+                for m in left {
+                    let t = &ahead.heads[m.0].terms[m.1];
+                    let goal = (e.values[m.1].as_ref()).and_then(|now| self.one_way(m.2, now, &t.start));
+                    let holds = goal.is_some_and(|g| logic::valid_in(&all, &g, &self.kinds, known).is_ok());
+                    if !holds {
+                        refuted.entry(key(m)).or_insert(e.at);
+                    }
+                }
+            }
+            if refuted.len() == fell {
+                break;
+            }
+        }
+        let left = (made.iter()).any(|m| !refuted.contains_key(&key(m)));
+        (refuted, left || ahead.counts)
+    }
+
+    /// The integer `of` says, here, if it's one: a place's, or a measure's
+    /// of the value at a place.
+    fn term_now(&mut self, of: &Of) -> Option<Lin> {
+        match of {
+            Of::Value(q) => match self.read_place(q) {
+                Val::Int(t) => Some(t),
+                _ => None,
+            },
+            Of::Measure(q, m) => self.measure_at(q, m),
+            Of::Count(_) => unreachable!("a term is a place's"),
+        }
+    }
+
     /// The trait's measure an impl's measure `symbol` is, if it's one, as
     /// monomorphisation makes a trait's the impl's of each copy's type
     /// (`Mono::measure_copy`); or `symbol`.
@@ -563,14 +844,8 @@ impl Walk<'_> {
                     false => Formula::le(&a.start, &v.sub(&m)?),
                 }
             }
-            Of::Value(q) => {
-                let Val::Int(t) = self.read_place(q) else {
-                    return None;
-                };
-                self.one_way(key.up, &t, &a.start)
-            }
-            Of::Measure(q, m) => {
-                let t = self.measure_at(q, m)?;
+            Of::Value(_) | Of::Measure(..) => {
+                let t = self.term_now(&key.of)?;
                 self.one_way(key.up, &t, &a.start)
             }
         }

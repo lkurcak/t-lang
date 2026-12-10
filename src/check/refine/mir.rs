@@ -264,14 +264,17 @@ fn reverse_postorder(body: &Body) -> Vec<Bb> {
 /// What a walk found of its guesses (`guesses.rs`): those it found don't
 /// hold, each with where; what the proofs it left undone that guesses may
 /// help were of, and which bounds they take of each, and of the variables
-/// a `for` counts with; which ways those went (`Walk::went`); and those it
-/// assumed, as the MIR says them.
+/// a `for` counts with; which ways those went (`Walk::went`); those it
+/// assumed, as the MIR says them; and of a body's first walk that left a
+/// proof undone that guesses may help, which one-way guesses would fall
+/// the first time round (`Walk::ahead`).
 type Guessed = (
     Vec<(super::guesses::Key, Span)>,
     Vec<(Place, [bool; 2])>,
     HashSet<(NodeId, bool)>,
     Vec<super::guesses::Counted>,
     Vec<super::guesses::Kept>,
+    Option<super::guesses::Found>,
 );
 
 /// Whether a walk guesses: if it does, what it's asked to.
@@ -335,7 +338,14 @@ impl Checker {
         if first.about.is_empty() {
             return first;
         }
-        let some = self.houdini(f, &sig, &first, HashMap::new(), &[]);
+        // Not the one-way guesses that fall the first time round, which the
+        // first walk tried; and no walk if that leaves none to guess.
+        let refuted = match &first.ahead {
+            Some((_, false)) => return first,
+            Some((refuted, true)) => refuted.clone(),
+            None => HashMap::new(),
+        };
+        let some = self.houdini(f, &sig, &first, refuted, &[]);
         // The second stage: one-way guesses of a variable a `for` counts
         // with, each that a first-stage walk found the variable went the
         // way of, where a proof that failed takes the bound it gives.
@@ -451,6 +461,7 @@ impl Checker {
             HashSet::new(),
             Vec::new(),
             Vec::new(),
+            None,
         );
         let found = self.mir_walk(f, sig, refuted, at, &mut failed, &mut known, &mut guessed);
         let (result, (proved, failures, cut)) = match found {
@@ -469,6 +480,7 @@ impl Checker {
             needs: guessed.2,
             went: guessed.3,
             guessed: guessed.4,
+            ahead: guessed.5,
         }
     }
 
@@ -577,12 +589,17 @@ impl Checker {
         let done = w.walk_cfg(&fr, bodies, f.is_const());
         failed.append(&mut w.errors);
         let kept = w.kept_guesses();
+        // Of a first walk that got to its end, as one that stopped didn't
+        // get to every edge back.
+        let ahead = (!w.guesses.on && done.is_ok() && !w.guesses.about.borrow().is_empty())
+            .then(|| w.ahead());
         *guessed = (
             std::mem::take(&mut w.guesses.found),
             w.guesses.about.take(),
             w.guesses.needs.take(),
             w.went(),
             kept,
+            ahead,
         );
         done?;
         *known_value = w.known.take();
@@ -880,10 +897,14 @@ impl Walk<'_> {
             }),
             None => Vec::new(),
         };
+        let counted = match &it {
+            Some(it) => self.counted_vars(it, &changed),
+            None => Vec::new(),
+        };
         let before = self.terms_before(&changed);
         self.loop_start(&changed, &frames, fr.invariant(self.cx, lp.head), lp.span)?;
         self.assume_guesses(starts);
-        let one_way = self.one_way_at(lp.span, before, &frames, |w, q| {
+        let site = |w: &Self, q: &Place| {
             // Where the place is, if that's the place the walk reads there.
             let mut place = fr.var_place(q.root)?;
             for step in &q.path {
@@ -894,7 +915,14 @@ impl Walk<'_> {
             }
             (w.static_place(fr, &place).as_ref() == Some(q))
                 .then(|| (fr.key.clone(), lp.head, place))
-        });
+        };
+        // A body's first walk guesses nothing, but notes what a walk with
+        // guesses would guess of, to try it first time round at its end.
+        if !self.guesses.on {
+            self.ahead_head(lp.span, before, &frames, &counted, site);
+            return Ok(());
+        }
+        let one_way = self.one_way_at(lp.span, before, &frames, site);
         self.assume_guesses(one_way);
         Ok(())
     }
@@ -1091,7 +1119,10 @@ impl Walk<'_> {
             let r = Refinement::whole(inv);
             self.need(&r, &Val::Other, Env::Here, span, what.to_string())?;
         }
-        self.check_guesses(lp.span, span);
+        match self.guesses.on {
+            true => self.check_guesses(lp.span, span),
+            false => self.ahead_edge(lp.span, span),
+        }
         Ok(())
     }
 
