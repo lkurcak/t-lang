@@ -886,8 +886,9 @@ impl Walk<'_> {
         let frames = self.frames_of(&changes, &changed);
         // What a guess of the loop's is of, from as it starts
         // (`guesses.rs`).
-        let starts = match &it {
-            Some(it) => self.guesses_at(lp.span, it, &changed, |w, var| {
+        let counting = it.as_ref().and_then(|it| self.counting(it, &changed));
+        let starts = match (&it, &counting) {
+            (Some(it), Some(c)) => self.guesses_at(lp.span, it, c, |w, var| {
                 // Where the variable is, if that's the variable the walk
                 // reads there.
                 let place = fr.var_place(var)?;
@@ -895,11 +896,7 @@ impl Walk<'_> {
                 (w.root_place(fr, &place) == Some((Place::local(var), all)))
                     .then(|| (fr.key.clone(), lp.head, place))
             }),
-            None => Vec::new(),
-        };
-        let counted = match &it {
-            Some(it) => self.counted_vars(it, &changed),
-            None => Vec::new(),
+            _ => Vec::new(),
         };
         let before = self.terms_before(&changed);
         self.loop_start(&changed, &frames, fr.invariant(self.cx, lp.head), lp.span)?;
@@ -919,7 +916,7 @@ impl Walk<'_> {
         // A body's first walk guesses nothing, but notes what a walk with
         // guesses would guess of, to try it first time round at its end.
         if !self.guesses.on {
-            self.ahead_head(lp.span, before, &frames, &counted, site);
+            self.ahead_head(lp.span, before, &frames, counting, site);
             return Ok(());
         }
         let one_way = self.one_way_at(lp.span, before, &frames, site);

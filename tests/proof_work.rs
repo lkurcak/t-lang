@@ -579,3 +579,63 @@ fn failed_proofs_guess_only_what_they_take() {
     let w = work_of(&failing_loops(2));
     assert!(w.refutations <= 1_265 && w.cases <= 326, "{w:?}");
 }
+
+/// Loops whose proofs fail, as they take a bound of what the loop changes
+/// that no one-way guess can give: `sum`'s `s + i` takes upper bounds of
+/// `s` and `i`, which only go up, so each guess that it only goes down
+/// falls the first time round; and `leading`'s `c.lines + 1` takes one of
+/// `c.lines`, which only goes up, and of `c.next`, which nothing knew of as
+/// the loop started. Their first walk finds there's nothing to guess,
+/// and they're walked once (docs/130-one-way.md, "What a walk with guesses
+/// costs"). `halve`'s `r` is guessed to only go up, which holds, and only
+/// down, which falls: one walk with the one, not two.
+fn guesses_that_fall(k: usize) -> String {
+    let mut src = String::new();
+    for j in 0..k {
+        src += &format!(
+            "fn sum{j}(a: &[u8]) -> usize {{
+    let mut i: usize = 0;
+    let mut s: usize = 0;
+    while i < a.len() {{
+        s = s + i;
+        i = i + 1;
+    }}
+    s
+}}
+
+#[derive(Discard)]
+struct Comments{j} {{
+    next: usize,
+    lines: usize,
+}}
+
+fn leading{j}(c: &mut Comments{j}, a: &[u8]) {{
+    while c.next < a.len() {{
+        c.lines = c.lines + 1;
+        c.next = c.next + 1;
+    }}
+}}
+
+fn halve{j}(n: u32, k: u32) -> u32 with {{}} {{
+    let mut r: u32 = 1;
+    let mut i: u32 = 0;
+    while i < k {{
+        if r < 1000 {{
+            r = r * 2;
+        }}
+        i = i + 1;
+    }}
+    n / r
+}}
+
+"
+        );
+    }
+    src + "fn main() {}\n"
+}
+
+#[test]
+fn guesses_that_fall_first_time_round_take_no_walk() {
+    let w = work_of(&guesses_that_fall(2));
+    assert!(w.refutations <= 1_000_000 && w.cases <= 1_000_000, "{w:?}");
+}
