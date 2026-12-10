@@ -284,7 +284,7 @@
 - One-way guesses that fall the first time round (0.138.2): the first walk tries the guesses a
   walk with them would make, from what it read at each loop's head and edge back, and walks again
   only where one's left or a count may be guessed. t-fmt's check 833 ms → 808 (0.137.0's 794),
-  three nested enumerated loops 1.72 s → 1.05; what's kept is the same.
+  three nested enumerated loops 1.72 s → 1.05; what's kept is the same (#224).
 - Retrospective 29 (0.138.1): a guard could point the reference a `match` finds what it matches
   through at another value, `r = b` in a guard of `match *r`, and the arm bound from that value:
   safe code read address 4096, since 0.137.0. The `match` holds a shallow borrow of each
