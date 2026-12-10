@@ -143,6 +143,11 @@ A test binary that takes minutes on Linux is named in `slow-tests` in
 the rest one after another. A pull request waits for the longest job, so a new long binary
 belongs on that list, and one that outgrows the others is split.
 
+A test written for one part of a change is run with that part taken out, and must fail: of
+0.138.2's, one written for the first walk's pins passed without them, as what it pinned was never
+tried, and one for a start said by an earlier guess passed without the guess, as an equality fact
+said it too.
+
 Before a pull request is opened, the whole local run has finished, and clippy has run as CI runs
 it, on stable, whose lints differ from nightly's (retrospective 23: #184's first run failed on
 one, and #183's was cancelled for a test that finished after it was opened):
