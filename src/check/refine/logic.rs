@@ -1134,7 +1134,8 @@ const MAX_SPLITS: usize = 3;
 /// few: each doubles the cases.
 ///
 /// The bounds are the atoms', never other lemmas'. A product a lemma makes
-/// gets lemmas too, `MAX_DEPTH` deep, and there are at most `MAX_LEMMAS`:
+/// gets lemmas too, `MAX_DEPTH` deep, and there are at most `MAX_LEMMAS`,
+/// those of bounds of the fewest variables where there are more (`plan`):
 /// so it ends, and the answer depends on nothing but the question.
 ///
 /// Each lemma comes with the splits of the atoms it follows from: the
@@ -1157,14 +1158,13 @@ fn lemmas(
         f.vars(&mut vars);
     }
     let congruent = congruences(atoms, kinds);
-    // Each product, its factors, and how many lemmas deep it was made:
-    // 0 for those in the atoms.
-    let mut products: Vec<(Var, Var, Var, usize)> = Vec::new();
+    // The factors of each product in the atoms.
+    let mut products: Vec<(Var, Var)> = Vec::new();
     for &p in &vars {
         if let Kind::Product(u, v) = kinds[p as usize]
-            && !products.iter().any(|&(q, ..)| q == p)
+            && !products.contains(&(u, v))
         {
-            products.push((p, u, v, 0));
+            products.push((u, v));
         }
     }
     if products.is_empty() {
@@ -1193,7 +1193,7 @@ fn lemmas(
                 same.insert(v, (others, d));
             }
         }
-        if !(products.iter()).any(|&(_, u, v, _)| same.contains_key(&u) || same.contains_key(&v)) {
+        if !(products.iter()).any(|&(u, v)| same.contains_key(&u) || same.contains_key(&v)) {
             return Vec::new();
         }
     }
@@ -1274,44 +1274,33 @@ fn lemmas(
             with(Formula::Le(x.scale(-1)?.plus(1)?)).map(|d| (Less, d))
         }
     };
+    // Which lemmas are made, and in what order.
+    let mut known = Known {
+        bounds: HashMap::new(),
+        of: &bounds,
+    };
+    let made = plan(&products, &mut known, kinds);
     // By the factor `b` they're about: the lemmas that hold if `b >= 0`,
     // and those that hold if `b <= 0`. Those that hold either way are
     // `out`, with the products the atoms' equations make equal.
     type Lemmas = Vec<(Formula, Deps)>;
     let mut out = congruent;
     let mut by_sign: BTreeMap<Var, (Lemmas, Lemmas)> = BTreeMap::new();
-    let mut count = 0;
-    let mut next = 0;
-    while let Some(&(p, u, v, depth)) = products.get(next) {
-        next += 1;
-        let pv = Lin::var(p);
-        if u == v {
-            // A square isn't negative.
-            out.extend(Formula::le(&Lin::constant(0), &pv).map(|f| (f, 0)));
-        }
-        for (a, b) in [(u, v), (v, u)] {
-            for (bound, way, d) in bounds(a, kinds) {
-                if count >= MAX_LEMMAS {
-                    break;
-                }
+    for m in made {
+        match m {
+            Made::Square(u) => {
+                // A square isn't negative.
+                let pv = Lin::var(product(kinds, u, u));
+                out.extend(Formula::le(&Lin::constant(0), &pv).map(|f| (f, 0)));
+            }
+            Made::Times { of, a, b, i } => {
+                let (bound, way, d) = &known.bounds[&a][i];
                 // a <= L and b >= 0 give a·b <= L·b; b <= 0 turns it round.
-                let Ok(lb) = times(&bound, &Lin::var(b), kinds) else {
+                let Ok(lb) = times(bound, &Lin::var(b), kinds) else {
                     continue;
                 };
-                count += 1;
-                // A product the lemma makes, as `L · b` for an `L` that
-                // names another factor, gets lemmas too: `h.width() ==
-                // g.width()` and `g.width() == 2` say what `h.width() *
-                // h.height()` is only in two steps.
-                for w in lb.vars() {
-                    if let Kind::Product(x, y) = kinds[w as usize]
-                        && depth < MAX_DEPTH
-                        && !products.iter().any(|&(q, ..)| q == w)
-                    {
-                        products.push((w, x, y, depth + 1));
-                    }
-                }
-                let with = |f: Option<Formula>| f.map(|f| (f, d));
+                let pv = Lin::var(product(kinds, of.0, of.1));
+                let with = |f: Option<Formula>| f.map(|f| (f, *d));
                 let (pos, neg) = by_sign.entry(b).or_default();
                 match way {
                     Equal => out.extend(with(Formula::eq(&pv, &lb))),
@@ -1324,9 +1313,6 @@ fn lemmas(
                         neg.extend(with(Formula::le(&pv, &lb)));
                     }
                 }
-            }
-            if u == v {
-                break;
             }
         }
     }
@@ -1357,6 +1343,180 @@ fn lemmas(
         }
     }
     out
+}
+
+/// A bound a case states of a factor: `L`, which way (`Less` for `u <=
+/// L`), and the splits it depends on.
+type Bound = (Lin, std::cmp::Ordering, Deps);
+
+/// Each factor's bounds, as `lemmas` finds them, found once.
+struct Known<'a> {
+    bounds: HashMap<Var, Vec<Bound>>,
+    of: &'a dyn Fn(Var, &[Kind]) -> Vec<Bound>,
+}
+
+impl Known<'_> {
+    fn of(&mut self, u: Var, kinds: &[Kind]) -> &[Bound] {
+        let of = self.of;
+        self.bounds.entry(u).or_insert_with(|| of(u, kinds))
+    }
+}
+
+/// A lemma `lemmas` makes: that the square of `u` isn't negative, or of
+/// the product of `of`, its factor `a`'s `i`th bound, `a <= L`, times the
+/// other factor, `b`.
+#[derive(Clone, Copy)]
+enum Made {
+    Square(Var),
+    Times {
+        of: (Var, Var),
+        a: Var,
+        b: Var,
+        i: usize,
+    },
+}
+
+/// Which lemmas `lemmas` makes of the products `first`, by their factors,
+/// and in what order.
+///
+/// Every one there is, if there are at most `MAX_LEMMAS`: the products in
+/// turn, each factor's bounds in the order `bounds` gives them, and a
+/// product a lemma makes after those before it, as `L · b` for an `L`
+/// that names another factor: `h.width() == g.width()` and `g.width() ==
+/// 2` say what `h.width() * h.height()` is only in two steps.
+///
+/// Past that, those of bounds of the fewest variables first: a lemma's
+/// class is the most variables of its bound and of the bounds of the
+/// lemmas that made its product, one at least, an equation's counted as
+/// one, and the classes come one after another, each in the order above.
+/// So a case whose inequalities are each of one variable or none has the
+/// lemmas it had, the first `MAX_LEMMAS`, and an inequality of more
+/// variables can't push one of them out. One did: a guess of a loop that
+/// bounds `a` by `a₀ + m₀ - it.most()` made products of `m₀` and of
+/// `it.most()` with what `a` was multiplied by, whose lemmas took all 64
+/// before those of `b >= b₀` and `b₀ == 1`, which a case without the
+/// guess had room for (`halves` in docs/130-one-way.md). An equation is
+/// what a product most often needs, as t-mnist's `rows == end - start` of
+/// a matrix whose length is `rows * cols`, and a guess is never one: an
+/// equation of two variables after the inequalities of one refused it.
+///
+/// Not by the variables a lemma's path brings in, added up: then the
+/// constant bounds of the products the first lemmas made, mostly their
+/// types', came before bounds of one variable of those in the atoms,
+/// spreading the lemmas over half as many products again, which proved
+/// nothing more and took a third longer (D9 of docs/130-one-way.md).
+fn plan(first: &[(Var, Var)], known: &mut Known, kinds: &[Kind]) -> Vec<Made> {
+    let (made, more) = in_order(first, known, kinds, false);
+    match more {
+        true => in_order(first, known, kinds, true).0,
+        false => made,
+    }
+}
+
+/// The lemmas of `first`, in the order `plan` says, all of one class
+/// unless `by_class`; and whether there were more than `MAX_LEMMAS`, one
+/// of which had an inequality of more than one variable, so that by class
+/// they would be others.
+fn in_order(
+    first: &[(Var, Var)],
+    known: &mut Known,
+    kinds: &[Kind],
+    by_class: bool,
+) -> (Vec<Made>, bool) {
+    // As `times` says: a lemma of a bound or a factor that's a product
+    // would make a product of three.
+    let is_product = |v: Var| matches!(kinds[v as usize], Kind::Product(..));
+    // What's next: by class, then in the order found, with how deep its
+    // product is, the product, and the lemma's `a`, `b` and bound. A
+    // product's square comes as its turn does, before its lemmas, even
+    // past the limit.
+    use std::cmp::Reverse;
+    type Next = Reverse<(usize, usize, usize, (Var, Var), Option<(Var, Var, usize)>)>;
+    let mut next: std::collections::BinaryHeap<Next> = Default::default();
+    let mut products: Vec<(Var, Var)> = Vec::new();
+    let mut found = 0;
+    let mut wider = false;
+    // Product `p`, made `depth` lemmas deep by one of class `class`, if
+    // it isn't there yet.
+    let mut add = |p: (Var, Var),
+                   depth: usize,
+                   class: usize,
+                   known: &mut Known,
+                   next: &mut std::collections::BinaryHeap<Next>| {
+        if products.contains(&p) {
+            return;
+        }
+        products.push(p);
+        let (u, v) = p;
+        if u == v {
+            next.push(Reverse((class, found, depth, p, None)));
+            found += 1;
+        }
+        for (a, b) in [(u, v), (v, u)] {
+            for (i, (bound, way, _)) in known.of(a, kinds).iter().enumerate() {
+                if is_product(b) || bound.vars().any(is_product) {
+                    continue;
+                }
+                let n = match way {
+                    std::cmp::Ordering::Equal => 1,
+                    _ => bound.vars().count(),
+                };
+                wider |= n > 1;
+                let c = match by_class {
+                    true => class.max(n).max(1),
+                    false => 1,
+                };
+                next.push(Reverse((c, found, depth, p, Some((a, b, i)))));
+                found += 1;
+            }
+            if u == v {
+                break;
+            }
+        }
+    };
+    for &p in first {
+        add(p, 0, 1, known, &mut next);
+    }
+    // The variable each product will be, as `times` makes them in the
+    // order the lemmas are, numbered after those there are; the products
+    // a lemma makes come in the order of their variables, as `L · b`'s.
+    let mut numbers: HashMap<(Var, Var), usize> = HashMap::new();
+    let mut fresh = kinds.len();
+    let mut number = |w: (Var, Var)| -> usize {
+        *numbers.entry(w).or_insert_with(|| {
+            let key = Kind::Product(w.0, w.1);
+            kinds.iter().position(|k| *k == key).unwrap_or_else(|| {
+                fresh += 1;
+                fresh - 1
+            })
+        })
+    };
+    let mut made = Vec::new();
+    let mut count = 0;
+    let mut more = false;
+    while let Some(Reverse((class, _, depth, p, lemma))) = next.pop() {
+        let Some((a, b, i)) = lemma else {
+            made.push(Made::Square(p.0));
+            continue;
+        };
+        if count == MAX_LEMMAS {
+            more = true;
+            continue;
+        }
+        count += 1;
+        made.push(Made::Times { of: p, a, b, i });
+        let mut made_here: Vec<(usize, (Var, Var))> = (known.bounds[&a][i].0.vars())
+            .map(|x| (x.min(b), x.max(b)))
+            .map(|w| (number(w), w))
+            .collect();
+        made_here.sort_unstable();
+        if depth < MAX_DEPTH {
+            for (_, w) in made_here {
+                add(w, depth + 1, class, known, &mut next);
+            }
+        }
+    }
+    (made, more && wider)
 }
 
 /// The most factors `congruences` writes a value as: past this many, what
@@ -2280,6 +2440,60 @@ mod tests {
         // And y == 5 does.
         let g = Formula::eq(&y(), &c(5)).unwrap();
         assert_eq!(valid(&facts, &g, &ints()), Ok(()));
+    }
+
+    #[test]
+    fn lemmas_past_the_limit_are_of_the_fewest_variables() {
+        // p = x·y and q = z·w, x bounded by 64 sums of three variables,
+        // whose lemmas, in turn, are all there's room for: q <= 100, z >= 1
+        // and w >= 0 give w <= 100 only by the lemma of z's constant bound,
+        // q >= 1·w, which comes after them in turn but not by class
+        // (`halves` in docs/130-one-way.md).
+        let mut kinds = vec![i64(); 7];
+        let (x, y, z, w) = (0, 1, 2, 3);
+        let p = Lin::var(product(&mut kinds, x, y));
+        let q = Lin::var(product(&mut kinds, z, w));
+        let v = Lin::var;
+        let sum = v(4).add(&v(5)).unwrap().add(&v(6)).unwrap();
+        let mut facts: Vec<Formula> = (0..MAX_LEMMAS as i128)
+            .map(|i| Formula::le(&v(x), &sum.plus(i).unwrap()).unwrap())
+            .collect();
+        facts.extend([
+            Formula::le(&c(0), &v(y)).unwrap(),
+            Formula::le(&c(1), &v(z)).unwrap(),
+            Formula::le(&p, &q).unwrap(),
+            Formula::le(&q, &c(100)).unwrap(),
+            Formula::le(&c(0), &v(w)).unwrap(),
+        ]);
+        let g = Formula::le(&v(w), &c(100)).unwrap();
+        assert_eq!(valid(&facts, &g, &kinds), Ok(()));
+    }
+
+    #[test]
+    fn an_equation_is_made_before_inequalities_of_fewer_variables() {
+        // u·y == 50 and v·y == 20, with x == u - v: x·y == 30 only by the
+        // lemma of that equation, of two variables, which comes in turn
+        // before q = z·w's 70 lemmas of `z <= t + i`, of one; an equation
+        // counts as one variable, so it still does past the limit, as
+        // t-mnist's `rows == end - start` must.
+        let mut kinds = vec![i64(); 7];
+        let (x, y, u, v, z, w, t) = (0, 1, 2, 3, 4, 5, 6);
+        let v_ = Lin::var;
+        let uy = v_(product(&mut kinds, u, y));
+        let vy = v_(product(&mut kinds, v, y));
+        let p = v_(product(&mut kinds, x, y));
+        let q = v_(product(&mut kinds, z, w));
+        let mut facts = vec![
+            Formula::eq(&v_(x), &v_(u).sub(&v_(v)).unwrap()).unwrap(),
+            Formula::le(&c(0), &v_(y)).unwrap(),
+            Formula::eq(&uy, &c(50)).unwrap(),
+            Formula::eq(&vy, &c(20)).unwrap(),
+            Formula::le(&c(0), &v_(w)).unwrap(),
+            Formula::le(&q, &p.plus(1000).unwrap()).unwrap(),
+        ];
+        facts.extend((0..70).map(|i| Formula::le(&v_(z), &v_(t).plus(i).unwrap()).unwrap()));
+        let g = Formula::eq(&p, &c(30)).unwrap();
+        assert_eq!(valid(&facts, &g, &kinds), Ok(()));
     }
 
     #[test]

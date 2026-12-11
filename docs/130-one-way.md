@@ -5,7 +5,8 @@ values (`Walk::terms_before`, `one_way_at`, `check_guesses`), and what
 the first walk tries of them (`ahead_head`, `ahead_edge`, `ahead`);
 `Checker::walk_mir_as` (`src/check/refine/mir.rs`), which walks a body
 again with them; `logic::bounds_taken` (`src/check/refine/logic.rs`),
-which bounds a failed proof may take; `Walk::proof_failure`
+which bounds a failed proof may take, and `logic::plan`, which lemmas of
+products the logic makes past 64; `Walk::proof_failure`
 (`src/check/refine/diagnostics.rs`), which asks for them, and
 `Walk::operator_proof`, which doesn't try again what the walk before
 failed; and, for the interpreter, `GuessOf` (`src/mir.rs`) and
@@ -314,16 +315,21 @@ that succeeds: it looks at every case. Of 300 random loops of
 `scripts/loops.py`, the walks after the first with guesses took 13.5 s of
 48.7, one at a time.
 
-Not always: the logic makes at most 64 lemmas of products in a proof, and
-what a guess says can take them before the one a proof needs, which fewer
-facts leave room for. Here the guess that `a` goes up by at most one with
-each `_i` falls, as `a` doubles; but in the walk that made it, it bounded
-`a` above by what `0..n` had, and the lemmas of products of that, beside
-`n * n`, took all 64 before the one that bounds `100 / a`. The walk
-without it would prove `+` fits, and doesn't try. 0.139.0, which tried
-again, took it:
+Not always: the logic makes at most 64 lemmas of products in a proof,
+and until 0.139.2 it made them product by product, so what a guess said
+could take them before the one a proof needed, which fewer facts left
+room for. Here the guess that `a` goes up by at most one with each `_i`
+falls, as `a` doubles; but in the walk that made it, its bound of `a`,
+`a <= a₀ + m₀ - it.most()`, made products of `m₀` and of `it.most()`
+with `100 / a`'s quotient, beside `n * n`, and their lemmas took all 64
+before those of `b >= b₀` and `b₀ == 1`, which bound `100 / b`. The walk
+without it would prove `+` fits, and didn't try. 0.139.0, which tried
+again, took it, and 0.139.1 didn't. Past 64, the logic now makes the
+lemmas of equations, and of inequalities of one variable or none, before
+those of inequalities of more (D9), and the walk that made the guess
+proves it:
 
-```rust,error
+```rust
 fn halves(n: usize, _c: { c: &[u64] | c.len() == n * n }) -> u64 with {} {
     let mut a: u64 = 1;
     let mut b: u64 = 1;
@@ -341,15 +347,20 @@ fn halves(n: usize, _c: { c: &[u64] | c.len() == n * n }) -> u64 with {} {
     }
     100 / a + 100 / b
 }
-// error: `+` may panic, but `halves` doesn't say `with panic`
 ```
 
 Of 1,500 random loops whose guesses fall a walk at a time
-(`scripts/guess_loops.py`), 37 have a proof that isn't tried and would
-succeed, 50 in all, and two of those 37, this one's kind, are refused that
-0.139.0 took (retrospective 30). Each had hit a limit in the walk before:
-of the 2,829 not tried that had failed short of one, in those programs and
-300 of `scripts/loops.py`'s, none would succeed. No program of T's has
+(`scripts/guess_loops.py`, seed 30), 37 had a proof that wasn't tried and
+would have succeeded, 50 in all, and two of those 37, this one's kind,
+were refused that 0.139.0 took (retrospective 30). Each had hit a limit in
+the walk before: of the 2,829 not tried that had failed short of one, in
+those programs and 300 of `scripts/loops.py`'s, none would succeed. With
+the lemmas past 64 by their bounds' variables, one of the 1,500 has such a
+proof, two in all, each of which failed in the walk before on a number too
+big for the logic: it leaves out a constraint whose numbers don't fit, and
+more facts can make one so. That program is refused anyway, for a product
+that can overflow. 14 are kept that 0.139.1 refused, the two 0.139.0 took
+among them, and none is refused that either took. No program of T's has
 one. Trying again what hit a limit isn't cheap, though: it costs nearly
 what trying everything again did (D8).
 
@@ -411,8 +422,10 @@ and is 0
   after another doesn't try"). `programs_check_the_same_every_way` tries
   each again, of every program in `tests/t`, and none is proved, nor any
   of T's programs' or of the 300 random loops'; of 1,500 that
-  `scripts/guess_loops.py` makes, 50 in 37 are, each one that hit a limit
-  in the walk before (retrospective 30). What its message says of why the proof
+  `scripts/guess_loops.py` makes, 50 in 37 were, each one that hit a
+  limit in the walk before (retrospective 30), and 2 in 1 are since the
+  lemmas past 64 are those of the fewest variables (D9), each a number
+  too big for the logic. What its message says of why the proof
   failed is what the walk before found, which can differ: of the random
   loops', 37 of 1,978.
 - **Lemma O4 (what falls the first time round falls in a walk).** A
@@ -501,6 +514,15 @@ prove what 0.137.0's did, but with one-way guesses that hold, about 40 ms
 of 2 s on one thread. Of `fn main() {}`, t-chess and `t build --emit-c`,
 within a few milliseconds of 0.139.0's.
 
+Since 0.139.2, whose lemmas past 64 come by their bounds' variables (D9),
+the random loops check in 125.0 s, 124.5 on 0.139.1, and the 1,500 of
+`scripts/guess_loops.py` in 509.0 s, 507.7, 14 of them kept that 0.139.1
+refused; t-fmt's check, best of 15 and median, 1.179 s and 1.199, 1.188
+and 1.199 on 0.139.1, and `fn main() {}`'s, t-chess's and
+`t build --emit-c`'s within a few milliseconds of 0.139.1's. These ran on
+a busier machine than those above, which took half as long again for
+each.
+
 ## What it doesn't do
 
 - **What a count says of what nothing knew of, the first time round**: a
@@ -523,11 +545,11 @@ within a few milliseconds of 0.139.0's.
 - **A start nothing's known of**: a parameter with no fact, a value read
   from what the loop doesn't change, isn't guessed of.
 - **What fewer facts prove, after a walk that knew more**: a proof that
-  failed in the walk before only as what a guess that fell said took the
-  logic's 64 lemmas isn't tried again (`halves`, above). Lemmas made in an
-  order that what a guess adds can't push the others out of, as of the
-  bounds with the fewest variables first, `a >= a₀` before
-  `a <= a₀ + m₀ - it.most()`, would leave room for the one it needs.
+  failed in the walk before only as a number got too big for the logic,
+  which what a guess that fell said can make so, isn't tried again: two in
+  one of `scripts/guess_loops.py`'s 1,500, a program refused for another
+  operator anyway (0.139.2). Nor one whose lemmas the guess still pushed
+  past 64, with bounds of as few variables as those the proof needs.
 
 ## Decisions
 
@@ -590,6 +612,41 @@ within a few milliseconds of 0.139.0's.
   trying everything 116; and trying only a question other than the walk
   before's tries nearly all, as the guess that fell is among the facts
   nearly every one is asked of.
+- **D9 (Claude's, 0.139.2): past 64 lemmas, by their bounds' variables.**
+  Where a case has more lemmas of products than the 64 the logic makes,
+  those of equations and of inequalities of one variable or none come
+  first, in the order they came in, then those of inequalities of two, and
+  so on: a lemma's class is the most variables of its bound and of the
+  bounds of the lemmas that made its product, an equation's counted as one
+  (`logic::plan`). So what a count's guess says,
+  `a <= a₀ + m₀ - it.most()`, of three, can't push out `b₀ == 1`, and a
+  case whose inequalities are each of one variable or none has the lemmas
+  it had. One with 64 or fewer has them in the order it had them. A
+  scratch build that made each case's lemmas both ways found the same
+  lemmas of the same products in all but 2 of the 149,509 cases with
+  products in `tests/t`'s programs, both `halves`'s, and in all but 2,214
+  of 77,850 in 300 random loops of `scripts/loops.py`. The C of every
+  program of T's and of `tests/t` is what 0.139.1 made, to the byte, but
+  `one_way.t`'s. Of the random loops, each function's effects inferred, so
+  that every proof that fails is a check in its C, `scripts/loops.py`'s
+  300 have the checks they had; of `scripts/guess_loops.py`'s 1,500, 31
+  have 32 checks fewer, and one has two more and one fewer, as none of its
+  loops' guesses is kept where 0.139.1 kept 18: the lemmas past 64 are
+  others, which can fail a proof those proved. Rejected: an equation
+  counted by its variables, which put t-mnist's `rows == end - start`, of
+  a matrix whose length is `rows * cols`, after the inequalities of one
+  variable, and refused its `correct`; the variables a lemma's path brings
+  in, added up, which put the constant bounds of the products the first
+  lemmas made, mostly their types', before the bounds of one variable of
+  those in the atoms: one of the random loops had its cases' 64 lemmas of
+  15 products where they'd been of 10, proved nothing more, and checked in
+  1.54 s, from 1.16; every case's lemmas by class, which changes the order
+  of the constraints of every proof with products, and with it which
+  numbers get too big, as the second try of docs/128-step-by.md's P2 says;
+  more than 64, as the bounds a guess adds can take any number; and trying
+  again a proof that hit the limit of lemmas in the walk before, which
+  costs what trying again every limit does (D8), and leaves the walk with
+  the guess to fail what it could prove.
 
 ## Exercises
 

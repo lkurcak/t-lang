@@ -243,6 +243,31 @@ fn inner_reads_a_count(a: &[u8; 5], k: u32) -> i64 with {} {
     100 / x
 }
 
+// What a walk after another doesn't try: the guess that `a` goes up by at
+// most one with each `_i` falls, as `a` doubles, but in the walk that made
+// it, its bound of three variables made products with `100 / a`'s, beside
+// `n * n`, and their lemmas took all 64 the logic makes before `b >= 1`'s,
+// which bounds `100 / b`. Past 64 the logic makes those that bring in the
+// fewest variables first (0.139.2), so that walk proves `+` fits, which the
+// walk after it, with fewer facts, doesn't try again.
+fn halves(n: usize, _c: { c: &[u64] | c.len() == n * n }) -> u64 with {} {
+    let mut a: u64 = 1;
+    let mut b: u64 = 1;
+    for _i in 0..n {
+        let mut j: usize = 0;
+        while j < n {
+            if a < 1000 {
+                a = a * 2;
+            }
+            if b < 1000 {
+                b = b * 2;
+            }
+            j = j + 1;
+        }
+    }
+    100 / a + 100 / b
+}
+
 fn main(os: std::Os) -> Result<(), std::io::Error> with alloc {
     let mut out = os.stdout;
     let mut values: List<u64> = List::new();
@@ -272,5 +297,6 @@ fn main(os: std::Os) -> Result<(), std::io::Error> with alloc {
     out.line(&counted_up(&[1, 2, 3, 4, 5]))?;             // expect: 6
     out.line(&said_by_a_guess(1000, 3))?;                 // expect: 17
     out.line(&inner_reads_a_count(&[1, 2, 3, 4, 5], 2))?; // expect: 3
+    out.line(&halves(2, &[0, 0, 0, 0]))?;                 // expect: 12
     Ok(())
 }
