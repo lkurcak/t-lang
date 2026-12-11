@@ -2,12 +2,27 @@
 
 ## Now
 
-1. What step 130 still costs: 300 random loops of `scripts/loops.py` check in 93 s, 83 with
-   0.137.0, and t-fmt's in 808 ms, 794 (its CPU time the same); the walks with guesses where one
-   holds, or falls only once another has. Find which bodies the time goes to before choosing.
+1. Retrospective 30, of step 131 and 0.139.1, against 0.138.2: the process and CI, the
+   mutants, the random loops' times, and probes of lemma O3 of `docs/130-one-way.md`: a walk
+   with guesses after another that knows more than the one before somewhere, as a read at an
+   inner loop's start, where a proof that failed before would succeed and isn't tried.
 
 ## Later
 
+- One-way guesses that hold and prove nothing: 17 of t-fmt's bodies carry them in walks that
+  prove what 0.137.0's did, about 40 ms of its 2 s on one thread (0.139.1). Knowing a guess
+  proves nothing takes the walk with it; measure what a cheaper sign would cost first.
+- A counted variable's way at an outer loop, the first time round: the first walk's trial pins
+  it at each inner loop, so where a failed proof takes both its bounds, that it only goes down
+  holds there at each outer loop, and falls a loop a walk in the walks; four loops deep, past
+  `GUESS_WALKS` ("What it doesn't do" in `docs/130-one-way.md`). A pin no stronger than a
+  count's guesses needs what the iterator had as the loop started, which the first walk doesn't
+  read.
+- The first walk with guesses tries again each proof the first walk failed: where every proof
+  fails for want of what no guess says, it fails them all again, 17 s of the random loops' 49 on
+  one thread (0.139.0), proofs that hit the limit of cases or of constraints most. Trying each
+  with the guesses before the walk cost as much as the walks it saved (D8 of
+  `docs/130-one-way.md`).
 - Queues and chains, what step 131 left out (`docs/131-queues-and-chains.md`), each once a
   program needs it: a bounded `chain`, while its two `most()`s fit a `usize`; what a chain gives,
   known as either of its iterators' items, a role of its own; a deque's `iter_mut`, which needs
@@ -287,6 +302,10 @@
 
 ## Done
 
+- What step 130 still cost (0.139.1): a walk with guesses doesn't try again what the one before
+  failed, and a counted variable is guessed one way with every other value, its wrong way dropped
+  by the first walk's trial; 300 random loops check in 87 s, from 103 (0.137.0, 87), t-fmt's in
+  839 ms, from 859, and two programs 0.139.0 refused are kept.
 - Step 131 (0.139.0): queues, heaps and chains: `alloc::deque::Deque`, a ring buffer with both
   ends; `alloc::heap::Heap<P, V>`, least priority first, comparing priorities alone (the
   owner's three choices), replacing t-libs' `heap`; `Iterator::chain` and `core::iter::once`.
@@ -329,7 +348,3 @@
   choices); an equality bound can say a projection is a type with projections in it, `B:
   Layer<Num = A::Num>`, and bounds that come back to their own left are refused. t-libs'
   `Seq<A, B>` and t-fmt's lists use them (#214).
-- Step 126 (0.134.0): `str::split_once`, core's, and `str::replace` and `join` of a slice, an
-  array or a `List` of anything `Display`, alloc's (the owner's choices); a method a library
-  adds to a type built into the language is found where the package lists the library, after
-  the type's own and the traits in scope (#213).

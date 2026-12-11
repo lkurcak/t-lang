@@ -12,6 +12,11 @@ pub(in crate::check) struct ProofFailure {
 }
 
 impl ProofFailure {
+    /// Why it wasn't proved.
+    pub(super) fn reason(&self) -> Failure {
+        self.reason
+    }
+
     /// What it says, a line each, without where: for a warning's notes.
     pub(super) fn notes(&self) -> Vec<String> {
         let mut notes = vec![
@@ -121,9 +126,20 @@ impl Walk<'_> {
         missing: Failure,
         fallback: &str,
     ) {
-        let outcome = match goal.as_ref() {
-            None if self.reachable => Err(missing),
-            goal => self.proves(goal),
+        // One that failed in the walk before this one fails here, as this
+        // one knows no more (`Guesses::failed`): not in a closure, whose
+        // body is walked at each call, with what each knows.
+        let before = (self.closures == 0 && self.reachable)
+            .then(|| self.guesses.failed.get(&site).copied())
+            .flatten();
+        let outcome = match (goal.as_ref(), before) {
+            (None, _) if self.reachable => Err(missing),
+            (_, Some(reason)) => {
+                #[cfg(test)]
+                self.retried(goal.as_ref());
+                Err(reason)
+            }
+            (goal, None) => self.proves(goal),
         };
         match outcome {
             Ok(()) => {
@@ -143,7 +159,11 @@ impl Walk<'_> {
                         Some(g) => Formula::or([g.clone(), p]),
                         None => p,
                     };
-                    if self.proves(Some(&goal)).is_ok() {
+                    #[cfg(test)]
+                    if before.is_some() {
+                        self.retried(Some(&goal));
+                    }
+                    if before.is_none() && self.proves(Some(&goal)).is_ok() {
                         self.covered.entry(site).or_default().push(Type::Panic);
                         return;
                     }
@@ -343,42 +363,22 @@ impl Walk<'_> {
                 .filter_map(|v| places.get(v))
                 .any(|p| p.within(&event.place) || event.place.within(p))
         };
-        // Whether a guess may prove it: it's of a place a loop changes
-        // (`guesses.rs`). Which places, for the guesses to be of.
-        let looped: Vec<&Invalidation> = (self.invalidated.iter())
-            .filter(|event| event.loop_span.is_some())
-            .collect();
-        let counted = |event: &Invalidation| {
-            event.is_assignment()
-                && event.place.path.is_empty()
-                && (event.loop_span)
-                    .and_then(|s| self.for_loops.get(&s))
-                    .is_some_and(|(_, bounded)| *bounded)
-        };
-        // Which bound of each value it may take, `[lower, upper]`
-        // (`logic::bounds_taken`): a one-way guess that the value only goes
-        // up gives a lower bound, and down an upper one.
-        let taken = goal.map(|g| logic::bounds_taken(g, &relevant, &self.kinds));
-        let takes = |v: Var| -> [bool; 2] {
-            match &taken {
-                Some(taken) => taken.get(&v).copied().unwrap_or([false, false]),
-                None => [true, true],
-            }
-        };
-        let mut needs = self.guesses.needs.borrow_mut();
-        for e in looped.iter().filter(|e| counted(e)) {
-            for &v in &vars {
-                if (places.get(&v)).is_some_and(|p| p.within(&e.place) || e.place.within(p)) {
-                    for (up, takes) in [true, false].into_iter().zip(takes(v)) {
-                        if takes {
-                            needs.insert((e.place.root, up));
-                        }
-                    }
-                }
-            }
-        }
-        drop(needs);
         if !self.guesses.on {
+            // Whether a guess may prove it: it's of a place a loop changes
+            // (`guesses.rs`). Which places, for the guesses to be of.
+            let looped: Vec<&Invalidation> = (self.invalidated.iter())
+                .filter(|event| event.loop_span.is_some())
+                .collect();
+            // Which bound of each value it may take, `[lower, upper]`
+            // (`logic::bounds_taken`): a one-way guess that the value only
+            // goes up gives a lower bound, and down an upper one.
+            let taken = goal.map(|g| logic::bounds_taken(g, &relevant, &self.kinds));
+            let takes = |v: Var| -> [bool; 2] {
+                match &taken {
+                    Some(taken) => taken.get(&v).copied().unwrap_or([false, false]),
+                    None => [true, true],
+                }
+            };
             let mut about = self.guesses.about.borrow_mut();
             for &v in &vars {
                 let Some(p) = places.get(&v) else {

@@ -710,6 +710,11 @@ thread_local! {
     /// How the bodies of the packages checked on this thread are, if the
     /// test says.
     pub(crate) static BODIES: std::cell::Cell<Option<Bodies>> = const { std::cell::Cell::new(None) };
+    /// If the test says to try them: of the proofs a walk with guesses
+    /// didn't try, as they failed in the walk before it (`Guesses::failed`),
+    /// how many were tried on this thread, and how many of those were
+    /// proved, which none should be.
+    pub(crate) static RETRIED: std::cell::Cell<Option<(usize, usize)>> = const { std::cell::Cell::new(None) };
 }
 
 /// How the tests running on this thread say bodies are checked, if they do.

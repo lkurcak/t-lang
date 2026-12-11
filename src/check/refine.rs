@@ -4317,12 +4317,6 @@ struct Walked {
     /// What guesses may prove what it couldn't of: the places of the
     /// proofs it left undone that a loop changes (`guesses::Guesses::about`).
     about: Vec<(Place, [bool; 2])>,
-    /// Of the variables a `for` counts with, which bounds its proofs that
-    /// failed may take (`guesses::Guesses::needs`).
-    needs: HashSet<(NodeId, bool)>,
-    /// Of the variables a `for` counts with that `needs` of the first walk
-    /// asked of, each way it went each time round (`Walk::went`).
-    went: Vec<guesses::Counted>,
     /// The guesses it assumed, as the MIR says them (`guesses::Kept`):
     /// each proved wherever its loop goes round again, if none is in
     /// `refuted`.

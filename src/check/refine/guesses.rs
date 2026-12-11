@@ -19,6 +19,9 @@
 //! as one written is, checked by docs/54's rule (lemma I1): it holds as the
 //! loop starts, where it's of the values then, and wherever the loop goes
 //! round again. So a guess is never more than an invariant the walk proved.
+//! A walk after another assumes fewer guesses, and knows no more, so it
+//! doesn't try again a proof the one before it failed (`Guesses::failed`,
+//! lemma O3 of docs/130-one-way.md).
 //!
 //! A body is walked with guesses only if its first walk, with none, left a
 //! proof undone that's of a place a loop changes (`Guesses::about`); and
@@ -110,29 +113,14 @@ pub(super) type Site = (crate::mir::Key, crate::mir::Bb, crate::mir::Place);
 
 /// What a walk that guesses is asked to guess: not those an earlier walk
 /// found don't hold; one-way, only of what the first walk's proofs left
-/// undone were of (`Guesses::about`), and of a variable a `for` counts
-/// with only the ones of `counted`; and of the others, which ways to find
-/// the `steps` of.
+/// undone were of (`Guesses::about`).
 #[derive(Clone, Copy)]
 pub(super) struct Wanted<'a> {
     pub(super) refuted: &'a HashMap<Key, Span>,
     pub(super) about: &'a [(Place, [bool; 2])],
-    pub(super) counted: &'a [Counted],
-    pub(super) steps: &'a HashSet<(NodeId, bool)>,
-}
-
-/// A one-way guess of a variable a `for` counts with: of the loop at the
-/// span, of the variable, and whether that it only goes up.
-pub(super) type Counted = (Span, NodeId, bool);
-
-/// Of a variable a `for` counts with, that a walk doesn't guess of one way
-/// (`Guesses::steps`): the variable the loop's head gives it, and whether
-/// each time round it went up, or stayed, and whether down, or stayed.
-#[derive(Clone, Copy)]
-pub(super) struct Step {
-    head: Var,
-    up: bool,
-    down: bool,
+    /// The operators whose proofs failed in a walk that assumed each guess
+    /// this one does, and why (`Guesses::failed`).
+    pub(super) failed: &'a HashMap<NodeId, Failure>,
 }
 
 /// What a walk guesses, and what it found of its guesses.
@@ -153,23 +141,11 @@ pub(super) struct Guesses {
     /// those of the first walk, which its one-way guesses are of
     /// (`one_way_at`): that it only goes up, or down, as they take.
     pub(super) about: std::cell::RefCell<Vec<(Place, [bool; 2])>>,
-    /// Of a walk that guesses, which ways of the variables a `for` counts
-    /// with its `steps` are of.
-    pub(super) asked: HashSet<(NodeId, bool)>,
-    /// The variables a `for` over a bounded iterator gives a new value,
-    /// which a count's guesses are of, that a proof that failed was of,
-    /// each with whether it may take a lower bound of it (`true`), or an
-    /// upper one: a one-way guess of it that goes up, or down, gives one.
-    pub(super) needs: std::cell::RefCell<HashSet<(NodeId, bool)>>,
-    /// The one-way guesses this walk makes of a variable a `for` counts
-    /// with: none but these.
-    pub(super) counted: Vec<Counted>,
-    /// Of each loop and variable it counts with that this walk could guess
-    /// of one way and doesn't, which way it went each time round. A walk
-    /// that guesses that it only goes that way, where a proof that failed
-    /// takes that bound of it, assumes no more than this one and the
-    /// guess, so finds each of this one's guesses holds, and that one.
-    pub(super) steps: HashMap<(Span, NodeId), Step>,
+    /// The operators whose proofs failed in the walk before this one, which
+    /// assumed each guess this one does, and why: of what that one knew
+    /// there, this one knows no more, so each fails here too, and isn't
+    /// tried (lemma O3 of docs/130-one-way.md).
+    pub(super) failed: HashMap<NodeId, Failure>,
     /// Of a body's first walk, what it found at each loop's head and each
     /// edge back to one, to try the one-way guesses a walk with them would
     /// make, the first time round, with no walk (`Walk::ahead`).
@@ -200,14 +176,14 @@ struct Head {
 
 /// An integer known as a loop starts that its head forgot: what it's of,
 /// `t₀`, what it was then, `t_head`, what it is at the head, read there as
-/// a walk with guesses reads what it guesses of; and whether it's a
-/// variable the `for` counts with, which a first-stage walk with guesses
-/// doesn't guess one way.
+/// a walk with guesses reads what it guesses of; and whether a walk with
+/// guesses may guess of it, as it's at one place in the MIR (`one_way_at`),
+/// and not only read as a count's variable or its iterator's `most`.
 struct Term {
     of: Of,
     start: Lin,
     head: Lin,
-    count: bool,
+    guess: bool,
 }
 
 /// An edge back to a loop's head, in a body's first walk: which of
@@ -458,42 +434,11 @@ impl Walk<'_> {
                     [w[0] || ways[0], w[1] || ways[1]]
                 })
         };
-        // Of a variable the loop counts with, as well as a count, only
-        // where an earlier walk found the way it guesses was the way the
-        // variable went, and a proof that failed takes the bound it gives.
-        let count = |q: &Place| {
-            q.path.is_empty()
-                && (self
-                    .guesses
-                    .active
-                    .keys()
-                    .chain(self.guesses.refuted.keys()))
-                .any(|k| k.span == span && k.of == Of::Count(q.root))
-        };
-        let mut steps = Vec::new();
         let mut terms: Vec<(Of, Lin, [bool; 2])> = Vec::new();
         for (q, v, start) in before.values {
             let ways = asked(&q);
-            if self.cur.get(&q) == Some(&v) || !said(&start) || ways == [false, false] {
-                continue;
-            }
-            if !count(&q) {
+            if self.cur.get(&q) != Some(&v) && said(&start) && ways != [false, false] {
                 terms.push((Of::Value(q), start, ways));
-                continue;
-            }
-            let ways = [true, false].map(|up| self.guesses.counted.contains(&(span, q.root, up)));
-            if ways.contains(&true) {
-                terms.push((Of::Value(q), start, ways));
-            } else if let Some(&head) = self.cur.get(&q) {
-                steps.push((q.root, head));
-            }
-        }
-        for (root, head) in steps {
-            let [up, down] = [true, false].map(|up| self.guesses.asked.contains(&(root, up)));
-            if up || down {
-                let step =
-                    (self.guesses.steps.entry((span, root))).or_insert(Step { head, up, down });
-                step.head = head;
             }
         }
         for (q, o, m, start) in before.measures {
@@ -583,20 +528,21 @@ impl Walk<'_> {
         if !counted.is_empty() {
             self.guesses.ahead.counts = true;
         }
-        let mut terms: Vec<(Of, Lin, bool)> = Vec::new();
+        let mut terms: Vec<(Of, Lin, bool, bool)> = Vec::new();
         for (q, v, start) in before.values {
             if self.cur.get(&q) == Some(&v) {
                 continue;
             }
             let count = q.path.is_empty() && counted.contains(&q.root);
-            if count || site(self, &q).is_some() {
-                terms.push((Of::Value(q), start, count));
+            let guess = site(self, &q).is_some();
+            if count || guess {
+                terms.push((Of::Value(q), start, count, guess));
             }
         }
         for (q, o, m, start) in before.measures {
             let kept = (frames.iter()).any(|(p, ms)| *p == q && ms.contains(&m));
             if self.objs.get(&q) != Some(&o) && !kept && site(self, &q).is_some() {
-                terms.push((Of::Measure(q, m), start, false));
+                terms.push((Of::Measure(q, m), start, false, true));
             }
         }
         // What's known before the head's terms are read, as `one_way_at`
@@ -610,7 +556,7 @@ impl Walk<'_> {
         };
         let mut read = Vec::new();
         let mut pins = Vec::new();
-        for (of, start, count) in terms {
+        for (of, start, count, guess) in terms {
             let Some(head) = self.term_now(&of) else {
                 continue;
             };
@@ -624,7 +570,7 @@ impl Walk<'_> {
                 of,
                 start,
                 head,
-                count,
+                guess,
             });
         }
         self.guesses.ahead.heads.push(Head {
@@ -709,7 +655,7 @@ impl Walk<'_> {
             let mut here = Vec::new();
             for (i, t) in h.terms.iter().enumerate() {
                 let ways = asked(t.of.place());
-                if t.count || ways == [false, false] {
+                if !t.guess || ways == [false, false] {
                     continue;
                 }
                 let known = known.get_or_insert_with(|| {
@@ -839,42 +785,16 @@ impl Walk<'_> {
                 self.guesses.found.push((key, at));
             }
         }
-        let mut steps: Vec<((Span, NodeId), Step)> = (self.guesses.steps.iter())
-            .filter(|((s, _), _)| *s == span)
-            .map(|(k, step)| (*k, *step))
-            .collect();
-        steps.sort_by_key(|(k, _)| k.1);
-        for ((_, root), mut step) in steps {
-            let Val::Int(now) = self.read_place(&Place::local(root)) else {
-                step.up = false;
-                step.down = false;
-                self.guesses.steps.insert((span, root), step);
-                continue;
-            };
-            let head = Lin::var(step.head);
-            if step.up {
-                step.up = self.proves(Formula::le(&head, &now).as_ref()).is_ok();
-            }
-            if step.down {
-                step.down = self.proves(Formula::le(&now, &head).as_ref()).is_ok();
-            }
-            self.guesses.steps.insert((span, root), step);
-        }
     }
 
-    /// Of the variables a `for` counts with that this walk found the steps
-    /// of, each way one went each time round its loop.
-    pub(super) fn went(&self) -> Vec<Counted> {
-        let mut out = Vec::new();
-        for (&(span, root), step) in &self.guesses.steps {
-            for (up, went) in [(true, step.up), (false, step.down)] {
-                if went {
-                    out.push((span, root, up));
-                }
-            }
+    /// Tries `goal` anyway, where it failed in the walk before this one, if
+    /// the test says to (`check::RETRIED`).
+    #[cfg(test)]
+    pub(super) fn retried(&self, goal: Option<&Formula>) {
+        if let Some((tried, proved)) = crate::check::RETRIED.get() {
+            let ok = self.proves(goal).is_ok();
+            crate::check::RETRIED.set(Some((tried + 1, proved + usize::from(ok))));
         }
-        out.sort_by_key(|&(s, v, up)| (s.start, s.end, v, up));
-        out
     }
 
     /// The guesses this walk assumed, as the MIR says them, in the order

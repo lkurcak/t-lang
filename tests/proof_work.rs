@@ -517,14 +517,20 @@ fn main() {{}}
 // failed proofs ask of what's at both ends of a fact, a walk more, 2,361
 // and 245, and 3,662 and 348; with those that fall the first time round
 // found by the first walk (0.138.2), 1,730 and 186, and 2,673 and 268.
+// With `acc` guessed one way in the same walk (0.139.1), 1,385 and 169, and
+// 2,789 and 380, and 48 and 160 carried where 48 and 96 were: that it only
+// goes down holds the first time round at the outer loops, where the first
+// walk's trial pins it at the inner, and falls a loop a walk, four walks
+// where two were ("What it doesn't do" in docs/130-one-way.md); each walk
+// doesn't try the sum again, and it checks in less time than on 0.139.0.
 #[test]
 fn failed_proofs_past_two_enumerated_ranges() {
     let limit = Work {
         refutations: 3_000,
-        cases: 300,
+        cases: 400,
         carried: 200,
     };
-    bounded(&[1, 2], enumerated_within, limit, 3);
+    bounded(&[1, 2], enumerated_within, limit, 4);
 }
 
 /// Loops whose proofs fail, as they take from what nothing bounds: each is
@@ -670,4 +676,34 @@ fn chained{j}(n: i32, k: u32) -> i32 with {{}} {{
 fn guesses_that_fall_first_time_round_take_no_walk() {
     let w = work_of(&guesses_that_fall(2));
     assert!(w.refutations <= 330 && w.cases <= 185, "{w:?}");
+}
+
+/// `k` sums in a loop, none of which can be proved not to overflow, in a
+/// function that says it may panic: its walks with guesses each fail them.
+fn sums(k: usize) -> String {
+    let lines: String = (0..k)
+        .map(|j| format!("        acc = acc + (n * i + {j}) as u64;\n"))
+        .collect();
+    format!(
+        "fn sums(n: usize, m: usize) -> u64 with panic {{
+    let mut acc: u64 = 0;
+    for i in 1..m {{
+{lines}    }}
+    acc
+}}
+
+fn main() {{
+    let _ = sums(3, 4);
+}}
+"
+    )
+}
+
+// 1101 refutations and 123 cases; 1509 and 153 when each walk tried again
+// what the one before it failed (docs/130-one-way.md, "What a walk after
+// another doesn't try").
+#[test]
+fn what_failed_in_a_walk_before_is_not_tried_again() {
+    let w = work_of(&sums(4));
+    assert!(w.refutations <= 1150 && w.cases <= 130, "{w:?}");
 }
