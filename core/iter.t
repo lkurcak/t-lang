@@ -55,6 +55,15 @@ export trait Iterator {
         Zip { a: self, b: other }
     }
 
+    /// Its values, then `other`'s: `a.chain(b)` gives what `a` gives until
+    /// it gives `None`, and then what `b` gives. Once `self` has given
+    /// `None` it's asked for no more, nor `other` once it has, from the
+    /// back. It's no `BoundedIterator`, as the two together may have more
+    /// values than a `usize` can count.
+    fn chain<J: Iterator<Item = Self::Item>>(self, other: J) -> Chain<Self, J> {
+        Chain { a: self, b: other, a_done: false, b_done: false }
+    }
+
     /// The values after the first `n`, which are thrown away, so they must
     /// be `Discard`.
     fn skip(self, n: usize) -> Skip<Self> where Self::Item: Discard { Skip { iter: self, n } }
@@ -444,6 +453,80 @@ impl<A: ExactSizeIterator, B: ExactSizeIterator> ExactSizeIterator for Zip<A, B>
 where
     A::Item: Discard,
 {}
+
+/// What `Iterator::chain` gives: the values of `a`, then those of `b`.
+/// `a_done` says `a` has given `None`, so `next` asks `b`; `b_done` says
+/// `b` has given `None` from the back, so `next_back` asks `a`.
+#[derive(
+    Discard where A: Discard, B: Discard,
+    Send where A: Send, B: Send,
+    Sync where A: Sync, B: Sync,
+)]
+export struct Chain<A, B> { a: A, b: B, a_done: bool, b_done: bool }
+
+impl<A: Iterator, B: Iterator<Item = A::Item>> Iterator for Chain<A, B> {
+    type Item = A::Item;
+    effect e = {A::e, B::e};
+
+    #[blame_caller]
+    fn next(&mut self) -> Option<A::Item> with {A::e, B::e} {
+        if !self.a_done {
+            match self.a.next() {
+                Some(x) => return Some(x),
+                None => self.a_done = true,
+            }
+        }
+        if self.b_done { None } else { self.b.next() }
+    }
+}
+
+/// From the back, `b`'s values, then `a`'s.
+impl<
+    A: DoubleEndedIterator,
+    B: DoubleEndedIterator<Item = A::Item>,
+> DoubleEndedIterator for Chain<A, B> {
+    #[blame_caller]
+    fn next_back(&mut self) -> Option<A::Item> with {A::e, B::e} {
+        if !self.b_done {
+            match self.b.next_back() {
+                Some(x) => return Some(x),
+                None => self.b_done = true,
+            }
+        }
+        if self.a_done { None } else { self.a.next_back() }
+    }
+}
+
+/// An iterator of one value, `v`, and then none: what `once` gives.
+#[derive(Discard where T: Discard, Send where T: Send, Sync where T: Sync)]
+export struct Once<T> { v: Option<T> }
+
+/// An iterator that gives `v`, and then no more: `it.chain(once(x))` is
+/// `it` with `x` after it.
+export fn once<T>(v: T) -> { o: Once<T> | o.len() == 1 } { Once { v: Some(v) } }
+
+impl<T> Iterator for Once<T> {
+    type Item = T;
+    effect e = {};
+
+    fn next(&mut self) -> Option<T> { self.v.take() }
+}
+
+/// From the back, the same one value.
+impl<T> DoubleEndedIterator for Once<T> {
+    fn next_back(&mut self) -> Option<T> { self.v.take() }
+}
+
+/// One value, until it's given, and then none.
+impl<T> BoundedIterator for Once<T> {
+    #[measure]
+    fn most(&self) -> usize {
+        if self.v.is_some() { 1 } else { 0 }
+    }
+}
+
+/// And no fewer.
+impl<T> ExactSizeIterator for Once<T> {}
 
 /// What `Iterator::skip` gives: the values of `iter` after the first `n`
 /// left to skip.

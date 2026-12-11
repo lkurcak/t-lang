@@ -1,5 +1,40 @@
 # Changelog
 
+## 0.139.0 (2026-12-11)
+
+Step 131: queues, heaps and chains. See
+[docs/131-queues-and-chains.md](docs/131-queues-and-chains.md).
+
+### Added
+
+- `alloc::deque::Deque<T>`, a double-ended queue in a buffer used as a
+  ring: `push_back`, `push_front`, `pop_front` and `pop_back` in constant
+  time, but when it doubles its buffer, as a list does; `d[i]`, `get`,
+  `front`, `back`, `as_slices`, `iter()` from either end, `for x in d`,
+  `collect`, `truncate`, `clear`, `contains`, `==` and `{:?}`. A
+  breadth-first search takes from its front what it puts at its back.
+- `alloc::heap::Heap<P, V>`, values each with a priority, given back
+  least priority first: `push(p, v)`, `pop()` giving `(p, v)`, `peek()`,
+  `from_list` in linear time, `into_sorted`, `collect` of pairs. Only
+  priorities are compared, so a value needn't be `Ord`, and values of
+  the same priority come out in no particular order. It replaces t-libs'
+  `heap::Heap<T>`, which compared whole values and gave them alone.
+- `it.chain(other)`: `it`'s values, then `other`'s, of iterators of the
+  same items, fused where it switches, and double-ended where both are.
+  It's no `BoundedIterator`, as the two may have more values than a
+  `usize` counts, and what it gives isn't taken to be what its first
+  iterator gives.
+- `core::iter::once(v)`, an iterator of `v` alone, exact in its length, so
+  `lines().chain(once(""))` is a string's lines with an empty one after.
+
+### Fixed
+
+- A closure kept in a sealed adapter was walked knowing what the
+  adapter's iterator gives without asking whether `Iterator`'s methods
+  could get an item from elsewhere, which only the walk of an adapter's
+  own items asked (since 0.98.0). Core's methods never could, so no
+  program reached it; `chain` would have, had it said `with J::e`.
+
 ## 0.138.2 (2026-12-10)
 
 One-way guesses that fall the first time round. See "Which guesses fall

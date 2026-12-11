@@ -62,6 +62,10 @@ pub(super) struct Signature {
     /// a function. An impl whose type's fields aren't known has `None`,
     /// and nothing's harmless of it.
     fields: Option<Vec<Type>>,
+    /// What a function may do, and both sides of each effect bound, a
+    /// function's or an impl's: no values, but what code may run, so which
+    /// protocols it can call (`joins`).
+    effects: Vec<Type>,
 }
 
 /// Where in a signature a type parameter is.
@@ -272,14 +276,20 @@ impl Signature {
             bounds: _,
             preds,
             eqs,
-            // Sets of effects: no values.
-            effect_bounds: _,
+            // Sets of effects: no values, but what it may run.
+            effect_bounds,
             ty,
         } = s;
-        let (params, ret) = match ty {
-            Type::Fn(sig) => (sig.params.clone(), (*sig.ret).clone()),
-            t => (Vec::new(), t.clone()),
+        let (params, ret, did) = match ty {
+            Type::Fn(sig) => (sig.params.clone(), (*sig.ret).clone(), Some(&*sig.effects)),
+            t => (Vec::new(), t.clone(), None),
         };
+        let mut effects: Vec<Type> = did.into_iter().cloned().collect();
+        effects.extend(
+            effect_bounds
+                .iter()
+                .flat_map(|(a, b)| [a.clone(), b.clone()]),
+        );
         let mut out = Signature {
             preds: preds.clone(),
             eqs: Vec::new(),
@@ -287,6 +297,7 @@ impl Signature {
             params,
             ret: Some(ret),
             fields: None,
+            effects,
         };
         out.split_eqs(eqs);
         out
@@ -305,8 +316,8 @@ impl Signature {
             self_ty,
             preds,
             eqs,
-            // Sets of effects: no values.
-            effect_bounds: _,
+            // Sets of effects: no values, but what it may run.
+            effect_bounds,
             // What its associated types are, which is what it gives, not
             // where it gets it; and which atoms of its associated effects
             // hang on bounds: no values.
@@ -339,6 +350,9 @@ impl Signature {
             params: Vec::new(),
             ret: None,
             fields,
+            effects: (effect_bounds.iter())
+                .flat_map(|(a, b)| [a.clone(), b.clone()])
+                .collect(),
         };
         out.split_eqs(eqs);
         out
@@ -442,6 +456,39 @@ impl Signature {
             }
             Site::SigParam(k, _) => self.sig_is(k, g),
             Site::Param(_) | Site::Ret | Site::Eq(_) | Site::SigRet(_) => false,
+        })
+    }
+
+    /// Is equality bound `k` one by which a method takes an iterator of its
+    /// items that it can't run, so gets none of them (lemma J1 of
+    /// docs/131-queues-and-chains.md): `<J as Iterator>::Item = <Self as
+    /// Iterator>::Item`, either way round, of a type parameter `J` of the
+    /// method's own that's given whole, and otherwise only given back,
+    /// bounded only by `Iterator`, `DoubleEndedIterator` and markers, and in
+    /// no other equality and no closure's signature; and that nothing the
+    /// method may do names, neither its effects nor an effect bound? A value
+    /// of `J::Item` comes only from `J`'s protocol, whose effects are
+    /// `J::e`, which the method can't have. So `chain`'s.
+    fn joins(&self, cx: &Checker, k: usize) -> bool {
+        let (a, b) = &self.eqs[k];
+        let j = match (items_of(a), items_of(b)) {
+            (Some(j), Some("Self")) | (Some("Self"), Some(j)) if j != "Self" => j,
+            _ => return false,
+        };
+        if self.effects.iter().any(|e| free::mentions(e, j)) {
+            return false;
+        }
+        self.occurrences(cx, j).iter().all(|o| match o.site {
+            Site::Param(_) => o.of == Of::Itself && o.shape == Shape::Whole,
+            Site::Ret => true,
+            Site::Pred(p) => {
+                let t = self.trait_of(p);
+                o.of == Of::Itself
+                    && o.shape == Shape::Whole
+                    && (t == ITERATOR || t == ITERATOR_DEI || marker(t))
+            }
+            Site::Eq(i) => i == k,
+            Site::Field(_) | Site::SigParam(..) | Site::SigRet(_) => false,
         })
     }
 
@@ -760,7 +807,10 @@ pub(super) fn sink(cx: &Checker, tr: &str, a: &str) -> bool {
 /// (lemma I4′ of docs/83)? Then an impl overriding one gets items only
 /// from its iterators' protocols, as its own bounds allow; checked of the
 /// traits as they are, so a method added to them that could give one
-/// leaves no adapter's items known.
+/// leaves no adapter's items known. An equality that says what their
+/// items are is one only where it gives them to a sink (`feeds_sink`,
+/// `collect`'s) or says another iterator's are the same, which the method
+/// can't run (`joins`, `chain`'s).
 pub(super) fn protocol_methods_harmless(cx: &Checker) -> bool {
     for tr in [ITERATOR, ITERATOR_DEI] {
         let Some(d) = cx.traits.traits.get(tr) else {
@@ -775,7 +825,7 @@ pub(super) fn protocol_methods_harmless(cx: &Checker) -> bool {
                     (Site::SigRet(_), Of::Items | Of::Itself | Of::Other) => false,
                     (Site::SigParam(..), Of::Items) => o.given(),
                     (Site::SigParam(..), Of::Itself | Of::Other) => false,
-                    (Site::Eq(k), Of::Items) => sig.feeds_sink(cx, k),
+                    (Site::Eq(k), Of::Items) => sig.feeds_sink(cx, k) || sig.joins(cx, k),
                     (Site::Eq(_), Of::Itself | Of::Other) => false,
                     (Site::Param(_) | Site::Ret | Site::Pred(_) | Site::Field(_), _) => true,
                 });
