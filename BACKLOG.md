@@ -48,7 +48,11 @@
   `docs/120-reached-bodies.md`).
 - The libraries' check kept on disk, once for each `t` binary: every `t check` and build types
   all their bodies, 0.15 s of `t check` of `fn main() {}`. A format for the checker's 130 or
-  so fields, and a cache to keep right (D1 of `docs/120-reached-bodies.md`).
+  so fields, and a cache to keep right (D1 of `docs/120-reached-bodies.md`). Each library
+  module costs every check, used or not: step 131's deque and heap, 4.6% more lines, took the
+  empty check from 147 to 164 ms, spread over typing bodies (6 of 48 ms of CPU), the checker's
+  copies, `no_polymorphic_recursion` and impls; and each measure takes about 0.2 ms checked in
+  full, however short (the heap's `len`, `self.items.len()`).
 - Less memory checking at once: each thread copies the checker, so t-fmt's check takes 411 MB
   at most, from 159 (step 119). Most of what's copied no body writes, and could be shared.
 - What's left of checking an empty program (27 ms in the test profile, from 52): the
