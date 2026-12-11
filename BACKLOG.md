@@ -292,7 +292,7 @@
   owner's three choices), replacing t-libs' `heap`; `Iterator::chain` and `core::iter::once`.
   `chain`'s bound would have left no adapter's items known: a rule takes it as harmless, as the
   method can't run the other iterator, and a closure kept in a sealed adapter asks it too, which
-  it didn't. t-aoc26's tenth day uses all three (#PR).
+  it didn't. t-aoc26's tenth day uses all three (#225).
 - One-way guesses that fall the first time round (0.138.2): the first walk tries the guesses a
   walk with them would make, from what it read at each loop's head and edge back, and walks again
   only where one's left or a count may be guessed. t-fmt's check 833 ms → 808 (0.137.0's 794),
