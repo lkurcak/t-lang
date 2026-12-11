@@ -15,7 +15,7 @@ give up can say so. A bound a path states is checked so before it merges (`CLAUD
 retrospective 22 found five that said less than they had, one of them off by more than
 what its test allowed.
 
-Needs MPFR and GMP; `$T` is the `t` to build with, target/release/t if not said.
+Needs MPFR and GMP; `$T` is the `t` to build with, target/quick/t if not said.
 """
 
 import os
@@ -26,7 +26,7 @@ import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
-T = os.environ.get("T", os.path.join(ROOT, "target/release/t"))
+T = os.environ.get("T", os.path.join(ROOT, "target/quick/t"))
 
 
 def main():

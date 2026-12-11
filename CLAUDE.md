@@ -18,8 +18,9 @@ default branch, so it has to be true there.
   owner can do (a decision, a key, a setting on their account) starts with "Owner:".
 - Keep it current: move what you finished to Done in the same change, and put new ideas
   under Later instead of leaving them in the chat. Don't invent items.
-- Done is newest first, a line each, ending with the pull request's number where there is
-  one (`(#63)`). It keeps about the last ten; git has the rest.
+- Done is newest first, a line each. It keeps about the last ten; git has the rest. A line
+  needs no number for the pull request it goes in with (`git blame` finds that one), so don't
+  guess it; name others that exist already, like another repo's (`(forge#59)`).
 - Name an item by its words or its details file, not by its number: numbers shift when an
   item above it is done. Told a number, say the item's title back before you start.
 - On "go", read `BACKLOG.md` and continue with the first item under Now that you can do:
@@ -67,6 +68,15 @@ fewer do: each gets a search in `scripts/math/vectors.c`, or the PR says why it 
 Regenerate `tests/math/vectors.txt` with `vectors.c` if a function's inputs or answers change,
 or a search is added.
 
+## Building `t`
+
+To try a change, build `t` with `cargo build --profile quick` and run `target/quick/t`, which the
+scripts here use unless told otherwise; a test that wants optimizing runs with
+`cargo test --profile quick`, not `--release`. Built incrementally, it rebuilds in 7 to 18 seconds
+after an edit to a function's body, where `--release`, one codegen unit and fat LTO, takes 100, and
+it checks 5 to 10% slower. So a `--release` build is for what's timed, below, as releases are built
+that way: agents' 413 `--release` builds took 12.5 hours in the 12 days to 9 December.
+
 ## Speed
 
 A change to the C backend (`src/cgen.rs`, `src/cgen/shim.h`), to how programs are compiled, or
@@ -75,12 +85,13 @@ release's `t` (`--t`), and the PR says what moved. It checks every build gives t
 to the bit, so a change that alters one fails it (`docs/105-float-speed.md`).
 
 Each step's PR says what `t check` takes, best of 7, of `fn main() {}`, t-chess's `main.t` and
-t-fmt's `main.t`, and what `t build --emit-c` of `fn main() {}` takes, beside the last release's
-`t`. `t check` reads the libraries' bodies only for their types; every `t run`, `t build` and
-`t test` checks in full those it reaches (step 120). Checking them all went from 0.70 s at
-0.110.0 to 1.10 s at 0.126.0 with no step measuring it (retrospective 25). Each retrospective takes the same numbers against the
-release before its first step, each program at its commit pinned to that release: what each
-step calls noise adds up (t-fmt's check, 6.0 s at 0.122.1, was 6.4 s at 0.126.0).
+t-fmt's `main.t`, and what `t build --emit-c` of `fn main() {}` takes, a `--release` build beside
+the last release's `t`. `t check` reads the libraries' bodies only for their types; every `t run`,
+`t build` and `t test` checks in full those it reaches (step 120). Checking them all went from
+0.70 s at 0.110.0 to 1.10 s at 0.126.0 with no step measuring it (retrospective 25). Each
+retrospective takes the same numbers against the release before its first step, each program at its
+commit pinned to that release: what each step calls noise adds up (t-fmt's check, 6.0 s at 0.122.1,
+was 6.4 s at 0.126.0).
 
 Those are taken as soon as a change works, before its tests and docs are written, and again on
 the pull request's last commit, its `t` and the release's run in turn, 15 rounds, best and
@@ -155,7 +166,7 @@ one, and #183's was cancelled for a test that finished after it was opened):
 And `cargo fmt --all --check` passes: #188's first run failed on it.
 
 Before a pull request is queued to merge, as merging a step's releases it, each program of T's
-passes its own `tests/run.sh` on the branch's `t`, with `target/release` first on `PATH` and
+passes its own `tests/run.sh` on the branch's `t`, with `target/quick` first on `PATH` and
 `T_LANG` the checkout: t-fmt, t-libs, t-life, t-maze, t-metal, t-mnist, t-nonograms, tcalc and
 t-aoc26 (`bash tests/run.sh`). Step 120's tests passed, and t-mnist's trainer on the GPU didn't
 build: its kernels, a dependency's, reached what nothing in the tests did.

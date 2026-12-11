@@ -58,5 +58,16 @@ opt-level = 1
 codegen-units = 1
 lto = "fat"
 
+# For trying a change: `cargo build --profile quick`, `target/quick/t`.
+# Release's optimizations, built incrementally in many units without LTO:
+# after an edit to a function's body, a rebuild takes 7 to 18 seconds where
+# `--release` takes 100, and checking takes 5 to 10% longer. Releases, and
+# what's timed against them, are `--release` builds.
+[profile.quick]
+inherits = "release"
+codegen-units = 256
+lto = false
+incremental = true
+
 [lints.clippy]
 mod_module_files = "warn"

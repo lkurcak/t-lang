@@ -5,7 +5,7 @@
                        [--only WORD...]
 
 BEFORE is a `t` from before the steps looked at, a release's, and AFTER is
-this checkout's (`target/release/t`). Each mutant, a program of one file with
+this checkout's (`target/quick/t`). Each mutant, a program of one file with
 a line or three changed (a line gone or twice, a `&` for a `&mut`, a name for
 one nearby, a number, an operator, a type, a `with`), is checked by both.
 Kept, each with what was said of it, under DIR (`mutants`, here):
