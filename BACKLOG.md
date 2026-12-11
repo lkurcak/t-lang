@@ -285,9 +285,10 @@
 - The test suite's speed. A pull request waited 15.5 to 19.7 minutes (#224 to #227, one round
   each, retrospective 30), `generated`'s job 14.7 of the last: its `math::math_f64_as_mpfr` ran 11
   of them, alone for the last 6.3, so since retrospective 30 `math` has `generated` to itself and
-  every other family is in `generated_more`. Windows is then the wait, 11.8 (#227), its build 5.5
-  of it. Profile what `math_f64_as_mpfr` spends (the interpreter on the slow paths) and the
-  compiled and golden tests (888 s of CPU on 4 cores, #206) and the unit tests; then maybe tests
+  every other family is in `generated_more`: 6.8 and 7.3 minutes on #228, which still waited
+  19.3, for macOS (15.7: `compiled` 358 s, 126 on #227) and Ubuntu (13.7: the unit tests 460 s,
+  346 on #227). Profile the compiled tests, run on every platform, and the unit tests, then
+  `math_f64_as_mpfr` (the interpreter on the slow paths) and golden; then maybe tests
   split into those for every platform and those for the home server only (a forge decision
   first). `scripts/ci_times.py` shows where a run's time goes.
 - Homebrew: `brew upgrade t` says there's no formula named `t`; check the tap's formula name.
