@@ -2,10 +2,13 @@
 
 ## Now
 
-1. Retrospective 30, of step 131 and 0.139.1, against 0.138.2: the process and CI, the
-   mutants, the random loops' times, and probes of lemma O3 of `docs/130-one-way.md`: a walk
-   with guesses after another that knows more than the one before somewhere, as a read at an
-   inner loop's start, where a proof that failed before would succeed and isn't tried.
+1. What fewer facts prove after a walk that knew more: the logic's 64 lemmas of products a
+   proof, made in an order that what a guess that falls adds can't push the needed one out of
+   (`halves` in `docs/130-one-way.md`). Since 0.139.1, 2 of `scripts/guess_loops.py`'s 1,500
+   programs are refused that 0.139.0 took. Time the random loops and t-fmt's check with it.
+1. Owner: `i128` and `u128`, for t-aoc26's eleventh day, which keeps locations past `i64` as
+   two base-10 limbs? Deliberately missing (`docs/11-integers.md`), as the logic's constants
+   are `i128`s: it would need wider ones, or every `i128` operator could panic.
 
 ## Later
 
@@ -279,17 +282,14 @@
   divide every value of a map in place, and rebuilt the map instead.
 - Doctests: the code in doc comments checked and run (`README.md`, Tests, calls them the
   natural next step).
-- The test suite's speed. A pull request waited 16.6, 14.8 and 19.3 minutes (#204 to #206, one
-  round each, retrospective 27), `generated`'s 19.0 of the last. Its families are in two
-  binaries since #207, whose own run took `generated` 11.1 minutes (571 s of tests) and
-  `generated_more` 4.7 (189 s): they were split by times taken on 32 cores, which aren't four
-  cores'. Even them by each family's time alone on four (`taskset -c 0-3 cargo test --test
-  generated NAME::`). Windows is then the wait, 11.0 to 11.2, its build 5.3 of it; macOS took
-  5.3 (#206) and 13.5 (#207, a slow runner: every binary two to three times as long).
-  Profile what the compiled and golden tests
-  spend (888 s of CPU on 4 cores) and the unit tests; then maybe tests split into those for
-  every platform and those for the home server only (a forge decision first).
-  `scripts/ci_times.py` shows where a run's time goes.
+- The test suite's speed. A pull request waited 15.5 to 19.7 minutes (#224 to #227, one round
+  each, retrospective 30), `generated`'s job 14.7 of the last: its `math::math_f64_as_mpfr` ran 11
+  of them, alone for the last 6.3, so since retrospective 30 `math` has `generated` to itself and
+  every other family is in `generated_more`. Windows is then the wait, 11.8 (#227), its build 5.5
+  of it. Profile what `math_f64_as_mpfr` spends (the interpreter on the slow paths) and the
+  compiled and golden tests (888 s of CPU on 4 cores, #206) and the unit tests; then maybe tests
+  split into those for every platform and those for the home server only (a forge decision
+  first). `scripts/ci_times.py` shows where a run's time goes.
 - Homebrew: `brew upgrade t` says there's no formula named `t`; check the tap's formula name.
 - A look at the process for every project, in the owner's `CLAUDE.md`, with forge reporting
   CI times across repos, if t-lang's (each retrospective, in its `CLAUDE.md`) pays.
@@ -302,6 +302,12 @@
 
 ## Done
 
+- Retrospective 30: nothing step 131 and 0.139.1 rest on broke (22,929 mutants against 0.138.2,
+  deques and heaps of values of no size, 605 random loops run under the interpreter); but lemma
+  O3 of `docs/130-one-way.md` was wrong, as the logic's 64 lemmas a proof can go to what a guess
+  that fell said, and 2 of 1,500 random loops are refused that 0.139.0 took: kept for its speed
+  and written down, its fix first under Now (`scripts/guess_loops.py`). `generated` has `math`
+  alone, the critical path of every pull request.
 - What step 130 still cost (0.139.1): a walk with guesses doesn't try again what the one before
   failed, and a counted variable is guessed one way with every other value, its wrong way dropped
   by the first walk's trial; 300 random loops check in 87 s, from 103 (0.137.0, 87), t-fmt's in
@@ -343,8 +349,3 @@
   that must be more than 0 (the owner's choices), bounded at `usize`; and a `for` knows of a
   product what a `while` does, as a factor's bounds include those of the names its equations
   make it equal to, on a second try. t-aoc26's fourth day and the matmul tiles use it (#216).
-- Step 127 (0.135.0): `it.collect()` into a `List`, a `String` of `char`s, a `Map`, a `Set` or a
-  program's own collection, by `core::iter::FromIterator`, made a value at a time (the owner's
-  choices); an equality bound can say a projection is a type with projections in it, `B:
-  Layer<Num = A::Num>`, and bounds that come back to their own left are refused. t-libs'
-  `Seq<A, B>` and t-fmt's lists use them (#214).

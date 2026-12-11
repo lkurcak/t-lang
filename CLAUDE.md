@@ -141,13 +141,27 @@ alone, and a guard's `r = b` had the arm bind from `*b`: safe code read address 
 (retrospective 29). Probe each such rule by re-pointing what its place is found through, `r =
 b`, `s.r = b`, `*rr = b` and `*s = ..`, in the code between.
 
+## What isn't asked again
+
+A rule that doesn't ask a proof again, as one that knew more failed it, rests on the logic
+proving no less from more facts, which its limits break: 64 lemmas of products, 512 cases, 400
+constraints, numbers that fit an `i128`. 0.139.1's lemma O3 of `docs/130-one-way.md` was tried on
+every program in `tests/t`, where nothing it skipped would have been proved; of 1,500 random loops
+made to reach it, 37 had a proof it skipped that would have been, and two were refused that
+0.139.0 took (retrospective 30). Before such a rule merges, a scratch build that asks each
+skipped question anyway, and says which succeed, is run over random programs that reach it
+(`scripts/guess_loops.py` for the walks with guesses), not only over `tests/t`, whose proofs
+were written to succeed.
+
 ## Tests
 
 A new generated family is a module of `tests/generated/` (see its `main.rs`), not a test
 binary of its own: cargo runs test binaries one after another, and a family alone in one
 leaves all but a core or two idle while it runs. The families are in two binaries, `generated`
-(`main.rs`) and `generated_more` (`tests/generated_more.rs`), a job each in CI: a new one is
-named in whichever `scripts/ci_times.py` says takes less.
+(`main.rs`), which has `math` alone, and `generated_more` (`tests/generated_more.rs`), a job each
+in CI: a new one is named in whichever `scripts/ci_times.py` says takes less. A family that
+takes cores of its own, as `math` does, is timed by CI's log, which has when each test finished
+(`gh run view --job ID --log`), not alone on four cores here, which its C compiler gets past.
 
 A test binary that takes minutes on Linux is named in `slow-tests` in
 `.github/workflows/ci.yml`: there each has a job of its own, side by side, and the test job runs
