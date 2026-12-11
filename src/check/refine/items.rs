@@ -1095,7 +1095,10 @@ impl Walk<'_> {
         targs: &[Type],
         fs: &crate::types::FnType,
     ) -> bool {
-        if callee.sole_source(self.cx, f) != Some(j) {
+        // What the adapter's impls do with the closure is by lemma I4′,
+        // which holds of `Iterator` as it is.
+        if callee.sole_source(self.cx, f) != Some(j) || !sources::protocol_methods_harmless(self.cx)
+        {
             return false;
         }
         let Some(ret) = callee.ret() else {
