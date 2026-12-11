@@ -1,5 +1,32 @@
 # Changelog
 
+## 0.139.1 (2026-12-11)
+
+What step 130 still cost. See "What a walk after another doesn't try" and
+"A variable a `for` counts with" in [docs/130-one-way.md](docs/130-one-way.md).
+
+### Fixed
+
+- A walk with guesses after another tried again each proof the one before
+  had failed, which knew more, and failed it again: where proofs fail for
+  want of what no guess says, nearly all of each walk's time. Now it
+  doesn't try them. 300 random loops of `scripts/loops.py` check in 87.0
+  s, from 103.0 (0.137.0, 87.1), each with the verdict it had; t-fmt's
+  check takes 839 ms, from 859 (0.137.0, 802). The note of why such a
+  proof failed is what the walk before found, which can differ: that it
+  hit a limit of the logic's, where the walk would have found it unproved.
+- Since 0.138.0, a variable a `for` counts with was guessed to only go up,
+  or down, in a walk after the others, once one had found it went that
+  way: a walk more of 88 of the random loops' 300 bodies, which proved
+  nothing, and a guess of another value that held only with it had fallen
+  by then. Now it's guessed with every other value, and the first walk's
+  trial drops the way it doesn't go. A field that only goes up as such a
+  variable does, and such a variable four loops deep, are kept, where
+  0.139.0 refused both. Where a failed proof takes both of its bounds in
+  loops one in another, that it only goes down falls a loop a walk: three
+  enumerated loops whose sum can overflow take four walks with guesses
+  where they took two, and check in 0.43 s, from 0.50 (0.137.0, 0.44).
+
 ## 0.139.0 (2026-12-11)
 
 Step 131: queues, heaps and chains. See

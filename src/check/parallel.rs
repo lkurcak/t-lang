@@ -818,7 +818,7 @@ impl Outputs {
 #[cfg(test)]
 mod tests {
     use super::super::info::Info;
-    use super::super::{BODIES, Bodies, Libraries, MINTS, PANICS, check_against};
+    use super::super::{BODIES, Bodies, Libraries, MINTS, PANICS, RETRIED, check_against};
     use super::FELL_BACK;
     use crate::size::LOWERED;
     use std::collections::{HashMap, HashSet};
@@ -943,12 +943,24 @@ mod tests {
             }
             out
         };
+        // Of the proofs a walk with guesses didn't try, as one before it
+        // failed them (`Guesses::failed`), how many were tried, one at a
+        // time, and how many of those were proved: none should be.
+        let tried = std::sync::atomic::AtomicUsize::new(0);
+        let proved = std::sync::atomic::AtomicUsize::new(0);
         let check = |path: &Path, way: Bodies, full: bool| {
             let src = std::fs::read_to_string(path).unwrap();
             let read = &crate::load::read_file;
-            checking(way, || match full {
-                true => crate::check_files(path, &src, read),
-                false => crate::check_only_files(path, &src, read),
+            checking(way, || {
+                RETRIED.set(Some((0, 0)));
+                let checked = match full {
+                    true => crate::check_files(path, &src, read),
+                    false => crate::check_only_files(path, &src, read),
+                };
+                let (t, p) = RETRIED.get().unwrap_or_default();
+                tried.fetch_add(t, std::sync::atomic::Ordering::Relaxed);
+                proved.fetch_add(p, std::sync::atomic::Ordering::Relaxed);
+                checked
             })
         };
         let next = std::sync::atomic::AtomicUsize::new(0);
@@ -1022,6 +1034,14 @@ mod tests {
                 .collect()
         });
         assert!(failures.is_empty(), "{}", failures.join("\n\n"));
+        let (tried, proved) = (tried.into_inner(), proved.into_inner());
+        assert!(
+            proved == 0,
+            "{proved} of {tried} proofs not tried again were proved"
+        );
+        // 37 at 0.139.1, of the bodies checked one at a time: one that
+        // checks them at once does on threads that don't try them.
+        assert!(tried > 20, "only {tried} proofs not tried again");
     }
 
     /// A thread that panics checking a body is never given another, which

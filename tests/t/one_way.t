@@ -93,6 +93,43 @@ fn above(a: &[u8]) -> u8 with {} {
     s
 }
 
+// A field that's what such a variable is, which only goes up as the
+// variable does: its guess holds only with the variable's, so the two are
+// guessed in one walk (0.139.1; refused in a second stage, as the field's
+// guess fell in the first, where the variable had only a count's).
+#[derive(Discard)]
+struct Seen { x: u8 }
+
+fn both_above(a: &[u8]) -> u8 with {} {
+    let mut v: u8 = 10;
+    let mut s = Seen { x: 10 };
+    for _x in a {
+        if v < 200 {
+            v = v + 1;
+        }
+        s.x = v;
+    }
+    (v - 10) / 2 + (s.x - 10) / 2
+}
+
+// Such a variable four loops deep, each of which may change it: that it
+// only goes up is kept at each (0.139.1).
+fn deep(m: usize) -> u8 with {} {
+    let mut v: u8 = 10;
+    for r in 0..m {
+        for i0 in 0..r {
+            for i1 in 0..i0 {
+                for _i2 in 0..i1 {
+                    if v < 200 {
+                        v = v + 1;
+                    }
+                }
+            }
+        }
+    }
+    v - 10
+}
+
 // Generic in what the list holds: `len` is `List<T>`'s in each copy.
 fn again<T: Copy>(values: &mut List<T>, times: usize) with alloc {
     if values.len() == 0 {
@@ -220,8 +257,10 @@ fn main(os: std::Os) -> Result<(), std::io::Error> with alloc {
     let mut l: List<u8> = List::new();
     l.push(6);
     grow(&mut l, 3);
-    out.line(&l.len())?;           // expect: 4
-    out.line(&above(&[1, 2, 3]))?; // expect: 3
+    out.line(&l.len())?;                // expect: 4
+    out.line(&above(&[1, 2, 3]))?;      // expect: 3
+    out.line(&both_above(&[1, 2, 3]))?; // expect: 2
+    out.line(&deep(4))?;                // expect: 1
     let mut w: List<u8> = List::new();
     w.push(1);
     again(&mut w, 2);

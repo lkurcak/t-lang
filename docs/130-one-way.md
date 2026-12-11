@@ -1,16 +1,15 @@
 # Step 130: what a loop keeps of what it lends
 
 Code: `src/check/refine/guesses.rs`, the one-way guesses of a loop's
-values (`Walk::terms_before`, `one_way_at`, `check_guesses`, `went`),
-and what the first walk tries of them (`ahead_head`, `ahead_edge`,
-`ahead`);
-`Checker::walk_mir_as` and `Checker::houdini`
-(`src/check/refine/mir.rs`), which walk a body again with them, in two
-stages; `logic::bounds_taken` (`src/check/refine/logic.rs`), which bounds
-a failed proof may take; `Walk::proof_failure`
-(`src/check/refine/diagnostics.rs`), which asks for them; and, for the
-interpreter, `GuessOf` (`src/mir.rs`) and `Interp::guess_sum`
-(`src/interp.rs`).
+values (`Walk::terms_before`, `one_way_at`, `check_guesses`), and what
+the first walk tries of them (`ahead_head`, `ahead_edge`, `ahead`);
+`Checker::walk_mir_as` (`src/check/refine/mir.rs`), which walks a body
+again with them; `logic::bounds_taken` (`src/check/refine/logic.rs`),
+which bounds a failed proof may take; `Walk::proof_failure`
+(`src/check/refine/diagnostics.rs`), which asks for them, and
+`Walk::operator_proof`, which doesn't try again what the walk before
+failed; and, for the interpreter, `GuessOf` (`src/mir.rs`) and
+`Interp::guess_sum` (`src/interp.rs`).
 
 Advent of Code's eighth day, in t-aoc26, copied letters from a list back
 onto its end. What it copied was known to be in the list before the loop,
@@ -210,8 +209,7 @@ and the rest tried again, until none falls (`Walk::ahead`). Here `i` at
 the end of the body is `i_head + 1`, with `i_head <= i₀` assumed: not at
 most `i₀`. A walk with guesses is made only where one is left, or a count
 may be guessed, and it doesn't guess those that fell. A variable a `for`
-counts with isn't tried: its guess is made only once a walk has found
-which way it went (below), and the first walk hasn't.
+counts with is tried too, with its value pinned (below).
 
 It assumes at each head what a walk with guesses would, or more:
 
@@ -240,19 +238,8 @@ A variable a `for` over a bounded iterator assigns has step 123's count
 guesses, that it moves by at most one with each value. Those bound it by
 what it started as and what the iterator had, but say nothing of which way
 it went: from 10, a variable that only goes up is still known only to be
-at least 10 less what the iterator had. Guessing it one way too, in each
-walk, cost T's programs a walk more wherever one failed: a count that goes
-up and whose failed proof takes an upper bound guesses that it only goes
-down, which never holds.
-
-So it's guessed one way in a second stage, only where it may hold and
-help. Each walk of the first notes, of each such variable whose bound a
-failed proof of the first walk takes, whether each time round it went
-that way, as the walk had it at the head and at each edge back: a proof
-of `v ≥ v_head`, of the head's variable. Where it did, and the last walk
-of the first stage still left a proof undone that takes that bound, the
-second stage walks with that guess too: one more walk, which keeps it,
-as the walk that found it went that way assumed no more:
+at least 10 less what the iterator had. So it's guessed one way too, as
+any value is, the ways a failed proof takes:
 
 ```rust
 fn above(a: &[u8]) -> u8 with {} {
@@ -274,9 +261,58 @@ fn main(os: std::Os) -> Result<(), std::io::Error> {
 }
 ```
 
-The second stage is Houdini's too: what it guesses is proved where the
-loop goes round, and dropped where it isn't. It runs only where the first
-found what holds, within the walks it takes (D4 of step 123).
+A count that goes up, with an index proof that failed, takes an upper
+bound and is guessed to only go down, which never holds. The first walk's
+trial drops that guess, as it does any other's that falls the first time
+round, so it costs no walk: the trial pins the count's variable to what it
+was as the loop started, which says more than its count's guesses, and
+at the edge back it's one more.
+
+Its guess is made with every other, so a guess that holds only where its
+does is kept with it. `s.x` here is `v`, so it only goes up where `v` does:
+
+```rust
+#[derive(Discard)]
+struct Seen { x: u8 }
+
+fn both_above(a: &[u8]) -> u8 with {} {
+    let mut v: u8 = 10;
+    let mut s = Seen { x: 10 };
+    for _x in a {
+        if v < 200 {
+            v = v + 1;
+        }
+        s.x = v;
+    }
+    (v - 10) / 2 + (s.x - 10) / 2
+}
+
+fn main(os: std::Os) -> Result<(), std::io::Error> {
+    let mut out = os.stdout;
+    out.line(&both_above(&[1, 2, 3]))?; // expect: 2
+    Ok(())
+}
+```
+
+From 0.138.0 to 0.139.0 a counted variable was guessed one way in a
+second stage, once a walk of the first had found which way it went (D4):
+there `s.x`'s guess had fallen in the first, where `v` had only its count's
+guesses, and `s.x - 10` couldn't be proved. Nor could `v - 10` after four
+loops, one in another, each over a range and each changing `v` (`deep`, in
+`tests/t/one_way.t`), which now takes two walks with guesses.
+
+## What a walk after another doesn't try
+
+A walk with guesses that finds one doesn't hold is followed by one without
+it, which assumes the same guesses but those: no more. So a proof that
+failed in the walk before, which knew more, fails again, and isn't tried
+(`Guesses::failed`, `Walk::operator_proof`, lemma O3). Where proofs fail
+for want of what no guess says, `n * i` of a parameter `n` that could be
+anything, each walk again tried each of them, and nearly all of their time
+went to those proofs, a failed proof costing far more than one that
+succeeds: it looks at every case. Of 300 random loops of
+`scripts/loops.py`, the walks after the first with guesses took 13.5 s of
+48.7, one at a time.
 
 ## What the interpreter checks
 
@@ -316,15 +352,26 @@ and is 0
   names the same value; one that's moved, or a measure of what isn't
   there, isn't an integer, and a guess of it isn't proved.
 - **Lemma O2 (what's asked doesn't change what's kept).** Which bounds a
-  failed proof takes, which places are near what the loop changes and
-  seen here, and whether a counted variable went a way, decide only
-  which guesses are made. Each that's made is proved as any other, and
+  failed proof takes, and which places are near what the loop changes and
+  seen here, decide only which guesses are made. Each that's made is proved as any other, and
   the walk kept is one walk's whole, as lemma G2 says. Asking for fewer
   guesses can prove less, never more than what holds.
-- **Lemma O3 (the second stage).** It starts from what the first found
-  holds and those it refuted, adds guesses, and is kept only if it's no
-  worse than the first stage's: so it's a walk of lemma O1's kind. Within
-  the walks it takes, or it isn't kept, and the first stage's is.
+- **Lemma O3 (what failed in the walk before isn't tried).** A proof
+  said to have failed, and not tried, is never unsound: the operator is
+  one that may panic, as where it's tried and fails, and what the walk
+  keeps is one walk's whole, of lemma O1's kind. That it would fail: each
+  walk with guesses after the first assumes the guesses of the walk before
+  it but those found not to hold, and as lemma O4 says of the first walk's
+  trial, goes the way that walk did and knows at each point no more than
+  it knew there. Outside a closure, whose body is walked again at each call
+  with what that call knows, an operator is proved once a walk, at one
+  point: one that failed there fails here. The logic is incomplete, and
+  gives up on a number too big for it, or on too many cases, so fewer
+  facts could prove what more didn't; `programs_check_the_same_every_way`
+  tries each again, of every program in `tests/t`, and none is proved, nor
+  any of the 300 random loops'. What its message says of why the proof
+  failed is what the walk before found, which can differ: of the random
+  loops', 37 of 1,978.
 - **Lemma O4 (what falls the first time round falls in a walk).** A
   walk with guesses goes the way the first walk did, and knows at each
   edge back no more than what the first knew there and what its guesses
@@ -353,7 +400,9 @@ goes up, code generic in what a list holds, a closure's body, a
 bounded iterator's `most()` in code generic in the iterator, a guess that
 holds only where a count's does, one at an inner loop that holds only
 where the outer loop's count does, and one whose start is said only by a
-guess before it, each refused on 0.137.0; and `err_soundness_one_way_*.t`: a list popped, a
+guess before it, each refused on 0.137.0, and a field that goes up only as
+a counted variable does, and a counted variable four loops deep, each
+refused on 0.139.0; and `err_soundness_one_way_*.t`: a list popped, a
 value set below where it started, one that goes up and down, down at a
 `continue`, or lent to a call that says nothing of it, a guess that held
 only from one that doesn't, and a counted variable that goes up and then
@@ -369,7 +418,10 @@ bounds the work of loops whose proofs fail closely enough that guessing a
 range's fields, or a count one way it didn't go, passes it; and
 `guesses_that_fall_first_time_round_take_no_walk`, of `sum` above, a
 loop of what nothing knew of as it started, and `halve`, closely enough
-that a walk more passes it.
+that a walk more passes it; and
+`what_failed_in_a_walk_before_is_not_tried_again`, of sums that can
+overflow in a function that may panic, closely enough that trying them in
+each walk passes it.
 
 ## What it costs
 
@@ -391,12 +443,34 @@ they check in 1.05 s. 300 random loops of `scripts/loops.py` (seed 29):
 had; what's left is the walks where a guess holds, or falls only once
 another has.
 
+Since 0.139.1, whose walks after another don't try again what the one
+before failed, and which guesses a counted variable one way in the same
+walk as every other value, the random loops check in 87.0 s, 87.1 on
+0.137.0 and 103.0 on 0.139.0, each with the verdict it had. One at a time,
+0.139.0's second stage had taken 5.3 s of 47.4, the first walk's trial 1.6
+and the one-way guesses that held 2.6; and the walks after the first with
+guesses 13.5, nearly all of it proofs that failed again. t-fmt's check,
+best of 15 and median, 0.839 s and 0.858, 0.859 and 0.880 on 0.139.0,
+0.802 and 0.822 on 0.137.0; its CPU time 3.59 s, 3.68 and 3.52 (medians).
+What's left of t-fmt's is step 131's libraries, `fn main() {}` taking 160
+ms on one thread where it took 142, and 17 bodies whose walks with guesses
+prove what 0.137.0's did, but with one-way guesses that hold, about 40 ms
+of 2 s on one thread. Of `fn main() {}`, t-chess and `t build --emit-c`,
+within a few milliseconds of 0.139.0's.
+
 ## What it doesn't do
 
 - **What a count says of what nothing knew of, the first time round**: a
   one-way guess that holds only from what a count's guesses say of a
   variable, or of what the iterator has left, that nothing knew of as the
   loop started falls in the first walk's trial, and isn't made (lemma O4).
+- **A counted variable's way at an outer loop, the first time round**:
+  where a failed proof takes both bounds of a variable that loops one in
+  another count with, that it only goes down holds the first time round
+  at each outer loop, as the first walk's trial pins it at the inner, and
+  falls a loop a walk: `failed_proofs_past_two_enumerated_ranges` takes
+  four walks with guesses where 0.139.0 took two, and past `GUESS_WALKS`
+  what the first walk knew is kept.
 - **Two values together**: `i + j == n`, `order.len() == i`,
   `sorted.len() + h.len() == n` and `best < j` tie two values the loop
   changes, which one-way guesses don't. They're still written.
@@ -421,11 +495,19 @@ another has.
   only the ways a proof the first walk left undone could use. Guessing
   each place both ways cost t-fmt's check 10%, nearly all of it guesses
   that fell, of directions no proof could use.
-- **D4 (Claude's): a counted variable in a second stage.** Guessing it
-  one way with its count, in one stage, cost t-fmt's check 10% more: every
+- **D4 (Claude's, 0.139.1): a counted variable in the same walk.** It's
+  guessed one way with every other value, and the first walk's trial drops
+  the way it didn't go (D7). From 0.138.0 to 0.139.0 it was guessed in a
+  second stage, once a walk had found which way it went, as before the
+  trial, guessing it with its count cost t-fmt's check 10% more: every
   count that goes up, with an index proof that failed, guessed that it
-  only goes down. Rejected: never guessing it one way, which is cheapest
-  and leaves `above` above refused.
+  only goes down, which cost a walk. The second stage cost a walk of 88 of
+  the 300 random loops' bodies, none of which proved more, and a proof at
+  each edge back of which way each went; and it refused `both_above`.
+  Rejected: never guessing it one way, which is cheapest and leaves
+  `above` refused; and finding which way it went only in the first
+  stage's last walk, from what was known at each edge back, which saved a
+  little of that.
 - **D5 (Claude's): only what an invariant written here could say.** Not a
   field the function can't see: an iterator's inside, a range's `start`
   and `end`, is changed by `next`, whose `ensures` are of measures, so a
@@ -443,6 +525,17 @@ another has.
   and reading what a count's guesses read before each loop, as a walk
   with guesses does, which made a proof of `products_through_ranges.t`
   fail.
+- **D8 (Claude's, 0.139.1): what failed in the walk before isn't tried.**
+  Lemma O3. Rejected: trying again, before a walk, each proof that failed
+  with the guesses it would add, and walking only if one holds, which cost
+  the random loops 11 s, as much as the walks it saved, as a failed proof
+  costs what it did in the walk; taking only the bounds the goal itself
+  takes, not those a fact passes on (`bounds_taken`), which cut the random
+  loops' second-stage walks but misses a bound a fact gives, as
+  `acc₁ == acc + n * i + i` with `acc₁ <= MAX` bounds `i`; and not trying
+  only a proof that failed short of a limit, which saved a quarter as
+  much, as most of the time is in those that hit the limit of cases or of
+  constraints.
 
 ## Exercises
 
