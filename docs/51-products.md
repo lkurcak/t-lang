@@ -218,7 +218,9 @@ fn main(os: std::Os) -> Result<(), std::io::Error> {
   only, never from other lemmas; a product a lemma makes gets lemmas of
   its own, two levels deep; at most 64 lemmas and 3 sign splits; the case
   and constraint budgets of step 8 still apply. The answer depends only
-  on the question.
+  on the question. (Past 64, since 0.139.2, the lemmas of equations and
+  of inequalities of the fewest variables come first: D9 of
+  docs/130-one-way.md.)
 - **The interpreter still checks.** Every refinement and every operator
   marked proved is checked at run time under `t run --interp`; one that
   fails is "type soundness violated".

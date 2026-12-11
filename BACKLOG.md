@@ -2,10 +2,6 @@
 
 ## Now
 
-1. What fewer facts prove after a walk that knew more: the logic's 64 lemmas of products a
-   proof, made in an order that what a guess that falls adds can't push the needed one out of
-   (`halves` in `docs/130-one-way.md`). Since 0.139.1, 2 of `scripts/guess_loops.py`'s 1,500
-   programs are refused that 0.139.0 took. Time the random loops and t-fmt's check with it.
 1. Owner: `i128` and `u128`, for t-aoc26's eleventh day, which keeps locations past `i64` as
    two base-10 limbs? Deliberately missing (`docs/11-integers.md`), as the logic's constants
    are `i128`s: it would need wider ones, or every `i128` operator could panic.
@@ -303,6 +299,13 @@
 
 ## Done
 
+- What fewer facts prove after a walk that knew more (0.139.2): past its 64 lemmas of products a
+  proof, the logic makes those of equations and of inequalities of one variable or none before
+  those of inequalities of more, so a count's guess can't push out `b₀ == 1` (D9 of
+  `docs/130-one-way.md`). Of `guess_loops.py`'s
+  1,500, 14 are kept that 0.139.1 refused, the two 0.139.0 took among them, and one has a proof a
+  walk skips that would succeed, from 37. The random loops and t-fmt's check within 1% of
+  0.139.1's.
 - Retrospective 30: nothing step 131 and 0.139.1 rest on broke (22,929 mutants against 0.138.2,
   deques and heaps of values of no size, 605 random loops run under the interpreter); but lemma
   O3 of `docs/130-one-way.md` was wrong, as the logic's 64 lemmas a proof can go to what a guess
@@ -346,7 +349,3 @@
   programs renamed to T's words, which t-fmt formats as `t fmt` does). A measure's `if` is one
   disjunction, not two, so a proof that fails past ranges looks at a seventh of the cases; 0.136.0's
   pin bumps, which step 128 didn't open (#217).
-- Step 128 (0.136.0): `(a..b).step_by(s)`, a `StepBy<T>` of any integer type, adding a step
-  that must be more than 0 (the owner's choices), bounded at `usize`; and a `for` knows of a
-  product what a `while` does, as a factor's bounds include those of the names its equations
-  make it equal to, on a second try. t-aoc26's fourth day and the matmul tiles use it (#216).

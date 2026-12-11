@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.139.2 (2026-12-11)
+
+What fewer facts prove after a walk that knew more. See "What a walk after
+another doesn't try" and D9 in [docs/130-one-way.md](docs/130-one-way.md).
+
+### Fixed
+
+- The logic makes at most 64 lemmas of products in a proof, and made them
+  product by product: what a guess of a loop said of a factor, a bound of
+  three variables, made products whose lemmas took all 64 before a
+  constant bound of a product after it, which the walk without the guess
+  had room for. Since 0.139.1 that walk doesn't try again what the one
+  before failed, so a function was refused that 0.139.0 took. Past 64 the
+  logic now makes the lemmas of equations, and of inequalities of one
+  variable or none, before those of inequalities of two, and those before
+  those of three; a proof whose inequalities are of one variable or none,
+  or with 64 lemmas or fewer, has the lemmas it had, in the order it had
+  them.
+  Of 1,500 random loops of `scripts/guess_loops.py`, 14 are kept that
+  0.139.1 refused, the two 0.139.0 took among them, and one has a proof
+  not tried that would succeed, where 37 had; with their effects
+  inferred, 31 prove 32 operators more and one two fewer, as a guess that
+  held falls. The C of T's programs and of `tests/t` is the same.
+
 ## 0.139.1 (2026-12-11)
 
 What step 130 still cost. See "What a walk after another doesn't try" and
