@@ -71,8 +71,10 @@ fn main(os: std::Os) -> Result<(), std::io::Error> {
     out.line(&seen.join(" "))?; // expect: 0 6 1 5
     let f: List<u8> = (Flicker { n: 0 }).chain(once(9u8)).collect();
     out.line(&f.join(" "))?; // expect: 1 9
-    let g: List<u8> = both(once(1u8), both(core::iter::once(2u8), [3u8, 4].iter().map(|x| *x)))
-        .collect();
+    let g: List<u8> = both(
+        once(1u8),
+        both(core::iter::once(2u8), [3u8, 4].iter().map(|x| *x)),
+    ).collect();
     out.line(&g.join(" "))?; // expect: 1 2 3 4
     for p in paragraphs("a\nb\n\nc").iter() {
         out.line(&p.join("+"))?;
@@ -80,10 +82,10 @@ fn main(os: std::Os) -> Result<(), std::io::Error> {
     // expect: a+b
     // expect: c
     out.line(&paragraphs("a\n\n").len())?; // expect: 1
-    out.line(&paragraphs("").len())?; // expect: 0
+    out.line(&paragraphs("").len())?;      // expect: 0
     let o = once('x');
-    out.line(&o.len())?; // expect: 1
+    out.line(&o.len())?;                 // expect: 1
     out.line(&once(7u8).rev().count())?; // expect: 1
-    out.line(&first_index("only"))?; // expect: 0
+    out.line(&first_index("only"))?;     // expect: 0
     Ok(())
 }

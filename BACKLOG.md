@@ -2,12 +2,17 @@
 
 ## Now
 
-1. Step 131, what t-aoc26's tenth day found (its `FRICTION.md`, Day 10): a queue in alloc with
-   `push_back` and `pop_front` in constant time; `Iterator::chain` and `core::iter::once`; and a
-   heap whose priorities can tie, as t-libs' `Heap`, which alloc doesn't have.
+1. What step 130 still costs: 300 random loops of `scripts/loops.py` check in 93 s, 83 with
+   0.137.0, and t-fmt's in 808 ms, 794 (its CPU time the same); the walks with guesses where one
+   holds, or falls only once another has. Find which bodies the time goes to before choosing.
 
 ## Later
 
+- Queues and chains, what step 131 left out (`docs/131-queues-and-chains.md`), each once a
+  program needs it: a bounded `chain`, while its two `most()`s fit a `usize`; what a chain gives,
+  known as either of its iterators' items, a role of its own; a deque's `iter_mut`, which needs
+  `RawBuf` to lend two parts at once; a heap that gives the greatest first, by a `Reverse` in
+  core; `empty`, `repeat` and `from_fn`.
 - Strides, what step 128 left out (`docs/128-step-by.md`), each once a program needs it: an
   exact `len`, `(a..=b).step_by(s)`, `rev()` of one, and `step_by` of every iterator, which
   needs `nth`, its laws, and what its values are.
@@ -174,9 +179,6 @@
   today it says that facts from before the loop aren't assumed (`docs/130-one-way.md`). The first
   walk knows where each that falls the first time round fell (`Walk::ahead`); the others need the
   walk that refuted them kept.
-- What step 130 still costs: 300 random loops of `scripts/loops.py` check in 93 s, 83 with
-  0.137.0, and t-fmt's in 808 ms, 794 (its CPU time the same); the walks with guesses where one
-  holds, or falls only once another has. Find which bodies the time goes to before choosing.
 - Laws for `count`: at most what a bounded iterator has left, and the `len` of an exact one
   (the same section).
 - Ranges of other integer types as bounded iterators: of `u8`s, `u16`s, `u32`s, their signed
@@ -281,6 +283,12 @@
 
 ## Done
 
+- Step 131 (0.139.0): queues, heaps and chains: `alloc::deque::Deque`, a ring buffer with both
+  ends; `alloc::heap::Heap<P, V>`, least priority first, comparing priorities alone (the
+  owner's three choices), replacing t-libs' `heap`; `Iterator::chain` and `core::iter::once`.
+  `chain`'s bound would have left no adapter's items known: a rule takes it as harmless, as the
+  method can't run the other iterator, and a closure kept in a sealed adapter asks it too, which
+  it didn't. t-aoc26's tenth day uses all three (#PR).
 - One-way guesses that fall the first time round (0.138.2): the first walk tries the guesses a
   walk with them would make, from what it read at each loop's head and edge back, and walks again
   only where one's left or a count may be guessed. t-fmt's check 833 ms → 808 (0.137.0's 794),
@@ -321,8 +329,3 @@
   array or a `List` of anything `Display`, alloc's (the owner's choices); a method a library
   adds to a type built into the language is found where the package lists the library, after
   the type's own and the traits in scope (#213).
-- Step 125 (0.133.0): T's own keywords, `with`, `ensures`, `invariant`, `law`, `effect`,
-  `sealed`, `unsized` and `export`, are names wherever a name can be, and keywords only where
-  no name can be or the token after says which; Rust's stay reserved (the owner's choice of
-  all eight). t-fmt's names are t-lang's again, and the tree-sitter grammar reads them so too
-  (#212).

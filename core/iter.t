@@ -481,8 +481,10 @@ impl<A: Iterator, B: Iterator<Item = A::Item>> Iterator for Chain<A, B> {
 }
 
 /// From the back, `b`'s values, then `a`'s.
-impl<A: DoubleEndedIterator, B: DoubleEndedIterator<Item = A::Item>> DoubleEndedIterator
-for Chain<A, B> {
+impl<
+    A: DoubleEndedIterator,
+    B: DoubleEndedIterator<Item = A::Item>,
+> DoubleEndedIterator for Chain<A, B> {
     #[blame_caller]
     fn next_back(&mut self) -> Option<A::Item> with {A::e, B::e} {
         if !self.b_done {
@@ -518,7 +520,9 @@ impl<T> DoubleEndedIterator for Once<T> {
 /// One value, until it's given, and then none.
 impl<T> BoundedIterator for Once<T> {
     #[measure]
-    fn most(&self) -> usize { if self.v.is_some() { 1 } else { 0 } }
+    fn most(&self) -> usize {
+        if self.v.is_some() { 1 } else { 0 }
+    }
 }
 
 /// And no fewer.

@@ -460,15 +460,15 @@ impl Signature {
     }
 
     /// Is equality bound `k` one by which a method takes an iterator of its
-    /// items and gives it back, getting none of its items (lemma J1 of
+    /// items that it can't run, so gets none of them (lemma J1 of
     /// docs/131-queues-and-chains.md): `<J as Iterator>::Item = <Self as
     /// Iterator>::Item`, either way round, of a type parameter `J` of the
-    /// method's own that's given whole, given back, bounded only by
-    /// `Iterator`, `DoubleEndedIterator` and markers, and in no other
-    /// equality and no closure's signature; and that nothing the method may
-    /// do names, neither its effects nor an effect bound? A value of
-    /// `J::Item` comes only from `J`'s protocol, whose effects are `J::e`,
-    /// which the method can't have. So `chain`'s.
+    /// method's own that's given whole, and otherwise only given back,
+    /// bounded only by `Iterator`, `DoubleEndedIterator` and markers, and in
+    /// no other equality and no closure's signature; and that nothing the
+    /// method may do names, neither its effects nor an effect bound? A value
+    /// of `J::Item` comes only from `J`'s protocol, whose effects are
+    /// `J::e`, which the method can't have. So `chain`'s.
     fn joins(&self, cx: &Checker, k: usize) -> bool {
         let (a, b) = &self.eqs[k];
         let j = match (items_of(a), items_of(b)) {

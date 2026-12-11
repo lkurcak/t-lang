@@ -24,7 +24,10 @@ mod m {
             }
         }
 
-        fn chain<J: Iterator<Item = I::Item>>(mut self, mut other: J) -> core::iter::Chain<Self, J> {
+        fn chain<J: Iterator<Item = I::Item>>(
+            mut self,
+            mut other: J,
+        ) -> core::iter::Chain<Self, J> {
             loop {
                 match other.next() {
                     Some(x) => (self.p)(&x),

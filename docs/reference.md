@@ -118,9 +118,11 @@ there are no tuples of one, and `(e)` only groups. See
 `<effect e>`, and array lengths with `<const N: usize>`. Slices and `str`
 are used behind references. Owned containers such as
 `alloc::boxed::Box<T>`, `alloc::list::List<T>`, `alloc::string::String`,
-and the ordered `alloc::map::Map<K, V>` and `alloc::set::Set<K>` (see
-[maps](111-maps.md)) come from libraries and need an import or a full
-path.
+the ordered `alloc::map::Map<K, V>` and `alloc::set::Set<K>` (see
+[maps](111-maps.md)), and the double-ended queue `alloc::deque::Deque<T>`
+and the priority queue `alloc::heap::Heap<P, V>`, least priority first
+(see [queues, heaps and chains](131-queues-and-chains.md)), come from
+libraries and need an import or a full path.
 
 Arithmetic operands have the same integer type; T does not widen them
 implicitly. `+`, `-`, `*`, `/`, `%`, and integer `as` conversions produce
