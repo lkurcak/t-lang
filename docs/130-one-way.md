@@ -515,10 +515,10 @@ of 2 s on one thread. Of `fn main() {}`, t-chess and `t build --emit-c`,
 within a few milliseconds of 0.139.0's.
 
 Since 0.139.2, whose lemmas past 64 come by their bounds' variables (D9),
-the random loops check in 125.0 s, 124.5 on 0.139.1, and the 1,500 of
-`scripts/guess_loops.py` in 509.0 s, 507.7, 14 of them kept that 0.139.1
-refused; t-fmt's check, best of 15 and median, 1.179 s and 1.199, 1.188
-and 1.199 on 0.139.1, and `fn main() {}`'s, t-chess's and
+the random loops check in 126.7 s, 125.1 on 0.139.1, and the 1,500 of
+`scripts/guess_loops.py` in 510.3 s, 505.2, 14 of them kept that 0.139.1
+refused; t-fmt's check, best of 15 and median, 1.188 s and 1.200, 1.182
+and 1.204 on 0.139.1, and `fn main() {}`'s, t-chess's and
 `t build --emit-c`'s within a few milliseconds of 0.139.1's. These ran on
 a busier machine than those above, which took half as long again for
 each.

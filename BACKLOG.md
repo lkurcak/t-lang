@@ -304,7 +304,7 @@
   those of inequalities of more, so a count's guess can't push out `b₀ == 1` (D9 of
   `docs/130-one-way.md`). Of `guess_loops.py`'s
   1,500, 14 are kept that 0.139.1 refused, the two 0.139.0 took among them, and one has a proof a
-  walk skips that would succeed, from 37. The random loops and t-fmt's check within 0.5% of
+  walk skips that would succeed, from 37. The random loops and t-fmt's check within 1% of
   0.139.1's.
 - Retrospective 30: nothing step 131 and 0.139.1 rest on broke (22,929 mutants against 0.138.2,
   deques and heaps of values of no size, 605 random loops run under the interpreter); but lemma
