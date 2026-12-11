@@ -305,14 +305,53 @@ loops, one in another, each over a range and each changing `v` (`deep`, in
 
 A walk with guesses that finds one doesn't hold is followed by one without
 it, which assumes the same guesses but those: no more. So a proof that
-failed in the walk before, which knew more, fails again, and isn't tried
-(`Guesses::failed`, `Walk::operator_proof`, lemma O3). Where proofs fail
-for want of what no guess says, `n * i` of a parameter `n` that could be
-anything, each walk again tried each of them, and nearly all of their time
-went to those proofs, a failed proof costing far more than one that
-succeeds: it looks at every case. Of 300 random loops of
+failed in the walk before, which knew more, nearly always fails again, and
+isn't tried (`Guesses::failed`, `Walk::operator_proof`, lemma O3). Where
+proofs fail for want of what no guess says, `n * i` of a parameter `n` that
+could be anything, each walk again tried each of them, and nearly all of
+their time went to those proofs, a failed proof costing far more than one
+that succeeds: it looks at every case. Of 300 random loops of
 `scripts/loops.py`, the walks after the first with guesses took 13.5 s of
 48.7, one at a time.
+
+Not always: the logic makes at most 64 lemmas of products in a proof, and
+what a guess says can take them before the one a proof needs, which fewer
+facts leave room for. Here the guess that `a` goes up by at most one with
+each `_i` falls, as `a` doubles; but in the walk that made it, it bounded
+`a` above by what `0..n` had, and the lemmas of products of that, beside
+`n * n`, took all 64 before the one that bounds `100 / a`. The walk
+without it would prove `+` fits, and doesn't try. 0.139.0, which tried
+again, took it:
+
+```rust,error
+fn halves(n: usize, _c: { c: &[u64] | c.len() == n * n }) -> u64 with {} {
+    let mut a: u64 = 1;
+    let mut b: u64 = 1;
+    for _i in 0..n {
+        let mut j: usize = 0;
+        while j < n {
+            if a < 1000 {
+                a = a * 2;
+            }
+            if b < 1000 {
+                b = b * 2;
+            }
+            j = j + 1;
+        }
+    }
+    100 / a + 100 / b
+}
+// error: `+` may panic, but `halves` doesn't say `with panic`
+```
+
+Of 1,500 random loops whose guesses fall a walk at a time
+(`scripts/guess_loops.py`), 37 have a proof that isn't tried and would
+succeed, 50 in all, and two of those 37, this one's kind, are refused that
+0.139.0 took (retrospective 30). Each had hit a limit in the walk before:
+of the 2,829 not tried that had failed short of one, in those programs and
+300 of `scripts/loops.py`'s, none would succeed. No program of T's has
+one. Trying again what hit a limit isn't cheap, though: it costs nearly
+what trying everything again did (D8).
 
 ## What the interpreter checks
 
@@ -359,17 +398,21 @@ and is 0
 - **Lemma O3 (what failed in the walk before isn't tried).** A proof
   said to have failed, and not tried, is never unsound: the operator is
   one that may panic, as where it's tried and fails, and what the walk
-  keeps is one walk's whole, of lemma O1's kind. That it would fail: each
-  walk with guesses after the first assumes the guesses of the walk before
-  it but those found not to hold, and as lemma O4 says of the first walk's
-  trial, goes the way that walk did and knows at each point no more than
-  it knew there. Outside a closure, whose body is walked again at each call
-  with what that call knows, an operator is proved once a walk, at one
-  point: one that failed there fails here. The logic is incomplete, and
-  gives up on a number too big for it, or on too many cases, so fewer
-  facts could prove what more didn't; `programs_check_the_same_every_way`
-  tries each again, of every program in `tests/t`, and none is proved, nor
-  any of the 300 random loops'. What its message says of why the proof
+  keeps is one walk's whole, of lemma O1's kind. That it would nearly
+  always fail: each walk with guesses after the first assumes the guesses
+  of the walk before it but those found not to hold, and as lemma O4 says
+  of the first walk's trial, goes the way that walk did and knows at each
+  point no more than it knew there. Outside a closure, whose body is
+  walked again at each call with what that call knows, an operator is
+  proved once a walk, at one point. But the logic isn't monotone in what
+  it knows: it makes at most 64 lemmas of products a proof, and gives up
+  on a number too big for it, or on too many cases, so fewer facts can
+  prove what more didn't, which the walk then doesn't try ("What a walk
+  after another doesn't try"). `programs_check_the_same_every_way` tries
+  each again, of every program in `tests/t`, and none is proved, nor any
+  of T's programs' or of the 300 random loops'; of 1,500 that
+  `scripts/guess_loops.py` makes, 50 in 37 are, each one that hit a limit
+  in the walk before (retrospective 30). What its message says of why the proof
   failed is what the walk before found, which can differ: of the random
   loops', 37 of 1,978.
 - **Lemma O4 (what falls the first time round falls in a walk).** A
@@ -479,6 +522,12 @@ within a few milliseconds of 0.139.0's.
   says which guess fell and where; a one-way guess's could too.
 - **A start nothing's known of**: a parameter with no fact, a value read
   from what the loop doesn't change, isn't guessed of.
+- **What fewer facts prove, after a walk that knew more**: a proof that
+  failed in the walk before only as what a guess that fell said took the
+  logic's 64 lemmas isn't tried again (`halves`, above). Lemmas made in an
+  order that what a guess adds can't push the others out of, as of the
+  bounds with the fewest variables first, `a >= a₀` before
+  `a <= a₀ + m₀ - it.most()`, would leave room for the one it needs.
 
 ## Decisions
 
@@ -535,7 +584,12 @@ within a few milliseconds of 0.139.0's.
   `acc₁ == acc + n * i + i` with `acc₁ <= MAX` bounds `i`; and not trying
   only a proof that failed short of a limit, which saved a quarter as
   much, as most of the time is in those that hit the limit of cases or of
-  constraints.
+  constraints. Retrospective 30 kept it, though fewer facts can prove what
+  more didn't ("What a walk after another doesn't try"): trying again what
+  hit a limit took 300 random loops 111 s, where not trying took 95 and
+  trying everything 116; and trying only a question other than the walk
+  before's tries nearly all, as the guess that fell is among the facts
+  nearly every one is asked of.
 
 ## Exercises
 
