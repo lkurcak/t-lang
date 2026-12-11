@@ -16,7 +16,7 @@ with 2^-72, which no test saw. Left out are the arms that return a tier's decisi
 the hardest inputs go through each tier to the last, which decides them.
 
 It also says how many answers differed from MPFR's, as check.sh does. Needs gcc, gcov,
-MPFR and GMP; `$T` is the `t` to build with, target/release/t if not said.
+MPFR and GMP; `$T` is the `t` to build with, target/quick/t if not said.
 """
 
 import gzip
@@ -30,7 +30,7 @@ import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
-T = os.environ.get("T", os.path.join(ROOT, "target/release/t"))
+T = os.environ.get("T", os.path.join(ROOT, "target/quick/t"))
 N = int(os.environ.get("N", "10000000"))
 P = os.cpu_count() or 4
 FILES = {"<core>/float/math.t": "core/float/math.t", "<core>/float/fix.t": "core/float/fix.t"}

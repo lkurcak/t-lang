@@ -5,11 +5,11 @@
 #
 # It exports T's function to C, as `m_<fn>_<type>`, compiles that with
 # check.c and MPFR, and runs it with the rest of the arguments. `$T` is the
-# `t` to build with, `target/release/t` if not said. Needs MPFR and GMP.
+# `t` to build with, `target/quick/t` if not said. Needs MPFR and GMP.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../.." && pwd)
-t=${T:-$root/target/release/t}
+t=${T:-$root/target/quick/t}
 fn=$1
 ty=$2
 dir=$(mktemp -d "${TMPDIR:-/tmp}/t-math-XXXXXX")

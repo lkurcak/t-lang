@@ -5,7 +5,7 @@ the same answer, and timed (docs/105-float-speed.md).
     bench/float/run.py                 # every benchmark, every build
     bench/float/run.py nbody dot       # only these
     bench/float/run.py --runs 7        # best of 7 runs (default 5)
-    bench/float/run.py --t PATH        # a `t` other than target/release/t
+    bench/float/run.py --t PATH        # a `t` other than target/quick/t
     bench/float/run.py --builds "t,rust"   # only these builds
 
 Each build is one way of compiling: `t` as `t build` does, a debug build
@@ -125,7 +125,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("only", nargs="*", help="benchmarks to run (default: all)")
     parser.add_argument("--runs", type=int, default=5)
-    parser.add_argument("--t", default=str(ROOT / "target" / "release" / "t"))
+    parser.add_argument("--t", default=str(ROOT / "target" / "quick" / "t"))
     parser.add_argument("--builds", default="", help="comma-separated build names")
     a = parser.parse_args()
 
