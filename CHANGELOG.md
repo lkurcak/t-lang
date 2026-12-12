@@ -52,9 +52,12 @@ them t-aoc26's, and the two gaps behind two of them.
   BoundedIterator` and `I: BoundedIterator`. It leaves out those the
   others imply: `I: BoundedIterator`.
 - A failed proof of a value a loop assigns before it reads it, `j4 = j3`,
-  said the assignment invalidated facts about its previous value, which
-  the loop's head had forgotten already, since 0.138.2. It says the
-  assignment is the loop's change, with the loop's note, as before.
+  said the assignment invalidated facts about its previous value, of which
+  there were none, as the loop's head had forgotten it: since 0.138.2,
+  whose first walk of a body reads each of a loop's variables at its head.
+  An assignment over a value no fact is of, and the proof isn't of, is
+  said as the loop's change, with the loop's note, as before. One over a
+  value an invariant or a condition is of says what it said.
 
 ## 0.139.2 (2026-12-11)
 

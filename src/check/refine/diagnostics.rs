@@ -52,6 +52,11 @@ pub(super) struct Invalidation {
     /// A possible change collected before walking the loop, rather than
     /// an operation already evaluated on the current path.
     loop_span: Option<Span>,
+    /// Of a change on the current path: the value it wrote over, if the
+    /// place had one the logic has a variable for. A failed proof with
+    /// nothing of that variable lost nothing to the change
+    /// (`proof_failure`).
+    over: Option<Var>,
 }
 
 impl Invalidation {
@@ -61,6 +66,7 @@ impl Invalidation {
             span,
             cause,
             loop_span: None,
+            over: None,
         }
     }
 
@@ -99,7 +105,9 @@ impl Checker {
 
 impl Walk<'_> {
     pub(super) fn invalidate(&mut self, place: &Place, span: Span, cause: &'static str) {
-        self.record_invalidation(Invalidation::new(place.clone(), span, cause));
+        let mut event = Invalidation::new(place.clone(), span, cause);
+        event.over = self.cur.get(place).copied();
+        self.record_invalidation(event);
     }
 
     pub(super) fn invalidate_loop(&mut self, change: &Invalidation, loop_span: Span) {
@@ -398,24 +406,43 @@ impl Walk<'_> {
         let mut seen = HashSet::new();
         let mut loops = HashSet::new();
         let mut selected = 0;
+        // The variables the facts are of, found if asked for.
+        let mut known: Option<Vec<Var>> = None;
         for event in self.invalidated.iter().rev() {
             if !seen.insert(&event.place) {
                 continue;
             }
-            // A change on this path that's one of a loop's, the innermost
-            // it's in, was collected for the loop before its walk: it's
-            // said as the loop's, with the loop's note. What it
-            // invalidated is what the loop's head had forgotten already.
-            let event = match event.loop_span {
-                Some(_) => event,
-                None => (self.invalidated.iter().rev())
+            // A change on this path that wrote over a value nothing's
+            // known of, and the proof isn't of, `j4 = j3` of a `j4` a
+            // loop's head forgot, invalidated no fact: if it's one of a
+            // loop's changes, collected before the loop's walk, it's said
+            // as the loop's, with the loop's note. Every such value is
+            // read at its loop's head, by a walk with guesses for what it
+            // guesses of and by a body's first walk for `Walk::ahead`, so
+            // that the path has read one doesn't say a fact is of it.
+            let mut unknown = |over: Var| {
+                let known = known.get_or_insert_with(|| {
+                    let mut known = Vec::new();
+                    for f in &all {
+                        f.vars(&mut known);
+                    }
+                    known.sort_unstable();
+                    known.dedup();
+                    known
+                });
+                !vars.contains(&over) && known.binary_search(&over).is_err()
+            };
+            let event = match (event.loop_span, event.over) {
+                (None, Some(over)) => (self.invalidated.iter().rev())
                     .find(|e| {
                         e.loop_span.is_some()
                             && e.place == event.place
                             && e.span == event.span
                             && e.cause == event.cause
                     })
+                    .filter(|_| unknown(over))
                     .unwrap_or(event),
+                _ => event,
             };
             if related(event)
                 && let Some(name) = self.place_name(&event.place)
