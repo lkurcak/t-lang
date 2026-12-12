@@ -148,7 +148,7 @@ impl Checker {
         for p in &l.params {
             let t = p.ty.as_ref();
             written.push(
-                t.map(|t| self.resolve_with(t, &self.type_params, &mut lts))
+                t.map(|t| self.resolve_here_with(t, &self.type_params, &mut lts))
                     .transpose()?,
             );
         }
@@ -159,7 +159,7 @@ impl Checker {
             declared: &declared,
         };
         let written_ret = match &l.ret {
-            Some(t) => Some(self.resolve_with(t, &self.type_params, &mut lts)?),
+            Some(t) => Some(self.resolve_here_with(t, &self.type_params, &mut lts)?),
             None => None,
         };
         let decided = sig.is_some();

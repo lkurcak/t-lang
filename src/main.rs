@@ -194,7 +194,9 @@ fn run() -> ExitCode {
     }
     let (cmd, path) = match args.as_slice() {
         [cmd, path] if matches!(cmd.as_str(), "run" | "check" | "mono") => (cmd.as_str(), path),
-        [path] if !path.starts_with('-') => ("run", path),
+        // A command alone is one with no file, not a file of its name to
+        // run, which `t run check` or `t ./check` still does.
+        [path] if !path.starts_with('-') && !COMMANDS.contains(&path.as_str()) => ("run", path),
         _ => {
             eprintln!("{USAGE}");
             return ExitCode::from(2);

@@ -402,6 +402,21 @@ impl Walk<'_> {
             if !seen.insert(&event.place) {
                 continue;
             }
+            // A change on this path that's one of a loop's, the innermost
+            // it's in, was collected for the loop before its walk: it's
+            // said as the loop's, with the loop's note. What it
+            // invalidated is what the loop's head had forgotten already.
+            let event = match event.loop_span {
+                Some(_) => event,
+                None => (self.invalidated.iter().rev())
+                    .find(|e| {
+                        e.loop_span.is_some()
+                            && e.place == event.place
+                            && e.span == event.span
+                            && e.cause == event.cause
+                    })
+                    .unwrap_or(event),
+            };
             if related(event)
                 && let Some(name) = self.place_name(&event.place)
                 && !name.contains(unnamed)

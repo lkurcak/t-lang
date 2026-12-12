@@ -49,6 +49,8 @@ pub(crate) enum TypeName {
     Arg(Type),
     /// A const item, by symbol, which can only be a length.
     Const(String),
+    /// `Self`, written in a method of an impl: the impl's type.
+    This(Type),
 }
 
 /// What a type alias stands for, and what of it a use must give.
@@ -577,6 +579,13 @@ fn resolve_in(
                     return Err(unsized_slice(t.span, ty));
                 }
                 Some(TypeName::Arg(ty)) => return Ok(ty),
+                Some(TypeName::This(_)) if !args.is_empty() => {
+                    return Err(arity_error("`Self`", 0, args.len(), t.span));
+                }
+                Some(TypeName::This(ty)) if !unsized_ok && ty.is_unsized() => {
+                    return Err(unsized_slice(t.span, ty));
+                }
+                Some(TypeName::This(ty)) => return Ok(ty),
                 Some(TypeName::Const(_)) => {
                     return Err(Error::ty(
                         t.span,
@@ -632,6 +641,15 @@ fn resolve_in(
                 None if name == "bool" => (Type::Bool, 0, Vec::new()),
                 None if name == "char" => (Type::Char, 0, Vec::new()),
                 None if name == "str" => return Err(unsized_slice(t.span, "str")),
+                // Not in a function nested in a method either, which is a
+                // function of its own.
+                None if name == "Self" => {
+                    return Err(Error::ty(
+                        t.span,
+                        "`Self` is a type only in a trait or an impl, and in their methods: \
+                         here, write the type",
+                    ));
+                }
                 None => return Err(Error::ty(t.span, format!("unknown type `{name}`"))),
             };
             let arity = kinds.len();

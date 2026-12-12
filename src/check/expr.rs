@@ -1665,6 +1665,64 @@ impl Checker {
         self.info.methods.insert(name.id, resolved);
     }
 
+    /// What's wrong with `x[a..b]`, if that's what the call of `name` with
+    /// `args` on `x`, a `base`, was written as, where `[..]` takes an
+    /// integer, as `params` say, and `base` has a `slice`: an index is of
+    /// one value, and the values from one index up to another are
+    /// `slice`'s, which says so better than that a range isn't a `usize`.
+    fn index_by_range(
+        &self,
+        x: &Expr,
+        base: &Type,
+        name: &Ident,
+        params: &[Type],
+        args: &[Expr],
+    ) -> Option<Error> {
+        let index = name.span.start == name.span.end
+            && matches!(name.name.as_str(), "index" | "index_mut");
+        let ([Type::Int(_)], [arg]) = (params, args) else {
+            return None;
+        };
+        // A range's type is named by no text either (`ExprKind::Range`).
+        let ExprKind::Variant(range, _, _, ends, _) = &arg.kind else {
+            return None;
+        };
+        let inclusive = match range.name.as_str() {
+            "core::ops::Range" => false,
+            "core::ops::RangeInclusive" => true,
+            _ => return None,
+        };
+        let [lo, hi] = &ends[..] else {
+            return None;
+        };
+        if !index || range.span.start != range.span.end {
+            return None;
+        }
+        // Of what's written to, `slice_mut`'s.
+        let (slice, amp) = match name.name == "index_mut" {
+            true => ("slice_mut", "&mut"),
+            false => ("slice", "&"),
+        };
+        self.inherent_named(base, slice)?;
+        let text = crate::pretty::expr_text;
+        let (x, lo, hi) = (text(x), text(lo), text(hi));
+        let (end, past) = match inclusive {
+            false => (hi, String::new()),
+            true => (
+                "end".to_string(),
+                format!("; its range leaves its end out, so that's one past `{hi}`"),
+            ),
+        };
+        Some(Error::ty(
+            arg.span,
+            format!(
+                "`[..]` takes one index, not a range: the values from one index up to another \
+                 are `{x}.{slice}({lo}..{end})`, a reference to them, so with no `{amp}` before \
+                 it{past}"
+            ),
+        ))
+    }
+
     fn method_call(
         &mut self,
         e: &Expr,
@@ -1762,6 +1820,9 @@ impl Checker {
                     if args.len() == 1 { "was" } else { "were" },
                 ),
             ));
+        }
+        if let Some(err) = self.index_by_range(x, &base, name, params, args) {
+            return Err(err);
         }
         let ret = (*sig.ret).clone();
         let params = params.to_vec();

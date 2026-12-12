@@ -874,10 +874,30 @@ impl Checker {
                     error
                 });
             }
-            // Its conditions kept, if it has any.
-            let label = match conds.is_empty() {
-                true => effects_text(&all),
-                false => written_with(f, &all),
+            // Its conditions kept, if it has any: but none can be beside an
+            // effect parameter or an associated effect (`effect_conds`), so
+            // with one of those it's said with none.
+            let given = |e: &Type| {
+                !matches!(e, Type::Panic | Type::Alloc | Type::Global | Type::Unsafe)
+            };
+            let (label, text) = match conds.is_empty() {
+                true => (format!("say `with {}`", effects_text(&all)), written_with(f, &all)),
+                false if all.effect_items().iter().any(given) => {
+                    // Those it says with a condition aren't among `all`.
+                    let whole = (conds.iter().map(|(a, _)| a))
+                        .chain(all.effect_items())
+                        .cloned();
+                    let whole = effects_text(&Type::effects(whole));
+                    (
+                        format!(
+                            "say `with {whole}`, with no condition: one can't be beside an \
+                             effect parameter or an associated effect, which may be the effect \
+                             at a call"
+                        ),
+                        whole,
+                    )
+                }
+                false => (format!("say `with {}`", written_with(f, &all)), written_with(f, &all)),
             };
             let mut err = Error::ty(s.span, message);
             match self.unwritable(first) {
@@ -886,10 +906,10 @@ impl Checker {
                 Some((at, note)) => err = err.with_note(at, note),
                 None => {
                     err = err.with_fix(Fix::new(
-                        format!("say `with {label}`"),
+                        label,
                         vec![Edit {
                             span: effects_span(f),
-                            text: format!(" with {}", written_with(f, &all)),
+                            text: format!(" with {text}"),
                         }],
                     ))
                 }

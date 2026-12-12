@@ -332,6 +332,14 @@ impl Walk<'_> {
                 self.ty(t);
             }
         }
+        // And what a `where` clause bounds, with the types in its bounds:
+        // a struct there is one that can't be bounded, not an unknown type.
+        for (subject, items) in &g.wheres {
+            self.ty(subject);
+            for t in items.iter().flat_map(|b| b.types()) {
+                self.ty(t);
+            }
+        }
     }
 
     fn type_decl(&mut self, d: &TypeDecl) {

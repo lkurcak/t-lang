@@ -2971,12 +2971,58 @@ impl Checker {
         )
     }
 
+    /// As `type_name`, of a type written inside the function being
+    /// checked, or in its signature's refinements: in a method of an impl,
+    /// `Self` is the impl's type, as it is in the method's signature, and
+    /// in a path, `Self::new()`. A trait's method has `Self` among its type
+    /// parameters, as it's any type of the trait's.
+    fn type_name_here(&self, name: &str, t: &TypeExpr) -> Option<TypeName> {
+        match &self.self_ty {
+            Some(s) if name == "Self" => Some(TypeName::This(s.clone())),
+            _ => self.type_name(t),
+        }
+    }
+
+    /// As `resolve_with`, of a type written inside the function being
+    /// checked: `Self` is its impl's type, if it's an impl's method.
+    fn resolve_here_with(
+        &self,
+        t: &TypeExpr,
+        params: &Params,
+        lts: &mut Lifetimes,
+    ) -> Result<Type, Error> {
+        resolve(
+            t,
+            &|name, t| self.type_name_here(name, t),
+            &|s, tr, name, t, k| self.projection(s, tr, name, t, k),
+            params,
+            lts,
+        )
+    }
+
+    /// As `resolve_here_with`, but where any type may be, sized or not: a
+    /// type argument for an `unsized` parameter.
+    fn resolve_unsized_here_with(
+        &self,
+        t: &TypeExpr,
+        params: &Params,
+        lts: &mut Lifetimes,
+    ) -> Result<Type, Error> {
+        generics::resolve_unsized(
+            t,
+            &|name, t| self.type_name_here(name, t),
+            &|s, tr, name, t, k| self.projection(s, tr, name, t, k),
+            params,
+            lts,
+        )
+    }
+
     /// A type written inside the function being checked.
     fn resolve(&self, t: &TypeExpr) -> Result<Type, Error> {
         let mut lts = Lifetimes::Body {
             declared: &self.lifetimes,
         };
-        self.resolve_with(t, &self.type_params, &mut lts)
+        self.resolve_here_with(t, &self.type_params, &mut lts)
     }
 
     /// A type written inside the function being checked, where a
@@ -2985,7 +3031,13 @@ impl Checker {
         let mut lts = Lifetimes::Body {
             declared: &self.lifetimes,
         };
-        self.resolve_refined_with(t, &self.type_params, &mut lts)
+        generics::resolve_refined(
+            t,
+            &|name, t| self.type_name_here(name, t),
+            &|s, tr, name, t, k| self.projection(s, tr, name, t, k),
+            &self.type_params,
+            &mut lts,
+        )
     }
 
     /// Rejects polymorphic recursion: see `generics::polymorphic_recursion`.
