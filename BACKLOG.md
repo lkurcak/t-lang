@@ -2,11 +2,6 @@
 
 ## Now
 
-1. Owner: [`i128` and `u128`](backlog/i128.md), for t-aoc26's eleventh day, which keeps
-   locations past `i64` as two base-10 limbs? Deliberately missing (`docs/11-integers.md`), as
-   the logic's constants are `i128`s: it would need wider ones, or every `i128` operator could
-   panic.
-
 ## Later
 
 - One-way guesses that hold and prove nothing: 17 of t-fmt's bodies carry them in walks that
@@ -250,7 +245,10 @@
   alias "can only be used as a type". Natural in float code written for one type.
 - A multiply-then-divide whose quotient fits where the product doesn't, `n * (n + 1) / 2` of a
   `u64` near 2^32.5, as a checked function: t-aoc26's eighth day divides the even factor first.
-  `u128` is deliberately missing (`docs/11-integers.md`), as the logic's constants are `i128`s.
+  `u128` stays out (`docs/11-integers.md`, "Design decisions worth noticing").
+- A library of integers as large as they need to be: the owner's idea on deciding `i128`
+  (2026-12-12). Not for t-aoc26's eighth and eleventh days alone: if it's built, because it's
+  useful generally, or tests and guides the language's design.
 - Messages: `&s[a..b]` of a slice says "expected `usize`, found `Range<usize>`", where
   `s.slice(a..b)` is the sub-slice (t-aoc26's eighth day); `greatest::<Self>()` in a signature
   says "unknown type `Self`"; `old(..)` deeper than what's kept says "could not be represented
@@ -300,6 +298,9 @@
 
 ## Done
 
+- `i128` and `u128` stay out: the owner's answer, the first given on almanac's form
+  (2026-12-12). In `docs/11-integers.md`, "Design decisions worth noticing"; t-aoc26's eleventh
+  day keeps its limbs.
 - What fewer facts prove after a walk that knew more (0.139.2): past its 64 lemmas of products a
   proof, the logic makes those of equations and of inequalities of one variable or none before
   those of inequalities of more, so a count's guess can't push out `b₀ == 1` (D9 of
@@ -345,8 +346,3 @@
   the atoms it follows from, not all of its case's, so a case refuted with one skips its
   split's other cases; two enumerated loops in a range's loop check in 0.43 s, from 70; and
   Fourier–Motzkin hashes with `Fx`, half the time a run, the same cases every run (#218).
-- Retrospective 28 (0.136.1): nothing steps 125 to 128 rest on broke (21,158 mutants against
-  0.132.4; probes of lifetimes, overlap, cycles and refined items through equality bounds; 6,698
-  programs renamed to T's words, which t-fmt formats as `t fmt` does). A measure's `if` is one
-  disjunction, not two, so a proof that fails past ranges looks at a seventh of the cases; 0.136.0's
-  pin bumps, which step 128 didn't open (#217).

@@ -298,12 +298,20 @@ a `u8` to a `u16` there is a checker bug, which it reports.
   run is of one.
 - **Ten types, one trait.** `Int` lets `core` be written once, rather than
   ten near-copies of each function.
+- **No `i128` or `u128`.** Decided on 12 December 2026, once two programs
+  had wanted one and done without (t-aoc26's eighth and eleventh days).
+  The compiler's own numbers are `i128`s, so both types would need wider
+  ones all through it, which every proof would pay for; and `i128` alone
+  would be the one type whose operators mostly can't be proved. Numbers
+  past 64 bits are a library's, if one is built: integers as large as
+  they need to be, because that's useful generally, or tests and guides
+  the language's design, and not for those two programs.
 
 ## Deliberately missing (coming later)
 
 | Missing | Why it's missing | Step |
 |---|---|---|
-| `i128`, `u128` | the logic's constants are `i128`s, and `u128`'s greatest isn't one | — |
+| `i128`, `u128` | the logic's constants are `i128`s, and `u128`'s greatest isn't one; they stay out (above) | — |
 | wrapping and truncating arithmetic, bitwise operators, shifts | for bytes and strings, where they're first needed | 12 |
 | a default type for literals | can be added; can't be taken back | — |
 | `T: Signed`, `T: Unsigned` | `Int`'s two halves, for `abs` over signed types | 12 |
