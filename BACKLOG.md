@@ -2,9 +2,10 @@
 
 ## Now
 
-1. Owner: `i128` and `u128`, for t-aoc26's eleventh day, which keeps locations past `i64` as
-   two base-10 limbs? Deliberately missing (`docs/11-integers.md`), as the logic's constants
-   are `i128`s: it would need wider ones, or every `i128` operator could panic.
+1. Owner: [`i128` and `u128`](backlog/i128.md), for t-aoc26's eleventh day, which keeps
+   locations past `i64` as two base-10 limbs? Deliberately missing (`docs/11-integers.md`), as
+   the logic's constants are `i128`s: it would need wider ones, or every `i128` operator could
+   panic.
 
 ## Later
 
