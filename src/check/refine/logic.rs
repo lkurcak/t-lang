@@ -69,6 +69,9 @@ pub(crate) type Var = u32;
 pub(crate) enum Failure {
     Unproved,
     Unsupported,
+    /// An `old(..)` that reads further into what a parameter was than is
+    /// kept of it (`Walk::settled`).
+    NotKept,
     ArithmeticLimit,
     CaseLimit,
     ConstraintLimit,
@@ -82,6 +85,11 @@ impl Failure {
             }
             Self::Unsupported => {
                 "the condition could not be represented by the supported reasoning: linear arithmetic, and products of two unknowns"
+            }
+            Self::NotKept => {
+                "an `old(..)` reads what a parameter held more than four levels down, each \
+                 reference, box and struct on the way one: what was there at the call isn't kept \
+                 that deep, so nothing is known of it"
             }
             Self::ArithmeticLimit => {
                 "the proof exceeded the solver's checked integer arithmetic range"

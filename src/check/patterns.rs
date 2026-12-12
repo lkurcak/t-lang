@@ -78,6 +78,22 @@ impl Checker {
             .map(|(p, _)| p.clone())
             .collect();
         if let Some(missing) = exhaust::missing(&self.adts, &t, &unguarded) {
+            // A `for`'s: its pattern is in the `Some` of the first arm, and
+            // what it doesn't cover, a value the iterator may give.
+            if self.modules.for_steps.contains(&e.id)
+                && let PatternKind::Variant(.., written) = &arms[0].pat.kind
+                && let (Pat::Ctor(_, of), Type::Adt(_, _, item)) = (&pats[0], &t)
+                && let ([pat], [of], [item]) = (&written[..], &of[..], &item[..])
+                && let Some(missing) = exhaust::missing(&self.adts, item, std::slice::from_ref(of))
+            {
+                return Err(Error::ty(
+                    pat.span,
+                    format!(
+                        "refutable pattern in `for`: `{missing}` not covered; take a name, and \
+                         `match` on it in the loop"
+                    ),
+                ));
+            }
             let mut message = format!("non-exhaustive `match`: `{missing}` not covered");
             if guarded.contains(&true) && exhaust::missing(&self.adts, &t, &pats).is_none() {
                 message.push_str(

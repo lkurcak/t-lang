@@ -215,7 +215,10 @@ and the simple rule never has to choose between two steps of a search.
 
 A method without `self` is only reached by a path: `Point::new(1, 2)`. A
 path without `(..)` is the method as a function, `let f = Point::len;`.
-`Self` is the impl's type, in it.
+`Self` is the impl's type, in it: in its methods' signatures and their
+refinements, and wherever a type is written in their bodies, a `let`'s, a
+closure's parameter's or a type argument, `size_of::<Self>()`. Not in a
+function nested in a method, which is a function of its own.
 
 ### A call's borrows come last
 

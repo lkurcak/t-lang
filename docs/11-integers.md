@@ -108,6 +108,10 @@ right before a literal is part of it, so `-128` is an `i8`, though `128`
 isn't. Of a `usize` or `isize`, it must fit on every machine, so in 32 bits;
 of a type parameter, in every integer type (below).
 
+A range of literals is of its ends' type, so one a `for` only counts
+with, `for _ in 0..3`, has none either: `0usize..3` says it, as the message
+does.
+
 ## `as`
 
 ```text

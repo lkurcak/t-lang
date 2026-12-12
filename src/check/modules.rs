@@ -227,6 +227,10 @@ pub(crate) struct Modules {
     /// (`Rewrite::for_loop`): for saying what's wrong with the iterator as
     /// the `for`'s, whether it's named or not.
     pub(crate) for_iterators: HashSet<NodeId>,
+    /// The `match` each `for` makes of what `next` gives, by its node
+    /// (`Rewrite::for_loop`), whose first arm's pattern is `Some` of the
+    /// `for`'s: for saying a pattern that can fail to match is the `for`'s.
+    pub(crate) for_steps: HashSet<NodeId>,
     /// The pattern, `_`, of the `let _: ! = ..` each `let .. else` puts its
     /// `else` in, for saying what's wrong if it can finish.
     pub(crate) must_leave: HashSet<NodeId>,
@@ -2801,6 +2805,7 @@ impl Rewrite<'_> {
             span: at(k, k + 2),
             id: self.id(),
         };
+        self.r.m.for_steps.insert(step.id);
         let body = Expr {
             kind: ExprKind::Block(vec![Stmt::BlockLike(step)], None),
             span: at(k + 1, k + 2),

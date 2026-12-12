@@ -655,6 +655,9 @@ pub(super) enum Pending {
         owner: (String, String),
         /// Its const parameters, and its impl's, as declared.
         consts: Vec<Ident>,
+        /// Its impl's type, if it's an impl's method: what `Self` is in a
+        /// type its predicates write, `greatest::<Self>()`.
+        this: Option<Box<Type>>,
     },
     Fields {
         s: Box<StructDecl>,
@@ -790,6 +793,7 @@ impl Checker {
             kind,
             owner: self.sig_owner.clone(),
             consts,
+            this: self.sig_self.clone().map(Box::new),
         });
         Ok(())
     }
@@ -849,6 +853,7 @@ impl Checker {
                     kind,
                     owner,
                     consts,
+                    this,
                 } => {
                     let id = self.fns.iter().position(|d| d.symbol == owner.0);
                     self.pred_owner = id.map(super::scope::FnId);
@@ -876,10 +881,12 @@ impl Checker {
                     let outer = std::mem::replace(&mut self.adts.proj.env, env);
                     let outer_eqs = std::mem::replace(&mut self.adts.proj.local, eqs);
                     let outer_params = std::mem::replace(&mut self.type_params, type_params);
+                    let outer_self = std::mem::replace(&mut self.self_ty, this.map(|t| *t));
                     let checked = self.sig_refinements(&f, &params, &ret, kind, &consts);
                     self.adts.proj.env = outer;
                     self.adts.proj.local = outer_eqs;
                     self.type_params = outer_params;
+                    self.self_ty = outer_self;
                     checked?;
                 }
                 Pending::Fields { s, symbol } => {
@@ -1519,7 +1526,7 @@ impl Checker {
             self.pred_again = p.mutable.map(|_| "a `mut` parameter");
             let r = self.refinement(&p.ty, &params[i], &scope);
             self.pred_again = None;
-            sig.params.push(r?);
+            sig.params.push(r.map_err(|e| later_param(e, f, i))?);
         }
         let scope = |name: &str| {
             f.params
@@ -2174,7 +2181,25 @@ impl Checker {
             if preds.iter().all(|p| self.pred_holds(p)) {
                 continue;
             }
-            let text = (preds.iter())
+            // Said without those the rest imply, as an adapter's of an
+            // adapter is by its iterator's: `I: BoundedIterator` says
+            // `Enumerate<I>`'s too.
+            let mut shown: Vec<&crate::traits::Pred> = preds.iter().collect();
+            let mut i = 0;
+            while i < shown.len() {
+                let mut env = self.adts.proj.env.clone();
+                let rest = (shown.iter().enumerate()).filter(|(j, _)| *j != i);
+                env.extend(rest.map(|(_, p)| (*p).clone()));
+                let p = shown[i];
+                let local = &self.adts.proj.local;
+                match self.traits.implements(&p.ty, &p.trait_name, &env, local) {
+                    Ok(_) => {
+                        shown.remove(i);
+                    }
+                    Err(_) => i += 1,
+                }
+            }
+            let text = (shown.iter())
                 .map(|p| format!("{}: {}", p.ty, super::source_name(&p.trait_name)))
                 .collect::<Vec<_>>()
                 .join("` and `");
@@ -2732,11 +2757,7 @@ impl Checker {
             {
                 let greatest = symbol.ends_with("greatest");
                 let mut lts = super::Lifetimes::Any;
-                let t = self.resolve_with(targ, &self.type_params, &mut lts)?;
-                let t = match &self.self_ty {
-                    Some(s) => Subst::new(&["Self".to_string()], std::slice::from_ref(s)).apply(&t),
-                    None => t,
-                };
+                let t = self.resolve_here_with(targ, &self.type_params, &mut lts)?;
                 if !self.int_like(&t) {
                     return Err(Error::ty(
                         targ.span,
@@ -4251,6 +4272,7 @@ impl Checker {
             reproving: Vec::new(),
             closures: 0,
             in_entry: false,
+            in_old: false,
             size: None,
             bounds: HashMap::new(),
             consts: HashMap::new(),
@@ -4669,6 +4691,23 @@ fn alias_reach(o: &super::written::Origin) -> Option<(String, Level)> {
     }
 }
 
+/// `e`, an error in the refinement of parameter `i` of `f`, saying, if it's
+/// that a name isn't found which a parameter after it has, that it's one:
+/// nothing else is named so, or it would have been found.
+fn later_param(mut e: Error, f: &FnDecl, i: usize) -> Error {
+    let p = &f.params[i].name.name;
+    for q in &f.params[i + 1..] {
+        let q = &q.name.name;
+        if e.message == format!("cannot find value `{q}` in this refinement") {
+            e.message = format!(
+                "a parameter's refinement can only name the parameters before it, and `{q}` \
+                 comes after `{p}`: put `{q}` first, or say this in `{q}`'s type"
+            );
+        }
+    }
+    e
+}
+
 /// What `name` names in a predicate, if it's one of the const parameters
 /// `consts`: a `usize`, the same all through the function or value.
 fn const_named(consts: &[Ident], name: &str) -> Option<Named> {
@@ -5062,6 +5101,9 @@ struct Walk<'c> {
     /// In `old(..)` of a loop's invariant: a parameter's name is what it
     /// was at the call (`entry`).
     in_entry: bool,
+    /// In an `old(..)`, of any predicate: what it reads below what's kept
+    /// of what the function was given isn't known (`pointee_then`).
+    in_old: bool,
     /// The variable for the greatest `isize`, once there's one: how big
     /// it is depends on the machine. The greatest `usize` is twice it, plus
     /// one, and the least `isize` minus it, minus one.
@@ -6647,6 +6689,18 @@ impl Walk<'_> {
         Ok(Formula::and(all))
     }
 
+    /// What `v`, a reference or box a predicate reads through, points to
+    /// (`pointee`): but in an `old(..)`, of one below what's kept of what
+    /// the function was given (`settled`), that it isn't known, which says
+    /// more than that the predicate isn't in the logic.
+    fn pointee_then(&mut self, v: Val) -> Result<Val, Failure> {
+        let below = self.in_old && matches!(v, Val::Ref(_, Pointee::Unknown));
+        match self.pointee(v) {
+            Val::Other if below => Err(Failure::NotKept),
+            v => Ok(v),
+        }
+    }
+
     fn term(&mut self, e: &Expr, binder: &Val, env: Env) -> Result<Val, Failure> {
         let int = |v: Val| match v {
             Val::Int(l) => Ok(l),
@@ -6712,7 +6766,7 @@ impl Walk<'_> {
             // What a reference or box points to (docs/85-values-in-predicates.md).
             ExprKind::Unary(UnOp::Deref, x) => {
                 let v = self.term(x, binder, env)?;
-                self.pointee(v)
+                self.pointee_then(v)?
             }
             // Two whole values, which are equal if they're the same value.
             ExprKind::Binary(op, l, r) if self.cx.info.measures.values.contains(&e.id) => {
@@ -6752,20 +6806,25 @@ impl Walk<'_> {
             }
             // `old(x)`: `x` at the call; of a closed refinement, what its
             // names were then.
-            ExprKind::Call(_, args) if args.len() == 1 => match env {
-                Env::Post(old, _, targs) => self.term(&args[0], binder, Env::Call(old, targs))?,
-                Env::Closed(_) => self.term(&args[0], binder, env)?,
-                // In a loop's invariant: what the function's parameters
-                // were at the call. Not a closure's, which has no entry
-                // of its own here.
-                Env::Here if self.closures == 0 && !self.in_entry => {
-                    self.in_entry = true;
-                    let v = self.term(&args[0], binder, env);
-                    self.in_entry = false;
-                    v?
-                }
-                _ => return Err(Failure::Unsupported),
-            },
+            ExprKind::Call(_, args) if args.len() == 1 => {
+                let outer = std::mem::replace(&mut self.in_old, true);
+                let v = match env {
+                    Env::Post(old, _, targs) => self.term(&args[0], binder, Env::Call(old, targs)),
+                    Env::Closed(_) => self.term(&args[0], binder, env),
+                    // In a loop's invariant: what the function's parameters
+                    // were at the call. Not a closure's, which has no entry
+                    // of its own here.
+                    Env::Here if self.closures == 0 && !self.in_entry => {
+                        self.in_entry = true;
+                        let v = self.term(&args[0], binder, env);
+                        self.in_entry = false;
+                        v
+                    }
+                    _ => Err(Failure::Unsupported),
+                };
+                self.in_old = outer;
+                v?
+            }
             // A field of what's named, through the `*`s the checker found:
             // of a struct, as every value of one is, in the logic, its
             // fields' values.
@@ -6773,7 +6832,7 @@ impl Walk<'_> {
                 let (derefs, i) = *self.cx.pred_fields.get(&e.id).ok_or(Failure::Unsupported)?;
                 let mut v = self.term(x, binder, env)?;
                 for _ in 0..derefs {
-                    v = self.pointee(v);
+                    v = self.pointee_then(v)?;
                 }
                 match v {
                     Val::Struct(_, mut vals) if i < vals.len() => vals.swap_remove(i),

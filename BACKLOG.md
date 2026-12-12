@@ -226,7 +226,8 @@
 - Two restrictions #148 names: a projection of a type with a concrete head in a trait
   method's signature or a struct field doesn't see that item's bounds (`<W<T> as Go>::e`
   says "`W<T>` doesn't implement `Go`"), and `Self::e` in a `let`'s type in an impl's method
-  says "unknown type `Self`".
+  isn't the impl's own: since 0.139.3, where `Self` is the impl's type there, it says to
+  write `<W as Go>::e`, which works, as `<Self as Go>::e` does.
 - One copy of the program's impls: the checker's `Projections` keeps its own, kept equal to
   `Traits` by hand and an assertion (and `info.traits` for monomorphisation).
 - A lifetime error names a lifetime implied by the one needed, not that one: `exprs(p: &mut
@@ -249,24 +250,6 @@
 - A library of integers as large as they need to be: the owner's idea on deciding `i128`
   (2026-12-12). Not for t-aoc26's eighth and eleventh days alone: if it's built, because it's
   useful generally, or tests and guides the language's design.
-- Messages: `&s[a..b]` of a slice says "expected `usize`, found `Range<usize>`", where
-  `s.slice(a..b)` is the sub-slice (t-aoc26's eighth day); `greatest::<Self>()` in a signature
-  says "unknown type `Self`"; `old(..)` deeper than what's kept says "could not be represented
-  by the supported reasoning" instead of that what a parameter pointed to that deep isn't known;
-  a scenario under nested projections lists every implied bound, eight times; the orphan error
-  for `impl<T> lib::Tr for T` says "`T` is `core`'s"; a pattern in a `for` that can fail to
-  match, `for (C, x) in a`, says "non-exhaustive `match`: `Option::Some(_)` not covered"; a
-  function that says `with panic if n == 0` and calls an open bound's `F` is told to say `with
-  {panic if n == 0, F::e}`, which is refused (a condition beside an effect parameter); `t check`
-  with no file says "cannot read `check`"; a parameter's refinement naming a later parameter
-  says "cannot find value `width` in this refinement", not that it names only the ones before it
-  (t-aoc26's third day); a range of literals that nothing gives a type, `for _p in 0..3`, says
-  to write `core::ops::Range::<i64>::new`, where `0usize..3` would do (t-aoc26's fifth day); a
-  bound on a type that isn't a parameter, `where W<T>: Two`, says "unknown type `W`"
-  (retrospective 28); a failed proof of a value a loop assigns before it reads it, as `j4 = j3`,
-  says the assignment invalidated facts about its previous value, which no proof read, where it
-  gave the loop's note before the first walk read at each loop's head what a guess could be of
-  (0.138.2, `err_soundness_counts_chain.t`).
 - A closure whose body only panics gives `!`, so where nothing says its result it doesn't meet
   `Fn()`: `S { f: || panic("x") }` then `s.go()` says "`S<{closure}>` doesn't implement `Go`"
   (0.111.0 too). Its result could be `()` where a bound wants one, and the message could say.
@@ -298,6 +281,11 @@
 
 ## Done
 
+- Messages (0.139.3): twelve that said something else than what was wrong, three of them
+  t-aoc26's (`&s[a..b]`, `for _ in 0..3`, a refinement naming a later parameter). Two hid
+  gaps: `Self` in an impl's method was a type only in its signature and in paths, and what
+  the names in a `where` clause mean was never worked out, so `where T::Out: Src<Item = W>`
+  was "unknown type `W`". Checks within 1% of 0.139.2's.
 - `i128` and `u128` stay out: the owner's answer, the first given on almanac's form
   (2026-12-12). In `docs/11-integers.md`, "Design decisions worth noticing"; t-aoc26's eleventh
   day keeps its limbs.
@@ -342,7 +330,3 @@
   in place and changing nothing matched, a guarded arm covering nothing; and `&p` and `&mut p`
   of a reference in the type, binding by value below (the owner's four choices). t-aoc26's
   fifth and seventh days' patterns; t-fmt and the tree-sitter grammar read both (#220).
-- A proof that fails past enumerated ranges (0.136.2): a product's lemma says the splits of
-  the atoms it follows from, not all of its case's, so a case refuted with one skips its
-  split's other cases; two enumerated loops in a range's loop check in 0.43 s, from 70; and
-  Fourier–Motzkin hashes with `Fx`, half the time a run, the same cases every run (#218).

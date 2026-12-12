@@ -156,6 +156,31 @@ impl Checker {
         rest: &str,
     ) -> Result<Vec<Type>, Error> {
         if targs.is_empty() {
+            // A range written `a..b` names its type by no text of its own
+            // (`ExprKind::Range`), so there's no `Range::<i64>::new` to
+            // write the type in: it's said on one of its ends.
+            let dots = match name {
+                "core::ops::Range" => Some(".."),
+                "core::ops::RangeInclusive" => Some("..="),
+                _ => None,
+            };
+            if let Some(dots) = dots.filter(|_| span.start == span.end) {
+                return Ok(params
+                    .iter()
+                    .map(|p| {
+                        self.fresh_param(
+                            params,
+                            p,
+                            span,
+                            "the type of this range's ends".to_string(),
+                            format!(
+                                "nothing here says what it is, so write it after one of them, \
+                                 as in `0usize{dots}3`"
+                            ),
+                        )
+                    })
+                    .collect());
+            }
             let example = vec!["i64"; params.written()].join(", ");
             return Ok(params
                 .iter()
@@ -249,8 +274,8 @@ impl Checker {
             declared: &self.lifetimes,
         };
         let ty = match unsized_ok {
-            true => self.resolve_unsized_with(&t, &params, &mut lts)?,
-            false => self.resolve_with(&t, &params, &mut lts)?,
+            true => self.resolve_unsized_here_with(&t, &params, &mut lts)?,
+            false => self.resolve_here_with(&t, &params, &mut lts)?,
         };
         let (names, vars): (Vec<String>, Vec<Type>) = holes
             .into_iter()

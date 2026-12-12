@@ -297,6 +297,17 @@ impl Checker {
         };
         let tr = tr.rsplit("::").next().unwrap_or(tr);
         let (a, b) = (&m.mods[trait_package].path, &m.mods[head_package].path);
+        // A type parameter is no package's: it's every type, so the impl
+        // is the trait's package's to write.
+        if let Type::Param(..) = head_of(self_ty) {
+            return Err(Error::ty(
+                Span::new(d.span.start, d.self_ty.span.end),
+                format!(
+                    "`{tr}` is `{a}`'s, and `{head}` is any type, so only `{a}` can implement it \
+                     for them all; implement it for each type of your own instead"
+                ),
+            ));
+        }
         let message = match a == b {
             true => format!("`{tr}` and `{head}` are both `{a}`'s, so only `{a}` can"),
             false => {
