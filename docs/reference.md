@@ -714,7 +714,8 @@ mid`. The field must be visible there, and one named in a signature's
 refinement must be visible at least as far as the function (exported for
 an impl's method of a trait); one behind a `&mut` follows the same rules
 as a measure of what's behind it. `s.slice(a..b)` and `slice_mut` give a
-sub-slice of a slice, an array or a list for a range proved in it, and
+sub-slice of a slice, an array or a list for a range proved in it (`[..]`
+takes one index, so `&s[a..b]` is an error that says so), and
 `split_at` and `str::get` say how long what they give is. See
 [field paths and sub-slices](56-field-paths-and-slices.md).
 `s.copy_from_slice(src)` copies `Copy` values from a slice proved as long,

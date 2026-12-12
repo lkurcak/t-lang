@@ -1,5 +1,61 @@
 # Changelog
 
+## 0.139.3 (2026-12-12)
+
+Messages: twelve that said something else than what was wrong, three of
+them t-aoc26's, and the two gaps behind two of them.
+
+### Fixed
+
+- `Self` in a method of an impl is the impl's type wherever a type is
+  written: a `let`'s type, a cast's, a closure's parameter's, a type
+  argument, `size_of::<Self>()`, and `greatest::<Self>()` in its
+  signature's refinement. It was only so in the signature's types and in a
+  path, `Self::new()`, and each of the others said "unknown type `Self`".
+  Where it's no type, a function nested in a method or one of no impl, the
+  message says where it is one.
+- A struct or enum named in a `where` clause was "unknown type `W`", in
+  what the clause bounds and in its bounds' types, `where T::Out:
+  Src<Item = W>`: what the names there mean was never worked out. Now a
+  bound's type is found, and `where W<T>: Two` says a `where` clause bounds
+  a type parameter, `Self`, or an associated type of one.
+- `&s[a..b]` of a slice, an array or a list said "expected `usize`, found
+  `Range<usize>`". It says `[..]` takes one index, and that the values
+  from one to another are `s.slice(a..b)`, or `slice_mut`'s where it's
+  written through, with no `&` before it.
+- A range of literals that nothing gives a type, `for _ in 0..3`, said to
+  write `core::ops::Range::<i64>::new`. It says to write the type after one
+  of its ends, `0usize..3`.
+- A parameter's refinement that names a parameter after it said "cannot
+  find value `width` in this refinement". It says a refinement names only
+  the parameters before it, and to put `width` first or say it in
+  `width`'s type.
+- A `for` whose pattern can fail to match, `for (C::A, x) in a`, said
+  "non-exhaustive `match`: `Option::Some((C::B, _))` not covered", of the
+  `match` it's made into. It says the pattern in the `for` is refutable,
+  and what of the iterator's values it doesn't cover.
+- A function that says an effect with a condition, `with panic if n ==
+  0`, and calls what an open bound gives was told to say `with {panic if n
+  == 0, F::e}`, which is refused, as a condition can't be beside an effect
+  parameter. It's told to say `with {panic, F::e}`, and why.
+- `t check`, `t run` and `t mono` with no file said "cannot read
+  `check`". They print the usage, as `t test` and `t build` do.
+- A blanket impl of another package's trait, `impl<T> Ord for T`, said
+  "`Ord` and `T` are both `core`'s". It says `T` is any type, so only the
+  trait's package can implement it for them all.
+- An `old(..)` that reads more than the four levels kept of what a
+  parameter held said the condition "could not be represented by the
+  supported reasoning". It says what was there at the call isn't kept that
+  deep.
+- An effect a function has unless bounds hold listed every bound on the
+  way, `Enumerate<Enumerate<I>>: BoundedIterator` and `Enumerate<I>:
+  BoundedIterator` and `I: BoundedIterator`. It leaves out those the
+  others imply: `I: BoundedIterator`.
+- A failed proof of a value a loop assigns before it reads it, `j4 = j3`,
+  said the assignment invalidated facts about its previous value, which
+  the loop's head had forgotten already, since 0.138.2. It says the
+  assignment is the loop's change, with the loop's note, as before.
+
 ## 0.139.2 (2026-12-11)
 
 What fewer facts prove after a walk that knew more. See "What a walk after

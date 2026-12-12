@@ -6809,9 +6809,7 @@ impl Walk<'_> {
             ExprKind::Call(_, args) if args.len() == 1 => {
                 let outer = std::mem::replace(&mut self.in_old, true);
                 let v = match env {
-                    Env::Post(old, _, targs) => {
-                        self.term(&args[0], binder, Env::Call(old, targs))
-                    }
+                    Env::Post(old, _, targs) => self.term(&args[0], binder, Env::Call(old, targs)),
                     Env::Closed(_) => self.term(&args[0], binder, env),
                     // In a loop's invariant: what the function's parameters
                     // were at the call. Not a closure's, which has no entry

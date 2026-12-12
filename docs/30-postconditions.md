@@ -94,7 +94,8 @@ which would mean the same.
 What the arguments were is kept four levels deep: each reference, box
 and struct on the way is one. So `old(**a)` of an `a: &mut &mut u8` is
 known, and `old(*****a)` five references deep isn't: nothing can be
-proved of it, as the checker no longer knows what was there. It mustn't
+proved of it, as the checker no longer knows what was there, which the
+failed proof's note says. It mustn't
 read what's there *now* instead, which may have been written since:
 until 0.106.1 it did, and `ensures *****a == old(*****a)` held of a body
 that wrote 3 there.

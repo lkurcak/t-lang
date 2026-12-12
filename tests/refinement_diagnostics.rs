@@ -509,3 +509,36 @@ fn a_count_kept_in_a_for_says_what_was_guessed_of_it() {
     // them.
     assert!(!rendered.contains("{for}"), "{rendered}");
 }
+
+/// A value a loop assigns before it reads it, `j4 = j3`, of what the loop
+/// changes: the assignment is said as the loop's change, with the loop's
+/// note, not as one that invalidated facts about `j4`'s value before, which
+/// the loop's head had forgotten (0.138.2 said so, once the first walk
+/// read each loop's variables at its head).
+#[test]
+fn an_assignment_in_a_loop_is_the_loops_change() {
+    let (_, rendered) = rejected(
+        "fn last(a: &[u8]) -> u8 with {} {
+    let mut j3: usize = 0;
+    let mut j4: usize = 0;
+    let mut s: u8 = 0;
+    for _x in a {
+        j4 = j3;
+        if j3 < 1000 {
+            j3 = j3 + 2;
+        }
+        s = a[j4];
+    }
+    s
+}
+fn main() { let a: [u8; 1] = [1]; let _ = last(a.as_slice()); }",
+    );
+    for text in [
+        "required condition: j4 < a.len()",
+        "assignment in this loop may change `j4`",
+        "facts from before this loop are not assumed for every iteration",
+    ] {
+        assert!(rendered.contains(text), "missing {text:?}:\n{rendered}");
+    }
+    assert!(!rendered.contains("previous value"), "{rendered}");
+}

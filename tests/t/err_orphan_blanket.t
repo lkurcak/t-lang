@@ -5,4 +5,4 @@ impl<T: Eq> Ord for T {
 }
 
 fn main() {}
-// error: `Ord` and `T` are both `core`'s, so only `core` can implement one for the other
+// error: `Ord` is `core`'s, and `T` is any type, so only `core` can implement it for them all; implement it for each type of your own instead

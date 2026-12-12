@@ -1678,8 +1678,8 @@ impl Checker {
         params: &[Type],
         args: &[Expr],
     ) -> Option<Error> {
-        let index = name.span.start == name.span.end
-            && matches!(name.name.as_str(), "index" | "index_mut");
+        let index =
+            name.span.start == name.span.end && matches!(name.name.as_str(), "index" | "index_mut");
         let ([Type::Int(_)], [arg]) = (params, args) else {
             return None;
         };

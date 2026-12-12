@@ -877,11 +877,13 @@ impl Checker {
             // Its conditions kept, if it has any: but none can be beside an
             // effect parameter or an associated effect (`effect_conds`), so
             // with one of those it's said with none.
-            let given = |e: &Type| {
-                !matches!(e, Type::Panic | Type::Alloc | Type::Global | Type::Unsafe)
-            };
+            let given =
+                |e: &Type| !matches!(e, Type::Panic | Type::Alloc | Type::Global | Type::Unsafe);
             let (label, text) = match conds.is_empty() {
-                true => (format!("say `with {}`", effects_text(&all)), written_with(f, &all)),
+                true => (
+                    format!("say `with {}`", effects_text(&all)),
+                    written_with(f, &all),
+                ),
                 false if all.effect_items().iter().any(given) => {
                     // Those it says with a condition aren't among `all`.
                     let whole = (conds.iter().map(|(a, _)| a))
@@ -897,7 +899,10 @@ impl Checker {
                         whole,
                     )
                 }
-                false => (format!("say `with {}`", written_with(f, &all)), written_with(f, &all)),
+                false => (
+                    format!("say `with {}`", written_with(f, &all)),
+                    written_with(f, &all),
+                ),
             };
             let mut err = Error::ty(s.span, message);
             match self.unwritable(first) {
