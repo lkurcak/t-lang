@@ -657,7 +657,7 @@ pub(super) enum Pending {
         consts: Vec<Ident>,
         /// Its impl's type, if it's an impl's method: what `Self` is in a
         /// type its predicates write, `greatest::<Self>()`.
-        this: Option<Type>,
+        this: Option<Box<Type>>,
     },
     Fields {
         s: Box<StructDecl>,
@@ -793,7 +793,7 @@ impl Checker {
             kind,
             owner: self.sig_owner.clone(),
             consts,
-            this: self.sig_self.clone(),
+            this: self.sig_self.clone().map(Box::new),
         });
         Ok(())
     }
@@ -881,7 +881,7 @@ impl Checker {
                     let outer = std::mem::replace(&mut self.adts.proj.env, env);
                     let outer_eqs = std::mem::replace(&mut self.adts.proj.local, eqs);
                     let outer_params = std::mem::replace(&mut self.type_params, type_params);
-                    let outer_self = std::mem::replace(&mut self.self_ty, this);
+                    let outer_self = std::mem::replace(&mut self.self_ty, this.map(|t| *t));
                     let checked = self.sig_refinements(&f, &params, &ret, kind, &consts);
                     self.adts.proj.env = outer;
                     self.adts.proj.local = outer_eqs;
