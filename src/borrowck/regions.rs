@@ -84,6 +84,10 @@ pub(crate) struct AdtInfo {
     /// &'a T }` needs `T: 'a`. Inferred from the fields, as in Rust (RFC
     /// 2093), plus what it declares.
     pub(crate) outlives: HashMap<String, Vec<Bound>>,
+    /// For each, its lifetime parameters and type parameters no field
+    /// mentions, numbered as `variances` are: each holds what it says all
+    /// the same (lemma V1 of docs/05-ownership.md).
+    unheld: HashMap<String, Vec<usize>>,
 }
 
 impl AdtInfo {
@@ -93,9 +97,42 @@ impl AdtInfo {
         self.variances.get(symbol).map(Vec::as_slice)
     }
 
+    /// Does no field of struct or enum `symbol` mention its type parameter
+    /// `k` (not counting its lifetimes)? Then what's said of the values of
+    /// it there is all that's known of them: no field holds one to say
+    /// more, and there may be some all the same, as what an address it
+    /// holds is of (lemma V1 of docs/05-ownership.md).
+    pub(crate) fn holds_unseen(&self, symbol: &str, lifetimes: usize, k: usize) -> bool {
+        (self.unheld.get(symbol)).is_some_and(|u| u.contains(&(lifetimes + k)))
+    }
+
     pub(crate) fn new(adts: &Adts) -> AdtInfo {
         let mut names: Vec<&String> = adts.keys().collect();
         names.sort();
+        // A parameter no field mentions holds what it says all the same, as
+        // one of Rust's `PhantomData` does: a lifetime borrows for as long
+        // as it says, as a `&'a ()` would, and a type parameter is held, as
+        // a `T` would be. Rust refuses one, and asks for a `PhantomData`;
+        // T has none to ask for, and needs none (lemma V1 of
+        // docs/05-ownership.md).
+        let unheld: HashMap<String, Vec<usize>> = names
+            .iter()
+            .filter_map(|n| {
+                let d = &adts[*n];
+                let fields = field_types(adts, n);
+                let lifetimes = (d.lifetimes.iter()).map(|l| {
+                    let named = |r: &&Region| matches!(r, Region::Named(m) if m == l);
+                    fields.iter().any(|t| t.regions().iter().any(named))
+                });
+                let params = (d.params.as_slice().iter())
+                    .map(|p| !d.params.is_type(p) || fields.iter().any(|t| mentions_param(t, p)));
+                let unheld: Vec<usize> = (lifetimes.chain(params).enumerate())
+                    .filter(|(_, mentioned)| !mentioned)
+                    .map(|(i, _)| i)
+                    .collect();
+                (!unheld.is_empty()).then(|| ((*n).clone(), unheld))
+            })
+            .collect();
         // Variances: start from "not used", and widen until nothing changes.
         let mut variances: HashMap<String, Vec<Variance>> = names
             .iter()
@@ -149,6 +186,9 @@ impl AdtInfo {
                 for t in field_types(adts, n) {
                     vary(&t, Variance::Co, d, &variances, &mut v);
                 }
+                for &i in unheld.get(*n).into_iter().flatten() {
+                    v[i] = v[i].join(Variance::Co);
+                }
                 if v != variances[*n] {
                     variances.insert((*n).clone(), v);
                     changed = true;
@@ -186,8 +226,14 @@ impl AdtInfo {
         AdtInfo {
             variances,
             outlives,
+            unheld,
         }
     }
+}
+
+/// Does `t` mention type parameter `p`, anywhere?
+fn mentions_param(t: &Type, p: &str) -> bool {
+    matches!(t, Type::Param(q, _) if q == p) || t.parts().any(|u| mentions_param(u, p))
 }
 
 /// The types of every field of every variant of struct or enum `name`, as
