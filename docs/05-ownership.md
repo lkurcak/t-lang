@@ -433,6 +433,47 @@ types are *contravariant* in their parameters: a function that takes any
 way round. A struct or enum's variance in each parameter comes from how its
 fields use it, worked out to a fixpoint (`AdtInfo::new`).
 
+A parameter no field mentions holds what it says all the same: a lifetime
+borrows for as long as it says, as a field `&'a ()` would, and a type
+parameter is held, as a field `T` would be. So the type is covariant in
+each. It's how a type says what it holds where no field can show it, as of
+an address (docs/112-ffi.md), which T looks behind only in `unsafe` code
+that counts on it:
+
+```rust,error
+use core::ffi::Ptr;
+
+#[derive(Discard)]
+struct At<'a> { at: Ptr<u32> }
+
+impl<'a> At<'a> {
+    fn of(x: &'a u32) -> At<'a> { At { at: Ptr::to(x) } }
+
+    fn get(&self) -> u32 {
+        // SAFETY: `'a` borrows what `at` is the address of.
+        unsafe { self.at.read() }
+    }
+}
+
+fn main() {
+    let a = {
+        let x = 5u32;
+        At::of(&x)
+    }; // error: `x` doesn't live long enough
+    let _n = a.get();
+}
+```
+
+- **V1 (what a parameter no field mentions holds).** Such a parameter
+  varies as a field of a `&'a ()` or a `T` would make it, so the borrow
+  checker relates it as it would one held, and keeps a lifetime's loans
+  alive while a value of the type is. What's known of the values of such a
+  `T` in one is what's said of them where its type is written, as of
+  what's in an `Unsafe` (docs/60-refined-type-arguments.md): no field holds
+  one to say more, and there may be some all the same, behind its address.
+  Until 0.139.4 such a parameter was *bivariant*, related to nothing, and
+  safe code read what had gone (`err_soundness_unheld_*`).
+
 ### What a signature promises
 
 Inside a function, its lifetime parameters are *universal* regions: they
@@ -562,6 +603,13 @@ for as long as `r` (`err_borrow_temp.t`).
   deposit(m, 5);`. Rust does this where it knows a `&mut` is wanted; T does
   it wherever a `&mut` place is used as a value, which accepts a little more
   and is no less sound.
+- **A parameter no field mentions holds what it says** (0.139.4, Claude's),
+  where Rust refuses one and asks for a `PhantomData` field. T has no
+  `PhantomData`, and needs none for the common case: covariant, as Rust's
+  `PhantomData<&'a ()>` and `PhantomData<T>` are. A field of a `Ptr<T>`
+  makes it invariant, and one of a `fn(T)` contravariant. Refusing would
+  have needed a marker type in core, and broken t-libs' layers generic in
+  their float type, `Relu<F>`, whose `F` no field mentions.
 - **No `Drop`.** Dropping only ever frees boxes, so it never uses the
   references in what it drops, and a struct can hold references to things
   that go away before it does, as long as it isn't used after.

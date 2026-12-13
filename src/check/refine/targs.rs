@@ -549,6 +549,18 @@ impl Walk<'_> {
         }
     }
 
+    /// Is `t` a struct or enum none of whose fields mentions its type
+    /// parameter `k`? Then what's said of the values of it there is all
+    /// that's known of them, as of an `Unsafe`'s (`opaque_type`): there may
+    /// be some all the same, as what an address it holds is of, which no
+    /// field says (lemma V1 of docs/05-ownership.md).
+    fn unseen(&self, t: &Type, k: usize) -> bool {
+        match t {
+            Type::Adt(symbol, lts, _) => self.cx.adt_info().holds_unseen(symbol, lts.len(), k),
+            _ => false,
+        }
+    }
+
     /// For each field of struct or enum `t`'s value whose type has its
     /// type parameter `k` in it, as each variant's field, `(variant, field,
     /// position of the parameter in the field's type, the field's type)`.
@@ -792,7 +804,9 @@ impl Walk<'_> {
             }
             (Val::Struct(_, vals), Type::Adt(symbol, ..)) if !opaque_type(symbol) => {
                 let vals = vals.clone();
-                for (_, f, rho, ft) in self.fields_with(t, k) {
+                let held = self.fields_with(t, k);
+                let unseen = held.is_empty() && self.unseen(t, k);
+                for (_, f, rho, ft) in held {
                     let Some(fv) = vals.get(f) else {
                         cases.push((Vec::new(), Cand::Any));
                         continue;
@@ -801,13 +815,15 @@ impl Walk<'_> {
                     at.extend_from_slice(rest);
                     cases.extend(self.values_at_depth(fv, &ft, &at, &down, depth + 1, now));
                 }
-                false
+                unseen
             }
             (Val::Obj(o), Type::Adt(symbol, ..))
                 if self.parts.contains_key(o) && !opaque_type(symbol) =>
             {
                 let parts = self.parts[o].clone();
-                for (variant, f, rho, ft) in self.fields_with(t, k) {
+                let held = self.fields_with(t, k);
+                let unseen = held.is_empty() && self.unseen(t, k);
+                for (variant, f, rho, ft) in held {
                     let Some(fv) = parts.fields.get(variant).and_then(|fs| fs.get(f)).cloned()
                     else {
                         cases.push((Vec::new(), Cand::Any));
@@ -826,7 +842,7 @@ impl Walk<'_> {
                         cases.push((g, c));
                     }
                 }
-                false
+                unseen
             }
             (Val::Ref(_, Pointee::Val(w)), Type::Ref(_, _, inner) | Type::Box(inner)) if k == 0 => {
                 let (w, inner) = ((**w).clone(), self.cx.solved(inner));

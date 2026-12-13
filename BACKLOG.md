@@ -115,10 +115,6 @@
   after a call (`Ptr::to_mut`, for CUDA's asynchronous copies), offsets of an address, `bool`
   lent for C to read, `byte_len()` known to be `len()` times `size_of::<T>()`, C's variadic
   functions.
-- A struct's lifetime parameter that no field uses borrows nothing: `struct Arg<'a> { at:
-  Ptr<u8> }` is accepted, and `Arg::of(&x)` outlives `x`. Refuse it, as Rust does, or count it
-  as a borrow, as Rust's `PhantomData<&'a ()>` does; t-libs' `cuda` holds `&'a [u8]` of
-  `core::slice::empty()` instead, as `&()` is a temporary (its `FRICTION.md`).
 - Builds for the machine they run on: `-march=native` took t-mnist's LeNet from 6.9 s an epoch
   to 5.6 and its MLP from 0.70 to 0.47, the same bits, as nothing fuses or reorders (step 105's
   benchmarks, in `f64`, didn't move). A `t build` option for it, or target features by name.
@@ -281,6 +277,10 @@
 
 ## Done
 
+- A parameter no field mentions holds what it says (0.139.4): a lifetime borrows, as a `&'a ()`
+  field would, and a type parameter is held, as a `T` would be, each covariant, where Rust
+  refuses one. An `Arg<'a>` of an address outlived what it was of, and an `Of<usize>` was an
+  `Of<{ y: usize | y < 3 }>`, so safe code read what was gone and an index of 7 was proved.
 - Messages (0.139.3): twelve that said something else than what was wrong, three of them
   t-aoc26's (`&s[a..b]`, `for _ in 0..3`, a refinement naming a later parameter). Two hid
   gaps: `Self` in an impl's method was a type only in its signature and in paths, and what
@@ -326,7 +326,3 @@
   it starts, is guessed to only go up and to only go down, and kept where its body proves it (the
   owner's two choices); only the ways a failed proof takes, a counted variable's in a second
   stage. t-aoc26's eighth day checks with no invariant, t-fmt's check within 1% (#221).
-- Step 129 (0.137.0): guards on `match` arms, a chain as an `if`'s, reading what the arm binds
-  in place and changing nothing matched, a guarded arm covering nothing; and `&p` and `&mut p`
-  of a reference in the type, binding by value below (the owner's four choices). t-aoc26's
-  fifth and seventh days' patterns; t-fmt and the tree-sitter grammar read both (#220).

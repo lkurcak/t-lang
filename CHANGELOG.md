@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.139.4 (2026-12-13)
+
+A parameter of a struct or enum that no field mentions holds what it says.
+
+### Fixed
+
+- A lifetime parameter no field mentions borrows for as long as it says,
+  as a field `&'a ()` would: `struct Arg<'a> { at: Ptr<u8> }`, made by
+  `fn of(x: &'a u32) -> Arg<'a>`, keeps `x` borrowed while it's used. It
+  was bivariant, related to nothing, so an `Arg` outlived what its address
+  was of, and safe code that called `unsafe` code counting on `'a` read
+  what was gone. t-libs' `cuda` holds a `&'a [u8]` it doesn't need for
+  this, as it found (its `FRICTION.md`).
+- A type parameter no field mentions is held, as a field `T` would be: an
+  `Of<&'a u32>` isn't an `Of<&'static u32>`. And what's known of the values
+  of such a `T` in one is what's said of them where its type is written: an
+  `Of<usize>` isn't an `Of<{ y: usize | y < 3 }>`. A struct that held no
+  `T` had no values of it to the refinement walk, which every refinement is
+  true of, so an index read through an address of 7 was proved below 3.
+  Rust refuses such a parameter and asks for a `PhantomData`; T takes it
+  as covariant, Rust's `PhantomData<&'a ()>` and `PhantomData<T>` (V1 of
+  `docs/05-ownership.md`).
+
 ## 0.139.3 (2026-12-12)
 
 Messages: twelve that said something else than what was wrong, three of
