@@ -631,10 +631,12 @@ fn main(os: std::Os) -> Result<(), std::io::Error> {
 }
 ```
 
-For several source files, the root must be named `main.t`. A declaration
-`mod a;` loads `a.t`; module `a::b` lives in `a/b.t` relative to the
-root's directory, including when `a` was declared inline. There is no
-`mod.t` alternative. These files mean the same as inline module bodies.
+For several source files, the root must be named `main.t`, or be a file
+the `t.toml` beside it lists in `programs`, as `programs = ["part1.t",
+"part2.t"]`, whose programs then share the directory's modules. A
+declaration `mod a;` loads `a.t`; module `a::b` lives in `a/b.t` relative
+to the root's directory, including when `a` was declared inline. There is
+no `mod.t` alternative. These files mean the same as inline module bodies.
 
 See [visibility](24-visibility.md), [module names](06d-modules.md), and
 [source files](06d.1-files.md).
@@ -837,7 +839,9 @@ if it panics. Tests are checked by every command, and are never run by
 beside `main.t`, holds runs of it, `  $ name args < file`, each with what
 it prints and how it ends; `t test` runs those too, in the program's
 directory, and `--bless` writes what a run printed (see
-[132-transcripts.md](132-transcripts.md)).
+[132-transcripts.md](132-transcripts.md)). `t test` and `t check` of a
+directory, or with no path of `.`, do so for every program and library
+under it (see [133-several-programs.md](133-several-programs.md)).
 
 `t main.t` and `t test` compile the program through C and run it;
 `--interp` runs it in the interpreter, which checks as it goes what the

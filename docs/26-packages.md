@@ -77,9 +77,11 @@ The built-in libraries are still there for every package without asking:
 `std`'s I/O needs the `Os` that only `main` is given (docs/19-io.md), so a
 library that's handed nothing can't do I/O behind its dependents' backs.
 (Since step 35, a `t.toml` also lists the libraries its package uses, as
-`libraries = ["alloc", "std"]`: docs/35-libraries.md; and since step 112,
+`libraries = ["alloc", "std"]`: docs/35-libraries.md; since step 112,
 the C libraries a program built with it links, as `links = ["sqlite3"]`:
-docs/112-ffi.md.)
+docs/112-ffi.md; and since step 133, the files beside it other programs of
+the package start in, sharing its modules, as `programs = ["part1.t",
+"part2.t"]`: docs/133-several-programs.md.)
 
 ## Names and identity
 

@@ -54,7 +54,9 @@ runtime error: panicked: assertion `left == right` failed
 It fails if any test does, or if the program doesn't check. `t test
 main.t pars` runs only the tests whose names have `pars` in them. `t test
 lib.t` runs a library's: a library has no `main`, and needs none to be
-tested.
+tested. (Since step 133, `t test` of a directory, or with no path of `.`,
+runs those of every program and library under it:
+docs/133-several-programs.md.)
 
 ## A test is a program
 

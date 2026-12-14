@@ -174,14 +174,10 @@
   enum's name. Found in step 110.
 - A lint for a closure that only makes a variant, `|e| E::Io(e)`, now that `E::Io` is the
   function (step 110); t-libs, t-fmt and the libraries have some.
-- Several programs sharing modules: `t check part2.t` with a `mod inventory;` says a program
-  with files of modules starts in `main.t`. A library package shares them today, by a path
-  dependency and a `t.toml` for each program; a manifest naming several programs of one
-  package, as Cargo's `[[bin]]`, wouldn't need one each, and `t test` could test them all,
-  their transcripts too, as t-aoc26 asks (its `FRICTION.md`).
 - T's programs' scripts as transcripts: tcalc, t-nonograms, t-chess, t-maze and t-life compare
   what they print with a file in `tests/run.sh`, and t-aoc26 by a table of cases; each can keep
-  a `main.run` that `t test` runs, and `--bless` writes (`docs/132-transcripts.md`).
+  a `main.run` that `t test` runs, and `--bless` writes (`docs/132-transcripts.md`). t-aoc26's
+  whole `tests/run.sh` is then `t test` at its root (step 133).
 - Invariants the checker guesses, of other shapes, once a program needs one ("What it doesn't
   do" in `docs/123-counts-inferred.md` and `docs/130-one-way.md`): a count across nested loops,
   bounded by the sum of the inner iterators' `most()`; a list pushed one value a value,
@@ -279,6 +275,10 @@
 
 ## Done
 
+- Step 133 (0.141.0): several programs. A `t.toml` lists the files beside it other programs
+  start in, `programs = ["part1.t", "part2.t"]`, sharing the directory's modules; `t test` and
+  `t check` of a directory, or with no path of `.`, do so for every program and library under
+  it. What t-aoc26's first day asked for: its twelve days pass with `t test` at its root.
 - Step 132 (0.140.0): transcripts. `main.run`, beside `main.t`, holds runs of the program, `  $
   aoc 1 < example.txt`, each with what it prints and how it ends, in cram's shape; `t test` runs
   each after the tests, compiled or interpreted, in the program's directory, and `--bless`
@@ -322,9 +322,3 @@
   walk with them would make, from what it read at each loop's head and edge back, and walks again
   only where one's left or a count may be guessed. t-fmt's check 833 ms → 808 (0.137.0's 794),
   three nested enumerated loops 1.72 s → 1.05; what's kept is the same (#224).
-- Retrospective 29 (0.138.1): a guard could point the reference a `match` finds what it matches
-  through at another value, `r = b` in a guard of `match *r`, and the arm bound from that value:
-  safe code read address 4096, since 0.137.0. The `match` holds a shallow borrow of each
-  reference or box on the way, as rustc's fake borrows do. Nothing else in steps 129 and 130
-  broke (30,310 mutants, 2,800 random one-way loops run under the interpreter); step 130's cost
-  is under Now.

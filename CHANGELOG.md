@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.141.0 (2026-12-14)
+
+Step 133: several programs. See
+[docs/133-several-programs.md](docs/133-several-programs.md).
+
+### Added
+
+- Programs that share modules: a `t.toml` lists the files beside it that
+  programs of its package start in, other than `main.t`, as `programs =
+  ["part1.t", "part2.t"]`. Each reads its modules' files from its
+  directory, as `main.t` does, so `mod inventory;` in both is the one
+  `inventory.t`; each has the package's dependencies and libraries, and
+  `unused_dependencies` isn't given for such a package, as one program
+  alone needn't use each. A file listed is no module's, and a library's
+  directory lists none. The language server checks a module's file with
+  the listed program that has it.
+- `t test` and `t check` of a directory, or with no path of `.`: each
+  program and library under it, found by walking it, each `main.t`,
+  `lib.t` and file a `t.toml` lists, past directories whose names start
+  with `.`. `t test` prints each one's path, then its tests and runs, then
+  how many of all passed and failed and which failed. A `t.toml` that
+  lists a file that isn't there fails, as a program that doesn't check
+  does. t-aoc26's first day asked for both.
+
 ## 0.140.0 (2026-12-14)
 
 Step 132: transcripts. See

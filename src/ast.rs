@@ -254,6 +254,9 @@ pub struct Manifest {
     pub libraries: usize,
     /// Its `libraries` list, if it has one.
     pub list: Option<Span>,
+    /// Does it list programs, which the package's dependencies and
+    /// libraries are for together, so one program alone needn't use each?
+    pub shared: bool,
 }
 
 /// How many of each kind of item a program has, in its lists and in

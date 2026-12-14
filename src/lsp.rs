@@ -3,9 +3,10 @@
 //! as `t lsp`; it talks JSON-RPC over stdin/stdout.
 //!
 //! A file is checked as part of its program: the one of the nearest
-//! `main.t` above it that has it as a module's file, or else the file
-//! alone (see `load.rs`), with what the editor has for open files and
-//! what's on disk for the others. It shares semantic analysis between
+//! `main.t` above it that has it as a module's file, or of a file a
+//! `t.toml` there lists in `programs`, or else the file alone (see
+//! `load.rs`), with what the editor has for open files and what's on disk
+//! for the others. It shares semantic analysis between
 //! requests until an input changes, then re-checks the whole program and
 //! reports every warning and the first semantic error, each in its file.
 //! Syntax errors recover at module item boundaries for diagnostics and the
@@ -317,7 +318,8 @@ impl Docs {
 
     /// The program the open file at `uri` is in, checked. That's the one
     /// of the nearest `main.t` above it that has it as a module's file, or
-    /// else the file alone (see `load.rs`).
+    /// of a file the `t.toml` there lists in `programs`, or else the file
+    /// alone (see `load.rs`).
     fn analyse(&self, uri: &Uri) -> Option<Rc<Analysis>> {
         self.text(uri)?;
         if self.is_library(uri) {
@@ -359,9 +361,12 @@ impl Docs {
         }
         let read = |p: &Path| inputs.read(p);
         let mut dirs = path.parent().into_iter().flat_map(Path::ancestors);
-        // A program starts in `main.t`, a library in `lib.t`.
+        // A program starts in `main.t`, or a file the `t.toml` beside it
+        // lists in `programs`; a library in `lib.t`.
         let root = dirs.find_map(|dir| {
-            ["main.t", "lib.t"].into_iter().find_map(|first| {
+            let listed = crate::load::listed_programs(dir, &read).unwrap_or_default();
+            let firsts = ["main.t", "lib.t"].into_iter().map(String::from);
+            firsts.chain(listed).find_map(|first| {
                 let first = dir.join(first);
                 let text = inputs.read(&first).ok()?;
                 if first == path {

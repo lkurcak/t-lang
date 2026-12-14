@@ -2,10 +2,12 @@
 //!
 //! The file of module `a::b` is `a/b.t`, from the first file's directory,
 //! whether `b` is `mod b;` in `a.t` or in `mod a { .. }` (see
-//! docs/06d.1-files.md). Only a program that starts in `main.t` has such
-//! files, and no module in a file is called `main`, so every `main.t` is
-//! where a program starts, and a file's program is the nearest `main.t`
-//! above it that has it.
+//! docs/06d.1-files.md). Only a program that starts in `main.t`, or in a
+//! file the `t.toml` beside it lists in `programs`, has such files, and no
+//! module's file is called `main.t`, nor is one a `t.toml` beside it lists,
+//! so every `main.t` and every file listed is where a program starts, and a
+//! file's program is the nearest of them above it that has it
+//! (docs/133-several-programs.md).
 //!
 //! `mod m;` means just what `mod m { .. }` would with the file's items in
 //! the braces: modules are hermetic, so where a module's items are written
@@ -217,7 +219,10 @@ fn library_files(prog: &mut Program, sources: &mut Sources, mut m: usize) -> Res
 
 /// Parses a package's first file, at `path`, whose text is `src`, which
 /// starts at `start` in the sources, into its root module `root`, and then
-/// the files of its modules, whose are `kind`.
+/// the files of its modules, whose are `kind`. Those are read only for a
+/// package that starts in `main.t` or `lib.t`, or in a program its
+/// directory's `t.toml` lists, which `starts` then are; and no module's
+/// file can be one of those, or one the `t.toml` beside it lists.
 #[allow(clippy::too_many_arguments)]
 fn files(
     path: &Path,
@@ -228,11 +233,11 @@ fn files(
     prog: &mut Program,
     sources: &mut Sources,
     read: Read,
+    starts: Option<&[String]>,
 ) -> Result<(), Error> {
     let first = prog.mods.len();
     parse_file(prog, root, src, start)?;
     let dir = path.parent().unwrap_or(Path::new(""));
-    let starts_in_root = is_root_file(path);
     let mut seen = vec![canonical(path)];
     // Modules are added as files are parsed, so this sees those too.
     let mut m = first;
@@ -243,7 +248,7 @@ fn files(
         }
         let decl = &prog.mods[m];
         let name = &decl.name.name;
-        if !starts_in_root {
+        let Some(starts) = starts else {
             let first = path
                 .file_name()
                 .map_or(String::new(), |n| n.to_string_lossy().into_owned());
@@ -251,11 +256,13 @@ fn files(
                 decl.span,
                 format!(
                     "`mod {name};` is a module in a file of its own, which only a program that \
-                     starts in `main.t`, or a library in `lib.t`, can have, and this one starts \
-                     in `{first}`; write its items here, in `mod {name} {{ .. }}`"
+                     starts in `main.t`, or in a file the `t.toml` beside it lists in \
+                     `programs`, or a library in `lib.t`, can have, and this one starts in \
+                     `{first}`; write its items here, in `mod {name} {{ .. }}`, or list it in \
+                     `programs` in a `t.toml` beside it, as in `programs = [\"{first}\"]`"
                 ),
             ));
-        }
+        };
         if name == "main" || name == "lib" {
             let what = match name.as_str() {
                 "main" => "program",
@@ -281,6 +288,25 @@ fn files(
         let mut file = dir.to_path_buf();
         file.extend(outer);
         file.push(format!("{last}.t"));
+        // The file of a program a `t.toml` lists, `part2.t`, is where that
+        // program starts, so it's no module's, as `main.t` isn't: this
+        // package's own, or one in a directory of its modules.
+        let listed = match outer.is_empty() {
+            true => starts.to_vec(),
+            false => {
+                (file.parent()).map_or(Vec::new(), |d| listed_programs(d, read).unwrap_or_default())
+            }
+        };
+        if listed.contains(&format!("{last}.t")) {
+            return Err(Error::syntax(
+                decl.name.span,
+                format!(
+                    "a module in a file of its own can't be called `{last}`: its file, \
+                     `{last}.t`, is where a program starts, as the `t.toml` beside it lists it \
+                     in `programs`"
+                ),
+            ));
+        }
         let shown = segments.join("::");
         let text = read(&file).map_err(|e| {
             Error::syntax(
@@ -310,11 +336,151 @@ fn files(
 }
 
 /// Is `path` a file a package can start in, `main.t` or `lib.t`, which
-/// can have modules in files and a `t.toml`?
+/// can have modules in files and a `t.toml`? A file the `t.toml` beside it
+/// lists in `programs` can too (`listed_programs`).
 fn is_root_file(path: &Path) -> bool {
     path.file_name()
         .is_some_and(|n| n == "main.t" || n == "lib.t")
 }
+
+/// Why `name` can't be in a `t.toml`'s `programs`, if it can't: it must be
+/// a file beside the `t.toml` whose name ends in `.t`, and not `main.t`,
+/// which is a program without being listed, nor `lib.t`.
+fn unlistable(name: &str) -> Option<String> {
+    match name {
+        "main.t" => Some(
+            "`main.t` is a program's first file without being listed; `programs` lists the \
+             others"
+                .to_string(),
+        ),
+        "lib.t" => Some(
+            "`lib.t` is where a library starts, not a program; `programs` lists the files \
+             programs start in"
+                .to_string(),
+        ),
+        _ if name.len() <= 2
+            || !name.ends_with(".t")
+            || name.starts_with('.')
+            || name.contains(['/', '\\', '\0']) =>
+        {
+            Some(format!(
+                "`{name}` isn't the name of a file of T beside the `t.toml`: `programs` lists \
+                 files of its directory, as in `programs = [\"part1.t\", \"part2.t\"]`"
+            ))
+        }
+        _ => None,
+    }
+}
+
+/// The files the `t.toml` in `dir` lists in `programs`, each a program that
+/// starts there, as `main.t` does: none if there's no `t.toml`. Or, if the
+/// `t.toml` can't be read for them, why. Only its `programs` is read: the
+/// rest is checked as a program of its package is read (`Loader::manifest`).
+pub fn listed_programs(dir: &Path, read: Read) -> Result<Vec<String>, String> {
+    let Ok(text) = read(&dir.join("t.toml")) else {
+        return Ok(Vec::new());
+    };
+    let table = toml::de::DeTable::parse(&text).map_err(|e| {
+        let why = e.message().trim_end_matches('\n').to_string();
+        format!("it isn't TOML: {why}")
+    })?;
+    let Some(value) =
+        (table.get_ref().iter()).find_map(|(k, v)| (k.get_ref() == "programs").then_some(v))
+    else {
+        return Ok(Vec::new());
+    };
+    let toml::de::DeValue::Array(items) = value.get_ref() else {
+        return Err(PROGRAMS_SHAPE.to_string());
+    };
+    let mut programs = Vec::new();
+    for item in items {
+        let toml::de::DeValue::String(name) = item.get_ref() else {
+            return Err(PROGRAMS_SHAPE.to_string());
+        };
+        if let Some(why) = unlistable(name) {
+            return Err(why);
+        }
+        programs.push(name.to_string());
+    }
+    Ok(programs)
+}
+
+/// Why a library's `t.toml` can't list programs.
+const LIBRARY_PROGRAMS: &str = "a library's directory has no programs of its own: `programs` is \
+                                for a directory whose programs share its modules, and a program \
+                                that uses this library depends on it from a directory of its own";
+
+/// Where each program and library under `dir` starts, found by walking it:
+/// a directory's `main.t`, `lib.t` and the files its `t.toml` lists in
+/// `programs`, in that order, then those of each directory in it, by name
+/// (docs/133-several-programs.md). A directory whose name starts with `.`
+/// is passed over, as `.git`, and so is a link to one, so the walk ends.
+/// Where a `t.toml` can't be read for its programs, or lists a file that
+/// isn't there, or a directory can't be read, why, in its place. The paths
+/// are from `dir`, which a `.` for it leaves out: `day-01/main.t`.
+pub fn programs_under(dir: &Path) -> Vec<Result<PathBuf, String>> {
+    let mut found = Vec::new();
+    let shown = match dir == Path::new(".") {
+        true => Path::new(""),
+        false => dir,
+    };
+    walk(dir, shown, &mut found);
+    found
+}
+
+/// `programs_under`'s walk of `dir`, which is shown as `shown`, adding
+/// what it finds to `found`.
+fn walk(dir: &Path, shown: &Path, found: &mut Vec<Result<PathBuf, String>>) {
+    let entries = match std::fs::read_dir(dir) {
+        Ok(entries) => entries,
+        Err(e) => {
+            found.push(Err(format!("cannot read `{}`: {e}", dir.display())));
+            return;
+        }
+    };
+    let mut names: Vec<(String, bool)> = entries
+        .filter_map(|e| {
+            let e = e.ok()?;
+            // A link isn't a directory here, so no walk goes round one.
+            let is_dir = e.file_type().ok()?.is_dir();
+            Some((e.file_name().to_string_lossy().into_owned(), is_dir))
+        })
+        .collect();
+    names.sort();
+    let has = |name: &str| names.iter().any(|(n, d)| n == name && !d);
+    for first in ["main.t", "lib.t"] {
+        if has(first) {
+            found.push(Ok(shown.join(first)));
+        }
+    }
+    if has("t.toml") {
+        let toml = shown.join("t.toml");
+        match listed_programs(dir, &read_file) {
+            Ok(programs) => {
+                for p in programs {
+                    found.push(match has(&p) {
+                        true => Ok(shown.join(&p)),
+                        false => Err(format!(
+                            "`{}` lists `{p}` in `programs`, and there's no such file beside it",
+                            toml.display()
+                        )),
+                    });
+                }
+            }
+            Err(why) => found.push(Err(format!("`{}`: {why}", toml.display()))),
+        }
+    }
+    for (name, is_dir) in &names {
+        if *is_dir && !name.starts_with('.') {
+            walk(&dir.join(name), &shown.join(name), found);
+        }
+    }
+}
+
+/// What `programs` in a `t.toml` is.
+const PROGRAMS_SHAPE: &str = "`programs` is a list of the files beside the `t.toml` that \
+                              programs start in, other than `main.t`, as in `programs = \
+                              [\"part1.t\", \"part2.t\"]`";
 
 /// Parses `text`, which starts at `start` in the sources, into module `m`.
 fn parse_file(prog: &mut Program, m: usize, text: &str, start: usize) -> Result<(), Error> {
@@ -424,6 +590,10 @@ struct Listed {
     libraries: Vec<String>,
     /// The C libraries a program built with it links.
     links: Vec<String>,
+    /// The files it lists that programs start in, beside `main.t`, and
+    /// where the list is.
+    programs: Vec<String>,
+    programs_at: Option<Span>,
     manifest: Option<Manifest>,
 }
 
@@ -435,6 +605,8 @@ impl Listed {
             entries: Vec::new(),
             libraries: target.libraries().iter().map(|l| l.to_string()).collect(),
             links: Vec::new(),
+            programs: Vec::new(),
+            programs_at: None,
             manifest: None,
         }
     }
@@ -467,9 +639,17 @@ impl Loader<'_> {
         let library = path.file_name().is_some_and(|n| n == "lib.t");
         let mut deps = Vec::new();
         let mut listed = Listed::none(self.target);
-        if is_root_file(path) {
+        let mut starts = None;
+        // A file the `t.toml` beside it lists is where a program of its
+        // package starts, as `main.t` is.
+        let file = path.file_name().map(|n| n.to_string_lossy().into_owned());
+        let in_programs = !is_root_file(path)
+            && file
+                .as_ref()
+                .is_some_and(|f| listed_programs(&dir, self.read).is_ok_and(|l| l.contains(f)));
+        if is_root_file(path) || in_programs {
             let other = dir.join(if library { "main.t" } else { "lib.t" });
-            if (self.read)(&other).is_ok() {
+            if is_root_file(path) && (self.read)(&other).is_ok() {
                 let start = self.add_root(path, src);
                 let (this, that) = match library {
                     true => ("lib.t", "main.t"),
@@ -485,10 +665,17 @@ impl Loader<'_> {
             }
             self.loading.push((normal(&dir), None));
             listed = self.manifest(&dir)?;
+            if let Some(at) = listed.programs_at
+                && !listed.programs.is_empty()
+                && (library || (self.read)(&dir.join("lib.t")).is_ok())
+            {
+                return Err(Error::syntax(at, LIBRARY_PROGRAMS));
+            }
             for entry in &listed.entries {
                 deps.push((entry.name.clone(), self.dependency(&dir, entry)?));
             }
             self.loading.pop();
+            starts = Some(listed.programs.clone());
         }
         let from = self.prog.counts();
         let start = self.add_root(path, src);
@@ -501,6 +688,7 @@ impl Loader<'_> {
             self.prog,
             self.sources,
             self.read,
+            starts.as_deref(),
         )?;
         self.prog.packages.push(Package {
             root: ROOT,
@@ -542,8 +730,37 @@ impl Loader<'_> {
         let mut entries = Vec::new();
         let mut libraries: Vec<(String, Span)> = Vec::new();
         let mut links: Vec<String> = Vec::new();
+        let mut programs: Vec<String> = Vec::new();
+        let mut programs_at = None;
         let mut list = None;
         for (key, value) in table.get_ref() {
+            // The other files programs of the package start in, each with
+            // modules in files from here, as `main.t` (docs/133-several-programs.md).
+            if key.get_ref() == "programs" {
+                let shape = || Error::syntax(at(value.span()), PROGRAMS_SHAPE);
+                let toml::de::DeValue::Array(items) = value.get_ref() else {
+                    return Err(shape());
+                };
+                for item in items {
+                    let toml::de::DeValue::String(name) = item.get_ref() else {
+                        return Err(shape());
+                    };
+                    let span = at(item.span());
+                    let why = match unlistable(name) {
+                        Some(why) => Some(why),
+                        None if programs.iter().any(|p| p == name.as_ref()) => {
+                            Some(format!("`{name}` is already in `programs`"))
+                        }
+                        None => None,
+                    };
+                    if let Some(why) = why {
+                        return Err(Error::syntax(span, why));
+                    }
+                    programs.push(name.to_string());
+                }
+                programs_at = Some(at(value.span()));
+                continue;
+            }
             // The C libraries it needs, each by the name the linker's `-l`
             // takes: where they are is the machine's, not the package's
             // (docs/112-ffi.md).
@@ -645,7 +862,8 @@ impl Loader<'_> {
                 return Err(Error::syntax(
                     at(key.span()),
                     format!(
-                        "a `t.toml` has only `libraries`, `links` and `[dependencies]`, not `{}`",
+                        "a `t.toml` has only `libraries`, `links`, `programs` and \
+                         `[dependencies]`, not `{}`",
                         key.get_ref()
                     ),
                 ));
@@ -789,9 +1007,12 @@ impl Loader<'_> {
                 names,
                 libraries: libraries.len(),
                 list,
+                shared: !programs.is_empty(),
             }),
             libraries: libraries.into_iter().map(|(l, _)| l).collect(),
             links,
+            programs,
+            programs_at,
             entries,
         })
     }
@@ -894,6 +1115,11 @@ impl Loader<'_> {
         self.loading.push((target.clone(), Some(name.clone())));
         let mut deps = Vec::new();
         let listed = self.manifest(&target)?;
+        if let Some(at) = listed.programs_at
+            && !listed.programs.is_empty()
+        {
+            return Err(Error::syntax(at, LIBRARY_PROGRAMS));
+        }
         for inner in &listed.entries {
             deps.push((inner.name.clone(), self.dependency(&target, inner)?));
         }
@@ -935,6 +1161,7 @@ impl Loader<'_> {
             self.prog,
             self.sources,
             self.read,
+            Some(&[]),
         )?;
         self.prog.packages.push(Package {
             root,

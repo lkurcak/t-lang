@@ -2533,6 +2533,39 @@ fn files_of_modules_are_checked_with_their_program() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+/// A file of a module of a program the `t.toml` lists, `part2.t`, is
+/// checked as part of it, as one of `main.t`'s is: alone, it would have no
+/// `main` and no `crate::BASE` (docs/133-several-programs.md).
+#[test]
+fn files_of_listed_programs_are_checked_with_them() {
+    let dir = std::env::temp_dir().join(format!("t-lsp-listed-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("t.toml"), "programs = [\"part2.t\"]\n").unwrap();
+    let part2 = "mod util;\nconst BASE: i64 = 1;\nfn main() {\n    let _n = util::helper();\n}\n";
+    std::fs::write(dir.join("part2.t"), part2).unwrap();
+    let util = "pub fn helper() -> i64 { crate::BASE }\n";
+    std::fs::write(dir.join("util.t"), util).unwrap();
+    let util_uri = file_uri(&dir.join("util.t"));
+    let part2_uri = file_uri(&dir.join("part2.t"));
+
+    let (child, mut c) = start();
+    c.send(
+        json!({"jsonrpc": "2.0", "method": "textDocument/didOpen", "params": {
+            "textDocument": {"uri": util_uri, "languageId": "t", "version": 1, "text": util}
+        }}),
+    );
+    assert_eq!(diagnostics_for(&mut c, &util_uri), Vec::<Value>::new());
+    // Going to `BASE` goes to the program's file.
+    let at = json!({"textDocument": {"uri": util_uri}, "position": {"line": 0, "character": 33}});
+    c.send(json!({"jsonrpc": "2.0", "id": 2, "method": "textDocument/definition", "params": at}));
+    let def = c.response(2);
+    assert_eq!(def["result"]["uri"], part2_uri, "{def}");
+
+    stop(child, c);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 /// A program's packages are checked with it: going to a dependency's item
 /// goes to its file, which is checked as a library of its own when it's
 /// opened, with no `main`; what's wrong in a `t.toml` is said there.

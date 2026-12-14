@@ -1,0 +1,2 @@
+programs = ["part1.t", "part2.t"]
+libraries = ["alloc", "std"]

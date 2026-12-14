@@ -1,15 +1,17 @@
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use t_lang::error::Warning;
 
-const USAGE: &str = "usage: t [run] [--release] <file.t> [args...]\n       t [check|mono] <file.t>\n       t build [--release] [-o <out>] [--emit-c] [--target hosted|freestanding] <file.t>\n       t test [--release] [--bless] <file.t> [filter]\n       t fmt [--check] <file.t>...\n       t lsp\n       t tree-sitter [--helix] <dir>";
+const USAGE: &str = "usage: t [run] [--release] <file.t> [args...]\n       t check [<file.t>|<dir>]\n       t mono <file.t>\n       t build [--release] [-o <out>] [--emit-c] [--target hosted|freestanding] <file.t>\n       t test [--release] [--bless] [<file.t>|<dir> [filter]]\n       t fmt [--check] <file.t>...\n       t lsp\n       t tree-sitter [--helix] <dir>";
 
 const HELP: &str = "\
 T: like C, but a different letter.
 
 usage: t [run] [--release] <file.t> [args...]
-       t [check|mono] <file.t>
+       t check [<file.t>|<dir>]
+       t mono <file.t>
        t build [--release] [-o <out>] [--emit-c] [--target hosted|freestanding] <file.t>
-       t test [--release] [--bless] <file.t> [filter]
+       t test [--release] [--bless] [<file.t>|<dir> [filter]]
        t fmt [--check] <file.t>...
        t lsp
        t tree-sitter [--helix] <dir>
@@ -24,6 +26,11 @@ usage: t [run] [--release] <file.t> [args...]
                       beside `main.t`, if it has one, comparing what it
                       prints with what the transcript says (with a filter:
                       only those whose name has it in it)
+  t test <dir>        the same, of every program and library under the
+                      directory, `.` if none is given: each `main.t`,
+                      `lib.t`, and file a `t.toml` lists in `programs`,
+                      in directories not starting with `.`; `t check
+                      <dir>` checks each
   --bless             with `test`: write what each run printed into the
                       transcript, where it printed something else
   --interp            with `run` or `test`: run in the interpreter rather
@@ -189,16 +196,32 @@ fn run() -> ExitCode {
     if let [cmd, rest @ ..] = args.as_slice()
         && cmd == "test"
     {
+        let how = Testing {
+            deny,
+            bless,
+            interp,
+            release,
+        };
         return match rest {
-            [path] if !path.starts_with('-') => test(path, None, deny, bless, interp, release),
+            // Every program and library under the directory, `.` if it's
+            // not said (docs/133-several-programs.md).
+            [] => test_all(Path::new("."), None, how),
+            [path] if !path.starts_with('-') => test_any(path, None, how),
             [path, filter] if !path.starts_with('-') && !filter.starts_with('-') => {
-                test(path, Some(filter), deny, bless, interp, release)
+                test_any(path, Some(filter), how)
             }
             _ => {
                 eprintln!("{USAGE}");
                 ExitCode::from(2)
             }
         };
+    }
+    match args.as_slice() {
+        [cmd] if cmd == "check" => return check_all(Path::new("."), deny),
+        [cmd, path] if cmd == "check" && Path::new(path).is_dir() => {
+            return check_all(Path::new(path), deny);
+        }
+        _ => {}
     }
     let (cmd, path) = match args.as_slice() {
         [cmd, path] if matches!(cmd.as_str(), "run" | "check" | "mono") => (cmd.as_str(), path),
@@ -218,35 +241,9 @@ fn run() -> ExitCode {
         }
     };
 
-    let path = std::path::Path::new(path);
+    let path = Path::new(path);
     if cmd == "check" || cmd == "mono" {
-        // `t check` lowers nothing, so it needs the libraries checked only
-        // as far as checking a program sees them.
-        let checked = match cmd {
-            "check" => t_lang::check_only_files(path, &src, &t_lang::load::read_file),
-            _ => t_lang::check_files(path, &src, &t_lang::load::read_file),
-        };
-        for w in Warning::render_all_in(&checked.warnings, &checked.sources) {
-            eprintln!("{w}\n");
-        }
-        return match checked.result {
-            Ok(_) if deny && !checked.warnings.is_empty() => {
-                eprintln!("{}", denied(checked.warnings.len()));
-                ExitCode::FAILURE
-            }
-            Ok(program) => {
-                // The program with every generic function and type replaced
-                // by its copies, as the interpreter runs it.
-                if cmd == "mono" {
-                    print_out(&program.lower().to_string());
-                }
-                ExitCode::SUCCESS
-            }
-            Err(e) => {
-                eprintln!("{}", e.render_in(&checked.sources));
-                ExitCode::FAILURE
-            }
-        };
+        return check(path, &src, cmd == "mono", deny);
     }
 
     if !interp {
@@ -452,6 +449,191 @@ fn denied(n: usize) -> String {
     }
 }
 
+/// `t check <file>` or `t mono <file>` of the program or library at
+/// `path`, whose text is `src`: says its warnings and its error, if it has
+/// one, and fails if it has, or, if `deny`, if there were warnings. For
+/// `mono`, prints the program after monomorphisation.
+fn check(path: &Path, src: &str, mono: bool, deny: bool) -> ExitCode {
+    // `t check` lowers nothing, so it needs the libraries checked only
+    // as far as checking a program sees them.
+    let checked = match mono {
+        false => t_lang::check_only_files(path, src, &t_lang::load::read_file),
+        true => t_lang::check_files(path, src, &t_lang::load::read_file),
+    };
+    for w in Warning::render_all_in(&checked.warnings, &checked.sources) {
+        eprintln!("{w}\n");
+    }
+    match checked.result {
+        Ok(_) if deny && !checked.warnings.is_empty() => {
+            eprintln!("{}", denied(checked.warnings.len()));
+            ExitCode::FAILURE
+        }
+        Ok(program) => {
+            // The program with every generic function and type replaced
+            // by its copies, as the interpreter runs it.
+            if mono {
+                print_out(&program.lower().to_string());
+            }
+            ExitCode::SUCCESS
+        }
+        Err(e) => {
+            eprintln!("{}", e.render_in(&checked.sources));
+            ExitCode::FAILURE
+        }
+    }
+}
+
+/// Where each program and library under `dir` starts, as
+/// `load::programs_under` finds them, saying why for each place it
+/// couldn't tell, and whether there were none of those; or nothing, if
+/// there are none, having said so.
+fn programs_under(dir: &Path) -> Option<(Vec<PathBuf>, bool)> {
+    let (mut paths, mut told) = (Vec::new(), true);
+    for found in t_lang::load::programs_under(dir) {
+        match found {
+            Ok(path) => paths.push(path),
+            Err(why) => {
+                eprintln!("error: {why}\n");
+                told = false;
+            }
+        }
+    }
+    if paths.is_empty() {
+        eprintln!(
+            "error: no program or library is under `{}`: none starts in a `main.t`, a `lib.t`, \
+             or a file a `t.toml` lists in `programs`",
+            dir.display()
+        );
+        return None;
+    }
+    Some((paths, told))
+}
+
+/// `t check <dir>`, or `t check` of `.`: `t check` of each program and
+/// library under `dir`. It fails if any does, or if a place couldn't be
+/// told about (docs/133-several-programs.md).
+fn check_all(dir: &Path, deny: bool) -> ExitCode {
+    let Some((paths, mut ok)) = programs_under(dir) else {
+        return ExitCode::FAILURE;
+    };
+    for path in &paths {
+        let checked = match std::fs::read_to_string(path) {
+            Ok(src) => check(path, &src, false, deny),
+            Err(e) => {
+                eprintln!("error: cannot read `{}`: {e}", path.display());
+                ExitCode::FAILURE
+            }
+        };
+        ok &= checked == ExitCode::SUCCESS;
+    }
+    match ok {
+        true => ExitCode::SUCCESS,
+        false => ExitCode::FAILURE,
+    }
+}
+
+/// How `t test` runs what it tests: failing on warnings if `deny`, writing
+/// transcripts if `bless`, in the interpreter if `interp`, and as a
+/// `release` build if it's one.
+#[derive(Clone, Copy)]
+struct Testing {
+    deny: bool,
+    bless: bool,
+    interp: bool,
+    release: bool,
+}
+
+/// How `t test` of one program or library went: how many tests and runs
+/// passed, failed and were written, and whether it failed, as a test or a
+/// run did, or as it didn't check.
+#[derive(Default)]
+struct Tested {
+    passed: usize,
+    failed: usize,
+    written: usize,
+    ok: bool,
+}
+
+/// `t test <path> [filter]`: of every program and library under `path`,
+/// if it's a directory, or else of the one there.
+fn test_any(path: &str, filter: Option<&str>, how: Testing) -> ExitCode {
+    let path = Path::new(path);
+    if path.is_dir() {
+        return test_all(path, filter, how);
+    }
+    match test(path, filter, how) {
+        Ok(tested) if tested.ok => ExitCode::SUCCESS,
+        Ok(_) => ExitCode::FAILURE,
+        Err(code) => code,
+    }
+}
+
+/// `t test <dir> [filter]`, or `t test` of `.`: `t test` of each program
+/// and library under `dir`, each after a line with its path, then how
+/// many of all their tests and runs passed and failed, and which failed
+/// (docs/133-several-programs.md). It fails if any did, or if a place
+/// couldn't be told about.
+fn test_all(dir: &Path, filter: Option<&str>, how: Testing) -> ExitCode {
+    let Some((paths, told)) = programs_under(dir) else {
+        return ExitCode::FAILURE;
+    };
+    let mut all = Tested {
+        ok: told,
+        ..Tested::default()
+    };
+    let mut failed = Vec::new();
+    for (i, path) in paths.iter().enumerate() {
+        let gap = if i == 0 { "" } else { "\n" };
+        print_out(&format!("{gap}{}\n", path.display()));
+        let tested = match test(path, filter, how) {
+            Ok(tested) => tested,
+            Err(code) => return code,
+        };
+        if !tested.ok {
+            failed.push(path.display().to_string());
+        }
+        all.passed += tested.passed;
+        all.failed += tested.failed;
+        all.written += tested.written;
+        all.ok &= tested.ok;
+    }
+    let libraries = (paths.iter())
+        .filter(|p| p.file_name().is_some_and(|n| n == "lib.t"))
+        .count();
+    let what = match (paths.len() - libraries, libraries) {
+        (p, 0) => counted(p, "program", "programs"),
+        (0, l) => counted(l, "library", "libraries"),
+        (p, l) => format!(
+            "{} and {}",
+            counted(p, "program", "programs"),
+            counted(l, "library", "libraries")
+        ),
+    };
+    let written = match all.written {
+        0 => String::new(),
+        n => format!("; {n} written"),
+    };
+    print_out(&format!(
+        "\nall {what}: {} passed; {} failed{written}\n",
+        all.passed, all.failed
+    ));
+    if !failed.is_empty() {
+        print_out(&format!("failed: {}\n", failed.join(", ")));
+    }
+    match all.ok {
+        true => ExitCode::SUCCESS,
+        false => ExitCode::FAILURE,
+    }
+}
+
+/// `n` and what it counts, one or more.
+fn counted(n: usize, one: &str, more: &str) -> String {
+    match n {
+        1 => format!("1 {one}"),
+        n => format!("{n} {more}"),
+    }
+}
+
 /// `t test <file> [filter]` checks the program or library at `path`, then
 /// runs its tests, and the runs of its transcript, if it has one, those
 /// whose name has `filter` in it if it's given, and says how each went: a
@@ -459,28 +641,29 @@ fn denied(n: usize) -> String {
 /// passed and failed. It fails if any failed, if the program doesn't
 /// check, or, if `deny`, if there were warnings. Compiled unless `interp`,
 /// as a `release` build if it's one. If `bless`, a run that printed other
-/// than its transcript says is written into it, and doesn't fail.
-fn test(
-    path: &str,
-    filter: Option<&str>,
-    deny: bool,
-    bless: bool,
-    interp: bool,
-    release: bool,
-) -> ExitCode {
+/// than its transcript says is written into it, and doesn't fail. What
+/// stops it before it tests, as a file it can't read or no C compiler,
+/// is what `t` ends with.
+fn test(path: &Path, filter: Option<&str>, how: Testing) -> Result<Tested, ExitCode> {
+    let Testing {
+        deny,
+        bless,
+        interp,
+        release,
+    } = how;
     let src = match std::fs::read_to_string(path) {
         Ok(src) => src,
         Err(e) => {
-            eprintln!("error: cannot read `{path}`: {e}");
-            return ExitCode::from(2);
+            eprintln!("error: cannot read `{}`: {e}", path.display());
+            return Err(ExitCode::from(2));
         }
     };
-    let (path, read) = (std::path::Path::new(path), &t_lang::load::read_file);
+    let read = &t_lang::load::read_file;
     let run = match interp {
         true => t_lang::test_files(path, &src, read, filter),
         false => match t_lang::test_native(path, &src, read, filter, release) {
             Ok(run) => run,
-            Err(e) => return compile_failed(&e),
+            Err(e) => return Err(compile_failed(&e)),
         },
     };
     for w in Warning::render_all_in(&run.warnings, &run.sources) {
@@ -490,7 +673,7 @@ fn test(
         Ok(tests) => tests,
         Err(e) => {
             eprintln!("{}", e.render_in(&run.sources));
-            return ExitCode::FAILURE;
+            return Ok(Tested::default());
         }
     };
     // What `--bless` writes into the transcript isn't a failure.
@@ -517,29 +700,32 @@ fn test(
     }
     let written = tests.iter().filter(blessed).count();
     let passed = tests.len() - failed.len() - written;
-    let written = match written {
+    let shown = match written {
         0 => String::new(),
         n => format!("; {n} written"),
     };
     print_out(&format!(
-        "\n{passed} passed; {} failed{written}\n",
+        "\n{passed} passed; {} failed{shown}\n",
         failed.len()
     ));
+    let mut tested = Tested {
+        passed,
+        failed: failed.len(),
+        written,
+        ok: failed.is_empty(),
+    };
     if bless
         && let Some((at, text)) = &run.blessed
         && let Err(e) = std::fs::write(at, text)
     {
         eprintln!("error: cannot write `{}`: {e}", at.display());
-        return ExitCode::FAILURE;
+        tested.ok = false;
     }
     if deny && !run.warnings.is_empty() {
         eprintln!("{}", denied(run.warnings.len()));
-        return ExitCode::FAILURE;
+        tested.ok = false;
     }
-    match failed.is_empty() {
-        true => ExitCode::SUCCESS,
-        false => ExitCode::FAILURE,
-    }
+    Ok(tested)
 }
 
 /// `t fmt <file>...` rewrites each file formatted. With `--check` it

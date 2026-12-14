@@ -46,6 +46,8 @@ t check examples/hello.t    # type-check only (--deny-warnings: fail on a warnin
 t test examples/hello.t     # type-check, then run each #[test] (see docs/31-tests.md),
                             # and each run of hello.run, if there's one (docs/132)
                             # (compiled; --interp: interpreted; --bless: write runs)
+t test                      # ...of every program and library under `.`, or a
+                            # directory named (docs/133); `t check` too
 t mono examples/hello.t     # print the program after monomorphisation
 t build examples/hello.t    # compile, through C, to ./hello (see docs/33-c-backend.md)
                             # (--target freestanding: an object for bare metal, docs/39)
@@ -57,7 +59,9 @@ t lsp                       # language server (see below)
 
 A program of several files starts in `main.t`, and `mod geo;` in it is
 the module in `geo.t` beside it (see
-[docs/06d.1-files.md](docs/06d.1-files.md)).
+[docs/06d.1-files.md](docs/06d.1-files.md)). Programs that share modules
+start in the files a `t.toml` beside them lists, `programs = ["part1.t",
+"part2.t"]` (see [docs/133-several-programs.md](docs/133-several-programs.md)).
 
 From a checkout, use `cargo run -- <args>` instead, and `cargo test` to run
 every program in `tests/t/` and the code in the docs (see [Tests](#tests)).
@@ -559,6 +563,7 @@ combine features in ways nobody planned for.
 | 130 | What a loop keeps of what it lends: each integer a `for`, `while` or `loop` changes that was known as it started, a variable, a field, or a measure of what it lends `&mut`, is guessed to only go up and to only go down, and each guess that holds wherever the loop goes round is kept as an invariant, as step 123's counts are; so what was last in a list a loop pushes to is still in it (t-aoc26's eighth day), a power of two from 1 is never 0, and an index counted down from a length is in range, with no invariant written. Only the ways a proof the first walk left undone could use are guessed, by the bounds it takes through its facts; a variable a `for` counts with, in a second stage, only where each time round it went that way. `t check` of t-fmt within 1% | a guess kept holds as the loop starts with equality and is proved at every edge back, so it's an invariant (O1); which guesses are asked for decides only which are made (O2); the second stage is a walk of the same kind, kept only if no worse (O3); the interpreter checks each at the head | [docs/130-one-way.md](docs/130-one-way.md) |
 | 131 | Queues, heaps and chains: `alloc::deque::Deque<T>`, a ring buffer with `push_back`, `push_front`, `pop_front` and `pop_back` in constant time, `d[i]`, `as_slices` and iterators from both ends; `alloc::heap::Heap<P, V>`, which gives back a value of least priority first and compares only priorities, so values needn't be `Ord` and may tie, replacing t-libs' `heap`; `it.chain(other)`, one iterator's values after another's, fused where it switches and double-ended of two that are, and `core::iter::once(v)`. Found by Advent of Code's tenth day | the deque's `unsafe` keeps its slots' invariant through one function that finds a slot, proved in the buffer, and the interpreter checks every slot it reads and writes (Q1); the heap is safe code over a list (Q2); `chain`'s bound gives a method nothing, as getting another iterator's item has effects it can't have, so adapters' items stay known (J1); a closure kept in a sealed adapter is walked knowing its items only where I4′ holds, as an adapter's roles were (J2); a chain's own items aren't taken to be its first iterator's (J3) | [docs/131-queues-and-chains.md](docs/131-queues-and-chains.md) |
 | 132 | Transcripts: `main.run`, beside `main.t`, holds runs of the program, `  $ aoc 1 < example.txt`, each with what it prints, where errors go too, and how it ends, `[1]`, in cram's shape, prose between; `t test` runs each after the tests, compiled or with `--interp`, in the program's directory, its files named from there in messages, and shows the diff where a run printed something else, which `--bless` writes into the transcript. No shell: arguments, quoted or not, and `<` a file. Found by Advent of Code's first day, and six of T's programs' scripts | a transcript says one thing: no two ways to end are written alike, `[0]` where the last line printed would read as how it ended (R1); a run is `t run`'s, the same C with files named from the program's directory, or the interpreter's run with its streams in memory, in order (R2); `--bless` writes only what ran (R3) | [docs/132-transcripts.md](docs/132-transcripts.md) |
+| 133 | Several programs: a `t.toml` lists the files beside it other programs start in, `programs = ["part1.t", "part2.t"]`, each with modules in files from its directory as `main.t` has, so they share them, and the package's dependencies and libraries; `t test` and `t check` of a directory, or with no path of `.`, do so for every program and library under it, found by walking it, past directories starting with `.`, and say which failed. Found by Advent of Code's first day | a file is where a program starts or a module's, never both, so its program is found from where it is (S1); a program listed is read as `main.t` is, its modules' files and all (S2); a directory passes only if each passed, and a place the walk couldn't tell about fails (S3) | [docs/133-several-programs.md](docs/133-several-programs.md) |
 
 ## License
 
