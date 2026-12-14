@@ -1,5 +1,38 @@
 # Changelog
 
+## 0.140.0 (2026-12-14)
+
+Step 132: transcripts. See
+[docs/132-transcripts.md](docs/132-transcripts.md).
+
+### Added
+
+- A program's transcript: `main.run`, beside `main.t`, holds runs of the
+  program, each with what it prints and how it ends, in cram's shape:
+
+  ```text
+    $ aoc 1 < example.txt
+    186276
+    $ aoc 3 < example.txt
+    error: expected at most one part argument, 1 or 2
+    [1]
+  ```
+
+  `t test main.t` runs each, after the tests, compiled or with `--interp`
+  interpreted, as `t run` would run it in the program's directory: the
+  first word is its name, the others its arguments, quoted or not, and
+  `<` a file its input. What it printed is what it wrote and what it
+  wrote where errors go, in order, and a last line in brackets says how it
+  ended, where it didn't end with status 0 after a line break: `[1]`,
+  `[101]`, `[signal 11]`, `[no newline]`. Lines that don't start with two
+  spaces are prose. A run's messages name the program's files from its
+  directory, so a transcript says the same wherever `t test` runs. Where a
+  run printed something else, `t test` shows the diff from the transcript,
+  and `t test --bless` writes it there. A filter picks runs by where they
+  are and what they run. There's no shell: no pipes, variables or
+  redirections but `<`. Six of T's programs had a script for this;
+  t-aoc26's first day asked for it.
+
 ## 0.139.4 (2026-12-13)
 
 A parameter of a struct or enum that no field mentions holds what it says.

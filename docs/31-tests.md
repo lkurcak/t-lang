@@ -319,9 +319,11 @@ passes it, where tcalc's `run.sh` used to look for what `t check` printed.
   panics can go on aborting, and step 30's invariants can go on relying on
   it.
 - **No `Os` for tests.** The tests that check what a program prints, as
-  tcalc's transcript does, are still a script's. They'd need a way to give
-  a test streams in memory; that's a design of its own, for when it's
-  needed.
+  tcalc's transcript does, were a script's. They'd need a way to give
+  a test streams in memory; that's a design of its own. Since step 132,
+  a program's transcript, beside it, runs it as `t run` would and says
+  what it prints, and `t test` runs that too
+  ([132-transcripts.md](132-transcripts.md)).
 - **`assert_eq` takes references**, as T has no macros: `assert_eq(&a,
   &b)`. It doesn't need `Copy`, and says the values by `Display`.
 - **Caller blame without `#[track_caller]`.** An attribute would be one
@@ -332,7 +334,8 @@ passes it, where tcalc's `run.sh` used to look for what `t check` printed.
 
 ## Deliberately missing (coming later)
 
-- Tests of what a program prints, given what it reads.
+- Tests of what a program prints, given what it reads: since step 132,
+  its transcript ([132-transcripts.md](132-transcripts.md)).
 - Doc tests: the code blocks of `///` comments, as these docs' blocks are
   checked.
 - Running tests in parallel, and a time limit for each.

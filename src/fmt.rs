@@ -89,6 +89,11 @@ impl FmtError {
 /// A unified diff from `old` to `new`, line by line, with three lines of
 /// context, as `diff -u` would print it.
 pub fn diff(path: &str, old: &str, new: &str) -> String {
+    diff_as(path, &format!("{path} (formatted)"), old, new)
+}
+
+/// `diff`, of `old`, named `from`, to `new`, named `to`.
+pub fn diff_as(from: &str, to: &str, old: &str, new: &str) -> String {
     let a: Vec<&str> = old.lines().collect();
     let b: Vec<&str> = new.lines().collect();
     let ops = diff_ops(&a, &b);
@@ -106,7 +111,7 @@ pub fn diff(path: &str, old: &str, new: &str) -> String {
     }
 
     const CONTEXT: usize = 3;
-    let mut out = format!("--- {path}\n+++ {path} (formatted)\n");
+    let mut out = format!("--- {from}\n+++ {to}\n");
     let changes: Vec<usize> = (0..at.len()).filter(|&k| at[k].0 != Op::Same).collect();
     let mut k = 0;
     while k < changes.len() {

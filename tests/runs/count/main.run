@@ -1,0 +1,43 @@
+What `count` does with each first argument.
+
+  $ count lines < input.txt
+  2
+  $ count words <input.txt
+  3
+
+A file of its directory, which it's run in.
+
+  $ count file
+  3
+
+Its name is the run's first word.
+
+  $ 'the counter' name
+  the counter
+
+A panic, shown in the module's file from the program's directory, and
+how it ended.
+
+  $ count panic
+  runtime error: panicked: `unwrap` of `None`
+   --> parts.t:4:6
+    |
+  4 |     *xs.as_slice().get(n).unwrap()
+    |      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  [101]
+
+What it says where errors go, in order with the rest, and `main`'s error.
+
+  $ count 'two words'
+  counting nothing
+  error: two words
+  [1]
+  $ count
+  error: say what to count: lines or words
+  [1]
+
+A prompt, with no line break after it.
+
+  $ count prompt
+  > 
+  [no newline]

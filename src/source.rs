@@ -178,15 +178,27 @@ impl Sources {
     }
 
     /// Where `file` is, for messages: its path, or the label of the
-    /// directory it's in.
+    /// directory it's in, or its path from it for an empty label.
     pub fn shown(&self, file: &File) -> String {
         for (dir, label) in &self.labels {
             if let Ok(rest) = file.path.strip_prefix(dir) {
                 let rest = rest.to_string_lossy().replace('\\', "/");
-                return format!("{label}/{rest}");
+                return match label.is_empty() {
+                    true => rest,
+                    false => format!("{label}/{rest}"),
+                };
             }
         }
         file.path.display().to_string()
+    }
+
+    /// These files, as a program run in `dir` shows them: those in it by
+    /// their paths from it, as `t run` there would
+    /// (docs/132-transcripts.md).
+    pub fn seen_from(&self, dir: &Path) -> Sources {
+        let mut seen = self.clone();
+        seen.label(dir.to_owned(), String::new());
+        seen
     }
 
     /// The line `offset` is on, for messages: `3`, or `3 of a/b.t` if it

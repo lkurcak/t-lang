@@ -177,9 +177,11 @@
 - Several programs sharing modules: `t check part2.t` with a `mod inventory;` says a program
   with files of modules starts in `main.t`. A library package shares them today, by a path
   dependency and a `t.toml` for each program; a manifest naming several programs of one
-  package, as Cargo's `[[bin]]`, wouldn't need one each (t-aoc26's `FRICTION.md`).
-- `t test` of a program: run `main` with arguments and a file as its stdin, and compare what
-  it prints, as t-aoc26's `tests/run.sh` does in bash.
+  package, as Cargo's `[[bin]]`, wouldn't need one each, and `t test` could test them all,
+  their transcripts too, as t-aoc26 asks (its `FRICTION.md`).
+- T's programs' scripts as transcripts: tcalc, t-nonograms, t-chess, t-maze and t-life compare
+  what they print with a file in `tests/run.sh`, and t-aoc26 by a table of cases; each can keep
+  a `main.run` that `t test` runs, and `--bless` writes (`docs/132-transcripts.md`).
 - Invariants the checker guesses, of other shapes, once a program needs one ("What it doesn't
   do" in `docs/123-counts-inferred.md` and `docs/130-one-way.md`): a count across nested loops,
   bounded by the sum of the inner iterators' `most()`; a list pushed one value a value,
@@ -277,6 +279,10 @@
 
 ## Done
 
+- Step 132 (0.140.0): transcripts. `main.run`, beside `main.t`, holds runs of the program, `  $
+  aoc 1 < example.txt`, each with what it prints and how it ends, in cram's shape; `t test` runs
+  each after the tests, compiled or interpreted, in the program's directory, and `--bless`
+  writes what a run printed. What t-aoc26's first day asked for, and six programs' scripts did.
 - A parameter no field mentions holds what it says (0.139.4): a lifetime borrows, as a `&'a ()`
   field would, and a type parameter is held, as a `T` would be, each covariant, where Rust
   refuses one. An `Arg<'a>` of an address outlived what it was of, and an `Of<usize>` was an
@@ -322,7 +328,3 @@
   reference or box on the way, as rustc's fake borrows do. Nothing else in steps 129 and 130
   broke (30,310 mutants, 2,800 random one-way loops run under the interpreter); step 130's cost
   is under Now.
-- Step 130 (0.138.0): what a loop keeps of what it lends. Each integer a loop changes, known as
-  it starts, is guessed to only go up and to only go down, and kept where its body proves it (the
-  owner's two choices); only the ways a failed proof takes, a counted variable's in a second
-  stage. t-aoc26's eighth day checks with no invariant, t-fmt's check within 1% (#221).
