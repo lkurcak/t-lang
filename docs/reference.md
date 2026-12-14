@@ -833,7 +833,11 @@ A `#[test]` function takes nothing and gives back `()` or `Result<(), E>`,
 as `main` may; `t test` runs each as a program of its own, which passes
 unless it panics, aborts or gives back `Err`. `#[test(panics)]` passes only
 if it panics. Tests are checked by every command, and are never run by
-`t` (see [31-tests.md](31-tests.md)).
+`t` (see [31-tests.md](31-tests.md)). A program's transcript, `main.run`
+beside `main.t`, holds runs of it, `  $ name args < file`, each with what
+it prints and how it ends; `t test` runs those too, in the program's
+directory, and `--bless` writes what a run printed (see
+[132-transcripts.md](132-transcripts.md)).
 
 `t main.t` and `t test` compile the program through C and run it;
 `--interp` runs it in the interpreter, which checks as it goes what the
