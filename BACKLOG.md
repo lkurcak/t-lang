@@ -80,6 +80,9 @@
   mention each variable, kept by the walk as facts come and go, rather than made for each proof.
 - `usize::MAX`: today it's `core::num::greatest::<usize>()`, which is hard to find. Make it
   findable, or add associated consts.
+- `Option::map_or`: t-aoc26's twelfth day wanted `best.map_or(d, |p| min(p, d))`, and compares
+  `d` with itself instead (its `FRICTION.md`). Rust's `map_or_else`, `is_some_and` and
+  `filter` are missing too (`core/option.t`).
 - What a `&mut` a call gives points to: `{ r: &mut M | r.rows() == 3 }` can't be proved
   where its function gives back its `&mut` parameter (that lends `*m`, which forgets it), nor
   is it known where it's called. Once a program needs one ("What it doesn't do" in
