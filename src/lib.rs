@@ -32,6 +32,7 @@ mod naming;
 pub mod parser;
 mod pretty;
 pub mod rename;
+pub mod runs;
 mod safety;
 mod size;
 pub mod source;
@@ -468,17 +469,22 @@ fn hosted(program: &CheckedProgram) -> Result<(), Error> {
 }
 
 /// What `t test` found: the program's files and warnings, as for a run,
-/// and how each of its tests went, in order, or the error that kept them
-/// from running.
+/// and how each of its tests and each run of its transcript went, in
+/// order, or the error that kept them from running.
 pub struct TestRun {
     pub sources: Sources,
     pub warnings: Vec<Warning>,
     pub result: Result<Vec<TestOutcome>, Error>,
+    /// The program's transcript, if a run of it printed other than it
+    /// says: its path, and its text with what each run printed, which
+    /// `--bless` writes (docs/132-transcripts.md).
+    pub blessed: Option<(PathBuf, String)>,
 }
 
-/// How one test went.
+/// How one test, or one run of the transcript, went.
 pub struct TestOutcome {
-    /// Its name: its module's path, then the function's.
+    /// Its name: its module's path, then the function's; or for a run,
+    /// where it is in the transcript and what it runs.
     pub name: String,
     /// Why it failed, or nothing if it passed.
     pub failure: Option<Failure>,
@@ -486,11 +492,15 @@ pub struct TestOutcome {
 
 /// Why a test failed: the interpreter's error, or what a compiled test
 /// said where errors go, which is what the interpreter's error says
-/// (docs/33-c-backend.md), or how it ended if it said nothing.
+/// (docs/33-c-backend.md), or how it ended if it said nothing. Or for a
+/// run, the diff of its transcript as it ran.
 #[derive(Debug, Clone)]
 pub enum Failure {
     Error(Error),
     Said(String),
+    /// A run printed other than its transcript says: from the transcript to
+    /// it as the run went, which `--bless` writes.
+    Differs(String),
 }
 
 impl Failure {
@@ -499,6 +509,7 @@ impl Failure {
         match self {
             Failure::Error(e) => e.render_in(sources),
             Failure::Said(text) => text.clone(),
+            Failure::Differs(diff) => diff.trim_end().to_string(),
         }
     }
 }
@@ -513,10 +524,125 @@ impl TestRun {
     }
 }
 
+/// The transcript of the program that starts at `path`, `main.run` beside
+/// `main.t`, if it has one: its path, and it read, or why it can't be.
+fn transcript_of(path: &Path) -> Option<(PathBuf, Result<runs::Transcript, String>)> {
+    let at = path.with_extension("run");
+    match std::fs::read_to_string(&at) {
+        Ok(text) => Some((at, Ok(runs::Transcript::parse(&text)))),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+        Err(e) => {
+            let why = format!("cannot read `{}`: {e}", at.display());
+            Some((at, Err(why)))
+        }
+    }
+}
+
+/// The directory the program that starts at `path` is in, where its runs
+/// run: `.` for a path with none.
+fn program_dir(path: &Path) -> PathBuf {
+    match path.parent() {
+        Some(dir) if !dir.as_os_str().is_empty() => dir.to_owned(),
+        _ => PathBuf::from("."),
+    }
+}
+
+/// Why the runs of `program`'s transcript can't run, if they can't: it's
+/// a library, or it's for the freestanding target.
+fn cant_run(program: &CheckedProgram, sources: &Sources) -> Option<String> {
+    match program.program().is_library() {
+        true => Some("this is a library, which has no `main` to run".to_string()),
+        false => hosted(program).err().map(|e| e.render_in(sources)),
+    }
+}
+
+/// Runs a program as a run of its transcript says: with `command`'s name
+/// and arguments, reading `input` or nothing, in the program's directory.
+type Runner<'r> = dyn FnMut(&runs::Command, Option<&Path>) -> Result<runs::Ended, String> + 'r;
+
+/// Runs the runs of `transcript`, at `at`, whose names have `filter` in
+/// them, in order, each with `run`, from directory `dir`: how each went,
+/// and the transcript's text as they went, if any printed other than it
+/// says. Or, if they can't be run (`not_runnable`, from `cant_run`), that.
+fn run_transcript(
+    at: &Path,
+    transcript: Result<runs::Transcript, String>,
+    dir: &Path,
+    filter: Option<&str>,
+    not_runnable: Option<String>,
+    run: &mut Runner,
+) -> (Vec<TestOutcome>, Option<(PathBuf, String)>) {
+    let shown = at.display().to_string();
+    let transcript = match (transcript, not_runnable) {
+        (Ok(transcript), None) => transcript,
+        (Err(why), _) | (_, Some(why)) => {
+            let failure = Some(Failure::Said(format!("{shown}: {why}")));
+            return (
+                vec![TestOutcome {
+                    name: shown,
+                    failure,
+                }],
+                None,
+            );
+        }
+    };
+    let mut outcomes = Vec::new();
+    let mut rewritten = Vec::new();
+    for (i, r) in transcript.runs.iter().enumerate() {
+        let name = format!("{shown}:{}: {}", r.line + 1, r.written.trim());
+        if filter.is_some_and(|f| !name.contains(f)) {
+            continue;
+        }
+        let ended = match &r.command {
+            Err(why) => Err(format!("{shown}:{}: {why}", r.line + 1)),
+            Ok(command) => {
+                let input = command.input.as_ref().map(|f| (f, dir.join(f)));
+                match &input {
+                    Some((f, at)) if let Err(e) = std::fs::File::open(at) => {
+                        Err(format!("{shown}:{}: cannot read `{f}`: {e}", r.line + 1))
+                    }
+                    _ => run(command, input.as_ref().map(|(_, at)| at.as_path())),
+                }
+            }
+        };
+        let failure = match ended {
+            Err(why) => Some(Failure::Said(why)),
+            Ok(ended) => {
+                let printed = ended.render();
+                match printed == transcript.expected(r) {
+                    true => None,
+                    false => {
+                        let old = transcript.with(&[]);
+                        let new = transcript.with(&[(i, printed.clone())]);
+                        rewritten.push((i, printed));
+                        let diff =
+                            fmt::diff_as(&shown, &format!("{shown} (as it ran)"), &old, &new);
+                        Some(Failure::Differs(diff))
+                    }
+                }
+            }
+        };
+        outcomes.push(TestOutcome { name, failure });
+    }
+    let blessed = (!rewritten.is_empty()).then(|| (at.to_owned(), transcript.with(&rewritten)));
+    (outcomes, blessed)
+}
+
+/// The input of a run: the file at `input`, or nothing.
+fn run_input(input: Option<&Path>) -> Result<Vec<u8>, String> {
+    match input {
+        None => Ok(Vec::new()),
+        Some(f) => std::fs::read(f).map_err(|e| format!("cannot read `{}`: {e}", f.display())),
+    }
+}
+
 /// Checks the program that starts at `path`, whose text is `src`, reading
 /// its files with `read`, and runs each of its own tests whose name has
 /// `filter` in it, in order, each as a program of its own: from nothing,
-/// with no input, and with nothing shared (see docs/31-tests.md).
+/// with no input, and with nothing shared (see docs/31-tests.md). Then
+/// each run of its transcript, if it has one, those whose names have
+/// `filter` in them, in order, each from nothing, as `t run` would run it
+/// in the program's directory (docs/132-transcripts.md).
 pub fn test_files(path: &Path, src: &str, read: load::Read, filter: Option<&str>) -> TestRun {
     let Checked {
         sources,
@@ -524,19 +650,23 @@ pub fn test_files(path: &Path, src: &str, read: load::Read, filter: Option<&str>
         info,
         result,
     } = check_files(path, src, read);
-    let program = match result {
-        Ok(program) => program.lower(),
+    let (program, not_runnable) = match result {
+        Ok(program) => {
+            let not_runnable = cant_run(&program, &sources);
+            (program.lower(), not_runnable)
+        }
         Err(e) => {
             return TestRun {
                 sources,
                 warnings,
                 result: Err(e),
+                blessed: None,
             };
         }
     };
     let program = Arc::new(program);
     let tests = (info.tests.iter()).filter(|t| filter.is_none_or(|f| t.symbol.contains(f)));
-    let outcomes = tests
+    let mut outcomes: Vec<TestOutcome> = tests
         .map(|test| {
             let (program, symbol) = (program.clone(), test.symbol.clone());
             let ended = on_big_stack(move || {
@@ -568,12 +698,48 @@ pub fn test_files(path: &Path, src: &str, read: load::Read, filter: Option<&str>
             }
         })
         .collect();
+    let mut blessed = None;
+    if let Some((at, transcript)) = transcript_of(path) {
+        let dir = program_dir(path);
+        let shown = sources.seen_from(&dir);
+        let mut run = |command: &runs::Command, input: Option<&Path>| {
+            let input = run_input(input)?;
+            let mut term = Fixture::new(command, input, &dir);
+            let program = program.clone();
+            let (ended, mut term) = on_big_stack(move || {
+                let ended = interp::run_entry(&program, "main", &mut term);
+                (ended, term)
+            });
+            let status = match ended.result {
+                Ok(Value::Variant(_, variant, _)) if variant == "Err" => 1,
+                Ok(_) => 0,
+                // As `t run` says it, where errors go.
+                Err(e) => {
+                    term.printed.extend(e.render_in(&shown).as_bytes());
+                    term.printed.push(b'\n');
+                    if ended.panicked { PANICKED } else { 1 }
+                }
+            };
+            Ok(runs::Ended {
+                printed: term.printed,
+                status: runs::Status::Exit(status),
+            })
+        };
+        let (more, written) = run_transcript(&at, transcript, &dir, filter, not_runnable, &mut run);
+        outcomes.extend(more);
+        blessed = written;
+    }
     TestRun {
         sources,
         warnings,
         result: Ok(outcomes),
+        blessed,
     }
 }
+
+/// What a program that panicked ends with, compiled or interpreted, as in
+/// Rust: anything else that fails ends with 1 (docs/44-runs-and-holes.md).
+const PANICKED: i32 = 101;
 
 /// `test_files`, compiled: checks the program, writes one C program that
 /// runs any of its tests (`cgen::emit_tests`), compiles it with the C
@@ -582,8 +748,11 @@ pub fn test_files(path: &Path, src: &str, read: load::Read, filter: Option<&str>
 /// its output thrown away, and with nothing shared (docs/44-runs-and-holes.md).
 /// Its status says how it went: 0 passed, 101 panicked, and anything
 /// else failed some other way. What it wrote where errors go is why it
-/// failed, as the interpreter would say it. A `release` build leaves out
-/// the checks of what the checker proved (`cgen::Options::release`).
+/// failed, as the interpreter would say it. Then, if the program has a
+/// transcript, it builds the program as `t build` does, and runs it as
+/// each run whose name has `filter` in it says (docs/132-transcripts.md).
+/// A `release` build leaves out the checks of what the checker proved
+/// (`cgen::Options::release`).
 pub fn test_native(
     path: &Path,
     src: &str,
@@ -597,21 +766,23 @@ pub fn test_native(
         info,
         result,
     } = check_files(path, src, read);
-    let (program, linked, ptx) = match result {
+    let options = cgen::Options {
+        lines: true,
+        target: Target::Hosted,
+        release,
+    };
+    let (program, linked, ptx, not_runnable) = match result {
         Ok(program) => {
+            let not_runnable = cant_run(&program, &sources);
             let exe = program.lower();
-            let options = cgen::Options {
-                lines: true,
-                target: Target::Hosted,
-                release,
-            };
             match gpu::ptx(&program, &exe, &sources, options) {
-                Ok(ptx) => (exe, links(&program), ptx),
+                Ok(ptx) => (exe, links(&program), ptx, not_runnable),
                 Err(e) => {
                     return Ok(TestRun {
                         sources,
                         warnings,
                         result: Err(e),
+                        blessed: None,
                     });
                 }
             }
@@ -621,42 +792,109 @@ pub fn test_native(
                 sources,
                 warnings,
                 result: Err(e),
+                blessed: None,
             });
         }
     };
     let tests: Vec<_> = (info.tests.iter())
         .filter(|t| filter.is_none_or(|f| t.symbol.contains(f)))
         .collect();
-    if tests.is_empty() {
-        return Ok(TestRun {
-            sources,
-            warnings,
-            result: Ok(Vec::new()),
+    let mut outcomes = Vec::new();
+    if !tests.is_empty() {
+        let symbols: Vec<String> = tests.iter().map(|t| t.symbol.clone()).collect();
+        let c = cgen::emit_tests(&program, &sources, options, &symbols, &ptx);
+        let dir = scratch_dir("test");
+        let exe = dir.join("tests");
+        let result = cgen::compile_linked(&c, &exe, Target::Hosted, &linked, &[]).map(|()| {
+            (tests.iter().enumerate())
+                .map(|(i, test)| TestOutcome {
+                    name: test.symbol.clone(),
+                    failure: run_test(&exe, i, test.span, test.panics),
+                })
+                .collect::<Vec<_>>()
         });
+        let _ = std::fs::remove_dir_all(&dir);
+        outcomes = result?;
     }
-    let symbols: Vec<String> = tests.iter().map(|t| t.symbol.clone()).collect();
-    let options = cgen::Options {
-        lines: true,
-        target: Target::Hosted,
-        release,
-    };
-    let c = cgen::emit_tests(&program, &sources, options, &symbols, &ptx);
-    let dir = scratch_dir("test");
-    let exe = dir.join("tests");
-    let result = cgen::compile_linked(&c, &exe, Target::Hosted, &linked, &[]).map(|()| {
-        (tests.iter().enumerate())
-            .map(|(i, test)| TestOutcome {
-                name: test.symbol.clone(),
-                failure: run_test(&exe, i, test.span, test.panics),
-            })
-            .collect()
-    });
-    let _ = std::fs::remove_dir_all(&dir);
+    let mut blessed = None;
+    if let Some((at, transcript)) = transcript_of(path) {
+        let dir = program_dir(path);
+        let scratch = scratch_dir("runs");
+        // Built, and so run, only if there's something to run.
+        let mut built: Option<Result<PathBuf, cgen::CompileError>> = None;
+        let mut run = |command: &runs::Command, input: Option<&Path>| {
+            let exe = built.get_or_insert_with(|| {
+                let shown = sources.seen_from(&dir);
+                let c = cgen::emit(&program, &shown, options, &ptx);
+                let stem = path.file_stem().map_or("main".into(), |s| s.to_owned());
+                let exe = scratch.join(stem);
+                cgen::compile_linked(&c, &exe, Target::Hosted, &linked, &[]).map(|()| exe)
+            });
+            match exe {
+                Ok(exe) => run_built(exe, command, input, &dir, &scratch),
+                Err(e) => Err(format!("error: {e}")),
+            }
+        };
+        let (more, written) = run_transcript(&at, transcript, &dir, filter, not_runnable, &mut run);
+        let _ = std::fs::remove_dir_all(&scratch);
+        if let Some(Err(e)) = built {
+            return Err(e);
+        }
+        outcomes.extend(more);
+        blessed = written;
+    }
     Ok(TestRun {
         sources,
         warnings,
-        result: Ok(result?),
+        result: Ok(outcomes),
+        blessed,
     })
+}
+
+/// Runs the built program `exe` as `command` says, reading `input` or
+/// nothing, in directory `dir`, with what it writes, where errors go too,
+/// in a file in `scratch`: how it ended.
+fn run_built(
+    exe: &Path,
+    command: &runs::Command,
+    input: Option<&Path>,
+    dir: &Path,
+    scratch: &Path,
+) -> Result<runs::Ended, String> {
+    let stdin = match input {
+        None => std::process::Stdio::null(),
+        Some(f) => match std::fs::File::open(f) {
+            Ok(file) => file.into(),
+            Err(e) => return Err(format!("cannot read `{}`: {e}", f.display())),
+        },
+    };
+    let printed = scratch.join("printed");
+    let couldnt = |e: std::io::Error| format!("couldn't be run: {e}");
+    let out = std::fs::File::create(&printed).map_err(couldnt)?;
+    let err = out.try_clone().map_err(couldnt)?;
+    let mut run = std::process::Command::new(exe);
+    run.args(&command.args)
+        .current_dir(dir)
+        .stdin(stdin)
+        .stdout(out)
+        .stderr(err);
+    #[cfg(unix)]
+    std::os::unix::process::CommandExt::arg0(&mut run, &command.name);
+    let status = run.status().map_err(couldnt)?;
+    let printed = std::fs::read(&printed).map_err(couldnt)?;
+    let status = match status.code() {
+        Some(code) => runs::Status::Exit(code),
+        None => {
+            #[cfg(unix)]
+            {
+                use std::os::unix::process::ExitStatusExt;
+                runs::Status::Signal(status.signal().unwrap_or(0))
+            }
+            #[cfg(not(unix))]
+            runs::Status::Exit(1)
+        }
+    };
+    Ok(runs::Ended { printed, status })
 }
 
 /// Runs the `i`th test of the compiled tests `exe`, whose name is at
@@ -751,9 +989,71 @@ struct Process {
     /// What's wrong with the arguments or the environment, if one isn't
     /// UTF-8.
     not_unicode: Option<String>,
-    /// The files open to be read, by number, each through a buffer, as a
-    /// compiled program's are; `None` once closed.
-    files: Vec<Option<std::io::BufReader<std::fs::File>>>,
+    files: Files,
+}
+
+/// The files a program `t` runs has open to be read, by number, each
+/// through a buffer, as a compiled program's are, `None` once closed; and
+/// the directory a path that isn't absolute is from, if not the process's.
+#[derive(Default)]
+struct Files {
+    dir: Option<PathBuf>,
+    open: Vec<Option<std::io::BufReader<std::fs::File>>>,
+}
+
+impl Files {
+    /// Where `path` is: from `dir`, if it's given.
+    fn at(&self, path: &str) -> PathBuf {
+        match &self.dir {
+            Some(dir) => dir.join(path),
+            None => PathBuf::from(path),
+        }
+    }
+
+    fn open(&mut self, path: &str) -> std::io::Result<usize> {
+        let file = std::fs::File::open(self.at(path))?;
+        self.open.push(Some(std::io::BufReader::new(file)));
+        Ok(self.open.len() - 1)
+    }
+
+    fn read(&mut self, file: usize, buf: &mut [u8]) -> std::io::Result<usize> {
+        use std::io::Read;
+        match self.open.get_mut(file) {
+            Some(Some(f)) => loop {
+                match f.read(buf) {
+                    Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
+                    r => break r,
+                }
+            },
+            _ => panic!("a read of file {file}, which isn't open"),
+        }
+    }
+
+    fn close(&mut self, file: usize) {
+        match self.open.get_mut(file) {
+            Some(f @ Some(_)) => *f = None,
+            _ => panic!("file {file} closed, which isn't open"),
+        }
+    }
+
+    fn write(&self, path: &str, bytes: &[u8], append: bool) -> std::io::Result<()> {
+        use std::io::Write;
+        let mut file = std::fs::OpenOptions::new()
+            .create(true)
+            .write(true)
+            .append(append)
+            .truncate(!append)
+            .open(self.at(path))?;
+        file.write_all(bytes)
+    }
+
+    fn remove(&self, path: &str) -> std::io::Result<()> {
+        std::fs::remove_file(self.at(path))
+    }
+
+    fn count(&self) -> usize {
+        self.open.iter().filter(|f| f.is_some()).count()
+    }
 }
 
 /// The interpreter's raw mode, as the compiled runtime's `t_raw_*`
@@ -899,13 +1199,7 @@ impl Process {
                     .map(|(i, a)| text(a, &|| format!("argument {i} isn't UTF-8"))),
             )
             .collect();
-        let env = std::env::vars_os()
-            .map(|(name, value)| {
-                let shown = name.to_string_lossy().into_owned();
-                let what = || format!("environment variable `{shown}` isn't UTF-8");
-                (text(name, &what), text(value, &what))
-            })
-            .collect();
+        let env = environment(&mut not_unicode);
         Process {
             input: std::io::BufReader::new(std::io::stdin()),
             out: std::io::BufWriter::new(std::io::stdout()),
@@ -913,8 +1207,118 @@ impl Process {
             args,
             env,
             not_unicode,
-            files: Vec::new(),
+            files: Files::default(),
         }
+    }
+}
+
+/// The process's environment, each name with its value; and in
+/// `not_unicode`, if it isn't said already, the first that isn't UTF-8.
+fn environment(not_unicode: &mut Option<String>) -> Vec<(String, String)> {
+    std::env::vars_os()
+        .map(|(name, value)| {
+            let shown = name.to_string_lossy().into_owned();
+            let mut text = |s: std::ffi::OsString| match s.into_string() {
+                Ok(s) => s,
+                Err(s) => {
+                    not_unicode.get_or_insert_with(|| {
+                        format!("environment variable `{shown}` isn't UTF-8")
+                    });
+                    s.to_string_lossy().into_owned()
+                }
+            };
+            (text(name), text(value))
+        })
+        .collect()
+}
+
+/// The streams of a run of a transcript (docs/132-transcripts.md): its
+/// input read from a file, or ended; what it writes, where errors go too,
+/// kept in the order it's written; none a terminal; the files of the
+/// program's directory, and the process's environment.
+struct Fixture {
+    input: std::io::Cursor<Vec<u8>>,
+    printed: Vec<u8>,
+    args: Vec<String>,
+    env: Vec<(String, String)>,
+    not_unicode: Option<String>,
+    files: Files,
+}
+
+impl Fixture {
+    /// For a run of `command`, reading `input`, in directory `dir`.
+    fn new(command: &runs::Command, input: Vec<u8>, dir: &Path) -> Fixture {
+        let mut not_unicode = None;
+        let env = environment(&mut not_unicode);
+        Fixture {
+            input: std::io::Cursor::new(input),
+            printed: Vec::new(),
+            args: std::iter::once(&command.name)
+                .chain(&command.args)
+                .cloned()
+                .collect(),
+            env,
+            not_unicode,
+            files: Files {
+                dir: Some(dir.to_owned()),
+                open: Vec::new(),
+            },
+        }
+    }
+}
+
+impl interp::Terminal for Fixture {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        std::io::Read::read(&mut self.input, buf)
+    }
+
+    fn write(&mut self, _err: bool, buf: &[u8]) -> std::io::Result<()> {
+        self.printed.extend_from_slice(buf);
+        Ok(())
+    }
+
+    fn flush(&mut self, _err: bool) -> std::io::Result<()> {
+        Ok(())
+    }
+
+    fn is_terminal(&self, _stream: Option<bool>) -> bool {
+        false
+    }
+
+    fn args(&self) -> &[String] {
+        &self.args
+    }
+
+    fn env(&self) -> &[(String, String)] {
+        &self.env
+    }
+
+    fn not_unicode(&self) -> Option<&str> {
+        self.not_unicode.as_deref()
+    }
+
+    fn open(&mut self, path: &str) -> std::io::Result<usize> {
+        self.files.open(path)
+    }
+
+    fn read_file(&mut self, file: usize, buf: &mut [u8]) -> std::io::Result<usize> {
+        self.files.read(file, buf)
+    }
+
+    fn close(&mut self, file: usize) {
+        self.files.close(file)
+    }
+
+    fn write_file(&mut self, path: &str, bytes: &[u8], append: bool) -> std::io::Result<()> {
+        self.files.write(path, bytes, append)
+    }
+
+    fn remove(&mut self, path: &str) -> std::io::Result<()> {
+        self.files.remove(path)
+    }
+
+    fn files_open(&self) -> usize {
+        self.files.count()
     }
 }
 
@@ -967,48 +1371,27 @@ impl interp::Terminal for Process {
     }
 
     fn open(&mut self, path: &str) -> std::io::Result<usize> {
-        let file = std::fs::File::open(path)?;
-        self.files.push(Some(std::io::BufReader::new(file)));
-        Ok(self.files.len() - 1)
+        self.files.open(path)
     }
 
     fn read_file(&mut self, file: usize, buf: &mut [u8]) -> std::io::Result<usize> {
-        use std::io::Read;
-        match self.files.get_mut(file) {
-            Some(Some(f)) => loop {
-                match f.read(buf) {
-                    Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
-                    r => break r,
-                }
-            },
-            _ => panic!("a read of file {file}, which isn't open"),
-        }
+        self.files.read(file, buf)
     }
 
     fn close(&mut self, file: usize) {
-        match self.files.get_mut(file) {
-            Some(f @ Some(_)) => *f = None,
-            _ => panic!("file {file} closed, which isn't open"),
-        }
+        self.files.close(file)
     }
 
     fn write_file(&mut self, path: &str, bytes: &[u8], append: bool) -> std::io::Result<()> {
-        use std::io::Write;
-        let mut file = std::fs::OpenOptions::new()
-            .create(true)
-            .write(true)
-            .append(append)
-            .truncate(!append)
-            .open(path)?;
-        file.write_all(bytes)
+        self.files.write(path, bytes, append)
     }
 
     fn remove(&mut self, path: &str) -> std::io::Result<()> {
-        std::fs::remove_file(path)
+        self.files.remove(path)
     }
 
     fn files_open(&self) -> usize {
-        self.files.iter().filter(|f| f.is_some()).count()
+        self.files.count()
     }
 
     #[cfg(unix)]

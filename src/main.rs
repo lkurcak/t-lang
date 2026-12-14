@@ -1,7 +1,7 @@
 use std::process::ExitCode;
 use t_lang::error::Warning;
 
-const USAGE: &str = "usage: t [run] [--release] <file.t> [args...]\n       t [check|mono] <file.t>\n       t build [--release] [-o <out>] [--emit-c] [--target hosted|freestanding] <file.t>\n       t test [--release] <file.t> [filter]\n       t fmt [--check] <file.t>...\n       t lsp\n       t tree-sitter [--helix] <dir>";
+const USAGE: &str = "usage: t [run] [--release] <file.t> [args...]\n       t [check|mono] <file.t>\n       t build [--release] [-o <out>] [--emit-c] [--target hosted|freestanding] <file.t>\n       t test [--release] [--bless] <file.t> [filter]\n       t fmt [--check] <file.t>...\n       t lsp\n       t tree-sitter [--helix] <dir>";
 
 const HELP: &str = "\
 T: like C, but a different letter.
@@ -9,7 +9,7 @@ T: like C, but a different letter.
 usage: t [run] [--release] <file.t> [args...]
        t [check|mono] <file.t>
        t build [--release] [-o <out>] [--emit-c] [--target hosted|freestanding] <file.t>
-       t test [--release] <file.t> [filter]
+       t test [--release] [--bless] <file.t> [filter]
        t fmt [--check] <file.t>...
        t lsp
        t tree-sitter [--helix] <dir>
@@ -19,8 +19,13 @@ usage: t [run] [--release] <file.t> [args...]
                       after the file (after `--`, flags too)
   t check <file.t>    type-check only
   t test <file.t>     type-check, compile, and run each `#[test]` of the
-                      program or library, each as a program of its own
-                      (with a filter: only those whose name has it in it)
+                      program or library, each as a program of its own,
+                      and each run of the program's transcript, `main.run`
+                      beside `main.t`, if it has one, comparing what it
+                      prints with what the transcript says (with a filter:
+                      only those whose name has it in it)
+  --bless             with `test`: write what each run printed into the
+                      transcript, where it printed something else
   --interp            with `run` or `test`: run in the interpreter rather
                       than compiled, checking as it goes what the checker
                       proved (slow; needs no C compiler)
@@ -158,10 +163,12 @@ fn run() -> ExitCode {
     {
         return build(rest);
     }
-    // `--deny-warnings`, wherever it is after `check` or `test`, and
-    // `--interp` and `--release` after `run` or `test`, or before the file.
+    // `--deny-warnings`, wherever it is after `check` or `test`, `--bless`
+    // after `test`, and `--interp` and `--release` after `run` or `test`,
+    // or before the file.
     let deny = matches!(args.first().map(String::as_str), Some("check" | "test"))
         && args.iter().any(|a| a == "--deny-warnings");
+    let bless = args.first().is_some_and(|a| a == "test") && args.iter().any(|a| a == "--bless");
     let runs = !matches!(args.first().map(String::as_str), Some("check" | "mono"));
     let interp = runs && args.iter().any(|a| a == "--interp");
     let release = runs && args.iter().any(|a| a == "--release");
@@ -175,6 +182,7 @@ fn run() -> ExitCode {
     let args: Vec<String> = args
         .into_iter()
         .filter(|a| !deny || a != "--deny-warnings")
+        .filter(|a| !bless || a != "--bless")
         .filter(|a| !interp || a != "--interp")
         .filter(|a| !release || a != "--release")
         .collect();
@@ -182,9 +190,9 @@ fn run() -> ExitCode {
         && cmd == "test"
     {
         return match rest {
-            [path] if !path.starts_with('-') => test(path, None, deny, interp, release),
+            [path] if !path.starts_with('-') => test(path, None, deny, bless, interp, release),
             [path, filter] if !path.starts_with('-') && !filter.starts_with('-') => {
-                test(path, Some(filter), deny, interp, release)
+                test(path, Some(filter), deny, bless, interp, release)
             }
             _ => {
                 eprintln!("{USAGE}");
@@ -445,12 +453,21 @@ fn denied(n: usize) -> String {
 }
 
 /// `t test <file> [filter]` checks the program or library at `path`, then
-/// runs its tests, those whose name has `filter` in it if it's given, and
-/// says how each went: a line each as it goes, then why each that failed
-/// did, then how many passed and failed. It fails if any failed, if the
-/// program doesn't check, or, if `deny`, if there were warnings. Compiled
-/// unless `interp`, as a `release` build if it's one.
-fn test(path: &str, filter: Option<&str>, deny: bool, interp: bool, release: bool) -> ExitCode {
+/// runs its tests, and the runs of its transcript, if it has one, those
+/// whose name has `filter` in it if it's given, and says how each went: a
+/// line each as it goes, then why each that failed did, then how many
+/// passed and failed. It fails if any failed, if the program doesn't
+/// check, or, if `deny`, if there were warnings. Compiled unless `interp`,
+/// as a `release` build if it's one. If `bless`, a run that printed other
+/// than its transcript says is written into it, and doesn't fail.
+fn test(
+    path: &str,
+    filter: Option<&str>,
+    deny: bool,
+    bless: bool,
+    interp: bool,
+    release: bool,
+) -> ExitCode {
     let src = match std::fs::read_to_string(path) {
         Ok(src) => src,
         Err(e) => {
@@ -476,11 +493,20 @@ fn test(path: &str, filter: Option<&str>, deny: bool, interp: bool, release: boo
             return ExitCode::FAILURE;
         }
     };
+    // What `--bless` writes into the transcript isn't a failure.
+    let blessed =
+        |t: &&t_lang::TestOutcome| bless && matches!(t.failure, Some(t_lang::Failure::Differs(_)));
     for t in tests {
-        let how = if t.failure.is_some() { "FAILED" } else { "ok" };
+        let how = match &t.failure {
+            None => "ok",
+            Some(_) if blessed(&t) => "written",
+            Some(_) => "FAILED",
+        };
         print_out(&format!("test {} ... {how}\n", t.name));
     }
-    let failed: Vec<_> = tests.iter().filter(|t| t.failure.is_some()).collect();
+    let failed: Vec<_> = (tests.iter())
+        .filter(|t| t.failure.is_some() && !blessed(t))
+        .collect();
     for t in &failed {
         let e = t.failure.as_ref().expect("a failure");
         print_out(&format!(
@@ -489,8 +515,23 @@ fn test(path: &str, filter: Option<&str>, deny: bool, interp: bool, release: boo
             e.render_in(&run.sources)
         ));
     }
-    let passed = tests.len() - failed.len();
-    print_out(&format!("\n{passed} passed; {} failed\n", failed.len()));
+    let written = tests.iter().filter(blessed).count();
+    let passed = tests.len() - failed.len() - written;
+    let written = match written {
+        0 => String::new(),
+        n => format!("; {n} written"),
+    };
+    print_out(&format!(
+        "\n{passed} passed; {} failed{written}\n",
+        failed.len()
+    ));
+    if bless
+        && let Some((at, text)) = &run.blessed
+        && let Err(e) = std::fs::write(at, text)
+    {
+        eprintln!("error: cannot write `{}`: {e}", at.display());
+        return ExitCode::FAILURE;
+    }
     if deny && !run.warnings.is_empty() {
         eprintln!("{}", denied(run.warnings.len()));
         return ExitCode::FAILURE;

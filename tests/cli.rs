@@ -52,6 +52,7 @@ fn bad_arguments_print_usage() {
         &[][..],
         &["--nope"],
         &["check", "a.t", "b.t"],
+        &["check", "--bless", "a.t"],
         &["check"],
         &["run"],
         &["mono"],
@@ -158,6 +159,129 @@ fn test_runs_the_tests_and_says_how_they_went() {
     let out = t(&["test", &format!("{dir}/err_test_params.t")]);
     assert_eq!(out.status.code(), Some(1), "{out:?}");
     assert!(out.stdout.is_empty(), "{out:?}");
+}
+
+/// `t test` runs each run of a program's transcript, `main.run` beside
+/// `main.t`, and compares what it printed and how it ended with what the
+/// transcript says, in the program's directory, wherever `t` is run from;
+/// interpreted, the same (docs/132-transcripts.md).
+#[test]
+fn test_runs_the_transcript() {
+    let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/runs");
+    let main = format!("{dir}/count/main.t");
+    for interp in [false, true] {
+        let mut args = vec!["test", &main];
+        if interp {
+            args.push("--interp");
+        }
+        let out = t_runs(&args);
+        assert_eq!(out.status.code(), Some(0), "{out:?}");
+        let stdout = String::from_utf8(out.stdout).unwrap();
+        let first = format!("test {dir}/count/main.run:3: count lines < input.txt ... ok\n");
+        assert!(stdout.starts_with(&first), "{stdout}");
+        assert!(
+            stdout.contains("main.run:41: count prompt ... ok\n"),
+            "{stdout}"
+        );
+        assert!(stdout.ends_with("\n8 passed; 0 failed\n"), "{stdout}");
+    }
+
+    // With a filter, those whose names, where and what they run, have it.
+    let out = t_runs(&["test", &main, "panic"]);
+    assert_eq!(out.status.code(), Some(0), "{out:?}");
+    let stdout = String::from_utf8(out.stdout).unwrap();
+    assert!(
+        stdout.ends_with("main.run:21: count panic ... ok\n\n1 passed; 0 failed\n"),
+        "{stdout}"
+    );
+
+    // A library has no `main` to run.
+    let out = t_runs(&["test", &format!("{dir}/library/lib.t")]);
+    assert_eq!(out.status.code(), Some(1), "{out:?}");
+    let stdout = String::from_utf8(out.stdout).unwrap();
+    assert!(
+        stdout.contains("lib.run: this is a library, which has no `main` to run"),
+        "{stdout}"
+    );
+}
+
+/// A run that printed other than its transcript says fails, with the diff
+/// from the transcript to it as the run went; `--bless` writes that into
+/// it, keeping the rest. A run that can't be read or whose input isn't
+/// there fails, written or not.
+#[test]
+fn test_says_how_a_run_differs_and_bless_writes_it() {
+    let from = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/runs/count");
+    let dir = std::env::temp_dir().join(format!("t-cli-runs-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    for f in ["main.t", "parts.t", "input.txt", "held.txt", "main.run"] {
+        std::fs::copy(format!("{from}/{f}"), dir.join(f)).unwrap();
+    }
+    let run = dir.join("main.run");
+    let good = std::fs::read_to_string(&run).unwrap();
+    let wrong = good.replacen("  2\n", "  5\n", 1) + "\n  $ count words < input.txt\n";
+    std::fs::write(&run, &wrong).unwrap();
+    let main = dir.join("main.t");
+    let main = main.to_str().unwrap();
+    let out = t_runs(&["test", main]);
+    assert_eq!(out.status.code(), Some(1), "{out:?}");
+    let stdout = String::from_utf8(out.stdout).unwrap();
+    assert!(
+        stdout.contains("main.run:3: count lines < input.txt ... FAILED\n"),
+        "{stdout}"
+    );
+    let diff = format!(
+        "--- {0}\n+++ {0} (as it ran)\n@@ -1,7 +1,7 @@\n What `count` does with each first argument.\n \n   $ count lines < input.txt\n-  5\n+  2\n",
+        run.display()
+    );
+    assert!(stdout.contains(&diff), "{stdout}");
+    assert!(stdout.contains("+  3\n"), "{stdout}");
+    assert!(stdout.ends_with("\n7 passed; 2 failed\n"), "{stdout}");
+
+    let out = t_runs(&["test", "--bless", main]);
+    assert_eq!(out.status.code(), Some(0), "{out:?}");
+    let stdout = String::from_utf8(out.stdout).unwrap();
+    assert!(
+        stdout.contains("main.run:3: count lines < input.txt ... written\n"),
+        "{stdout}"
+    );
+    assert!(
+        stdout.ends_with("\n7 passed; 0 failed; 2 written\n"),
+        "{stdout}"
+    );
+    let blessed = std::fs::read_to_string(&run).unwrap();
+    assert_eq!(blessed, good + "\n  $ count words < input.txt\n  3\n");
+    let out = t_runs(&["test", main]);
+    assert_eq!(out.status.code(), Some(0), "{out:?}");
+
+    // Runs that can't run fail, and `--bless` writes none of them.
+    let bad = "  $ count lines < missing.txt\n  $ count 'open\n  $ count | head\n";
+    std::fs::write(&run, bad).unwrap();
+    for bless in [false, true] {
+        let mut args = vec!["test", main];
+        if bless {
+            args.insert(1, "--bless");
+        }
+        let out = t_runs(&args);
+        assert_eq!(out.status.code(), Some(1), "{out:?}");
+        let stdout = String::from_utf8(out.stdout).unwrap();
+        assert!(
+            stdout.contains("main.run:1: cannot read `missing.txt`: "),
+            "{stdout}"
+        );
+        assert!(
+            stdout.contains("main.run:2: a `'` is never closed"),
+            "{stdout}"
+        );
+        assert!(
+            stdout.contains("main.run:3: a run is of the program alone"),
+            "{stdout}"
+        );
+        assert!(stdout.ends_with("\n0 passed; 3 failed\n"), "{stdout}");
+        assert_eq!(std::fs::read_to_string(&run).unwrap(), bad);
+    }
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// `--deny-warnings` makes `t check` and `t test` fail when there are
