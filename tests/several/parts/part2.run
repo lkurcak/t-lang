@@ -1,0 +1,4 @@
+The largest of the example's numbers.
+
+  $ part2 < example.txt
+  40

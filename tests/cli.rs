@@ -53,14 +53,12 @@ fn bad_arguments_print_usage() {
         &["--nope"],
         &["check", "a.t", "b.t"],
         &["check", "--bless", "a.t"],
-        &["check"],
         &["run"],
         &["mono"],
         &["tree-sitter"],
         &["tree-sitter", "--out"],
         &["tree-sitter", "--helix"],
         &["tree-sitter", "--nope", "dir"],
-        &["test"],
         &["test", "--nope"],
         &["test", "a.t", "f", "g"],
         &["run", "--deny-warnings", "a.t"],
@@ -280,6 +278,159 @@ fn test_says_how_a_run_differs_and_bless_writes_it() {
         );
         assert!(stdout.ends_with("\n0 passed; 3 failed\n"), "{stdout}");
         assert_eq!(std::fs::read_to_string(&run).unwrap(), bad);
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// `t` with `args`, run in `dir`, compiled unless on Windows (`t_runs`).
+fn t_in(dir: &std::path::Path, args: &[&str]) -> Output {
+    let mut args = args.to_vec();
+    if cfg!(windows) && args.first() == Some(&"test") {
+        args.push("--interp");
+    }
+    Command::new(env!("CARGO_BIN_EXE_t"))
+        .args(args)
+        .current_dir(dir)
+        .output()
+        .unwrap()
+}
+
+/// `t test` of a directory, or with none of `.`, tests every program and
+/// library under it, each after its path, then says how many of all
+/// passed and failed: `tests/several` has two programs the `t.toml` of
+/// `parts` lists, which share the module `inventory`, each with a
+/// transcript, and a library in a directory of its own; what's under
+/// `.skipped` would fail, and isn't tested. `t check` checks each, saying
+/// nothing if all check (docs/133-several-programs.md).
+#[test]
+fn test_and_check_take_a_directory() {
+    let dir = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/several"));
+    for interp in [false, true] {
+        let mut args = vec!["test"];
+        if interp {
+            args.push("--interp");
+        }
+        let out = t_in(dir, &args);
+        assert_eq!(out.status.code(), Some(0), "{out:?}");
+        let stdout = String::from_utf8(out.stdout).unwrap().replace('\\', "/");
+        let want = "nested/shapes/lib.t\n\
+                    test small ... ok\n\
+                    \n\
+                    1 passed; 0 failed\n\
+                    \n\
+                    parts/part1.t\n\
+                    test inventory::reads_each_line ... ok\n\
+                    test parts/part1.run:3: part1 < example.txt ... ok\n\
+                    test parts/part1.run:8: part1 < part1.run ... ok\n\
+                    \n\
+                    3 passed; 0 failed\n\
+                    \n\
+                    parts/part2.t\n\
+                    test inventory::reads_each_line ... ok\n\
+                    test parts/part2.run:3: part2 < example.txt ... ok\n\
+                    \n\
+                    2 passed; 0 failed\n\
+                    \n\
+                    all 2 programs and 1 library: 6 passed; 0 failed\n";
+        assert_eq!(stdout, want);
+    }
+    // Of a directory named, with a filter, as of a program.
+    let out = t_runs(&["test", dir.join("parts").to_str().unwrap(), "part2"]);
+    assert_eq!(out.status.code(), Some(0), "{out:?}");
+    let stdout = String::from_utf8(out.stdout).unwrap();
+    assert!(
+        stdout.ends_with("\nall 2 programs: 1 passed; 0 failed\n"),
+        "{stdout}"
+    );
+    // One of the programs the `t.toml` lists, alone, with its module.
+    let out = t_in(&dir.join("parts"), &["check", "part2.t"]);
+    assert_eq!(out.status.code(), Some(0), "{out:?}");
+    for args in [&["check"][..], &["check", "."], &["check", "parts"]] {
+        let out = t_in(dir, args);
+        assert_eq!(out.status.code(), Some(0), "{args:?}: {out:?}");
+        assert!(out.stdout.is_empty() && out.stderr.is_empty(), "{out:?}");
+    }
+}
+
+/// Under a directory, a program that fails, a `t.toml` that lists a file
+/// that isn't there, and a library's directory that lists a program: `t
+/// test` tests the rest, and says which failed; `t check` says why each
+/// fails. A directory with none is a mistake.
+#[test]
+fn a_directory_says_what_failed() {
+    let dir = std::env::temp_dir().join(format!("t-cli-several-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let write = |path: &str, text: &str| {
+        let path = dir.join(path);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    };
+    write("good/main.t", "#[test]\nfn fine() {}\nfn main() {}\n");
+    write(
+        "bad/main.t",
+        "#[test]\nfn fails() { assert(false); }\nfn main() {}\n",
+    );
+    write("missing/t.toml", "programs = [\"gone.t\"]\n");
+    write("library/lib.t", "export fn f() {}\n");
+    write("library/t.toml", "programs = [\"demo.t\"]\n");
+    write("library/demo.t", "fn main() {}\n");
+    let out = t_in(&dir, &["test"]);
+    assert_eq!(out.status.code(), Some(1), "{out:?}");
+    let stdout = String::from_utf8(out.stdout).unwrap().replace('\\', "/");
+    let stderr = String::from_utf8(out.stderr).unwrap().replace('\\', "/");
+    assert!(
+        stdout.contains("bad/main.t\ntest fails ... FAILED\n"),
+        "{stdout}"
+    );
+    assert!(
+        stdout.contains("good/main.t\ntest fine ... ok\n"),
+        "{stdout}"
+    );
+    assert!(
+        stdout.ends_with(
+            "\nall 3 programs and 1 library: 1 passed; 1 failed\n\
+             failed: bad/main.t, library/lib.t, library/demo.t\n"
+        ),
+        "{stdout}"
+    );
+    assert!(
+        stderr.contains("`missing/t.toml` lists `gone.t` in `programs`, and there's no such file"),
+        "{stderr}"
+    );
+    let out = t_in(&dir, &["check"]);
+    assert_eq!(out.status.code(), Some(1), "{out:?}");
+    let stderr = String::from_utf8(out.stderr).unwrap().replace('\\', "/");
+    assert_eq!(
+        stderr
+            .matches("a library's directory has no programs of its own")
+            .count(),
+        2,
+        "{stderr}"
+    );
+    assert!(stderr.contains("lists `gone.t`"), "{stderr}");
+    // `bad` checks: only its test fails.
+    assert!(!stderr.contains("bad/main.t"), "{stderr}");
+
+    // What can't be told about fails, though everything else passes.
+    std::fs::remove_dir_all(dir.join("bad")).unwrap();
+    std::fs::remove_dir_all(dir.join("library")).unwrap();
+    for args in [&["test"][..], &["check"]] {
+        let out = t_in(&dir, args);
+        assert_eq!(out.status.code(), Some(1), "{args:?}: {out:?}");
+        let stderr = String::from_utf8(out.stderr).unwrap();
+        assert!(stderr.contains("lists `gone.t`"), "{stderr}");
+    }
+
+    let empty = dir.join("empty");
+    std::fs::create_dir_all(&empty).unwrap();
+    for args in [&["test"][..], &["check"]] {
+        let out = t_in(&empty, args);
+        assert_eq!(out.status.code(), Some(1), "{out:?}");
+        let stderr = String::from_utf8(out.stderr).unwrap();
+        assert!(
+            stderr.contains("no program or library is under `.`"),
+            "{stderr}"
+        );
     }
     let _ = std::fs::remove_dir_all(&dir);
 }

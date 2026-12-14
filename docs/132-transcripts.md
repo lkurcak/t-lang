@@ -208,10 +208,10 @@ directory, for each, and the program's name, for each.
 - **No terminal.** A run's input is a file, or ended, and its output isn't
   a terminal: t-maze's, t-life's and t-nonograms' keys, which their
   `tests/terminal.py` plays on a terminal, stay a script's.
-- **One transcript a program, found by its name.** `t test` of a
-  directory, or of every program of a repository, as t-aoc26's eleven
-  days, is the backlog's "several programs sharing modules", which would
-  say where a package's programs are.
+- **One transcript a program, found by its name.** Since step 133, `t
+  test` of a directory tests every program under it, as t-aoc26's eleven
+  days, each with its transcript, and `part1.t` and `part2.t` a `t.toml`
+  lists share their modules (docs/133-several-programs.md).
 - **No time limit**, as there's none for tests: a run that never ends
   keeps `t test` waiting.
 - **Runs one after another**, as tests are, each compiled program started

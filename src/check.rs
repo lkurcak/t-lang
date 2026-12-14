@@ -1662,12 +1662,17 @@ impl Checker {
     /// language, as alloc's `str::replace`: those are the only ways to
     /// reach one (see docs/35-libraries.md, L3, and docs/126-strings.md),
     /// so the package doesn't need it. After the bodies, which say which
-    /// methods they call.
+    /// methods they call. Not for a package of several programs, whose
+    /// `t.toml` lists what they use together: one program alone needn't use
+    /// each (docs/133-several-programs.md).
     fn unused_dependencies(&mut self, root: usize) {
         let modules = &self.modules;
         let Some(manifest) = modules.manifests.get(&root) else {
             return;
         };
+        if manifest.shared {
+            return;
+        }
         let mut used: HashSet<usize> = modules.module_refs[self.refs_from..]
             .iter()
             .map(|&(_, m)| m)
