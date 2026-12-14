@@ -81,6 +81,44 @@ impl<T> Option<T> {
         }
     }
 
+    /// `f` of what's in it, or else `default`. One of the two is thrown
+    /// away: `default` on `Some`, so `U` must be `Discard`, and `f`
+    /// uncalled on `None`.
+    export fn map_or<U: Discard, F: FnOnce(T) -> U + Discard>(self, default: U, f: F) -> U
+    with F::e
+    {
+        match self {
+            Some(x) => f(x),
+            None => default,
+        }
+    }
+
+    /// `f` of what's in it, or else what `default` makes. The other is
+    /// thrown away uncalled, so `U` needn't be `Discard`.
+    export fn map_or_else<U, D: FnOnce() -> U + Discard, F: FnOnce(T) -> U + Discard>(
+        self,
+        default: D,
+        f: F,
+    ) -> U with {D::e, F::e} {
+        match self {
+            Some(x) => f(x),
+            None => default(),
+        }
+    }
+
+    /// Is it a `Some` that `f` says yes to? `f` is given what's in it, so
+    /// `T` needn't be `Discard`; on `None` it's thrown away uncalled. Where
+    /// it says yes, it's known to be a `Some`.
+    export fn is_some_and<F: FnOnce(T) -> bool + Discard>(
+        self,
+        f: F,
+    ) -> { r: bool | !r || self.is_some() } with F::e {
+        match self {
+            Some(x) => f(x),
+            None => false,
+        }
+    }
+
     /// What's in it, or else what `f` makes. Nothing is thrown away but
     /// `f`, uncalled, so `T` needn't be `Discard`.
     export fn unwrap_or_else<F: FnOnce() -> T + Discard>(self, f: F) -> T with F::e {
@@ -106,6 +144,15 @@ impl<T: Discard> Option<T> {
         match self {
             Some(x) => x,
             None => default,
+        }
+    }
+
+    /// What's in it, if `p` says yes to it, or else `None`: what `p` says
+    /// no to is thrown away, and on `None` `p` is, uncalled.
+    export fn filter<P: FnOnce(&T) -> bool + Discard>(self, p: P) -> Option<T> with P::e {
+        match self {
+            Some(x) => if p(&x) { Some(x) } else { None },
+            None => None,
         }
     }
 }

@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.142.0 (2026-12-14)
+
+Step 134: `map_or`, `map_or_else`, `is_some_and` and `filter`. See
+[docs/134-option-methods.md](docs/134-option-methods.md).
+
+### Added
+
+- `Option`'s `map_or`, `map_or_else`, `is_some_and` and `filter`, as
+  Rust's: `best.map_or(d, |p| min(p, d))` is the least of the two, or `d`
+  where there's no `best`. Each asks for `Discard` only of what it throws
+  away, so `map_or_else` and `is_some_and` are there for an `Option` of
+  something linear, and `filter` isn't. Where `is_some_and` says yes, the
+  `Option` is known to be a `Some`, so `unwrap` after it can't panic.
+  t-aoc26's twelfth day asked for `map_or`.
+
 ## 0.141.0 (2026-12-14)
 
 Step 133: several programs. See
