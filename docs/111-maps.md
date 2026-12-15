@@ -177,6 +177,8 @@ ends) in the interpreter and compiled, against Rust's `BTreeMap`.
 - **No `iter_mut`**, nor `values_mut`: an iterator that lends `&mut`s
   of a tree keeps a stack of them, each into the one before, which T's
   loans can't say without `unsafe`. `get_mut` and `entry` change one value.
+  Since step 135 (docs/135-map-iter-mut.md) a map has both, in safe T: a
+  stack of what's left of each node's pairs, not of the nodes, isn't one.
 - **No ranges**, `retain`, `append` or `split_off`, and the iterators go
   one way.
 

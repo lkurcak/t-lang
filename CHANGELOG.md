@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.143.0 (2026-12-15)
+
+Step 135: a map's values changed in place. See
+[docs/135-map-iter-mut.md](docs/135-map-iter-mut.md).
+
+### Added
+
+- `Map::iter_mut`, each key with its value to change, in the keys' order,
+  as `for (k, v) in &mut m` gives, and `Map::values_mut`, each value to
+  change: `for v in m.values_mut() { *v = *v / 3; }`. Each is bounded by
+  the map's length, so `enumerate` of it can't panic, and the map has as
+  many keys after. Safe T, with no `unsafe`: the iterator keeps what's
+  left of each node's pairs on its path, not the nodes. t-aoc26's seventh
+  day asked for it, to divide every value of a map, and built a second
+  map instead.
+
 ## 0.142.0 (2026-12-14)
 
 Step 134: `map_or`, `map_or_else`, `is_some_and` and `filter`. See

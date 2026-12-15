@@ -223,6 +223,25 @@ impl<K, V> Map<K, V> {
         it
     }
 
+    /// Each key and its value, to change, in the keys' order.
+    export fn iter_mut(&mut self) -> { it: IterMut<K, V> | it.most() == old(self.len()) }
+    ensures
+        self.len() == old(self.len()),
+    {
+        let mut it = IterMut { stack: core::array::from_fn(|_| None), depth: 0, left: self.len };
+        match &mut self.root {
+            Some(b) => it.down(&mut **b),
+            None => {},
+        }
+        it
+    }
+
+    /// Each value, to change, in its key's order.
+    export fn values_mut(&mut self) -> { it: ValuesMut<K, V> | it.most() == old(self.len()) }
+    ensures
+        self.len() == old(self.len()),
+    { ValuesMut { iter: self.iter_mut() } }
+
     /// Each key, in order.
     export fn keys(&self) -> { it: Keys<K, V> | it.most() == self.len() } {
         Keys { iter: self.iter() }
@@ -902,6 +921,87 @@ impl<'a, K, V> IntoIterator for &'a Map<K, V> {
     fn into_iter(self) -> Iter<'a, K, V> { self.iter() }
 }
 
+/// Each key and its value in a map, the value to change, in the keys'
+/// order, from `Map::iter_mut`.
+#[derive(Discard)]
+export struct IterMut<'a, K, V> {
+    /// The pairs of each node it's in, from the root down, that it has yet
+    /// to give, the last first.
+    stack: [Option<core::slice::IterMut<'a, Pair<K, V>>>; DEPTH],
+    depth: { d: usize | d <= DEPTH },
+    left: usize,
+}
+
+impl<'a, K, V> IterMut<'a, K, V> {
+    /// Goes down from `n` to the first leaf under it, noting each node's
+    /// pairs.
+    fn down(&mut self, mut n: &'a mut Node<K, V>) with {} ensures self.left == old(self.left) {
+        loop {
+            if self.depth == DEPTH {
+                return;
+            }
+            let Node { first, pairs } = n;
+            self.stack[self.depth] = Some(pairs.iter_mut());
+            self.depth = self.depth + 1;
+            match first {
+                Some(c) => n = &mut **c,
+                None => return,
+            }
+        }
+    }
+}
+
+impl<'a, K, V> Iterator for IterMut<'a, K, V> {
+    type Item = (&'a K, &'a mut V);
+    effect e = {};
+
+    fn next(&mut self) -> Option<(&'a K, &'a mut V)> {
+        if self.left == 0 {
+            return None;
+        }
+        let left = self.left;
+        loop invariant self.left == left {
+            if self.depth == 0 {
+                return None;
+            }
+            let got = match &mut self.stack[self.depth - 1] {
+                Some(it) => it.next(),
+                None => None,
+            };
+            match got {
+                Some(p) => {
+                    let Pair { key, value, right } = p;
+                    match right {
+                        Some(c) => self.down(&mut **c),
+                        None => {},
+                    }
+                    self.left = self.left - 1;
+                    return Some((&*key, value));
+                },
+                None => self.depth = self.depth - 1,
+            }
+        }
+    }
+}
+
+/// It gives as many as the map has keys.
+impl<'a, K, V> BoundedIterator for IterMut<'a, K, V> {
+    #[measure]
+    fn most(&self) -> usize { self.left }
+}
+
+/// `for (k, v) in &mut m`: each key and its value, the value to change, in
+/// the keys' order, as `m.iter_mut()` gives. How many keys it has stays the
+/// same.
+impl<'a, K, V> IntoIterator for &'a mut Map<K, V> {
+    type IntoIter = IterMut<'a, K, V>;
+
+    fn into_iter(self) -> { it: IterMut<'a, K, V> | it.most() == old(self.len()) }
+    ensures
+        self.len() == old(self.len()),
+    { self.iter_mut() }
+}
+
 /// Each key in a map, in order, from `Map::keys`.
 #[derive(Discard)]
 export struct Keys<'a, K, V> { iter: Iter<'a, K, V> }
@@ -940,6 +1040,28 @@ impl<'a, K, V> Iterator for Values<'a, K, V> {
 }
 
 impl<'a, K, V> BoundedIterator for Values<'a, K, V> {
+    #[measure]
+    fn most(&self) -> usize { self.iter.most() }
+}
+
+/// Each value in a map, to change, in its key's order, from
+/// `Map::values_mut`.
+#[derive(Discard)]
+export struct ValuesMut<'a, K, V> { iter: IterMut<'a, K, V> }
+
+impl<'a, K, V> Iterator for ValuesMut<'a, K, V> {
+    type Item = &'a mut V;
+    effect e = {};
+
+    fn next(&mut self) -> Option<&'a mut V> {
+        match self.iter.next() {
+            Some((_, v)) => Some(v),
+            None => None,
+        }
+    }
+}
+
+impl<'a, K, V> BoundedIterator for ValuesMut<'a, K, V> {
     #[measure]
     fn most(&self) -> usize { self.iter.most() }
 }

@@ -234,6 +234,9 @@
   (retrospective 28).
 - A type alias as a path in an expression: `type F = f64;` then `F::from_bits(b)` says an
   alias "can only be used as a type". Natural in float code written for one type.
+- An array's length named by a const isn't the same as its value: `let a: [u8; N] = [1, 2,
+  3]`, with `const N: usize = 3`, says "expected `[u8; N]`, found `[u8; 3]`", and so does `[1;
+  3]`. Found in step 135, whose stack of `DEPTH` is made by `core::array::from_fn`.
 - A multiply-then-divide whose quotient fits where the product doesn't, `n * (n + 1) / 2` of a
   `u64` near 2^32.5, as a checked function: t-aoc26's eighth day divides the even factor first.
   `u128` stays out (`docs/11-integers.md`, "Design decisions worth noticing").
@@ -244,10 +247,8 @@
   `Fn()`: `S { f: || panic("x") }` then `s.go()` says "`S<{closure}>` doesn't implement `Go`"
   (0.111.0 too). Its result could be `()` where a bound wants one, and the message could say.
 - `IntoIterator` for t-libs' `Grid` and `HashMap` and std's `Args`, so `for` takes them.
-- `Map` and `Set`, once a program needs them: `range`, `retain`, iterators from both ends,
-  and `iter_mut`, whose stack of `&mut`s into the tree T's loans can't say without `unsafe`
-  ("What it doesn't do" in `docs/111-maps.md`). t-aoc26's seventh day wanted `iter_mut`, to
-  divide every value of a map in place, and rebuilt the map instead.
+- `Map` and `Set`, once a program needs them: `range`, `retain` and iterators from both ends
+  ("What it doesn't do" in `docs/111-maps.md` and `docs/135-map-iter-mut.md`).
 - Doctests: the code in doc comments checked and run (`README.md`, Tests, calls them the
   natural next step).
 - The test suite's speed. A pull request waited 15.5 to 19.7 minutes (#224 to #227, one round
@@ -258,7 +259,9 @@
   346 on #227). Profile the compiled tests, run on every platform, and the unit tests, then
   `math_f64_as_mpfr` (the interpreter on the slow paths) and golden; then maybe tests
   split into those for every platform and those for the home server only (a forge decision
-  first). `scripts/ci_times.py` shows where a run's time goes.
+  first). `scripts/ci_times.py` shows where a run's time goes. macOS's job is the runner's
+  speed as much as the tests': 18.5 minutes on #241's run, 6.4 on #238's, every binary about
+  three times as long (`compiled` 405 s and 135, the build 5.8 minutes and 1.6).
 - Homebrew: `brew upgrade t` says there's no formula named `t`; check the tap's formula name.
 - A look at the process for every project, in the owner's `CLAUDE.md`, with forge reporting
   CI times across repos, if t-lang's (each retrospective, in its `CLAUDE.md`) pays.
@@ -271,6 +274,9 @@
 
 ## Done
 
+- Step 135 (0.143.0): a map's values changed in place, `Map::iter_mut`, `values_mut` and `for
+  (k, v) in &mut m`, in safe T: bounded by the map's length, which is known after. What
+  t-aoc26's seventh day asked for, where it built a second map.
 - T's programs' scripts as transcripts: what tcalc, t-nonograms, t-chess, t-maze and t-life print
   is a `main.run`, which `t test` runs, and their scripts again interpreted where they did, each
   run what the file it replaced said, to the byte (tcalc#145, t-nonograms#121, t-chess#9,
@@ -313,7 +319,3 @@
   that fell said, and 2 of 1,500 random loops are refused that 0.139.0 took: kept for its speed
   and written down, its fix first under Now (`scripts/guess_loops.py`). `generated` has `math`
   alone, the critical path of every pull request.
-- What step 130 still cost (0.139.1): a walk with guesses doesn't try again what the one before
-  failed, and a counted variable is guessed one way with every other value, its wrong way dropped
-  by the first walk's trial; 300 random loops check in 87 s, from 103 (0.137.0, 87), t-fmt's in
-  839 ms, from 859, and two programs 0.139.0 refused are kept.

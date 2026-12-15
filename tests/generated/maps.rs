@@ -5,7 +5,10 @@
 //! an order of its own, and the rest popped from both ends. After every
 //! hundred operations the program says if the tree has its shape (keys in
 //! order, every leaf as deep, each node but the root `MIN` to `CAP` pairs,
-//! with room for `CAP`, and `len` of them in all) and what it holds. The
+//! with room for `CAP`, and `len` of them in all) and what it holds; and
+//! every five hundred, and after the keys are taken out, it changes every
+//! value in place, by `&mut m` and by `values_mut`
+//! (docs/135-map-iter-mut.md), and says what it changed. The
 //! oracle is Rust's `BTreeMap`, given the same operations; the program runs
 //! in the interpreter, which checks every refinement on the way, and
 //! compiled, and both must print what it does.
@@ -145,6 +148,26 @@ fn report(out: &mut Stdout, m: &Map<u64, u64>) -> Result<(), std::io::Error> wit
     out.line(&f"s {shape(m)} {m.len()} {n} {sum} {back}")
 }
 
+/// Adds to each value its key's remainder by 7, by `&mut m`, and then 1,
+/// by `values_mut`; says how many each gave, what they said they'd give,
+/// and a hash of the keys and values the first gave.
+fn bump(out: &mut Stdout, m: &mut Map<u64, u64>) -> Result<(), std::io::Error> with panic {
+    let most = m.iter_mut().most();
+    let mut sum: u64 = 0;
+    let mut n: u64 = 0;
+    for (k, v) in &mut *m {
+        *v = wrapping_add(*v, *k % 7);
+        sum = wrapping_add(wrapping_mul(sum, 31), wrapping_add(*k, *v));
+        n = n + 1;
+    }
+    let mut values: u64 = 0;
+    for v in m.values_mut() {
+        *v = wrapping_add(*v, 1);
+        values = values + 1;
+    }
+    out.line(&f"m {most} {n} {values} {sum}")
+}
+
 fn main(os: std::Os) -> Result<(), std::io::Error> with {alloc, panic} {
     let mut out = os.stdout;
     let mut rng: u64 = SEED;
@@ -197,6 +220,8 @@ fn main(os: std::Os) -> Result<(), std::io::Error> with {alloc, panic} {
         }
         if i % 100 == 0 {
             report(&mut out, &m)?;
+        } else if i % 500 == 250 {
+            bump(&mut out, &mut m)?;
         }
         i = i + 1;
     }
@@ -214,6 +239,7 @@ fn main(os: std::Os) -> Result<(), std::io::Error> with {alloc, panic} {
         }
         j = j + 1;
     }
+    bump(&mut out, &mut m)?;
     report(&mut out, &m)?;
     // The rest, from both ends.
     let mut j: u64 = 0;
@@ -326,6 +352,18 @@ fn oracle(c: &Case) -> String {
         let back = (m.keys().chain(m.values())).fold(0u64, |s, x| s.wrapping_add(*x));
         writeln!(out, "s true {} {} {sum} {back}", m.len(), m.len()).unwrap();
     };
+    let bump = |out: &mut String, m: &mut BTreeMap<u64, u64>| {
+        let most = m.iter_mut().len();
+        let mut sum: u64 = 0;
+        for (k, v) in m.iter_mut() {
+            *v = v.wrapping_add(k % 7);
+            sum = sum.wrapping_mul(31).wrapping_add(k.wrapping_add(*v));
+        }
+        for v in m.values_mut() {
+            *v = v.wrapping_add(1);
+        }
+        writeln!(out, "m {most} {} {} {sum}", m.len(), m.len()).unwrap();
+    };
     for i in 0..c.ops {
         let r = next();
         let k = match c.mode {
@@ -373,6 +411,8 @@ fn oracle(c: &Case) -> String {
         }
         if i.is_multiple_of(100) {
             report(&mut out, &m);
+        } else if i % 500 == 250 {
+            bump(&mut out, &mut m);
         }
     }
     report(&mut out, &m);
@@ -386,6 +426,7 @@ fn oracle(c: &Case) -> String {
             }
         }
     }
+    bump(&mut out, &mut m);
     report(&mut out, &m);
     let mut j: u64 = 0;
     while !m.is_empty() {
