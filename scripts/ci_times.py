@@ -7,7 +7,8 @@
 The first is the trend: each successful push to main whose tests ran, newest
 first, with each test job in minutes: one for each platform, and on Linux one
 more for each slow test binary (`slow-tests` in `.github/workflows/ci.yml`),
-which `ubuntu` leaves out. The second is where one run's time went: cargo
+which `ubuntu` leaves out, and on macOS for each of `macos-slow-tests`
+(`macos/compiled`), which `macos` leaves out. The second is where one run's time went: cargo
 runs a job's test binaries one after another, so their times add up to the
 job's, less the build.
 """
@@ -36,7 +37,11 @@ def minutes(job):
 
 
 def platform(job):
-    return job['name'][len('ci / test ('):-1].removesuffix('-latest')
+    # `test (macos-latest)`, `test (golden)`, or `test (compiled, macos-latest)`
+    # for a slow test's job on macOS: `macos/compiled`.
+    test, _, os = job['name'][len('ci / test ('):-1].rpartition(', ')
+    os = os.removesuffix('-latest')
+    return f'{os}/{test}' if test else os
 
 
 def trend(count):

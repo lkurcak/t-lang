@@ -2,8 +2,8 @@
 
 ## Now
 
-1. [The test suite's speed](backlog/test-speed.md): a pull request waits for macOS's job, 13.5
-   minutes on its slower runner since #244, then Ubuntu's or a generated family's, 9 to 11.
+1. [The test suite's speed](backlog/test-speed.md): a pull request waits for Ubuntu's job, 9 to
+   12 minutes, most of it the unit tests; then Windows's, macOS's or a generated family's, 7 to 9.
 
 ## Later
 
@@ -266,6 +266,8 @@
 
 ## Done
 
+- CI's tests, macOS's `compiled` in a job of its own, by forge's `macos-slow-tests` (forge#61):
+  on the slow runner, macOS's two jobs 7.1 and 8.2 minutes, where its one took 13.5 to 18.5.
 - CI's tests, a first part: `compiled` checks and lowers each program once for its run and its C,
   and starts each without forking the test; `docs` runs its blocks on every core; the tests are
   built with lines alone for debug information. On four cores, `compiled` 219 s to 165, `docs` 58
@@ -302,10 +304,3 @@
 - `i128` and `u128` stay out: the owner's answer, the first given on almanac's form
   (2026-12-12). In `docs/11-integers.md`, "Design decisions worth noticing"; t-aoc26's eleventh
   day keeps its limbs.
-- What fewer facts prove after a walk that knew more (0.139.2): past its 64 lemmas of products a
-  proof, the logic makes those of equations and of inequalities of one variable or none before
-  those of inequalities of more, so a count's guess can't push out `b₀ == 1` (D9 of
-  `docs/130-one-way.md`). Of `guess_loops.py`'s
-  1,500, 14 are kept that 0.139.1 refused, the two 0.139.0 took among them, and one has a proof a
-  walk skips that would succeed, from 37. The random loops and t-fmt's check within 1% of
-  0.139.1's.
