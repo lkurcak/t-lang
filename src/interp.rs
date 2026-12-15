@@ -638,9 +638,12 @@ fn int_ty(t: &TypeExpr) -> IntTy {
 /// Is function `f` a copy of an impl's `discard`: of `Discard`, or of
 /// `Discard` for a refined type (`DiscardWhen`)?
 fn is_discard_fn(f: &str) -> bool {
+    let Some(f) = f.strip_suffix(">::discard") else {
+        return false;
+    };
     [crate::traits::DISCARD, crate::traits::DISCARD_WHEN]
         .iter()
-        .any(|tr| f.ends_with(&format!(" as {tr}>::discard")))
+        .any(|tr| f.strip_suffix(tr).is_some_and(|f| f.ends_with(" as ")))
 }
 
 fn bool(v: Value) -> bool {
@@ -803,7 +806,7 @@ struct Interp<'p, 'o> {
     measures: &'p crate::ast::Measures,
     /// The refinement of each refined variable, by its slot and the
     /// slot's generation: what each assignment to it must keep.
-    refined: HashMap<(usize, u64), Refined>,
+    refined: HashMap<(usize, u64), Refined<'p>>,
     /// What runs: the MIR of each copy of a function and closure.
     exe: &'p crate::mono::Executable,
     /// The program's threads, and which is running (see `threads`).
@@ -1110,30 +1113,35 @@ fn status(r: std::io::Result<()>) -> Value {
 /// A refinement to check at run time (see `check/refine.rs`): its binder,
 /// predicate, and the values of the other names in it, which can't change.
 #[derive(Clone)]
-struct Refined {
+struct Refined<'p> {
     /// Each binder and predicate, with the ways to the parts of the value
     /// it's of: the whole value's, and those of its enums' type arguments
     /// (`Measures::ways`).
-    parts: Vec<RefinedPart>,
+    parts: Vec<RefinedPart<'p>>,
     env: Vec<(String, Value)>,
     /// What each measure the predicate calls of a name other than its
     /// binder gives, by node: found when it's made, as the predicate is
     /// about then, and what's behind a reference may change after.
-    measured: HashMap<NodeId, PredValue>,
+    measured: HashMap<NodeId, PredValue, crate::fx::FxBuild>,
 }
 
-/// One predicate of a `Refined`.
+/// One predicate of a `Refined`, as the program has it: a refinement is
+/// made at each call, of each refined parameter, result and field, so it
+/// copies none of it.
 #[derive(Clone)]
-struct RefinedPart {
-    binder: String,
-    pred: Expr,
+struct RefinedPart<'p> {
+    binder: &'p str,
+    pred: &'p Expr,
     /// Through which variant and field of each enum on the way to each
     /// part of the value it's of: one empty way for the whole value.
-    ways: Vec<Vec<(String, usize)>>,
+    ways: &'p [Vec<(String, usize)>],
     /// Of a carried one, of every value at a position, the way to each
     /// (`Measures::reach`), instead.
-    reach: Option<Vec<crate::ast::Reach>>,
+    reach: Option<&'p [crate::ast::Reach]>,
 }
+
+/// The ways of a predicate of the whole value: one, empty.
+static WHOLE: [Vec<(String, usize)>; 1] = [Vec::new()];
 
 /// What a predicate evaluates to: integers are the mathematical ones. A
 /// value that's neither is only ever what a measure is of.
@@ -1216,14 +1224,14 @@ fn pred_op(op: BinOp, a: PredValue, b: PredValue) -> PredValue {
     }
 }
 
-impl Refined {
+impl Refined<'_> {
     /// Does it name anything behind a `&mut` (`behind_mut`), which may
     /// change?
     fn reads_behind_mut(&self, behind_mut: &HashSet<NodeId>) -> bool {
         fn reads(e: &Expr, ids: &HashSet<NodeId>) -> bool {
             ids.contains(&e.id) || e.children().into_iter().any(|c| reads(c, ids))
         }
-        self.parts.iter().any(|p| reads(&p.pred, behind_mut))
+        self.parts.iter().any(|p| reads(p.pred, behind_mut))
     }
 
     /// Stops the program, as the checker is wrong, unless it holds of `v`,
@@ -1236,17 +1244,17 @@ impl Refined {
                 let mut found = Vec::new();
                 i.reach(v, reach, 0, &mut found, &mut HashSet::new());
                 for at in found {
-                    if let PredValue::Bool(false) = self.eval(i, &part.pred, &part.binder, &at) {
+                    if let PredValue::Bool(false) = self.eval(i, part.pred, part.binder, &at) {
                         unsound(&format!(
                             "{what} has `{at}` in it where its type's refinement `{}` is, which it \
                              doesn't have",
-                            crate::pretty::expr_text(&part.pred)
+                            crate::pretty::expr_text(part.pred)
                         ));
                     }
                 }
                 continue;
             }
-            for way in &part.ways {
+            for way in part.ways {
                 let mut at = v;
                 let mut there = true;
                 for (variant, field) in way {
@@ -1261,14 +1269,14 @@ impl Refined {
                 if !there {
                     continue;
                 }
-                if let PredValue::Bool(false) = self.eval(i, &part.pred, &part.binder, at) {
+                if let PredValue::Bool(false) = self.eval(i, part.pred, part.binder, at) {
                     let what = match way.is_empty() {
                         true => what.to_string(),
                         false => format!("{what}, of which a part"),
                     };
                     unsound(&format!(
                         "{what} is `{at}`, which doesn't have its refinement `{}`",
-                        crate::pretty::expr_text(&part.pred)
+                        crate::pretty::expr_text(part.pred)
                     ));
                 }
             }
@@ -1304,7 +1312,7 @@ impl Refined {
             }
             ExprKind::Unary(UnOp::Neg, x) => PredValue::Int(-go(x).int()),
             ExprKind::Unary(UnOp::Not, x) => PredValue::Bool(!go(x).boolean()),
-            ExprKind::Unary(UnOp::Deref, x) => PredValue::of(&i.pred_deref(go(x).val())),
+            ExprKind::Unary(UnOp::Deref, x) => PredValue::of(i.pred_target(&go(x).val())),
             // Two whole values: the same value, as the logic sees values
             // (lemma V1 of docs/85-values-in-predicates.md).
             ExprKind::Binary(op, l, r) if i.measures.values.contains(&e.id) => {
@@ -1322,16 +1330,49 @@ impl Refined {
             ExprKind::Binary(op, l, r) => pred_op(*op, go(l), go(r)),
             ExprKind::MethodCall(x, ..) => match self.measured.get(&e.id) {
                 Some(m) => m.clone(),
-                None => i.measure_call(e.id, go(x).val()),
+                None => match self.path(i, x, binder, v) {
+                    Some(recv) => i.measure_call(e.id, recv),
+                    None => i.measure_call(e.id, &go(x).val()),
+                },
             },
             ExprKind::Field(x, name) => match self.measured.get(&e.id) {
                 Some(m) => m.clone(),
-                None => i.pred_field(go(x).val(), &name.name),
+                None => match self.path(i, x, binder, v) {
+                    Some(base) => i.pred_field(base, &name.name),
+                    None => i.pred_field(&go(x).val(), &name.name),
+                },
             },
             // `old(x)` in a postcondition: its measures were found at the
             // call.
             ExprKind::Call(_, args) if args.len() == 1 => go(&args[0]),
             _ => unsound("a refinement outside the logic"),
+        }
+    }
+
+    /// The value path `e` of a predicate is, a name or a field of one,
+    /// through references and boxes, where it's one and nothing on it was
+    /// found when this was made (`measured`): as `eval` would give it, but
+    /// where it is, so a measure or field of it copies none of the rest.
+    fn path<'a>(
+        &'a self,
+        i: &'a Interp,
+        e: &Expr,
+        binder: &str,
+        v: &'a Value,
+    ) -> Option<&'a Value> {
+        if self.measured.contains_key(&e.id) {
+            return None;
+        }
+        match &e.kind {
+            ExprKind::Var(name, _) if name == binder => Some(v),
+            ExprKind::Var(name, _) => self.env.iter().find(|(n, _)| n == name).map(|(_, v)| v),
+            ExprKind::Field(x, name) => match i.through(self.path(i, x, binder, v)?) {
+                Value::Struct(_, fields) => (fields.iter())
+                    .find(|(n, _)| *n == name.name)
+                    .map(|(_, f)| f),
+                _ => None,
+            },
+            _ => None,
         }
     }
 }
@@ -1409,46 +1450,61 @@ fn each_value_side<'e>(
 
 /// Does `e` name `name`?
 fn names(e: &Expr, name: &str) -> bool {
-    matches!(&e.kind, ExprKind::Var(n, _) if n == name)
-        || e.children().into_iter().any(|c| names(c, name))
+    if matches!(&e.kind, ExprKind::Var(n, _) if n == name) {
+        return true;
+    }
+    let mut found = false;
+    e.each_child(&mut |c| found = found || names(c, name));
+    found
 }
 
 impl<'p> Interp<'p, '_> {
     /// The refinements written in type `t`, if it has any, whose other
     /// names have the values `env`: what the measures they call of them
     /// give is found now, or of a postcondition (`post`), as `refined_at`.
-    fn type_refined(&self, t: &TypeExpr, env: &[(String, Value)], post: bool) -> Option<Refined> {
-        let parts: Vec<(String, &Expr)> = (t.refinements().into_iter())
-            .map(|(_, v, pred)| (v.name.clone(), pred))
+    fn type_refined(
+        &self,
+        t: &'p TypeExpr,
+        env: &[(&str, &Value)],
+        post: bool,
+    ) -> Option<Refined<'p>> {
+        let parts: Vec<(&'p str, &'p Expr)> = (t.refinements().into_iter())
+            .map(|(_, v, pred)| (v.name.as_str(), pred))
             .collect();
-        (!parts.is_empty()).then(|| self.refined_at(&parts, env.to_vec(), post))
+        (!parts.is_empty()).then(|| self.refined_at(&parts, env, post))
     }
 
     /// The refinement with parts `parts`, each a binder and a predicate,
     /// as `refined`; of a postcondition (`post`): what's behind its names
     /// is found when it's checked, at return, but for what's in `old(..)`.
+    /// It keeps what of `env` they name, which is all they can read of it.
     fn refined_at(
         &self,
-        parts: &[(String, &Expr)],
-        env: Vec<(String, Value)>,
+        parts: &[(&'p str, &'p Expr)],
+        env: &[(&str, &Value)],
         post: bool,
-    ) -> Refined {
+    ) -> Refined<'p> {
+        let measures = self.measures;
+        let env = (env.iter())
+            .filter(|(n, _)| parts.iter().any(|(_, pred)| names(pred, n)))
+            .map(|&(n, v)| (n.to_string(), v.clone()))
+            .collect();
         let mut r = Refined {
             parts: (parts.iter())
-                .map(|(binder, pred)| RefinedPart {
-                    binder: binder.clone(),
-                    pred: (*pred).clone(),
-                    ways: match self.measures.ways.get(&pred.id) {
-                        Some(ways) => ways.clone(),
-                        None => vec![Vec::new()],
+                .map(|&(binder, pred)| RefinedPart {
+                    binder,
+                    pred,
+                    ways: match measures.ways.get(&pred.id) {
+                        Some(ways) => ways,
+                        None => &WHOLE,
                     },
-                    reach: self.measures.reach.get(&pred.id).cloned(),
+                    reach: measures.reach.get(&pred.id).map(|r| r.as_slice()),
                 })
                 .collect(),
             env,
-            measured: HashMap::new(),
+            measured: HashMap::default(),
         };
-        for (binder, pred) in parts {
+        for &(binder, pred) in parts {
             let mut calls = Vec::new();
             each_measure_call(pred, post, &self.measures.behind_mut, &mut calls);
             for (e, root) in calls {
@@ -1534,7 +1590,7 @@ impl<'p> Interp<'p, '_> {
 
     /// What the measure call at `node`, in a predicate or a measure's body,
     /// gives of receiver `recv`, through the `*`s the checker found.
-    fn measure_call(&self, node: NodeId, recv: Value) -> PredValue {
+    fn measure_call(&self, node: NodeId, recv: &Value) -> PredValue {
         let Some((symbol, derefs, by)) = self.measures.calls.get(&node) else {
             unsound("a measure the checker didn't find")
         };
@@ -1542,29 +1598,40 @@ impl<'p> Interp<'p, '_> {
             Some(_) if *derefs > 0 => derefs - 1,
             _ => *derefs,
         };
-        let this = (0..peel).fold(recv, |v, _| self.pred_deref(v));
+        let this = (0..peel).fold(recv, |v, _| self.pred_target(v));
         self.measure(symbol, this)
     }
 
     /// What a reference or box `v` points to, if it's one, but a slice's
     /// or a string's, whose measures are of it; or else `v`.
-    fn pred_deref(&self, v: Value) -> Value {
-        match &v {
-            Value::Ref(p) | Value::Box(p) if p.range.is_none() => self.memory.get(p).clone(),
+    fn pred_target<'a>(&'a self, v: &'a Value) -> &'a Value {
+        match v {
+            Value::Ref(p) | Value::Box(p) if p.range.is_none() => self.memory.get(p),
             _ => v,
         }
     }
 
+    /// What `v` is, through every reference and box but a slice's or a
+    /// string's.
+    fn through<'a>(&'a self, mut v: &'a Value) -> &'a Value {
+        while let Value::Ref(p) | Value::Box(p) = v
+            && p.range.is_none()
+        {
+            v = self.memory.get(p);
+        }
+        v
+    }
+
     /// What measure `symbol` gives of `this`, its `&self`, or what that
     /// points to: its body's value, or an intrinsic's.
-    fn measure(&self, symbol: &str, this: Value) -> PredValue {
+    fn measure(&self, symbol: &str, this: &Value) -> PredValue {
         match self.measures.bodies.get(symbol) {
             Some(Some(body)) => {
                 let term = match &body.kind {
                     ExprKind::Block(_, Some(tail)) => &**tail,
                     _ => body,
                 };
-                self.measure_term(term, &this)
+                self.measure_term(term, this)
             }
             Some(None) => match (symbol, &this) {
                 (
@@ -1594,12 +1661,12 @@ impl<'p> Interp<'p, '_> {
                         (len * self.value_size(first)) as i128
                     }
                 }),
-                ("<[T; N]>::len", this) => match self.pred_deref(this.clone()) {
+                ("<[T; N]>::len", this) => match self.pred_target(this) {
                     Value::Slots(values) => PredValue::Int(values.len() as i128),
                     other => unsound(&format!("`len` of `{other}`, which isn't an array")),
                 },
-                ("<RawBuf<T>>::cap", this) => match self.pred_deref(this.clone()) {
-                    Value::RawBuf(q) => match self.memory.get(&q) {
+                ("<RawBuf<T>>::cap", this) => match self.pred_target(this) {
+                    Value::RawBuf(q) => match self.memory.get(q) {
                         Value::Slots(slots) => PredValue::Int(slots.len() as i128),
                         other => unsound(&format!("a `RawBuf` of `{other}`")),
                     },
@@ -1616,18 +1683,30 @@ impl<'p> Interp<'p, '_> {
 
     /// Field `name` of `v`, or of what it points to, through references
     /// and boxes: of a predicate's path, or a measure's body.
-    fn pred_field(&self, mut v: Value, name: &str) -> PredValue {
-        while let Value::Ref(p) | Value::Box(p) = &v
-            && p.range.is_none()
-        {
-            v = self.pred_deref(v);
-        }
-        match &v {
+    fn pred_field(&self, v: &Value, name: &str) -> PredValue {
+        let v = self.through(v);
+        match v {
             Value::Struct(_, fields) => match fields.iter().find(|(n, _)| *n == name) {
                 Some((_, f)) => PredValue::of(f),
                 None => unsound(&format!("no field `{name}` in `{v}`")),
             },
             _ => unsound(&format!("field `{name}` of `{v}`")),
+        }
+    }
+
+    /// The value term `e` of a measure's body, whose `self` is `this`, is,
+    /// where it's `self` or a field of it, through references and boxes:
+    /// where it is, so a measure or field of it copies none of the rest.
+    fn measure_path<'a>(&'a self, e: &Expr, this: &'a Value) -> Option<&'a Value> {
+        match &e.kind {
+            ExprKind::Var(..) => Some(this),
+            ExprKind::Field(x, name) => match self.through(self.measure_path(x, this)?) {
+                Value::Struct(_, fields) => (fields.iter())
+                    .find(|(n, _)| *n == name.name)
+                    .map(|(_, f)| f),
+                _ => None,
+            },
+            _ => None,
         }
     }
 
@@ -1637,13 +1716,14 @@ impl<'p> Interp<'p, '_> {
             ExprKind::Int(n, _) => PredValue::Int(i128::from(*n)),
             ExprKind::Bool(b) => PredValue::Bool(*b),
             ExprKind::Var(..) => PredValue::Val(this.clone()),
-            ExprKind::Field(x, name) => {
-                self.pred_field(self.measure_term(x, this).val(), &name.name)
-            }
-            ExprKind::MethodCall(x, ..) => {
-                let recv = self.measure_term(x, this).val();
-                self.measure_call(e.id, recv)
-            }
+            ExprKind::Field(x, name) => match self.measure_path(x, this) {
+                Some(base) => self.pred_field(base, &name.name),
+                None => self.pred_field(&self.measure_term(x, this).val(), &name.name),
+            },
+            ExprKind::MethodCall(x, ..) => match self.measure_path(x, this) {
+                Some(recv) => self.measure_call(e.id, recv),
+                None => self.measure_call(e.id, &self.measure_term(x, this).val()),
+            },
             ExprKind::If(c, then, Some(otherwise)) => {
                 let branch = match self.measure_term(c, this).boolean() {
                     true => then,
@@ -1661,13 +1741,15 @@ impl<'p> Interp<'p, '_> {
             }
             // Which variant it is (docs/59-lends.md).
             ExprKind::Match(x, arms) => {
-                let mut v = self.measure_term(x, this).val();
-                while let Value::Ref(p) | Value::Box(p) = &v
-                    && p.range.is_none()
-                {
-                    v = self.pred_deref(v);
-                }
-                let Value::Variant(_, variant, _) = &v else {
+                let owned;
+                let v = match self.measure_path(x, this) {
+                    Some(v) => self.through(v),
+                    None => {
+                        owned = self.measure_term(x, this).val();
+                        self.through(&owned)
+                    }
+                };
+                let Value::Variant(_, variant, _) = v else {
                     unsound(&format!("a measure's `match` of `{v}`"))
                 };
                 for a in arms {
@@ -1889,7 +1971,7 @@ impl<'p> Interp<'p, '_> {
 
     /// The effects function `decl` says it has only when a condition
     /// holds, whose conditions hold of its parameters' values `env`.
-    fn allowed_effects(&self, decl: &FnDecl, env: &[(String, Value)]) -> Vec<String> {
+    fn allowed_effects(&self, decl: &'p FnDecl, env: &[(&str, &Value)]) -> Vec<String> {
         let items = decl.effects.iter().flat_map(|s| &s.items);
         let conds = items.filter_map(|i| Some((i, i.cond.as_deref()?)));
         let mut allowed = Vec::new();
@@ -1897,7 +1979,7 @@ impl<'p> Interp<'p, '_> {
             let EffectKind::Named(n) = &item.kind else {
                 continue;
             };
-            let r = self.refined_at(&[(String::new(), cond)], env.to_vec(), false);
+            let r = self.refined_at(&[("", cond)], env, false);
             if let PredValue::Bool(true) = r.eval(self, cond, "", &Value::Unit) {
                 allowed.push(n.name.clone());
             }
@@ -1929,18 +2011,18 @@ impl<'p> Interp<'p, '_> {
                 let decl = self.fns[name.as_str()];
                 // What a refinement names of the parameters: their values
                 // here, which can't change.
-                let env: Vec<(String, Value)> = decl
+                let env: Vec<(&str, &Value)> = decl
                     .params
                     .iter()
                     .zip(&args)
-                    .map(|(p, v)| (p.name.name.clone(), v.clone()))
+                    .map(|(p, v)| (p.name.name.as_str(), v))
                     .collect();
-                let refinement = |i: &Self, t: &TypeExpr| i.type_refined(t, &env, false);
+                let refinement = |i: &Self, t: &'p TypeExpr| i.type_refined(t, &env, false);
                 // A result's refinement and `ensures` are about what's
                 // behind the arguments at return.
                 let ret = self.type_refined(&decl.ret, &env, true);
                 let mut ensures: Vec<Refined> = (decl.ensures.iter())
-                    .map(|e| self.refined_at(&[(String::new(), e)], env.clone(), true))
+                    .map(|e| self.refined_at(&[("", e)], &env, true))
                     .collect();
                 // An impl's method of a trait has the trait's method's
                 // contract too, with its names (D1 of
@@ -1949,35 +2031,32 @@ impl<'p> Interp<'p, '_> {
                 // what it ensures.
                 let exe = self.exe;
                 let theirs = exe.inherited(&name);
-                let their_env: Vec<(String, Value)> = match theirs {
+                let their_env: Vec<(&str, &Value)> = match theirs {
                     Some(t) => (t.params.iter())
                         .zip(&args)
-                        .map(|(p, v)| (p.name.name.clone(), v.clone()))
+                        .map(|(p, v)| (p.name.name.as_str(), v))
                         .collect(),
                     None => Vec::new(),
                 };
                 let their_ret = theirs.and_then(|t| self.type_refined(&t.ret, &their_env, true));
                 if let Some(t) = theirs {
                     ensures.extend(
-                        (t.ensures.iter()).map(|e| {
-                            self.refined_at(&[(String::new(), e)], their_env.clone(), true)
-                        }),
+                        (t.ensures.iter()).map(|e| self.refined_at(&[("", e)], &their_env, true)),
                     );
                 }
                 // And what each law of it its type keeps promises
                 // (docs/88-iterator-laws.md), with the law's names.
                 let mut law_rets = Vec::new();
                 for law in exe.laws(&name) {
-                    let env: Vec<(String, Value)> = (law.params.iter())
+                    let env: Vec<(&str, &Value)> = (law.params.iter())
                         .zip(&args)
-                        .map(|(p, v)| (p.name.name.clone(), v.clone()))
+                        .map(|(p, v)| (p.name.name.as_str(), v))
                         .collect();
                     if let Some(r) = self.type_refined(&law.ret, &env, true) {
                         law_rets.push(r);
                     }
                     ensures.extend(
-                        (law.ensures.iter())
-                            .map(|e| self.refined_at(&[(String::new(), e)], env.clone(), true)),
+                        (law.ensures.iter()).map(|e| self.refined_at(&[("", e)], &env, true)),
                     );
                 }
                 // The arguments as they're given, if a free theorem says
@@ -2113,7 +2192,7 @@ impl<'p> Interp<'p, '_> {
         body: &'p crate::mir::Body,
         f: Option<&'p str>,
         args: Vec<Value>,
-        refined: Vec<Option<Refined>>,
+        refined: Vec<Option<Refined<'p>>>,
         span: Span,
     ) -> Result<Value, Error> {
         let blames = f.is_some_and(|f| self.fns.get(f).is_some_and(|d| d.blame_caller.is_some()));
@@ -2133,7 +2212,7 @@ impl<'p> Interp<'p, '_> {
         body: &'p crate::mir::Body,
         f: Option<&'p str>,
         args: Vec<Value>,
-        refined: Vec<Option<Refined>>,
+        refined: Vec<Option<Refined<'p>>>,
         span: Span,
     ) -> Result<Value, Error> {
         use crate::mir::{Bb, StmtKind, Term};
@@ -2608,7 +2687,7 @@ impl<'p> Interp<'p, '_> {
             return Ok(());
         };
         let v = self.memory.free(&p, false);
-        match fr.f.is_some_and(is_discard_fn) && l == 1 {
+        match l == 1 && fr.f.is_some_and(is_discard_fn) {
             true => self.parts_left_behind(v, "dropped by its own `discard`"),
             false => self.left_behind(&v, "out of scope"),
         }
@@ -2664,17 +2743,14 @@ impl<'p> Interp<'p, '_> {
 
     /// Checks that local `l` of frame `fr`, just given its value, has
     /// refinement `r`, and keeps it, for what's assigned to it.
-    fn refine(&mut self, fr: &Frame, l: crate::mir::Local, r: &crate::mir::Refinement) {
-        let env = (r.env.iter())
-            .map(|(n, place)| {
-                let p = self.ptr(fr, place);
-                (n.clone(), self.memory.get(&p).clone())
-            })
+    fn refine(&mut self, fr: &Frame, l: crate::mir::Local, r: &'p crate::mir::Refinement) {
+        let env: Vec<(&str, &Value)> = (r.env.iter())
+            .map(|(n, place)| (n.as_str(), self.memory.get(&self.ptr(fr, place))))
             .collect();
-        let parts: Vec<(String, &Expr)> = (r.parts.iter())
-            .map(|(binder, pred)| (binder.clone(), pred))
+        let parts: Vec<(&'p str, &'p Expr)> = (r.parts.iter())
+            .map(|(binder, pred)| (binder.as_str(), pred))
             .collect();
-        let refined = self.refined_at(&parts, env, false);
+        let refined = self.refined_at(&parts, &env, false);
         let p = self.ptr(fr, &crate::mir::Place::local(l));
         let name = fr.body.locals[l.0].name.as_deref().unwrap_or("_");
         refined.check(self, self.memory.get(&p), &format!("`{name}`"));
@@ -2716,7 +2792,7 @@ impl<'p> Interp<'p, '_> {
         let at_entry = Refined {
             parts: Vec::new(),
             env,
-            measured: HashMap::new(),
+            measured: HashMap::default(),
         };
         (found.into_iter())
             .map(|(old, x)| (old.id, at_entry.eval(self, x, "", &Value::Unit)))
@@ -2725,25 +2801,21 @@ impl<'p> Interp<'p, '_> {
 
     /// Stops the program, as the checker is wrong, unless loop invariant
     /// `r` holds of the variables it names, now, at the loop's head.
-    fn holds(&mut self, fr: &Frame, r: &crate::mir::Refinement) {
-        let env = (r.env.iter())
-            .map(|(n, place)| {
-                let p = self.ptr(fr, place);
-                (n.clone(), self.memory.get(&p).clone())
-            })
+    fn holds(&mut self, fr: &Frame, r: &'p crate::mir::Refinement) {
+        let env: Vec<(&str, &Value)> = (r.env.iter())
+            .map(|(n, place)| (n.as_str(), self.memory.get(&self.ptr(fr, place))))
             .collect();
-        let parts: Vec<(String, &Expr)> = (r.parts.iter())
-            .map(|(binder, pred)| (binder.clone(), pred))
+        let parts: Vec<(&'p str, &'p Expr)> = (r.parts.iter())
+            .map(|(binder, pred)| (binder.as_str(), pred))
             .collect();
-        let mut refined = self.refined_at(&parts, env, false);
+        let mut refined = self.refined_at(&parts, &env, false);
         (refined.measured).extend(fr.olds.iter().map(|(id, v)| (*id, v.clone())));
         for part in &refined.parts {
-            if let PredValue::Bool(false) =
-                refined.eval(self, &part.pred, &part.binder, &Value::Unit)
+            if let PredValue::Bool(false) = refined.eval(self, part.pred, part.binder, &Value::Unit)
             {
                 unsound(&format!(
                     "a loop's invariant `{}` doesn't hold at its head",
-                    crate::pretty::expr_text(&part.pred)
+                    crate::pretty::expr_text(part.pred)
                 ));
             }
         }
@@ -2767,7 +2839,7 @@ impl<'p> Interp<'p, '_> {
                     return None;
                 };
                 let it = self.ptr(fr, &crate::mir::Place::local(*iter));
-                let most = self.measure(most, self.memory.get(&it).clone()).int();
+                let most = self.measure(most, self.memory.get(&it)).int();
                 Some(if g.up { v + most } else { v - most })
             }
             GuessOf::Value => match value {
@@ -2776,7 +2848,7 @@ impl<'p> Interp<'p, '_> {
             },
             GuessOf::Measure(m) => match value {
                 Value::Moved => None,
-                v => Some(self.measure(m, v.clone()).int()),
+                v => Some(self.measure(m, v).int()),
             },
         }
     }
@@ -4192,7 +4264,10 @@ impl<'p> Interp<'p, '_> {
             }
             // A refinement of what's in a field can name the field itself
             // (docs/60-refined-type-arguments.md).
-            if let Some(r) = self.type_refined(&f.ty, &fields[..=j], false) {
+            let env: Vec<(&str, &Value)> = (fields[..=j].iter())
+                .map(|(n, v)| (n.as_str(), v))
+                .collect();
+            if let Some(r) = self.type_refined(&f.ty, &env, false) {
                 r.check(
                     self,
                     &fields[j].1,
@@ -4216,7 +4291,7 @@ impl<'p> Interp<'p, '_> {
         let Some(vdecl) = decl.variants.iter().find(|d| d.name.name == *variant) else {
             return;
         };
-        let mut env: Vec<(String, Value)> = Vec::new();
+        let mut env: Vec<(&str, &Value)> = Vec::new();
         for (j, f) in vdecl.fields.iter().enumerate() {
             if values[..=j].iter().any(|v| matches!(v, Value::Moved)) {
                 return;
@@ -4232,7 +4307,7 @@ impl<'p> Interp<'p, '_> {
                 let whole = !self.measures.ways.contains_key(&pred.id)
                     && !self.measures.reach.contains_key(&pred.id);
                 if whole {
-                    env.push((binder.name.clone(), values[j].clone()));
+                    env.push((binder.name.as_str(), &values[j]));
                 }
             }
         }
