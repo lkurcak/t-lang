@@ -47,6 +47,10 @@ On `main` at 4f00e9e, and on the pull request's own run:
   `macos-slow-tests` input (forge#61). On #246's own run, on the slow runner (`compiled` 299 s),
   macOS's test job took 7.1 minutes and `compiled`'s 8.2, where the one job took 13.5 to 18.5 on
   it; the longest was Ubuntu's, 12.4. `scripts/ci_times.py` calls the new job `macos/compiled`.
+  On `main` at a53f312: Ubuntu's 9.7, macOS's 8.2 and 7.6, the others 4.8 to 8.2. GitHub's macOS
+  arm64 runners were short that afternoon, as its notice said: one macOS job of #246's last run
+  and one of a53f312's got no runner in 15 minutes and failed, each passing when re-run. In the
+  last 60 runs of t-lang, forge, tcalc, t-libs, t-fmt and almanac before, none had.
 - golden's four that go through every program, timed alone on four cores here:
   `node_ids_are_unique` 155 s, `renaming_keeps_meaning` 157, `golden` 102,
   `what_never_runs_changes_nothing` 99. Of `node_ids_are_unique`'s 590 core-seconds, 430 read
@@ -76,7 +80,8 @@ On `main` at 4f00e9e, and on the pull request's own run:
 ## Next
 
 - What the golden split did, from `scripts/ci_times.py` over a few runs on `main`, past
-  3ca7abb.
+  3ca7abb. The first, a53f312: golden's job 4.8 minutes and `renaming`'s 5.0, where golden's
+  took 9.0 to 13.0 over the eight before.
 - Ubuntu's unit tests, now the longest job's most: the three that go through every program take 1,140 core-seconds on
   four cores here (`programs_check_the_same_every_way` 614, 95% of it checking,
   `lowering_what_it_reaches_makes_what_lowering_it_all_makes` 386,
