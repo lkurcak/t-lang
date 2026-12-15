@@ -3306,6 +3306,10 @@ mod tests {
     /// the program checks or not: else a library would mean something
     /// different with some programs than alone.
     #[test]
+    #[cfg_attr(
+        not(target_os = "linux"),
+        ignore = "checking is the same everywhere, and this takes a while"
+    )]
     fn checking_a_program_leaves_the_libraries_as_they_were() {
         let libraries = libraries();
         let base = libraries.full().lock().unwrap().clone();

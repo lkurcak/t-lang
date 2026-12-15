@@ -13,22 +13,45 @@ Before: #224 to #227 waited 15.5 to 19.7 minutes, one round each (retrospective 
 job 14.7 of the last, as its `math::math_f64_as_mpfr` ran 11 minutes of it, alone for the last
 6.3; since then `math` has `generated` to itself and every other family is in `generated_more`.
 
-## Where it went, at aa0bb0c
+## What #243 did
 
-- macOS, 17.5 minutes: the build 4.9, `compiled` 402 s, `docs` 91, golden 88 (its two tests
-  that aren't Linux's alone), the unit tests 62, `lsp` 29, `cli` 25. Every binary in one job,
-  one after another.
-- golden, 11.3 minutes: 583 s of tests, its seven side by side, each on every core: `golden`
-  done at 5.3 minutes, `what_never_runs_changes_nothing` 5.6, `renaming_keeps_meaning` 8.7,
-  `node_ids_are_unique` 9.7.
-- Ubuntu, 10.2 minutes: the build 2.3, the unit tests 354 s, three of them Linux's alone and
-  each on every core (`checking_a_program_leaves_the_libraries_as_they_were`,
-  `lowering_what_it_reaches_makes_what_lowering_it_all_makes`,
-  `programs_check_the_same_every_way`), `docs` 59.
-- `compiled` 5.9, `generated` 6.2, `generated_more` 6.2.
+On `main` at 4f00e9e, and on the pull request's own run:
+
+- macOS, on a runner as slow as aa0bb0c's (golden 88 s both): 17.5 minutes to 14.1, `compiled`
+  402 s to 293, `docs` 91 to 26, the build 4.9 minutes to 4.3. On a quick runner, 5.1 minutes.
+- Linux's `compiled`: 276 s and 300, where the four runs before took 235 to 393, so no change
+  that its runners' own let show.
+- `docs`: Ubuntu's 59 s to 19 and 23, Windows's 72 to 31 and 20.
+- Linux's runners vary too: golden's tests took 503 to 760 s over those six runs, and on the
+  pull request's own run golden's job, 14.5 minutes, was the longest.
+
+## Where it went, at 4f00e9e
+
+- macOS, 14.1 minutes: the build 4.3, `compiled` 293 s, golden 88, the unit tests 62 (most of
+  it `checking_a_program_leaves_the_libraries_as_they_were`), `docs` 26, `lsp` 26, `cli` 18.
+- golden, 10.1 minutes: 533 s of tests, its four that go through every program side by side,
+  each on every core: `golden` done at 5.2 minutes, `what_never_runs_changes_nothing` 5.5,
+  `renaming_keeps_meaning` 8.5, `node_ids_are_unique` 8.9.
+- Windows, 11.2 minutes: the build 5.5, the unit tests 103 s, golden 102, `lsp` 40, `docs` 31.
+- Ubuntu, 9.2 minutes: the build 2.1, the unit tests 343 s, all but three done in 20 s, then
+  `checking_a_program_leaves_the_libraries_as_they_were` at 2.1 minutes,
+  `lowering_what_it_reaches_makes_what_lowering_it_all_makes` 4.3 and
+  `programs_check_the_same_every_way` 5.7, each on every core.
+- `generated` 11.0 (`math` 565 s, 301 to 565 over the last four runs), `generated_more` 7.1,
+  `compiled` 6.4.
 
 ## Done
 
+- golden's four that go through every program, timed alone on four cores here:
+  `node_ids_are_unique` 155 s, `renaming_keeps_meaning` 157, `golden` 102,
+  `what_never_runs_changes_nothing` 99. Of `node_ids_are_unique`'s 590 core-seconds, 430 read
+  the programs' `Debug`, 24 GB of it, the libraries' nodes with each program's, a character at
+  a time: it now goes from one byte that starts something to the next, 65 s, saying the same of
+  every program and of two altered copies of each. `renaming_keeps_meaning` is a test binary
+  of its own, `tests/renaming.rs`, so a job of its own in CI; golden's others are about 720
+  core-seconds here, it about 630.
+- `checking_a_program_leaves_the_libraries_as_they_were` runs on Linux alone, as its siblings
+  do: most of macOS's 62 s of unit tests, and of Windows's 103.
 - `compiled`, timed by phase on four cores here (`taskset -c 0-3`): 219 s, of which the C
   compiler (`-O3`) 41%, the interpreter's run 30%, checking and lowering each program again
   for its C 21%, and starting each compiled program 3%, a `pre_exec` making each start a fork
@@ -43,13 +66,16 @@ job 14.7 of the last, as its `math::math_f64_as_mpfr` ran 11 minutes of it, alon
 
 ## Next
 
-- What these did to CI's jobs, from `scripts/ci_times.py` over a few runs on `main`, as
-  macOS's runner varies three-fold.
-- The build of the tests, still 3.7 minutes of macOS's job if it went as on four cores here.
-- golden's job: split in two, as `generated` was, if Ubuntu's job (the floor, with its unit
-  tests) is then the longest where macOS's runner is quick.
+- What the golden split did, from `scripts/ci_times.py` over a few runs on `main`.
+- Ubuntu's unit tests: the three that go through every program take 1,140 core-seconds on
+  four cores here (`programs_check_the_same_every_way` 614, 95% of it checking,
+  `lowering_what_it_reaches_makes_what_lowering_it_all_makes` 386,
+  `checking_a_program_leaves_the_libraries_as_they_were` 142). A job of their own needs them
+  out of the library's unit tests, which see what it doesn't export (`gpu`, `size`, the
+  checker's fields), or forge's `slow-tests` to name unit tests too.
+- The build of the tests: 4.3 minutes of macOS's slow runner's 14.1, 5.5 of Windows's 11.2.
 - What's left of `compiled`: the C compiler, 55% of it, `-O3` as releases are; checking the
   2,500 programs that don't check, 9%, to know they don't.
-- `math_f64_as_mpfr`, the interpreter on the slow paths.
+- `math_f64_as_mpfr`, the interpreter on the slow paths: 301 to 565 s over four runs.
 - Then maybe tests split into those for every platform and those for the home server only (a
   forge decision first).
