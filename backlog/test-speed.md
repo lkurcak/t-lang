@@ -6,8 +6,9 @@ A pull request waits for CI's longest job. Of the 15 runs on `main` to aa0bb0c (
 macOS's in 11, 13.7 to 18.5 minutes, on a runner about three times as slow as the one the other
 four had (about 6 minutes, every binary and the build alike: `compiled` 405 s and 135, the build
 5.8 minutes and 1.6); in those four it was golden's, Ubuntu's or Windows's, 11.6 to 13.0.
-`scripts/ci_times.py` shows the trend, and `scripts/ci_times.py RUN_ID` where one run's time
-went.
+Since #246, macOS's `compiled` has a job of its own, and the longest is Ubuntu's: 9.2 to 12.4
+minutes over its last three runs, the unit tests 343 to 479 s of it. `scripts/ci_times.py` shows
+the trend, and `scripts/ci_times.py RUN_ID` where one run's time went.
 
 Before: #224 to #227 waited 15.5 to 19.7 minutes, one round each (retrospective 30), `generated`'s
 job 14.7 of the last, as its `math::math_f64_as_mpfr` ran 11 minutes of it, alone for the last
@@ -42,6 +43,10 @@ On `main` at 4f00e9e, and on the pull request's own run:
 
 ## Done
 
+- macOS's `compiled` in a job of its own, `test (compiled, macos-latest)`, by forge's new
+  `macos-slow-tests` input (forge#61). On #246's own run, on the slow runner (`compiled` 299 s),
+  macOS's test job took 7.1 minutes and `compiled`'s 8.2, where the one job took 13.5 to 18.5 on
+  it; the longest was Ubuntu's, 12.4. `scripts/ci_times.py` calls the new job `macos/compiled`.
 - golden's four that go through every program, timed alone on four cores here:
   `node_ids_are_unique` 155 s, `renaming_keeps_meaning` 157, `golden` 102,
   `what_never_runs_changes_nothing` 99. Of `node_ids_are_unique`'s 590 core-seconds, 430 read
@@ -72,12 +77,7 @@ On `main` at 4f00e9e, and on the pull request's own run:
 
 - What the golden split did, from `scripts/ci_times.py` over a few runs on `main`, past
   3ca7abb.
-- macOS's `compiled` in a job of its own, on a macOS runner, as `slow-tests` gives Linux's:
-  the longest test there by far, and not the same on every platform (clang on arm64), 293 to
-  348 s of the slow runner's 13.5 to 14.1 minutes, so the jobs would take about 8 and 9
-  minutes there, each with a build. A forge input, as `slow-tests` is Linux's alone, and
-  GitHub runs five macOS jobs at once.
-- Ubuntu's unit tests: the three that go through every program take 1,140 core-seconds on
+- Ubuntu's unit tests, now the longest job's most: the three that go through every program take 1,140 core-seconds on
   four cores here (`programs_check_the_same_every_way` 614, 95% of it checking,
   `lowering_what_it_reaches_makes_what_lowering_it_all_makes` 386,
   `checking_a_program_leaves_the_libraries_as_they_were` 142). A job of their own needs them
