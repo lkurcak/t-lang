@@ -12,9 +12,12 @@
 //! for it: the program after monomorphisation. Run with `BLESS=1` to rewrite
 //! those files from what it prints now.
 
+#[path = "shared/cores.rs"]
+mod cores;
 #[path = "shared/expect.rs"]
 mod expect;
 
+use cores::on_all_cores;
 use expect::Expectations;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -36,37 +39,6 @@ fn programs() -> Vec<PathBuf> {
     paths.sort();
     assert!(!paths.is_empty(), "no tests found in {}", dir.display());
     paths
-}
-
-/// `f` of each of `paths`, in order, worked out on as many threads as there
-/// are cores. Each thread takes the next program as it finishes one, so a
-/// slow program holds up only itself.
-fn on_all_cores<R: Send>(paths: &[PathBuf], f: impl Fn(&Path) -> R + Sync) -> Vec<R> {
-    use std::sync::atomic::{AtomicUsize, Ordering};
-    let next = AtomicUsize::new(0);
-    let threads = std::thread::available_parallelism().map_or(4, |n| n.get());
-    let mut results: Vec<(usize, R)> = std::thread::scope(|s| {
-        let handles: Vec<_> = (0..threads.min(paths.len()))
-            .map(|_| {
-                s.spawn(|| {
-                    let mut done = Vec::new();
-                    loop {
-                        let i = next.fetch_add(1, Ordering::Relaxed);
-                        let Some(path) = paths.get(i) else {
-                            return done;
-                        };
-                        done.push((i, f(path)));
-                    }
-                })
-            })
-            .collect();
-        handles
-            .into_iter()
-            .flat_map(|h| h.join().unwrap())
-            .collect()
-    });
-    results.sort_by_key(|&(i, _)| i);
-    results.into_iter().map(|(_, r)| r).collect()
 }
 
 /// What a test is called: its file's name, or its directory's.
@@ -392,7 +364,7 @@ fn node_ids(debug: &str, next_id: u32) -> Result<usize, String> {
 fn renaming_keeps_meaning() {
     // Every batch of renames checks a program again, the core library and
     // all.
-    let results = on_all_cores(&programs(), renames_in);
+    let results = on_all_cores(&programs(), |p| renames_in(p));
     let failures: Vec<String> = results.iter().flat_map(|(f, _)| f.clone()).collect();
     let renamed: usize = results.iter().map(|(_, n)| n).sum();
     assert!(renamed > 100, "only {renamed} renames");
@@ -632,7 +604,7 @@ fn dependencies_check_as_they_do_alone() {
     ignore = "the same on every platform: run on Linux"
 )]
 fn what_never_runs_changes_nothing() {
-    let results = on_all_cores(&programs(), never_run);
+    let results = on_all_cores(&programs(), |p| never_run(p));
     let count = |k: NeverRun| results.iter().filter(|(_, r)| *r == k).count();
     let (refused, ran) = (count(NeverRun::Refused), count(NeverRun::Ran));
     let failures: Vec<&str> = (results.iter()).filter_map(|(f, _)| f.as_deref()).collect();

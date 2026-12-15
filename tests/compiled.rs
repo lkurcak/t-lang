@@ -24,11 +24,14 @@
 //! for `t build`: CI runs this again with
 //! `-fsanitize=address,undefined -fno-sanitize-recover=all`.
 
+#[path = "shared/cores.rs"]
+mod cores;
 #[path = "shared/expect.rs"]
 mod expect;
 #[path = "shared/platform.rs"]
 mod platform;
 
+use cores::on_all_cores;
 use expect::Expectations;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -105,35 +108,6 @@ fn files() -> Vec<PathBuf> {
     paths
 }
 
-/// `f` of each of `paths`, on as many threads as there are cores.
-fn on_all_cores<P: Sync, R: Send>(paths: &[P], f: impl Fn(&P) -> R + Sync) -> Vec<R> {
-    use std::sync::atomic::{AtomicUsize, Ordering};
-    let next = AtomicUsize::new(0);
-    let threads = std::thread::available_parallelism().map_or(4, |n| n.get());
-    let mut results: Vec<(usize, R)> = std::thread::scope(|s| {
-        let handles: Vec<_> = (0..threads.min(paths.len()))
-            .map(|_| {
-                s.spawn(|| {
-                    let mut done = Vec::new();
-                    loop {
-                        let i = next.fetch_add(1, Ordering::Relaxed);
-                        let Some(path) = paths.get(i) else {
-                            return done;
-                        };
-                        done.push((i, f(path)));
-                    }
-                })
-            })
-            .collect();
-        handles
-            .into_iter()
-            .flat_map(|h| h.join().unwrap())
-            .collect()
-    });
-    results.sort_by_key(|&(i, _)| i);
-    results.into_iter().map(|(_, r)| r).collect()
-}
-
 /// The lines of `bytes`, as `RunResult` has them.
 fn lines(bytes: &[u8]) -> Vec<String> {
     String::from_utf8_lossy(bytes)
@@ -162,7 +136,16 @@ fn differential(p: &Program, dir: &Path) -> Outcome {
         .join("\n");
     let want = Expectations::of(&all);
     let (root, src) = &files[0];
-    let run = t_lang::run_files(root, src, Some(files.clone()), Some(want.terminal()));
+    // Run, and its C made of the same check and lowering: a release build,
+    // which trusts what the checker proved, so where it was wrong the
+    // sanitizers' run of these says so (docs/105-float-speed.md).
+    let options = t_lang::cgen::Options {
+        lines: true,
+        target: t_lang::Target::Hosted,
+        release: true,
+    };
+    let (run, c) =
+        t_lang::run_files_and_build_c(root, src, files.clone(), want.terminal(), options);
     let mut want_err = run.errors.clone();
     match &run.result {
         Err(e) if e.phase != t_lang::error::Phase::Runtime => {
@@ -189,14 +172,7 @@ fn differential(p: &Program, dir: &Path) -> Outcome {
         Some((_, text)) => Ok(text.clone()),
         None => t_lang::no_files(p),
     };
-    // A release build, which trusts what the checker proved: where it
-    // was wrong, the sanitizers' run of these says so (docs/105-float-speed.md).
-    let options = t_lang::cgen::Options {
-        lines: true,
-        target: t_lang::Target::Hosted,
-        release: true,
-    };
-    let c = match t_lang::build_c(root, src, &read, options).result {
+    let c = match c.expect("a program that ran checked") {
         Ok(c) => c,
         Err(e) => return Outcome::Differs(format!("didn't build: {}", e.message)),
     };
@@ -265,25 +241,18 @@ fn same(
         let _ = fs::write(&c_file, c);
         return Some(format!("{e}(the C is in {})", c_file.display()));
     }
-    let mut command = std::process::Command::new(exe);
-    #[cfg(unix)]
-    std::os::unix::process::CommandExt::arg0(&mut command, expect::PROGRAM);
     // Few files open at once, so a program that never closes the ones it
-    // opens runs out, as the interpreter's oracle would say it leaks them.
-    #[cfg(unix)]
-    unsafe {
-        std::os::unix::process::CommandExt::pre_exec(&mut command, || {
-            let mut limit = libc::rlimit {
-                rlim_cur: 0,
-                rlim_max: 0,
-            };
-            if libc::getrlimit(libc::RLIMIT_NOFILE, &mut limit) == 0 {
-                limit.rlim_cur = limit.rlim_cur.min(256);
-                libc::setrlimit(libc::RLIMIT_NOFILE, &limit);
-            }
-            Ok(())
-        });
-    }
+    // opens runs out, as the interpreter's oracle would say it leaks them:
+    // set by a shell, which then becomes the program, named as the
+    // interpreter names it. Not by a `pre_exec` here, which makes each start
+    // a fork of this whole process, its checkers' gigabytes, as its other
+    // threads wait: this test took 7% longer for it on four cores, and 70%
+    // on 64.
+    let mut command = std::process::Command::new("bash");
+    command
+        .args(["-c", r#"ulimit -S -n 256 2>/dev/null; exec -a "$0" "$@""#])
+        .arg(expect::PROGRAM)
+        .arg(exe);
     // On top of what it inherits, such as a sanitizer's options: so a
     // program reads only the variables its test gives.
     // A directory of its own, holding the files it starts with.

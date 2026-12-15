@@ -168,6 +168,12 @@ A test binary that takes minutes on Linux is named in `slow-tests` in
 the rest one after another. A pull request waits for the longest job, so a new long binary
 belongs on that list, and one that outgrows the others is split.
 
+A test of many programs runs them on every core, with `tests/shared/cores.rs` and mimalloc: on
+macOS and Windows every binary runs in one job, one after another, and `docs.rs`, on one core,
+took 91 seconds of macOS's. And it starts no process with a `pre_exec`, which makes the start a
+fork of the test's whole memory, its checkers' gigabytes, for each: `compiled.rs` took 7% longer
+for it on four cores, and 70% on 64.
+
 A test written for one part of a change is run with that part taken out, and must fail: of
 0.138.2's, one written for the first walk's pins passed without them, as what it pinned was never
 tried, and one for a start said by an earlier guess passed without the guess, as an equality fact

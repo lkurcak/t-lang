@@ -2,6 +2,9 @@
 
 ## Now
 
+1. [The test suite's speed](backlog/test-speed.md): a pull request waits for macOS's job, 13.7 to
+   18.5 minutes on its slower runner, then golden's, 11 to 13.
+
 ## Later
 
 - One-way guesses that hold and prove nothing: 17 of t-fmt's bodies carry them in walks that
@@ -251,17 +254,6 @@
   ("What it doesn't do" in `docs/111-maps.md` and `docs/135-map-iter-mut.md`).
 - Doctests: the code in doc comments checked and run (`README.md`, Tests, calls them the
   natural next step).
-- The test suite's speed. A pull request waited 15.5 to 19.7 minutes (#224 to #227, one round
-  each, retrospective 30), `generated`'s job 14.7 of the last: its `math::math_f64_as_mpfr` ran 11
-  of them, alone for the last 6.3, so since retrospective 30 `math` has `generated` to itself and
-  every other family is in `generated_more`: 6.8 and 7.3 minutes on #228, which still waited
-  19.3, for macOS (15.7: `compiled` 358 s, 126 on #227) and Ubuntu (13.7: the unit tests 460 s,
-  346 on #227). Profile the compiled tests, run on every platform, and the unit tests, then
-  `math_f64_as_mpfr` (the interpreter on the slow paths) and golden; then maybe tests
-  split into those for every platform and those for the home server only (a forge decision
-  first). `scripts/ci_times.py` shows where a run's time goes. macOS's job is the runner's
-  speed as much as the tests': 18.5 minutes on #241's run, 6.4 on #238's, every binary about
-  three times as long (`compiled` 405 s and 135, the build 5.8 minutes and 1.6).
 - Homebrew: `brew upgrade t` says there's no formula named `t`; check the tap's formula name.
 - A look at the process for every project, in the owner's `CLAUDE.md`, with forge reporting
   CI times across repos, if t-lang's (each retrospective, in its `CLAUDE.md`) pays.
@@ -274,6 +266,10 @@
 
 ## Done
 
+- CI's tests, a first part: `compiled` checks and lowers each program once for its run and its C,
+  and starts each without forking the test; `docs` runs its blocks on every core; the tests are
+  built with lines alone for debug information. On four cores, `compiled` 219 s to 165, `docs` 58
+  to 16, the build 105 to 79.
 - Step 135 (0.143.0): a map's values changed in place, `Map::iter_mut`, `values_mut` and `for
   (k, v) in &mut m`, in safe T: bounded by the map's length, which is known after. What
   t-aoc26's seventh day asked for, where it built a second map.
@@ -313,9 +309,3 @@
   1,500, 14 are kept that 0.139.1 refused, the two 0.139.0 took among them, and one has a proof a
   walk skips that would succeed, from 37. The random loops and t-fmt's check within 1% of
   0.139.1's.
-- Retrospective 30: nothing step 131 and 0.139.1 rest on broke (22,929 mutants against 0.138.2,
-  deques and heaps of values of no size, 605 random loops run under the interpreter); but lemma
-  O3 of `docs/130-one-way.md` was wrong, as the logic's 64 lemmas a proof can go to what a guess
-  that fell said, and 2 of 1,500 random loops are refused that 0.139.0 took: kept for its speed
-  and written down, its fix first under Now (`scripts/guess_loops.py`). `generated` has `math`
-  alone, the critical path of every pull request.

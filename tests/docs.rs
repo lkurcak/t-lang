@@ -24,6 +24,8 @@
 //!
 //! Blocks in other languages, such as ```` ```text ````, aren't checked.
 
+#[path = "shared/cores.rs"]
+mod cores;
 #[path = "shared/expect.rs"]
 mod expect;
 
@@ -206,19 +208,18 @@ fn items(path: &str, src: &str) -> Result<(), String> {
     }
 }
 
+/// On every core: one after another, they took a minute and a half on
+/// macOS's runners.
 #[test]
 fn code_in_the_docs_parses_is_formatted_and_runs() {
-    let mut failures = Vec::new();
-    let mut checked = 0;
-    for doc in documents() {
-        for block in blocks(&doc) {
-            checked += 1;
-            if let Err(e) = check(&block) {
-                failures.push(format!("{}: {e}", block.name));
-            }
-        }
-    }
-    assert!(checked >= 24, "only {checked} blocks found");
+    let blocks: Vec<Block> = documents().iter().flat_map(|doc| blocks(doc)).collect();
+    assert!(blocks.len() >= 24, "only {} blocks found", blocks.len());
+    let failures: Vec<String> = cores::on_all_cores(&blocks, |block| {
+        check(block).err().map(|e| format!("{}: {e}", block.name))
+    })
+    .into_iter()
+    .flatten()
+    .collect();
     assert!(failures.is_empty(), "{}", failures.join("\n\n"));
 }
 
@@ -249,3 +250,8 @@ fn finds_blocks_and_their_markers() {
             .all(|l| !l.starts_with("  ") || l.starts_with("    "))
     );
 }
+
+/// Each thread here checks blocks one after another, allocating all the
+/// while: with the system's allocator they wait for each other.
+#[global_allocator]
+static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
