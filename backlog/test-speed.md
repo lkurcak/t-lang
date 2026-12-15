@@ -6,11 +6,19 @@ A pull request waits for CI's longest job. Of the 15 runs on `main` to aa0bb0c (
 macOS's in 11, 13.7 to 18.5 minutes, on a runner about three times as slow as the one the other
 four had (about 6 minutes, every binary and the build alike: `compiled` 405 s and 135, the build
 5.8 minutes and 1.6); in those four it was golden's, Ubuntu's or Windows's, 11.6 to 13.0.
-Since #246, macOS's `compiled` has a job of its own, and since the unit tests that go through
-every program have two (below, Done), the longest is `generated`'s, `math` alone: 10.9 minutes on
-that change's own run, `math` 578 s of it, then Windows's, 9.0, the build 4.5 of it.
+Since #246, macOS's `compiled` has a job of its own, since #248 the unit tests that go through
+every program have two, and since #249 the interpreter's checks copy less (below, Done). On
+#249's own run: macOS's 16.2 minutes, on a runner slower still (the build 6.3, golden 216 s),
+then `generated_more`'s 8.7, Windows's 7.2 and `generated`'s 6.3, the rest 4.2 to 5.2.
 `scripts/ci_times.py` shows the trend, and `scripts/ci_times.py RUN_ID` where one run's time
 went.
+
+macOS's jobs are what waits longest now, and least in T's hands. On 15 Dec GitHub's notice said
+"Due to capacity constraints, jobs targeting macOS arm64 runners may experience longer queue
+times": seven macOS jobs that day got no runner in 15 minutes and failed (#246, a53f312,
+forge#62, #248 twice, 3234d37, #249), each passing when re-run, `forge land` again after. And a
+pull request's run beside `main`'s waits for Linux runners too: GitHub runs 20 jobs at once for
+the account, and a run of t-lang's is 17 (#249's four slow tests started 4 to 5 minutes late).
 
 Before: #224 to #227 waited 15.5 to 19.7 minutes, one round each (retrospective 30), `generated`'s
 job 14.7 of the last, as its `math::math_f64_as_mpfr` ran 11 minutes of it, alone for the last
@@ -45,6 +53,9 @@ On `main` at 4f00e9e, and on the pull request's own run:
 
 ## Done
 
+- The golden split (#244), over the runs on `main` and pull requests since: golden's job 4.8
+  to 6.0 minutes and `renaming`'s 3.8 to 5.0, where golden's took 9.0 to 13.0 over the eight
+  runs before.
 - The interpreter's run-time refinements copy less: one borrows its predicates from the
   program, keeps only the names they read, and a measure reads through references where the
   value is, rather than copying all of what they point to. Profiled with `pprof` (as `perf`
@@ -96,18 +107,25 @@ On `main` at 4f00e9e, and on the pull request's own run:
 
 ## Next
 
-- What the golden split did, from `scripts/ci_times.py` over a few runs on `main`, past
-  3ca7abb. The first, a53f312: golden's job 4.8 minutes and `renaming`'s 5.0, where golden's
-  took 9.0 to 13.0 over the eight before.
-- `math_f64_as_mpfr`, the interpreter on the slow paths: 170 s on four cores here, from 303
-  (on CI 301 to 578 s over six runs before). What's left of `atan`'s profile: making each
-  call's refinements, 26% (`refined_at`: the parameters' 10%, the laws' `ensures` of each
-  `next` of a `for`'s range 6%); the checker's maps of measures, hashed with SipHash by node;
-  and each call's function and laws found by name.
-- The build of the tests: 3.7 to 4.3 minutes of macOS's job, 4.2 to 5.5 of Windows's, now the
-  second longest. On four cores here, without incremental builds as in CI: 80 s, the library
-  (57 s) and its unit tests (75 s) side by side, each the whole crate, then the 20 test binaries
-  in 23 s. Only fewer compiles of the crate would make it much shorter.
+- `generated_more`, now the longest Linux job: 334 s of tests on #248's run, 437 on #249's
+  (its runners slower: `renaming` 196 s, where #248's took 146). Its 106 tests on four threads
+  finish steadily to the end, so it's their sum: two binaries, split by what each family
+  takes, or what its slowest families spend.
+- golden off Linux: 216 s of macOS's job on #249's slow runner, 77 to 102 s of Windows's. Do
+  its four that go through every program need to run there, as `compiled` does, or are they the
+  same on every platform, as the unit tests that are ignored there?
+- `math_f64_as_mpfr`, the interpreter on the slow paths: 170 s on four cores here, from 303;
+  298 s on #249's run (301 to 578 over six runs before). What's left of `atan`'s profile:
+  making each call's refinements, 26% (`refined_at`: the parameters' 10%, the laws' `ensures`
+  of each `next` of a `for`'s range 6%); the checker's maps of measures, hashed with SipHash by
+  node; and each call's function and laws found by name.
+- The build of the tests: 3.7 to 6.3 minutes of macOS's job, 3.8 to 5.5 of Windows's, half of
+  it. On four cores here, without incremental builds as in CI: 80 s, the library (57 s) and its
+  unit tests (75 s) side by side, each the whole crate, then the 20 test binaries in 23 s. Only
+  fewer compiles of the crate would make it much shorter. Where Windows's goes isn't in its
+  log, one `Compiling t-lang` for all of it: `cargo test --no-run --timings` on a Windows
+  runner would say, whether it's the crate's two compiles or linking its 22 binaries, which
+  fewer small test binaries would cut.
 - What's left of `compiled`: the C compiler, 55% of it, `-O3` as releases are; checking the
   2,500 programs that don't check, 9%, to know they don't. A lower level gains little: 34 of
   the programs' C, a median 3,300 lines each, mostly what they reach of core, took clang 9.1 s

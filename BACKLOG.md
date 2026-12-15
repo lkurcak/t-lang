@@ -2,8 +2,8 @@
 
 ## Now
 
-1. [The test suite's speed](backlog/test-speed.md): a pull request waits for `generated`'s job,
-   6 to 11.5 minutes, `math` alone; then Windows's, 8 to 9, half of it the build.
+1. [The test suite's speed](backlog/test-speed.md): a pull request waits for macOS's jobs, 7 to
+   16 minutes and short of runners on 15 Dec; then `generated_more`'s, 7 to 9, and Windows's, 7.
 
 ## Later
 
