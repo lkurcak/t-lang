@@ -45,6 +45,12 @@ On `main` at 4f00e9e, and on the pull request's own run:
 
 ## Done
 
+- The interpreter's run-time refinements copy less: one borrows its predicates from the
+  program, keeps only the names they read, and a measure reads through references where the
+  value is, rather than copying all of what they point to. Profiled with `pprof` (as `perf`
+  can't run here), `atan`'s f64 vectors took 92 s to 44.6; `math_f64_as_mpfr` on four cores
+  here 303 s to 170; the whole suite on 64 cores 9.1 minutes to 7.9, `generated_more` 128 s
+  to 89.
 - The library's unit tests that go through every program, `programs_check_the_same_every_way`
   and `lowering_what_it_reaches_makes_what_lowering_it_all_makes`, have a Linux job each, by
   forge's new `slow-unit-tests` input (forge#62): it runs the library's tests that a filter
@@ -93,8 +99,11 @@ On `main` at 4f00e9e, and on the pull request's own run:
 - What the golden split did, from `scripts/ci_times.py` over a few runs on `main`, past
   3ca7abb. The first, a53f312: golden's job 4.8 minutes and `renaming`'s 5.0, where golden's
   took 9.0 to 13.0 over the eight before.
-- `math_f64_as_mpfr`, the interpreter on the slow paths, now the longest job's most: 301 to
-  578 s over six runs, `generated`'s job 6.2 to 11.5 over the last eight.
+- `math_f64_as_mpfr`, the interpreter on the slow paths: 170 s on four cores here, from 303
+  (on CI 301 to 578 s over six runs before). What's left of `atan`'s profile: making each
+  call's refinements, 26% (`refined_at`: the parameters' 10%, the laws' `ensures` of each
+  `next` of a `for`'s range 6%); the checker's maps of measures, hashed with SipHash by node;
+  and each call's function and laws found by name.
 - The build of the tests: 3.7 to 4.3 minutes of macOS's job, 4.2 to 5.5 of Windows's, now the
   second longest. On four cores here, without incremental builds as in CI: 80 s, the library
   (57 s) and its unit tests (75 s) side by side, each the whole crate, then the 20 test binaries
