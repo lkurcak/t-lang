@@ -2,11 +2,6 @@
 
 ## Now
 
-1. T's programs' scripts as transcripts: tcalc, t-nonograms, t-chess, t-maze and t-life compare
-   what they print with a file in `tests/run.sh`, and t-aoc26 by a table of cases; each can keep
-   a `main.run` that `t test` runs, and `--bless` writes (`docs/132-transcripts.md`). t-aoc26's
-   whole `tests/run.sh` is then `t test` at its root (step 133). A pull request in each.
-
 ## Later
 
 - One-way guesses that hold and prove nothing: 17 of t-fmt's bodies carry them in walks that
@@ -276,6 +271,12 @@
 
 ## Done
 
+- T's programs' scripts as transcripts: what tcalc, t-nonograms, t-chess, t-maze and t-life print
+  is a `main.run`, which `t test` runs, and their scripts again interpreted where they did, each
+  run what the file it replaced said, to the byte (tcalc#145, t-nonograms#121, t-chess#9,
+  t-maze#103, t-life#93); t-aoc26's 48 cases are a `main.run` a day, and its CI runs `t test`
+  (t-aoc26#38). t-life's bench and t-maze's agent learning stay scripts'
+  (`docs/132-transcripts.md`).
 - Step 134 (0.142.0): `Option`'s `map_or`, `map_or_else`, `is_some_and` and `filter`, each
   asking for `Discard` only of what it throws away; where `is_some_and` says yes, `unwrap` after
   it can't panic. What t-aoc26's twelfth day asked for.
@@ -316,9 +317,3 @@
   failed, and a counted variable is guessed one way with every other value, its wrong way dropped
   by the first walk's trial; 300 random loops check in 87 s, from 103 (0.137.0, 87), t-fmt's in
   839 ms, from 859, and two programs 0.139.0 refused are kept.
-- Step 131 (0.139.0): queues, heaps and chains: `alloc::deque::Deque`, a ring buffer with both
-  ends; `alloc::heap::Heap<P, V>`, least priority first, comparing priorities alone (the
-  owner's three choices), replacing t-libs' `heap`; `Iterator::chain` and `core::iter::once`.
-  `chain`'s bound would have left no adapter's items known: a rule takes it as harmless, as the
-  method can't run the other iterator, and a closure kept in a sealed adapter asks it too, which
-  it didn't. t-aoc26's tenth day uses all three (#225).

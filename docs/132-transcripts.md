@@ -216,6 +216,10 @@ directory, for each, and the program's name, for each.
   keeps `t test` waiting.
 - **Runs one after another**, as tests are, each compiled program started
   when the one before ended.
+- **No run for one way alone.** A transcript is for the compiled program
+  and the interpreter alike, and `t test --interp main.t main.run` runs
+  all its runs, by their names: t-maze's agent learning for 1000 lessons,
+  28 s compiled and minutes interpreted, stays its script's.
 - **A compiled run's name on Windows** is where it was built: Windows
   starts a program as its path. But programs aren't compiled there yet
   (docs/44-runs-and-holes.md), and the interpreter's is the run's.
