@@ -6,9 +6,10 @@
 
 The first is the trend: each successful push to main whose tests ran, newest
 first, with each test job in minutes: one for each platform, and on Linux one
-more for each slow test binary (`slow-tests` in `.github/workflows/ci.yml`),
-which `ubuntu` leaves out, and on macOS for each of `macos-slow-tests`
-(`macos/compiled`), which `macos` leaves out. The second is where one run's time went: cargo
+more for each slow test binary (`slow-tests` in `.github/workflows/ci.yml`)
+and each of the library's slow unit tests (`slow-unit-tests`, by the filter
+named there), which `ubuntu` leaves out, and on macOS for each of
+`macos-slow-tests` (`macos/compiled`), which `macos` leaves out. The second is where one run's time went: cargo
 runs a job's test binaries one after another, so their times add up to the
 job's, less the build.
 """

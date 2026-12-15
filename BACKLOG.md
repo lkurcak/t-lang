@@ -2,8 +2,8 @@
 
 ## Now
 
-1. [The test suite's speed](backlog/test-speed.md): a pull request waits for Ubuntu's job, 9 to
-   12 minutes, most of it the unit tests; then Windows's, macOS's or a generated family's, 7 to 9.
+1. [The test suite's speed](backlog/test-speed.md): a pull request waits for `generated`'s job,
+   6 to 11.5 minutes, `math` alone; then Windows's, 8 to 9, half of it the build.
 
 ## Later
 

@@ -6,9 +6,11 @@ A pull request waits for CI's longest job. Of the 15 runs on `main` to aa0bb0c (
 macOS's in 11, 13.7 to 18.5 minutes, on a runner about three times as slow as the one the other
 four had (about 6 minutes, every binary and the build alike: `compiled` 405 s and 135, the build
 5.8 minutes and 1.6); in those four it was golden's, Ubuntu's or Windows's, 11.6 to 13.0.
-Since #246, macOS's `compiled` has a job of its own, and the longest is Ubuntu's: 9.2 to 12.4
-minutes over its last three runs, the unit tests 343 to 479 s of it. `scripts/ci_times.py` shows
-the trend, and `scripts/ci_times.py RUN_ID` where one run's time went.
+Since #246, macOS's `compiled` has a job of its own, and since the unit tests that go through
+every program have two (below, Done), the longest is `generated`'s, `math` alone: 10.9 minutes on
+that change's own run, `math` 578 s of it, then Windows's, 9.0, the build 4.5 of it.
+`scripts/ci_times.py` shows the trend, and `scripts/ci_times.py RUN_ID` where one run's time
+went.
 
 Before: #224 to #227 waited 15.5 to 19.7 minutes, one round each (retrospective 30), `generated`'s
 job 14.7 of the last, as its `math::math_f64_as_mpfr` ran 11 minutes of it, alone for the last
@@ -43,6 +45,15 @@ On `main` at 4f00e9e, and on the pull request's own run:
 
 ## Done
 
+- The library's unit tests that go through every program, `programs_check_the_same_every_way`
+  and `lowering_what_it_reaches_makes_what_lowering_it_all_makes`, have a Linux job each, by
+  forge's new `slow-unit-tests` input (forge#62): it runs the library's tests that a filter
+  matches, and Ubuntu's job starts the library's test binary with a `--skip` for each. They
+  read what the library doesn't export, so couldn't be integration tests. The third,
+  `checking_a_program_leaves_the_libraries_as_they_were`, stays: 70 s, less than a job's build.
+  On the change's own run, Ubuntu's job took 5.5 minutes (the build 2.4, the unit tests 70 s),
+  where it took 9.2 to 12.4; `programs_check_the_same_every_way`'s 5.7 (the build 1.4, the test
+  250 s), `lowering_what_it_reaches`'s 3.6 (115 s).
 - macOS's `compiled` in a job of its own, `test (compiled, macos-latest)`, by forge's new
   `macos-slow-tests` input (forge#61). On #246's own run, on the slow runner (`compiled` 299 s),
   macOS's test job took 7.1 minutes and `compiled`'s 8.2, where the one job took 13.5 to 18.5 on
@@ -82,20 +93,15 @@ On `main` at 4f00e9e, and on the pull request's own run:
 - What the golden split did, from `scripts/ci_times.py` over a few runs on `main`, past
   3ca7abb. The first, a53f312: golden's job 4.8 minutes and `renaming`'s 5.0, where golden's
   took 9.0 to 13.0 over the eight before.
-- Ubuntu's unit tests, now the longest job's most: the three that go through every program take 1,140 core-seconds on
-  four cores here (`programs_check_the_same_every_way` 614, 95% of it checking,
-  `lowering_what_it_reaches_makes_what_lowering_it_all_makes` 386,
-  `checking_a_program_leaves_the_libraries_as_they_were` 142). A job of their own needs them
-  out of the library's unit tests, which see what it doesn't export (`gpu`, `size`, the
-  checker's fields), or forge's `slow-tests` to name unit tests too.
-- The build of the tests: 3.9 to 4.3 minutes of macOS's slow runner's job, 4.4 to 5.5 of
-  Windows's. On four cores here, without incremental builds as in CI: 80 s, the library (57 s)
-  and its unit tests (75 s) side by side, each the whole crate, then the 20 test binaries in
-  23 s. Only fewer compiles of the crate would make it much shorter.
+- `math_f64_as_mpfr`, the interpreter on the slow paths, now the longest job's most: 301 to
+  578 s over six runs, `generated`'s job 6.2 to 11.5 over the last eight.
+- The build of the tests: 3.7 to 4.3 minutes of macOS's job, 4.2 to 5.5 of Windows's, now the
+  second longest. On four cores here, without incremental builds as in CI: 80 s, the library
+  (57 s) and its unit tests (75 s) side by side, each the whole crate, then the 20 test binaries
+  in 23 s. Only fewer compiles of the crate would make it much shorter.
 - What's left of `compiled`: the C compiler, 55% of it, `-O3` as releases are; checking the
   2,500 programs that don't check, 9%, to know they don't. A lower level gains little: 34 of
   the programs' C, a median 3,300 lines each, mostly what they reach of core, took clang 9.1 s
   at `-O3`, 9.2 at `-O2`, 8.3 at `-O1` and 4.7 at `-O0`, 94% of it code generation.
-- `math_f64_as_mpfr`, the interpreter on the slow paths: 301 to 565 s over four runs.
 - Then maybe tests split into those for every platform and those for the home server only (a
   forge decision first).
