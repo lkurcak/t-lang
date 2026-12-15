@@ -2,6 +2,11 @@
 
 ## Now
 
+1. T's programs' scripts as transcripts: tcalc, t-nonograms, t-chess, t-maze and t-life compare
+   what they print with a file in `tests/run.sh`, and t-aoc26 by a table of cases; each can keep
+   a `main.run` that `t test` runs, and `--bless` writes (`docs/132-transcripts.md`). t-aoc26's
+   whole `tests/run.sh` is then `t test` at its root (step 133). A pull request in each.
+
 ## Later
 
 - One-way guesses that hold and prove nothing: 17 of t-fmt's bodies carry them in walks that
@@ -174,10 +179,6 @@
   enum's name. Found in step 110.
 - A lint for a closure that only makes a variant, `|e| E::Io(e)`, now that `E::Io` is the
   function (step 110); t-libs, t-fmt and the libraries have some.
-- T's programs' scripts as transcripts: tcalc, t-nonograms, t-chess, t-maze and t-life compare
-  what they print with a file in `tests/run.sh`, and t-aoc26 by a table of cases; each can keep
-  a `main.run` that `t test` runs, and `--bless` writes (`docs/132-transcripts.md`). t-aoc26's
-  whole `tests/run.sh` is then `t test` at its root (step 133).
 - Invariants the checker guesses, of other shapes, once a program needs one ("What it doesn't
   do" in `docs/123-counts-inferred.md` and `docs/130-one-way.md`): a count across nested loops,
   bounded by the sum of the inner iterators' `most()`; a list pushed one value a value,
