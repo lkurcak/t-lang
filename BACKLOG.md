@@ -2,8 +2,8 @@
 
 ## Now
 
-1. [The test suite's speed](backlog/test-speed.md): a pull request waits for macOS's job, 14.1
-   minutes on its slower runner since #243, then Ubuntu's, Windows's or `generated`'s, 9 to 14.
+1. [The test suite's speed](backlog/test-speed.md): a pull request waits for macOS's job, 13.5
+   minutes on its slower runner since #244, then Ubuntu's or a generated family's, 9 to 11.
 
 ## Later
 
