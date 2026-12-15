@@ -166,7 +166,9 @@ takes cores of its own, as `math` does, is timed by CI's log, which has when eac
 A test binary that takes minutes on Linux is named in `slow-tests` in
 `.github/workflows/ci.yml`: there each has a job of its own, side by side, and the test job runs
 the rest one after another. A pull request waits for the longest job, so a new long binary
-belongs on that list, and one that outgrows the others is split.
+belongs on that list, and one that outgrows the others is split. A unit test of the library's
+that takes minutes, one that sees what it doesn't export, is named in `slow-unit-tests`, by a
+part of its name: a job of its own runs it, and Ubuntu's job skips it (forge#62).
 
 A test of many programs runs them on every core, with `tests/shared/cores.rs` and mimalloc: on
 macOS and Windows every binary runs in one job, one after another, and `docs.rs`, on one core,
