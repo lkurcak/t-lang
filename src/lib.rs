@@ -269,13 +269,24 @@ pub fn run_files(
     files: Option<Vec<(PathBuf, String)>>,
     term: Option<interp::Captured>,
 ) -> RunResult {
-    run(
-        path,
-        src,
-        files,
-        term.map(Ok).unwrap_or(Err(Vec::new())),
-        |_, _| {},
-    )
+    let term = term.map(Ok).unwrap_or(Err(Vec::new()));
+    run(path, src, files, term, |_, _| {}, None).0
+}
+
+/// `run_files`, in memory, and the C `build_c` writes of the program with
+/// `options`, for the hosted target, of the same check and the same
+/// lowering, made once: for the tests that run a program both ways
+/// (`tests/compiled.rs`), which spent a fifth of their time checking and
+/// lowering it again. No C if it didn't check, so nothing ran.
+pub fn run_files_and_build_c(
+    path: &Path,
+    src: &str,
+    files: Vec<(PathBuf, String)>,
+    term: interp::Captured,
+    options: cgen::Options,
+) -> (RunResult, Option<Result<String, Error>>) {
+    assert!(options.target == Target::Hosted, "a run is hosted");
+    run(path, src, Some(files), Ok(term), |_, _| {}, Some(options))
 }
 
 /// Checks the program that starts at `path`, whose text is `src`, reading
@@ -289,18 +300,21 @@ pub fn run_process(
     args: Vec<std::ffi::OsString>,
     checked: fn(&Sources, &[Warning]),
 ) -> RunResult {
-    run(path, src, None, Err(args), checked)
+    run(path, src, None, Err(args), checked, None).0
 }
 
 /// `run_files`, telling `checked` what checking found before it runs: in
 /// memory, `Ok`, or with the process's streams and these arguments, `Err`.
+/// With `c`, the C of what it runs too, as `build_c` writes it with those
+/// options, if it checked.
 fn run(
     path: &Path,
     src: &str,
     files: Option<Vec<(PathBuf, String)>>,
     term: Result<interp::Captured, Vec<std::ffi::OsString>>,
     checked: fn(&Sources, &[Warning]),
-) -> RunResult {
+    c: Option<cgen::Options>,
+) -> (RunResult, Option<Result<String, Error>>) {
     let (path, src) = (path.to_owned(), src.to_owned());
     on_big_stack(move || {
         let read = |p: &Path| match &files {
@@ -328,58 +342,68 @@ fn run(
             }
             false => hosted(&program).map(|()| program),
         });
-        match result.map(|program| program.lower()) {
-            Err(e) => RunResult {
-                sources,
-                warnings,
-                output: Vec::new(),
-                errors: Vec::new(),
-                result: Err(e),
-                panicked: false,
-            },
-            Ok(program) => match term {
-                Err(args) => {
-                    let mut term = Process::new(path.as_os_str().to_owned(), args);
-                    let interp::Ended { result, panicked } =
-                        interp::run_entry(&program, "main", &mut term);
-                    // A write may have reached only the buffer. Flush
-                    // even after an error, keeping that error if there
-                    // was one, and otherwise report a failed flush.
-                    let flushed = std::io::Write::flush(&mut term.out);
-                    let result = result.and_then(|value| {
-                        flushed.map(|()| value).map_err(|e| {
-                            let main = program
-                                .program()
-                                .fns
-                                .iter()
-                                .find(|f| f.name.name == "main")
-                                .expect("a checked program has a main function");
-                            Error::runtime(main.name.span, format!("cannot flush stdout: {e}"))
-                        })
-                    });
-                    RunResult {
-                        sources,
-                        warnings,
-                        output: Vec::new(),
-                        errors: Vec::new(),
-                        result,
-                        panicked,
-                    }
+        let lowered = result.map(|program| {
+            let exe = program.lower();
+            let c = c.map(|options| c_of(&program, &exe, &sources, options));
+            (exe, c)
+        });
+        let (program, c) = match lowered {
+            Err(e) => {
+                let run = RunResult {
+                    sources,
+                    warnings,
+                    output: Vec::new(),
+                    errors: Vec::new(),
+                    result: Err(e),
+                    panicked: false,
+                };
+                return (run, None);
+            }
+            Ok(lowered) => lowered,
+        };
+        let run = match term {
+            Err(args) => {
+                let mut term = Process::new(path.as_os_str().to_owned(), args);
+                let interp::Ended { result, panicked } =
+                    interp::run_entry(&program, "main", &mut term);
+                // A write may have reached only the buffer. Flush
+                // even after an error, keeping that error if there
+                // was one, and otherwise report a failed flush.
+                let flushed = std::io::Write::flush(&mut term.out);
+                let result = result.and_then(|value| {
+                    flushed.map(|()| value).map_err(|e| {
+                        let main = program
+                            .program()
+                            .fns
+                            .iter()
+                            .find(|f| f.name.name == "main")
+                            .expect("a checked program has a main function");
+                        Error::runtime(main.name.span, format!("cannot flush stdout: {e}"))
+                    })
+                });
+                RunResult {
+                    sources,
+                    warnings,
+                    output: Vec::new(),
+                    errors: Vec::new(),
+                    result,
+                    panicked,
                 }
-                Ok(mut term) => {
-                    let interp::Ended { result, panicked } =
-                        interp::run_entry(&program, "main", &mut term);
-                    RunResult {
-                        sources,
-                        warnings,
-                        output: lines(&term.out),
-                        errors: lines(&term.err),
-                        result,
-                        panicked,
-                    }
+            }
+            Ok(mut term) => {
+                let interp::Ended { result, panicked } =
+                    interp::run_entry(&program, "main", &mut term);
+                RunResult {
+                    sources,
+                    warnings,
+                    output: lines(&term.out),
+                    errors: lines(&term.err),
+                    result,
+                    panicked,
                 }
-            },
-        }
+            }
+        };
+        (run, c)
     })
 }
 
@@ -432,9 +456,7 @@ pub fn build_c(path: &Path, src: &str, read: load::Read, options: cgen::Options)
                 if options.target == Target::Hosted {
                     hosted(&program)?;
                 }
-                let exe = program.lower();
-                let ptx = gpu::ptx(&program, &exe, &sources, options)?;
-                Ok(cgen::emit(&exe, &sources, options, &ptx))
+                c_of(&program, &program.lower(), &sources, options)
             }
         });
         Built {
@@ -444,6 +466,18 @@ pub fn build_c(path: &Path, src: &str, read: load::Read, options: cgen::Options)
             links: linked,
         }
     }
+}
+
+/// The C of `program`, lowered to `exe`, as `build_c` writes it with
+/// `options`: with the PTX of its GPU's kernels, if it has any.
+fn c_of(
+    program: &CheckedProgram,
+    exe: &mono::Executable,
+    sources: &Sources,
+    options: cgen::Options,
+) -> Result<String, Error> {
+    let ptx = gpu::ptx(program, exe, sources, options)?;
+    Ok(cgen::emit(exe, sources, options, &ptx))
 }
 
 /// What's wrong with running `program` on the hosted target, or building

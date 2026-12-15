@@ -38,17 +38,19 @@ version = "0.3"
 
 [target.'cfg(unix)'.dependencies]
 # For the interpreter's terminal: raw mode, waiting for a key, and the
-# terminal's size (docs/49-time-entropy-terminal.md). The tests use it too:
-# to start compiled test programs with few files allowed open, so one that
-# never closes them runs out (tests/compiled.rs), and for a pseudo-terminal
-# (tests/terminal.rs).
+# terminal's size (docs/49-time-entropy-terminal.md). The tests use it too,
+# for a pseudo-terminal (tests/terminal.rs).
 libc = "0.2"
 
 # The tests check each of about a thousand programs, and the core library
 # with it: unoptimised, that's minutes. Overflow checks and debug
 # assertions stay on, as in any test build; `cargo build` stays quick.
+# Debug information is lines alone, which a panic's backtrace needs: in full,
+# building the tests took a third longer, 105 s on four cores to 79, and
+# wrote 2.9 GB to 1.2. `CARGO_PROFILE_TEST_DEBUG=true` for a debugger.
 [profile.test]
 opt-level = 1
+debug = "line-tables-only"
 
 # One codegen unit and fat LTO, so the checker's hot loops (the borrow
 # checker's move analysis, choosing impls) are inlined across modules as a
