@@ -16,42 +16,14 @@
 mod cores;
 #[path = "shared/expect.rs"]
 mod expect;
+#[path = "shared/programs.rs"]
+mod programs;
 
 use cores::on_all_cores;
 use expect::Expectations;
+use programs::{name, programs};
 use std::fs;
-use std::path::{Path, PathBuf};
-use t_lang::check::NoteKind;
-
-/// The first file of every program in `tests/t`, in order: `tests/t/*.t`
-/// and `tests/t/*/main.t`, or `tests/t/*/lib.t` for a library alone.
-fn programs() -> Vec<PathBuf> {
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/t");
-    let mut paths: Vec<_> = fs::read_dir(&dir)
-        .unwrap()
-        .map(|entry| entry.unwrap().path())
-        .filter_map(|p| match p.is_dir() {
-            true if !p.join("main.t").exists() => Some(p.join("lib.t")),
-            true => Some(p.join("main.t")),
-            false => p.extension().is_some_and(|ext| ext == "t").then_some(p),
-        })
-        .collect();
-    paths.sort();
-    assert!(!paths.is_empty(), "no tests found in {}", dir.display());
-    paths
-}
-
-/// What a test is called: its file's name, or its directory's.
-fn name(path: &Path) -> String {
-    let path = match path
-        .file_name()
-        .is_some_and(|n| n == "main.t" || n == "lib.t")
-    {
-        true => path.parent().unwrap(),
-        false => path,
-    };
-    path.file_name().unwrap().to_string_lossy().into_owned()
-}
+use std::path::Path;
 
 #[test]
 fn golden() {
@@ -286,248 +258,85 @@ fn node_ids(debug: &str, next_id: u32) -> Result<usize, String> {
     let mut stack: Vec<Node> = Vec::new();
     let mut seen: HashMap<u32, Node> = HashMap::new();
     let mut count = 0;
+    let bytes = debug.as_bytes();
     let mut i = 0;
-    while i < debug.len() {
-        let rest = &debug[i..];
-        // A character, which may be a quote or brace: `'"'`, `'}'`, `'\''`.
-        if let Some(c) = rest.strip_prefix('\'') {
-            let len = match c.strip_prefix('\\') {
-                Some(e) if e.starts_with('u') => e.find('}').map_or(1, |k| k + 2),
-                Some(_) => 2,
-                None => c.chars().next().map_or(0, char::len_utf8),
-            };
-            if c.get(len..).is_some_and(|r| r.starts_with('\'')) {
-                i += 1 + len + 1;
-                continue;
+    // What's read starts at one of these bytes: a character or a text in
+    // quotes, which is passed over; the `:` of a span or an id; or a
+    // struct's brace. The scan goes from one to the next, as the program's
+    // `Debug` is about 7 MB, the libraries' nodes with its own, and 24 GB
+    // over every program: read a character at a time, it was most of this
+    // test's time, 155 s on four cores to 65.
+    let special = |b: &u8| matches!(b, b'\'' | b'"' | b':' | b'{' | b'}');
+    while let Some(k) = bytes[i..].iter().position(special) {
+        i += k;
+        match bytes[i] {
+            // A character, which may be a quote or brace: `'"'`, `'}'`,
+            // `'\''`.
+            b'\'' => {
+                let c = &debug[i + 1..];
+                let len = match c.strip_prefix('\\') {
+                    Some(e) if e.starts_with('u') => e.find('}').map_or(1, |k| k + 2),
+                    Some(_) => 2,
+                    None => c.chars().next().map_or(0, char::len_utf8),
+                };
+                i += match c.get(len..).is_some_and(|r| r.starts_with('\'')) {
+                    true => 1 + len + 1,
+                    false => 1,
+                };
             }
-        }
-        if rest.starts_with('"') {
             // A name or a doc comment's text, which may hold anything.
-            let mut chars = rest.char_indices().skip(1);
-            while let Some((k, c)) = chars.next() {
-                match c {
-                    '\\' => {
-                        chars.next();
-                    }
-                    '"' => {
-                        i += k;
-                        break;
-                    }
-                    _ => {}
+            b'"' => {
+                let mut k = i + 1;
+                while k < bytes.len() && bytes[k] != b'"' {
+                    k += 1 + usize::from(bytes[k] == b'\\');
                 }
+                i = if k < bytes.len() { k + 1 } else { i + 1 };
             }
-        } else if let Some(span) = rest.strip_prefix(SPAN) {
-            let (start, n) = number(span);
-            let (end, m) = number(&span[n + ", end: ".len()..]);
-            stack.last_mut().expect("in a struct").1 = Some((start, end));
-            // Past the span's `}`.
-            i += SPAN.len() + n + ", end: ".len() + m + " ".len();
-        } else if let Some(id) = rest.strip_prefix(ID) {
-            let (id, n) = number(id);
-            let node = *stack.last().expect("in a struct");
-            if id >= next_id {
-                return Err(format!(
-                    "`{}` has id {id}, but only {next_id} were made",
-                    node.0
-                ));
-            }
-            if let Some(&other) = seen.get(&id)
-                && other != node
+            b':' if bytes[..i].ends_with(b"span")
+                && bytes[i - 4..].starts_with(SPAN.as_bytes()) =>
             {
-                return Err(format!("{node:?} and {other:?} have the same id, {id}"));
+                let span = &debug[i - 4 + SPAN.len()..];
+                let (start, n) = number(span);
+                let (end, m) = number(&span[n + ", end: ".len()..]);
+                stack.last_mut().expect("in a struct").1 = Some((start, end));
+                // Past the span's `}`.
+                i += SPAN.len() - 4 + n + ", end: ".len() + m + " }".len();
             }
-            seen.insert(id, node);
-            count += 1;
-            i += ID.len() + n;
-        } else if rest.starts_with('{') {
-            let before = debug[..i].trim_end();
-            let start = before
-                .rfind(|c: char| !c.is_alphanumeric() && c != '_')
-                .map_or(0, |k| k + 1);
-            stack.push((&before[start..], None));
-        } else if rest.starts_with('}') {
-            stack.pop();
+            b':' if bytes[..i].ends_with(b"id") && bytes[i - 2..].starts_with(ID.as_bytes()) => {
+                let (id, n) = number(&debug[i - 2 + ID.len()..]);
+                let node = *stack.last().expect("in a struct");
+                if id >= next_id {
+                    return Err(format!(
+                        "`{}` has id {id}, but only {next_id} were made",
+                        node.0
+                    ));
+                }
+                if let Some(&other) = seen.get(&id)
+                    && other != node
+                {
+                    return Err(format!("{node:?} and {other:?} have the same id, {id}"));
+                }
+                seen.insert(id, node);
+                count += 1;
+                // Past its `)`.
+                i += ID.len() - 2 + n + ")".len();
+            }
+            b'{' => {
+                let before = debug[..i].trim_end();
+                let start = before
+                    .rfind(|c: char| !c.is_alphanumeric() && c != '_')
+                    .map_or(0, |k| k + 1);
+                stack.push((&before[start..], None));
+                i += 1;
+            }
+            b'}' => {
+                stack.pop();
+                i += 1;
+            }
+            _ => i += 1,
         }
-        i += rest.chars().next().map_or(1, char::len_utf8);
     }
     Ok(count)
-}
-
-/// Renaming anything declared in a program to a name nothing else has is
-/// accepted, and leaves a program that does the same. So every name for
-/// it is found, and nothing else is touched.
-#[test]
-#[cfg_attr(
-    not(target_os = "linux"),
-    ignore = "the same on every platform: run on Linux"
-)]
-fn renaming_keeps_meaning() {
-    // Every batch of renames checks a program again, the core library and
-    // all.
-    let results = on_all_cores(&programs(), |p| renames_in(p));
-    let failures: Vec<String> = results.iter().flat_map(|(f, _)| f.clone()).collect();
-    let renamed: usize = results.iter().map(|(_, n)| n).sum();
-    assert!(renamed > 100, "only {renamed} renames");
-    assert!(failures.is_empty(), "{}", failures.join("\n\n"));
-}
-
-/// One rename of a program's: what's declared where, what it was, the
-/// name it gets, and every place it's named.
-struct Rename {
-    def: t_lang::error::Span,
-    old: String,
-    new: String,
-    spans: Vec<t_lang::error::Span>,
-}
-
-/// Renames each thing declared in the program at `path`, each to a name of
-/// its own, as many at once as don't edit the same text (a trait's method
-/// and an impl's of it rename together, so they're in different batches),
-/// with `rename_all`, which checks once what `rename` would check of each:
-/// what went wrong, and how many renames there were. A batch that can't be
-/// made, or changes what the program does, is tried again one rename at a
-/// time, to say which.
-fn renames_in(path: &Path) -> (Vec<String>, usize) {
-    let mut failures = Vec::new();
-    let name = name(path);
-    let files = expect::files_of(path);
-    let read = |p: &Path| match files.iter().find(|(f, _)| f == p) {
-        Some((_, src)) => Ok(src.clone()),
-        None => t_lang::no_files(p),
-    };
-    let Ok((sources, prog, info)) = t_lang::rename::checked(path, &files[0].1, &read) else {
-        return (failures, 0);
-    };
-    let src = sources.text();
-    let before = expect::run(&files);
-    let mut defs: Vec<_> = info
-        .notes()
-        .filter(|n| n.def == Some(n.span) && !sources.in_others(n.span.start))
-        .collect();
-    defs.sort_by_key(|n| n.span.start);
-    defs.dedup_by_key(|n| n.span);
-    let mut renames = Vec::new();
-    for n in defs {
-        if t_lang::rename::target(&sources, &prog, &info, n.span.start).is_err() {
-            continue;
-        }
-        let upper = match n.kind {
-            // An effect parameter too: its kind is declared, so the case of
-            // its name doesn't matter.
-            NoteKind::Struct(_) | NoteKind::Enum(_) | NoteKind::TypeParam(_) => true,
-            NoteKind::EffectParam(_) | NoteKind::Variant(..) => true,
-            // In a pattern, a name that starts with an uppercase letter is
-            // a path, so a const's or a const parameter's must, to stay one
-            // (docs/100-patterns.md).
-            NoteKind::Const(_) | NoteKind::ConstParam(_) => true,
-            _ => false,
-        };
-        renames.push(Rename {
-            def: n.span,
-            old: src[n.span.start..n.span.end].to_string(),
-            new: fresh(renames.len(), upper),
-            spans: info.occurrences(n.span),
-        });
-    }
-    // Printed values and messages show the names of functions, types,
-    // fields and variants.
-    let shown = |run: t_lang::RunResult, renamed: &[&Rename]| {
-        let mut out = run.output;
-        out.push(match run.result {
-            Ok(v) => v.to_string(),
-            Err(e) => e.message,
-        });
-        for r in renamed {
-            out.iter_mut().for_each(|l| *l = l.replace(&r.new, &r.old));
-        }
-        out
-    };
-    let want = shown(before, &[]);
-    // The program with `edits` made, `batch`'s, and whether it does the same.
-    let run = |edits: &[t_lang::error::Edit], batch: &[&Rename]| {
-        let paths = sources.program_files().iter().map(|f| f.path.clone());
-        let mut after: expect::Files = paths.zip(sources.edited(edits)).collect();
-        // Its `t.toml` and dependencies, which a rename leaves as they are.
-        let others = (sources.files().iter())
-            .filter(|f| !f.is_library() && f.kind != t_lang::source::Kind::Program);
-        after.extend(others.map(|f| (f.path.clone(), sources.src(f).to_string())));
-        let same = shown(expect::run(&after), batch) == want;
-        (same, after)
-    };
-    for batch in batches(&renames) {
-        let all: Vec<_> = batch.iter().map(|r| (r.def, r.new.as_str())).collect();
-        if let Ok(edits) = t_lang::rename::rename_all(&sources, &prog, &info, &all)
-            && run(&edits, &batch).0
-        {
-            continue;
-        }
-        let mut alone = false;
-        for r in &batch {
-            let edits = match t_lang::rename::rename(&sources, &prog, &info, r.def, &r.new) {
-                Ok(edits) => edits,
-                Err(why) => {
-                    alone = true;
-                    failures.push(format!("{name}: renaming `{}` failed: {why}", r.old));
-                    continue;
-                }
-            };
-            let (same, after) = run(&edits, &[*r]);
-            if !same {
-                alone = true;
-                let after: String = after.iter().map(|(_, src)| src.as_str()).collect();
-                failures.push(format!(
-                    "{name}: renaming `{}` changed what it does:\n{after}",
-                    r.old
-                ));
-            }
-        }
-        if !alone {
-            let names: Vec<&str> = batch.iter().map(|r| r.old.as_str()).collect();
-            failures.push(format!(
-                "{name}: renaming `{}` at once fails, though each alone doesn't",
-                names.join("`, `")
-            ));
-        }
-    }
-    (failures, renames.len())
-}
-
-/// The `k`th new name: each its own, and all as long as each other, so none
-/// is a part of another, and as long as `renamed`, which some programs that
-/// print a value's text count on.
-fn fresh(k: usize, upper: bool) -> String {
-    const DIGITS: &[u8] = b"0123456789abcdefghijklmnopqrstuvwxyz";
-    let base = DIGITS.len();
-    assert!(k < base * base, "too many renames for two digits");
-    let head = if upper { "Renam" } else { "renam" };
-    format!(
-        "{head}{}{}",
-        DIGITS[k / base] as char,
-        DIGITS[k % base] as char
-    )
-}
-
-/// `renames` in batches that name nothing in the same place: each goes in
-/// the first batch it doesn't overlap.
-fn batches(renames: &[Rename]) -> Vec<Vec<&Rename>> {
-    let overlap = |a: &t_lang::error::Span, b: &t_lang::error::Span| {
-        a.start == b.start || (a.start < b.end && b.start < a.end)
-    };
-    let mut out: Vec<Vec<&Rename>> = Vec::new();
-    for r in renames {
-        let fits = |batch: &Vec<&Rename>| {
-            !(batch.iter()).any(|o| {
-                o.spans
-                    .iter()
-                    .any(|a| r.spans.iter().any(|b| overlap(a, b)))
-            })
-        };
-        match out.iter_mut().find(|b| fits(b)) {
-            Some(b) => b.push(r),
-            None => out.push(vec![r]),
-        }
-    }
-    out
 }
 
 /// A package checks the same on its own as it does in any program that

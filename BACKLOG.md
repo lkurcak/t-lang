@@ -2,8 +2,8 @@
 
 ## Now
 
-1. [The test suite's speed](backlog/test-speed.md): a pull request waits for macOS's job, 13.7 to
-   18.5 minutes on its slower runner, then golden's, 11 to 13.
+1. [The test suite's speed](backlog/test-speed.md): a pull request waits for macOS's job, 14.1
+   minutes on its slower runner since #243, then Ubuntu's, Windows's or `generated`'s, 9 to 14.
 
 ## Later
 
