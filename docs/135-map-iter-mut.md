@@ -11,7 +11,7 @@ there, so it built a second map of the quotients. Now:
 ```rust
 use alloc::map::Map;
 
-fn main(os: std::Os) -> Result<(), std::io::Error> with {alloc, panic} {
+fn main(os: std::Os) -> Result<(), std::io::Error> with alloc {
     let mut out = os.stdout;
     let mut terms: Map<&str, i64> = Map::new();
     terms.insert("x", 6);

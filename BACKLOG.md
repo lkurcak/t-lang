@@ -259,7 +259,9 @@
   346 on #227). Profile the compiled tests, run on every platform, and the unit tests, then
   `math_f64_as_mpfr` (the interpreter on the slow paths) and golden; then maybe tests
   split into those for every platform and those for the home server only (a forge decision
-  first). `scripts/ci_times.py` shows where a run's time goes.
+  first). `scripts/ci_times.py` shows where a run's time goes. macOS's job is the runner's
+  speed as much as the tests': 18.5 minutes on #241's run, 6.4 on #238's, every binary about
+  three times as long (`compiled` 405 s and 135, the build 5.8 minutes and 1.6).
 - Homebrew: `brew upgrade t` says there's no formula named `t`; check the tap's formula name.
 - A look at the process for every project, in the owner's `CLAUDE.md`, with forge reporting
   CI times across repos, if t-lang's (each retrospective, in its `CLAUDE.md`) pays.
