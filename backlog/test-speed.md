@@ -7,9 +7,11 @@ macOS's in 11, 13.7 to 18.5 minutes, on a runner about three times as slow as th
 four had (about 6 minutes, every binary and the build alike: `compiled` 405 s and 135, the build
 5.8 minutes and 1.6); in those four it was golden's, Ubuntu's or Windows's, 11.6 to 13.0.
 Since #246, macOS's `compiled` has a job of its own, since #248 the unit tests that go through
-every program have two, and since #249 the interpreter's checks copy less (below, Done). On
-#249's own run: macOS's 16.2 minutes, on a runner slower still (the build 6.3, golden 216 s),
-then `generated_more`'s 8.7, Windows's 7.2 and `generated`'s 6.3, the rest 4.2 to 5.2.
+every program have two, since #249 the interpreter's checks copy less, and now golden and the
+docs' programs run on Linux alone and a third of `generated_more` runs in Ubuntu's test job
+(below, Done). On #249's own run: macOS's 16.2 minutes, on a runner slower still (the build 6.3,
+golden 216 s), then `generated_more`'s 8.7, Windows's 7.2 and `generated`'s 6.3, the rest 4.2 to
+5.2.
 `scripts/ci_times.py` shows the trend, and `scripts/ci_times.py RUN_ID` where one run's time
 went.
 
@@ -53,6 +55,18 @@ On `main` at 4f00e9e, and on the pull request's own run:
 
 ## Done
 
+- golden's `golden` and the docs' programs run on Linux alone, as golden's other tests did: what
+  a program does in the interpreter is the same on every platform, its streams and files in
+  memory, a NaN's bits not said, and a path shown with `/`. Of CI's runs from 15 October to 15
+  December, `golden` failed on Windows alone once, for a path shown with `\`, which `cli.rs`
+  found too, and on macOS alone never. They took 80 to 90 s of macOS's job (216 on #249's slow
+  runner) and about 100 of Windows's. `examples` still runs everywhere.
+- `generated_more` split by what each family takes, each of its 106 tests timed alone: the
+  longest 97 s (`maps::generated_maps_many`), then nine of 50 to 90, so no one test was worth
+  making shorter. Its 13 families that take longest stay; the other 33, 30% of its time, are
+  `generated_short`, which isn't in `slow-tests`, so Ubuntu's test job runs it, with no job
+  added: that job took 4.6 minutes where `generated_more`'s took 7.8 to 8.7. On four cores
+  here, `generated_more` 196 s and `generated_short` 86.
 - The golden split (#244), over the runs on `main` and pull requests since: golden's job 4.8
   to 6.0 minutes and `renaming`'s 3.8 to 5.0, where golden's took 9.0 to 13.0 over the eight
   runs before.
@@ -107,13 +121,15 @@ On `main` at 4f00e9e, and on the pull request's own run:
 
 ## Next
 
-- `generated_more`, now the longest Linux job: 334 s of tests on #248's run, 437 on #249's
-  (its runners slower: `renaming` 196 s, where #248's took 146). Its 106 tests on four threads
-  finish steadily to the end, so it's their sum: two binaries, split by what each family
-  takes, or what its slowest families spend.
-- golden off Linux: 216 s of macOS's job on #249's slow runner, 77 to 102 s of Windows's. Do
-  its four that go through every program need to run there, as `compiled` does, or are they the
-  same on every platform, as the unit tests that are ignored there?
+- What checking a program costs whatever the program is: about 30% of `generated_more`'s time,
+  profiled on four cores here (`pprof`, all of its tests). The copy of the libraries' checker
+  that each program's checking starts from (`check::start`), 9%; the copy of the libraries'
+  syntax that `load::load_for` makes for each, 9%; `no_polymorphic_recursion`, which goes
+  through every use in the libraries again for each program, 8%; lifting every library
+  function, 3%. golden, `compiled`, `renaming` and the docs pay it for each of their programs
+  too. Beside it, the library bodies that lowering reaches, checked in full for each program,
+  11%, and the interpreter 29%. Here, at the tests' `opt-level = 1`, `fn main() {}` takes 46 ms
+  to check and lower, and a loop over a slice's `enumerate` 102.
 - `math_f64_as_mpfr`, the interpreter on the slow paths: 170 s on four cores here, from 303;
   298 s on #249's run (301 to 578 over six runs before). What's left of `atan`'s profile:
   making each call's refinements, 26% (`refined_at`: the parameters' 10%, the laws' `ensures`

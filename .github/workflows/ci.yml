@@ -17,7 +17,9 @@ jobs:
     with:
       # The test binaries that take minutes, almost all of it on Linux alone
       # (their tests are the same on every platform): a job each there,
-      # side by side, rather than one after another in the test job.
+      # side by side, rather than one after another in the test job. Not
+      # `generated_short`, the generated families that take least, about two
+      # minutes: the test job, the shortest, runs it.
       slow-tests: generated generated_more golden renaming compiled
       # And the library's unit tests that go through every program, which
       # see what it doesn't export: on every core, side by side, they took

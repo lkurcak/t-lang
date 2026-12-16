@@ -4,9 +4,17 @@
 //! several files is a directory, `tests/t/<name>/main.t` and its modules'
 //! files.
 //!
-//! The tests here that check only what a program's text means, not how
-//! it runs, are run on Linux alone: they'd find the same on any platform,
-//! and CI's other platforms are the slowest.
+//! All but `examples` are run on Linux alone: they'd find the same on any
+//! platform, and CI's other platforms are the slowest. Most check only what
+//! a program's text means. `golden` runs each program too, but in the
+//! interpreter, which a platform changes nothing of here: its streams,
+//! arguments and files are in memory, a float's bits are the same
+//! everywhere (a NaN's aren't said), and a path is shown with `/`. Of CI's
+//! runs from 15 October to 15 December, it failed on Windows alone once,
+//! for a path shown with `\`, which `cli.rs` found too, and on macOS alone
+//! never. What's the platform's, a clock, entropy and a terminal,
+//! `terminal.rs` runs on each, and `compiled.rs` runs every program in the
+//! interpreter on macOS.
 //!
 //! A `tests/t/<name>.mono` file next to a test holds what `t mono` prints
 //! for it: the program after monomorphisation. Run with `BLESS=1` to rewrite
@@ -26,6 +34,10 @@ use std::fs;
 use std::path::Path;
 
 #[test]
+#[cfg_attr(
+    not(target_os = "linux"),
+    ignore = "the same on every platform: run on Linux"
+)]
 fn golden() {
     let paths = programs();
     let failures: Vec<String> = on_all_cores(&paths, |path| {

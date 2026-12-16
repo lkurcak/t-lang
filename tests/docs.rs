@@ -209,8 +209,13 @@ fn items(path: &str, src: &str) -> Result<(), String> {
 }
 
 /// On every core: one after another, they took a minute and a half on
-/// macOS's runners.
+/// macOS's runners. On Linux alone, as `golden` is (see `golden.rs`): what
+/// a program does in the interpreter is the same on every platform.
 #[test]
+#[cfg_attr(
+    not(target_os = "linux"),
+    ignore = "the same on every platform: run on Linux"
+)]
 fn code_in_the_docs_parses_is_formatted_and_runs() {
     let blocks: Vec<Block> = documents().iter().flat_map(|doc| blocks(doc)).collect();
     assert!(blocks.len() >= 24, "only {} blocks found", blocks.len());
