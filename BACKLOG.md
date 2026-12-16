@@ -2,8 +2,8 @@
 
 ## Now
 
-1. [The test suite's speed](backlog/test-speed.md): a pull request waits for macOS's jobs, 7 to
-   16 minutes and short of runners on 15 Dec; then `generated_more`'s, 7 to 9, and Windows's, 7.
+1. [The test suite's speed](backlog/test-speed.md): a pull request waits for macOS's runners,
+   none for 15 minutes on 15 and 16 Dec; then its longest jobs, 5 to 7 minutes, on any platform.
 
 ## Later
 
