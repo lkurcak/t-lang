@@ -7,18 +7,21 @@ macOS's in 11, 13.7 to 18.5 minutes, on a runner about three times as slow as th
 four had (about 6 minutes, every binary and the build alike: `compiled` 405 s and 135, the build
 5.8 minutes and 1.6); in those four it was golden's, Ubuntu's or Windows's, 11.6 to 13.0.
 Since #246, macOS's `compiled` has a job of its own, since #248 the unit tests that go through
-every program have two, since #249 the interpreter's checks copy less, and now golden and the
-docs' programs run on Linux alone and a third of `generated_more` runs in Ubuntu's test job
+every program have two, since #249 the interpreter's checks copy less, and since #252 golden and
+the docs' programs run on Linux alone and a third of `generated_more` runs in Ubuntu's test job
 (below, Done). On #249's own run: macOS's 16.2 minutes, on a runner slower still (the build 6.3,
 golden 216 s), then `generated_more`'s 8.7, Windows's 7.2 and `generated`'s 6.3, the rest 4.2 to
-5.2.
+5.2. On #252's own run: macOS's `compiled` 6.9, `programs_check_the_same_every_way`'s
+6.0, `generated_more`'s and golden's 5.5, macOS's 5.2, the rest 2.6 to 4.9.
 `scripts/ci_times.py` shows the trend, and `scripts/ci_times.py RUN_ID` where one run's time
 went.
 
 macOS's jobs are what waits longest now, and least in T's hands. On 15 Dec GitHub's notice said
 "Due to capacity constraints, jobs targeting macOS arm64 runners may experience longer queue
 times": seven macOS jobs that day got no runner in 15 minutes and failed (#246, a53f312,
-forge#62, #248 twice, 3234d37, #249), each passing when re-run, `forge land` again after. And a
+forge#62, #248 twice, 3234d37, #249), each passing when re-run, `forge land` again after. On 16
+Dec both of #252's did, and on the re-run `compiled`'s waited 10 minutes more: of the
+32 minutes from its push to its checks passing, 25 were macOS's runners'. And a
 pull request's run beside `main`'s waits for Linux runners too: GitHub runs 20 jobs at once for
 the account, and a run of t-lang's is 17 (#249's four slow tests started 4 to 5 minutes late).
 
@@ -67,6 +70,9 @@ On `main` at 4f00e9e, and on the pull request's own run:
   `generated_short`, which isn't in `slow-tests`, so Ubuntu's test job runs it, with no job
   added: that job took 4.6 minutes where `generated_more`'s took 7.8 to 8.7. On four cores
   here, `generated_more` 196 s and `generated_short` 86.
+- On #252's own run, which had both: `generated_more`'s job 5.5 minutes (254 s of tests,
+  where it took 388 to 437), Ubuntu's 4.9 (`generated_short` 85 s), Windows's 4.1 (the build 2.8,
+  golden 0.4 s), macOS's 5.2 (the build 3.3, `lsp` 34 s, `cli` 20) on a quick runner.
 - The golden split (#244), over the runs on `main` and pull requests since: golden's job 4.8
   to 6.0 minutes and `renaming`'s 3.8 to 5.0, where golden's took 9.0 to 13.0 over the eight
   runs before.
