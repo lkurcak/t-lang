@@ -3753,7 +3753,7 @@ impl Checker {
         // A trait's, with no default, has no body: it's each impl's.
         let of_trait = self.sig_trait.as_ref().map(|(tr, ..)| tr.clone());
         let abstract_ = matches!(self.sig_trait, Some((.., false)));
-        let body = (f.intrinsic.is_none() && !abstract_).then(|| f.body.clone());
+        let body = (f.intrinsic.is_none() && !abstract_).then(|| Expr::clone(&f.body));
         let symbol = self.sig_owner.0.clone();
         if !abstract_ {
             self.info.measures.bodies.insert(symbol, body.clone());

@@ -473,7 +473,8 @@ impl Checker {
                     .cloned(),
             );
             self.inferred.insert(symbol.clone(), t.clone());
-            if let Type::Fn(sig) = &mut self.fns[def].scheme.ty {
+            let f = std::sync::Arc::make_mut(&mut self.fns[def]);
+            if let Type::Fn(sig) = &mut f.scheme.ty {
                 *sig.effects = t;
             }
         }

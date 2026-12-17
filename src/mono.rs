@@ -1294,11 +1294,11 @@ impl<'p, 'i> Mono<'p, 'i> {
                 .collect(),
             ret: cx.ty(&f.ret),
             ensures: f.ensures.iter().map(|e| *cx.pred(e)).collect(),
-            body: Expr {
+            body: std::sync::Arc::new(Expr {
                 kind: ExprKind::Block(Vec::new(), None),
                 span: f.body.span,
                 id: f.body.id,
-            },
+            }),
             ..f.clone()
         })
     }
@@ -1520,11 +1520,11 @@ impl<'p, 'i> Mono<'p, 'i> {
                 set
             },
             // What it does is its MIR (`Mono::bodies`).
-            body: Expr {
+            body: std::sync::Arc::new(Expr {
                 kind: ExprKind::Block(Vec::new(), None),
                 span: f.body.span,
                 id: f.body.id,
-            },
+            }),
             intrinsic: f.intrinsic,
             measure: f.measure,
             test: f.test,

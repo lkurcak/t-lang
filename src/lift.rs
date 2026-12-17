@@ -38,6 +38,7 @@ pub fn lift(checked: &crate::CheckedProgram) -> Lifted<'_> {
 
 pub(crate) fn lift_program(prog: &Program, info: &Info) -> Program {
     let cx = Cx {
+        prog,
         info,
         next_id: Cell::new(prog.next_id),
     };
@@ -50,10 +51,20 @@ pub(crate) fn lift_program(prog: &Program, info: &Info) -> Program {
     for f in &prog.fns {
         cx.function(f, &mut fns);
     }
+    // Each field of an impl's and a trait's, rather than a copy of it with
+    // some replaced: its methods' bodies, which a copy would have, are the
+    // libraries' too, and go.
     let impls: Vec<ImplDecl> = prog
         .impls
         .iter()
         .map(|d| ImplDecl {
+            doc: d.doc.clone(),
+            allows: d.allows.clone(),
+            span: d.span,
+            module: d.module,
+            unsafe_: d.unsafe_,
+            trait_name: d.trait_name.clone(),
+            effects: d.effects.clone(),
             self_ty: cx.ty(&d.self_ty),
             generics: cx.generics(&d.generics),
             assoc: d
@@ -65,13 +76,23 @@ pub(crate) fn lift_program(prog: &Program, info: &Info) -> Program {
                 })
                 .collect(),
             methods: d.methods.iter().map(|f| cx.method(f, &mut fns)).collect(),
-            ..d.clone()
         })
         .collect();
     let traits: Vec<TraitDecl> = prog
         .traits
         .iter()
         .map(|t| TraitDecl {
+            doc: t.doc.clone(),
+            allows: t.allows.clone(),
+            intrinsic: t.intrinsic,
+            sealed: t.sealed,
+            span: t.span,
+            module: t.module,
+            vis: t.vis,
+            name: t.name.clone(),
+            supers: t.supers.clone(),
+            assoc: t.assoc.clone(),
+            effects: t.effects.clone(),
             methods: t
                 .methods
                 .iter()
@@ -93,7 +114,6 @@ pub(crate) fn lift_program(prog: &Program, info: &Info) -> Program {
                     decl: cx.lifted(&l.decl).0,
                 })
                 .collect(),
-            ..t.clone()
         })
         .collect();
     // Everything is at the top level now, named by its symbol.
@@ -125,6 +145,7 @@ pub(crate) fn lift_program(prog: &Program, info: &Info) -> Program {
 }
 
 struct Cx<'p> {
+    prog: &'p Program,
     info: &'p Info,
     /// `Program::next_id`: the nodes written here that weren't in the
     /// program take ids from it. The others keep theirs.
@@ -154,13 +175,18 @@ impl<'p> Cx<'p> {
     /// `f`, named by its symbol, and the functions nested in it.
     fn lifted(&self, f: &'p FnDecl) -> (FnDecl, Vec<&'p FnDecl>) {
         let mut nested = Vec::new();
-        nested_fns(&f.body, &mut nested);
+        // A library's function that declares nothing in its body is one of
+        // `flat`'s, whose body needn't be looked in.
+        let prog = self.prog;
+        if !(prog.libraries.contains(&prog.package_of(f.module)) && prog.is_flat(f)) {
+            nested_fns(&f.body, &mut nested);
+        }
         // What it does is its MIR, which the borrow checker kept.
-        let body = Expr {
+        let body = std::sync::Arc::new(Expr {
             kind: ExprKind::Block(Vec::new(), None),
             span: f.body.span,
             id: f.body.id,
-        };
+        });
         let decl = FnDecl {
             doc: f.doc.clone(),
             allows: f.allows.clone(),

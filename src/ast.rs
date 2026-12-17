@@ -60,7 +60,7 @@ pub struct Program {
     /// stays as it was read. Asked only of the libraries' functions, so a
     /// program read without them, whose nodes start where theirs do, never
     /// has one of its own taken for one of theirs.
-    pub flat: Arc<std::collections::HashSet<(NodeId, NodeId)>>,
+    pub(crate) flat: Arc<Flat>,
 }
 
 /// What the checker found of measures (see docs/21-measures.md), for the
@@ -1088,7 +1088,7 @@ pub struct FnDecl {
     /// `with panic` after its result: what calling it may do, or `None`
     /// if nothing's written, which means nothing may happen.
     pub effects: Option<EffectSet>,
-    pub body: Expr,
+    pub body: std::sync::Arc<Expr>,
     /// Where its `#[intrinsic]` is, if it's one: a function `core` declares
     /// with no body, which the compiler provides. Its body here is empty.
     pub intrinsic: Option<Span>,
@@ -1436,7 +1436,7 @@ pub enum MethodOf {
 
 impl Program {
     /// Whether `f`, of a library's package, is one of `flat`'s.
-    fn is_flat(&self, f: &FnDecl) -> bool {
+    pub(crate) fn is_flat(&self, f: &FnDecl) -> bool {
         self.flat.contains(&(f.name.id, f.body.id))
     }
 
@@ -1602,9 +1602,13 @@ impl Program {
     }
 }
 
+/// `Program::flat`: hashed with `Fx`, as it's asked of every library
+/// function each time a pass goes through them all.
+pub(crate) type Flat = std::collections::HashSet<(NodeId, NodeId), crate::fx::FxBuild>;
+
 /// What goes in `Program::flat`, of `prog`, the libraries read so far:
 /// each function that declares nothing in its body.
-pub(crate) fn flat_fns(prog: &Program) -> std::collections::HashSet<(NodeId, NodeId)> {
+pub(crate) fn flat_fns(prog: &Program) -> Flat {
     let declares = |f: &FnDecl| {
         let (mut fns, mut types) = (Vec::new(), Vec::new());
         nested(&f.body, Stmt::as_fn, &mut fns);
@@ -1800,7 +1804,7 @@ impl Expr {
                             els.iter_mut().for_each(|e| f(e));
                         }
                         Stmt::Expr(e) | Stmt::BlockLike(e) => f(e),
-                        Stmt::Fn(d) => f(&mut d.body),
+                        Stmt::Fn(d) => f(Arc::make_mut(&mut d.body)),
                         Stmt::Type(_) => {}
                     }
                 }

@@ -186,6 +186,10 @@ impl Checker {
     /// uses the types and projections in what it says. It's checked here
     /// already, before any body, and again with the functions in
     /// `no_polymorphic_recursion`.
+    ///
+    /// What the libraries add to the graph, which their checking found
+    /// (`keep_library_graphs`), is only gone through as far as a program's
+    /// uses reach it (`generics::polymorphic_recursion_after`).
     fn assoc_regular(&self) -> Result<(), Error> {
         let nodes = self.assoc_nodes();
         if nodes.is_empty() {
@@ -194,10 +198,34 @@ impl Checker {
         let (dicts, type_dicts) = super::dict_names(&self.traits.impls);
         let derived_eq = vec![None; self.traits.impls.len()];
         let ix = self.index((&dicts, &type_dicts), &derived_eq);
-        let mut uses = self.type_graph(&ix, &nodes);
-        uses.sort_by_key(|u| u.span.start);
         let params = self.graph_params(&ix, &nodes);
-        generics::polymorphic_recursion(&uses, &params, &|s| self.current(s))
+        let current = |s| self.current(s);
+        let kept = self.library_graphs.as_deref();
+        let uses = self.assoc_uses(&ix, &nodes, super::After(kept));
+        let Some(g) = kept else {
+            return generics::polymorphic_recursion(&uses, &params, &current);
+        };
+        let found = generics::polymorphic_recursion_after(&g.types, &uses, &params, &current);
+        #[cfg(test)]
+        {
+            let all = self.assoc_uses(&ix, &nodes, super::After(None));
+            let full = generics::polymorphic_recursion(&all, &params, &current);
+            generics::compare_kept("types", &g.types, &uses, &all, &found, &full);
+        }
+        found
+    }
+
+    /// The uses of the graph `assoc_regular` goes through, of what's after
+    /// `after`, in source order.
+    pub(in crate::check) fn assoc_uses<'a>(
+        &'a self,
+        ix: &super::Index<'a>,
+        nodes: &'a [(usize, String, String)],
+        after: super::After,
+    ) -> Vec<generics::Use<'a>> {
+        let mut uses = self.type_graph(ix, nodes, after);
+        uses.sort_by_key(|u| u.span.start);
+        uses
     }
 
     /// What impl `def` (written as `d`) says its trait's associated types

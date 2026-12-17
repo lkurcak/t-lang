@@ -1117,21 +1117,45 @@ pub(super) fn polymorphic_recursion(
     params: &HashMap<&str, &[String]>,
     current: &dyn Fn(Span) -> bool,
 ) -> Result<(), Error> {
-    // Edges between `(item, parameter index)` nodes, with their weights.
-    type Node<'a> = (&'a str, usize);
-    let mut edges: Vec<(Node, Node, i64, &Use)> = Vec::new();
+    let mut edges = Vec::new();
     for u in uses {
-        let Some(from_params) = params.get(u.from) else {
-            continue;
-        };
-        for (j, arg) in u.args.iter().enumerate() {
-            for (i, p) in from_params.iter().enumerate() {
-                if let Some(d) = depth_of(arg, p) {
-                    edges.push(((u.from, i), (u.to, j), d, u));
-                }
+        use_edges(u, params, &mut |a, b, w| edges.push((a, b, w, u)));
+    }
+    growing(edges, params, current)
+}
+
+/// A node of the graph: an item, and the index of one of its parameters.
+type Node<'a> = (&'a str, usize);
+
+/// An edge of the graph: from, to, its weight, and the use it's of.
+type Edge<'a, 'u> = (Node<'a>, Node<'a>, i64, &'u Use<'a>);
+
+/// The edges of use `u` (see `polymorphic_recursion`), each given to `edge`
+/// with its weight, `UNBOUNDED` through a projection.
+fn use_edges<'a>(
+    u: &Use<'a>,
+    params: &HashMap<&str, &[String]>,
+    edge: &mut dyn FnMut(Node<'a>, Node<'a>, i64),
+) {
+    let Some(from_params) = params.get(u.from) else {
+        return;
+    };
+    for (j, arg) in u.args.iter().enumerate() {
+        for (i, p) in from_params.iter().enumerate() {
+            if let Some(d) = depth_of(arg, p) {
+                edge((u.from, i), (u.to, j), d);
             }
         }
     }
+}
+
+/// Rejects a cycle of `edges` that weighs more than 0, as
+/// `polymorphic_recursion` says, pointing at one of its edges.
+fn growing(
+    mut edges: Vec<Edge>,
+    params: &HashMap<&str, &[String]>,
+    current: &dyn Fn(Span) -> bool,
+) -> Result<(), Error> {
     // An edge through a projection outweighs every edge that takes
     // constructors away put together, so any cycle through it weighs more
     // than 0: it can make types deeper by more than all of them can make
@@ -1189,11 +1213,11 @@ pub(super) fn polymorphic_recursion(
     // An edge on a cycle that does, to point at: of the package being
     // checked, in the order of `uses`, and one that makes types deeper if
     // there's one.
-    let on_cycle = |&&(a, b, w, _): &&(Node, Node, i64, &Use)| {
+    let on_cycle = |&&(a, b, w, _): &&Edge| {
         let back = heaviest(Some(b))[index(&a)];
         back.is_some_and(|back| back == i64::MAX || back + w > 0)
     };
-    let own = |e: &&(Node, Node, i64, &Use)| current(e.3.span);
+    let own = |e: &&Edge| current(e.3.span);
     let found = (edges.iter().filter(own).filter(|e| e.2 > 0).find(on_cycle))
         .or_else(|| edges.iter().filter(own).find(on_cycle))
         .or_else(|| edges.iter().filter(|e| e.2 > 0).find(on_cycle));
@@ -1232,6 +1256,227 @@ pub(super) fn polymorphic_recursion(
         )
     };
     Err(Error::ty(u.span, message))
+}
+
+/// A use as `Use` is, owning what it names: one of a `Kept` graph's.
+struct KeptUse {
+    from: String,
+    to: String,
+    args: Vec<Type>,
+    via: Option<String>,
+    span: Span,
+}
+
+impl KeptUse {
+    /// The use, as `polymorphic_recursion` takes them.
+    fn lent(&self) -> Use<'_> {
+        Use {
+            from: &self.from,
+            to: &self.to,
+            args: self.args.clone(),
+            via: self.via.clone(),
+            span: self.span,
+        }
+    }
+}
+
+/// The graph of some uses with no cycle that weighs more than 0, kept for
+/// checking uses added to them (`polymorphic_recursion_after`): the
+/// libraries', which every program's uses are added to
+/// (`Checker::library_graphs`).
+pub(super) struct Kept {
+    /// The uses, in order.
+    uses: Vec<KeptUse>,
+    /// The nodes of their edges, sorted.
+    nodes: Vec<(String, usize)>,
+    /// The edges, in order, between the nodes' indices, each with its
+    /// weight and the index of its use.
+    edges: Vec<(usize, usize, i64, usize)>,
+    /// The indices of the edges from each node, and to it.
+    out: Vec<Vec<usize>>,
+    into: Vec<Vec<usize>>,
+}
+
+impl Kept {
+    /// The graph of `uses`, which `polymorphic_recursion` takes with
+    /// `params`.
+    pub(super) fn new(uses: &[Use], params: &HashMap<&str, &[String]>) -> Kept {
+        let mut found: Vec<(Node, Node, i64, usize)> = Vec::new();
+        for (k, u) in uses.iter().enumerate() {
+            use_edges(u, params, &mut |a, b, w| found.push((a, b, w, k)));
+        }
+        let mut nodes: Vec<Node> = found.iter().flat_map(|e| [e.0, e.1]).collect();
+        nodes.sort();
+        nodes.dedup();
+        let index = |n: &Node| nodes.binary_search(n).expect("a node");
+        let edges: Vec<(usize, usize, i64, usize)> = (found.iter())
+            .map(|(a, b, w, k)| (index(a), index(b), *w, *k))
+            .collect();
+        let (mut out, mut into) = (vec![Vec::new(); nodes.len()], vec![Vec::new(); nodes.len()]);
+        for (e, &(a, b, ..)) in edges.iter().enumerate() {
+            out[a].push(e);
+            into[b].push(e);
+        }
+        Kept {
+            uses: (uses.iter())
+                .map(|u| KeptUse {
+                    from: u.from.to_string(),
+                    to: u.to.to_string(),
+                    args: u.args.clone(),
+                    via: u.via.clone(),
+                    span: u.span,
+                })
+                .collect(),
+            nodes: (nodes.iter()).map(|&(n, i)| (n.to_string(), i)).collect(),
+            edges,
+            out,
+            into,
+        }
+    }
+
+    /// The index of node `n`, if it's one of the graph's.
+    fn index(&self, (name, i): Node) -> Option<usize> {
+        (self.nodes)
+            .binary_search_by(|(m, j)| (m.as_str(), *j).cmp(&(name, i)))
+            .ok()
+    }
+}
+
+/// `polymorphic_recursion` of `kept`'s uses and `uses`, in that order: of
+/// the part of the graph that the edges of `uses` reach and are reached
+/// from. As `kept`'s uses alone make no cycle that weighs more than 0,
+/// every such cycle has an edge of `uses`', and so is in that part, with
+/// every path between two of its nodes. So what's found there is what's
+/// found of the whole graph, and of an empty program, nothing of the
+/// libraries' graph is gone through.
+///
+/// An edge through a projection outweighs, there, what every edge that
+/// takes constructors away does there, which is all of those any cycle
+/// there can have.
+pub(super) fn polymorphic_recursion_after<'a>(
+    kept: &'a Kept,
+    uses: &[Use<'a>],
+    params: &HashMap<&str, &[String]>,
+    current: &dyn Fn(Span) -> bool,
+) -> Result<(), Error> {
+    let mut new: Vec<Edge<'a, '_>> = Vec::new();
+    for u in uses {
+        use_edges(u, params, &mut |a, b, w| new.push((a, b, w, u)));
+    }
+    if new.is_empty() {
+        return Ok(());
+    }
+    // Each node of the new edges, by the index of `kept`'s it is, or one
+    // after those.
+    let mut more: HashMap<Node<'a>, usize> = HashMap::new();
+    let mut index = |n: Node<'a>| match kept.index(n) {
+        Some(i) => i,
+        None => {
+            let next = kept.nodes.len() + more.len();
+            *more.entry(n).or_insert(next)
+        }
+    };
+    let ends: Vec<(usize, usize)> = new.iter().map(|e| (index(e.0), index(e.1))).collect();
+    let count = kept.nodes.len() + more.len();
+    let (mut out, mut into) = (vec![Vec::new(); count], vec![Vec::new(); count]);
+    for &(a, b) in &ends {
+        out[a].push(b);
+        into[b].push(a);
+    }
+    // What the new edges' nodes reach, and what reaches them, by `step`.
+    let reach = |step: &dyn Fn(usize, &mut Vec<usize>)| {
+        let mut seen = vec![false; count];
+        let mut todo: Vec<usize> = ends.iter().flat_map(|&(a, b)| [a, b]).collect();
+        while let Some(n) = todo.pop() {
+            if !std::mem::replace(&mut seen[n], true) {
+                step(n, &mut todo);
+            }
+        }
+        seen
+    };
+    let forward = reach(&|n, todo| {
+        let kept_out = (kept.out.get(n).into_iter().flatten()).map(|&e| kept.edges[e].1);
+        todo.extend(kept_out.chain(out[n].iter().copied()));
+    });
+    let back = reach(&|n, todo| {
+        let kept_into = (kept.into.get(n).into_iter().flatten()).map(|&e| kept.edges[e].0);
+        todo.extend(kept_into.chain(into[n].iter().copied()));
+    });
+    let inside = |n: usize| forward[n] && back[n];
+    // `kept`'s edges in that part, in order, and the uses they're of.
+    let mut kept_edges: Vec<usize> = (0..kept.nodes.len())
+        .filter(|&a| inside(a))
+        .flat_map(|a| kept.out[a].iter().copied())
+        .filter(|&e| inside(kept.edges[e].1))
+        .collect();
+    kept_edges.sort_unstable();
+    let mut which: Vec<usize> = kept_edges.iter().map(|&e| kept.edges[e].3).collect();
+    which.dedup();
+    let lent: Vec<Use> = which.iter().map(|&k| kept.uses[k].lent()).collect();
+    let node = |i: usize| -> Node { (&kept.nodes[i].0, kept.nodes[i].1) };
+    let mut edges: Vec<Edge> = (kept_edges.iter())
+        .map(|&e| {
+            let (a, b, w, k) = kept.edges[e];
+            let u = which.binary_search(&k).expect("its use");
+            (node(a), node(b), w, &lent[u])
+        })
+        .collect();
+    let new = new.into_iter().zip(&ends);
+    let new = new.filter(|(_, (a, b))| inside(*a) && inside(*b));
+    edges.extend(new.map(|(e, _)| e));
+    growing(edges, params, current)
+}
+
+/// Where the test says to (`check::GRAPHS`), notes how what was found of
+/// `kept`'s graph with `uses` added, `found`, differs from what's found of
+/// `all`, every use worked out again, `full`: their results, or their uses,
+/// as `kept`'s and `uses` together should be `all`'s.
+#[cfg(test)]
+pub(super) fn compare_kept(
+    which: &str,
+    kept: &Kept,
+    uses: &[Use],
+    all: &[Use],
+    found: &Result<(), Error>,
+    full: &Result<(), Error>,
+) {
+    super::GRAPHS.with_borrow_mut(|graphs| {
+        let Some((compared, differences)) = graphs else {
+            return;
+        };
+        *compared += 1;
+        let shown = |r: &Result<(), Error>| r.as_ref().err().map(|e| (e.span, e.message.clone()));
+        if shown(found) != shown(full) {
+            differences.push(format!(
+                "{which}: found {:?}, where all of it finds {:?}",
+                shown(found),
+                shown(full)
+            ));
+        }
+        let key = |u: &Use| {
+            format!(
+                "{} -> {} {:?} {:?} {:?}",
+                u.from, u.to, u.args, u.via, u.span
+            )
+        };
+        let mut added: Vec<String> = kept.uses.iter().map(|u| key(&u.lent())).collect();
+        added.extend(uses.iter().map(key));
+        let mut all: Vec<String> = all.iter().map(key).collect();
+        added.sort();
+        all.sort();
+        if added != all {
+            // Where they first part, in order: what's there of each.
+            let i = (added.iter().zip(&all)).take_while(|(a, b)| a == b).count();
+            differences.push(format!(
+                "{which}: the uses kept and found are {} where all of them are {}, the first \
+                 that differs {:?} where all has {:?}",
+                added.len(),
+                all.len(),
+                added.get(i),
+                all.get(i)
+            ));
+        }
+    });
 }
 
 #[cfg(test)]

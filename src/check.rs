@@ -220,6 +220,7 @@ impl Libraries {
                 panic!("the libraries don't check: {}", e.render_in(&self.sources));
             }
             share_notes(&mut cx);
+            cx.keep_library_graphs();
             std::sync::Mutex::new(cx)
         })
     }
@@ -261,6 +262,7 @@ fn check_libraries(typing: bool) -> (crate::source::Sources, Program, Checker) {
     // Its own business, as `check_files` says.
     cx.warnings.clear();
     share_notes(&mut cx);
+    cx.keep_library_graphs();
     (sources, prog, cx)
 }
 
@@ -715,6 +717,11 @@ thread_local! {
     /// how many were tried on this thread, and how many of those were
     /// proved, which none should be.
     pub(crate) static RETRIED: std::cell::Cell<Option<(usize, usize)>> = const { std::cell::Cell::new(None) };
+    /// If the test says to look: how many times the checks against
+    /// polymorphic recursion went through a graph on this thread with the
+    /// libraries' kept (`keep_library_graphs`), and how what they found
+    /// differed from what they find of all of each, worked out again.
+    pub(crate) static GRAPHS: std::cell::RefCell<Option<(usize, Vec<String>)>> = const { std::cell::RefCell::new(None) };
 }
 
 /// How the tests running on this thread say bodies are checked, if they do.
@@ -802,8 +809,10 @@ pub(crate) struct Checker {
     type_names: HashMap<NodeId, Scoped>,
     /// The symbol of every function, by `FnId`.
     fn_symbols: Vec<String>,
-    /// Every function, top-level and nested, by `FnId`.
-    fns: Vec<FnDef>,
+    /// Every function, top-level and nested, by `FnId`: each shared with
+    /// the copies of the checker, the libraries' with every program's
+    /// checking, until one changes it.
+    fns: Vec<std::sync::Arc<FnDef>>,
     /// The `FnId` of each function in `fns`, by its symbol.
     fn_index: HashMap<String, usize>,
     /// Each nested function's id, by the node of its name.
@@ -1172,6 +1181,10 @@ pub(crate) struct Checker {
     inferred: HashMap<String, Type>,
     /// Why each inferred function has each of its effects.
     witnesses: HashMap<(String, Type), infer::Witness>,
+    /// What the checks against polymorphic recursion found of the
+    /// libraries, once they're checked (`keep_library_graphs`), which a
+    /// program's add to.
+    library_graphs: Option<std::sync::Arc<traits::LibraryGraphs>>,
 }
 
 /// A projection `proj`, `<T as Tr>::Item`, whose type `T` isn't known yet,
@@ -1574,6 +1587,7 @@ impl Checker {
             deferred: Vec::new(),
             inferred: HashMap::new(),
             witnesses: HashMap::new(),
+            library_graphs: None,
             modules: modules::Modules::default(),
             module: ROOT,
         }
@@ -1945,7 +1959,7 @@ impl Checker {
             self.fn_index
                 .entry(symbol.clone())
                 .or_insert(self.fns.len());
-            self.fns.push(FnDef {
+            self.fns.push(std::sync::Arc::new(FnDef {
                 name: f.name.clone(),
                 params: f.params.iter().map(|p| p.name.name.clone()).collect(),
                 muts: f.params.iter().map(|p| p.mutable.is_some()).collect(),
@@ -1957,7 +1971,7 @@ impl Checker {
                 level: f.vis.level(),
                 konst: f.is_const(),
                 is_static: f.is_static(),
-            });
+            }));
         }
         self.uses.resize_with(fns.len(), Uses::default);
         Ok(())
@@ -2827,7 +2841,7 @@ impl Checker {
 
     /// Function `symbol`, if it's one of `fns`.
     fn fn_def(&self, symbol: &str) -> Option<&FnDef> {
-        self.fn_position(symbol).map(|i| &self.fns[i])
+        self.fn_position(symbol).map(|i| &*self.fns[i])
     }
 
     /// The type of function `symbol`, which may be a method of a trait.
@@ -3081,16 +3095,39 @@ impl Checker {
     /// of the opaque types.
     /// What a closure's body uses is in the function it's in, by where it
     /// is, and is copied with it.
+    ///
+    /// What the libraries add to the graph, which their checking found
+    /// (`keep_library_graphs`), is only gone through as far as a program's
+    /// uses reach it (`generics::polymorphic_recursion_after`).
     fn no_polymorphic_recursion(&self) -> Result<(), Error> {
-        // The `eq` of each derived `Eq`, the `cmp` of each derived `Ord`,
-        // and the `fmt` of each derived `Debug`: not functions of the
-        // program, but each does what one would, `==`, `Ord::cmp` or
-        // `Debug::fmt` on each field, so each is a node of its own. `fmt`'s
-        // sink is a parameter no program can name.
-        let derived_eq: Vec<Option<(String, Vec<String>)>> = self
-            .traits
-            .impls
-            .iter()
+        let derived_eq = self.derived_eqs();
+        let (dicts, type_dicts) = traits::dict_names(&self.traits.impls);
+        let ix = self.index((&dicts, &type_dicts), &derived_eq);
+        let nodes = self.assoc_nodes();
+        let params = self.graph_params(&ix, &nodes);
+        let current = |s| self.current(s);
+        let kept = self.library_graphs.as_deref();
+        let uses = self.graph_uses(&ix, &nodes, traits::After(kept));
+        let Some(g) = kept else {
+            return generics::polymorphic_recursion(&uses, &params, &current);
+        };
+        let found = generics::polymorphic_recursion_after(&g.all, &uses, &params, &current);
+        #[cfg(test)]
+        {
+            let all = self.graph_uses(&ix, &nodes, traits::After(None));
+            let full = generics::polymorphic_recursion(&all, &params, &current);
+            generics::compare_kept("all", &g.all, &uses, &all, &found, &full);
+        }
+        found
+    }
+
+    /// The node of each derived `Eq`'s `eq`, each derived `Ord`'s `cmp`,
+    /// and each derived `Debug`'s `fmt`, by impl, with its type parameters:
+    /// not functions of the program, but each does what one would, `==`,
+    /// `Ord::cmp` or `Debug::fmt` on each field, so each is a node of its
+    /// own. `fmt`'s sink is a parameter no program can name.
+    fn derived_eqs(&self) -> Vec<Option<(String, Vec<String>)>> {
+        (self.traits.impls.iter())
             .map(|d| {
                 let (name, own) = match d.trait_name.as_deref() {
                     Some(EQ) if d.derived => ("Eq>::eq", None),
@@ -3101,18 +3138,27 @@ impl Checker {
                 let params = d.params.iter().cloned().chain(own).collect();
                 Some((format!("<{} as {name}", d.self_ty.symbols()), params))
             })
-            .collect();
-        let (dicts, type_dicts) = traits::dict_names(&self.traits.impls);
-        let ix = self.index((&dicts, &type_dicts), &derived_eq);
-        let nodes = self.assoc_nodes();
+            .collect()
+    }
+
+    /// The uses of the graph `no_polymorphic_recursion` goes through, of
+    /// what's after `after` (`traits::After`), in source order, so the first
+    /// one is reported.
+    fn graph_uses<'a>(
+        &'a self,
+        ix: &traits::Index<'a>,
+        nodes: &'a [(usize, String, String)],
+        after: traits::After,
+    ) -> Vec<generics::Use<'a>> {
         let eq = ix.method_symbol(&traits::trait_method_symbol(EQ, "eq"));
         let fmt = (self.traits.traits.contains_key(DEBUG))
             .then(|| ix.method_symbol(&traits::trait_method_symbol(DEBUG, "fmt")));
         let cmp = (self.traits.traits.contains_key(ORD))
             .then(|| ix.method_symbol(&traits::trait_method_symbol(ORD, "cmp")));
         let mut uses = Vec::new();
-        for (k, d) in self.traits.impls.iter().enumerate() {
-            let (Some((from, _)), Type::Adt(symbol, ..)) = (&derived_eq[k], &d.self_ty) else {
+        let impls = self.traits.impls.iter().enumerate().skip(after.impls());
+        for (k, d) in impls {
+            let (Some((from, _)), Type::Adt(symbol, ..)) = (&ix.derived_eq[k], &d.self_ty) else {
                 continue;
             };
             let tr = d.trait_name.as_deref();
@@ -3120,26 +3166,27 @@ impl Checker {
                 match (tr, fmt, cmp) {
                     (Some(DEBUG), Some(fmt), _) => {
                         let sink = Type::Param(DERIVED_SINK.into(), false);
-                        self.call_uses(&ix, (from, d.span), fmt, &[f, sink], &mut uses);
+                        self.call_uses(ix, (from, d.span), fmt, &[f, sink], &mut uses);
                     }
                     (Some(ORD), _, Some(cmp)) => {
-                        self.call_uses(&ix, (from, d.span), cmp, &[f], &mut uses)
+                        self.call_uses(ix, (from, d.span), cmp, &[f], &mut uses)
                     }
-                    _ => self.call_uses(&ix, (from, d.span), eq, &[f], &mut uses),
+                    _ => self.call_uses(ix, (from, d.span), eq, &[f], &mut uses),
                 }
             }
         }
-        // Which function each use is in, from where they are.
+        // Which function each use is in, from where they are: of those
+        // after `after`'s, as theirs are in theirs.
+        let fns = &self.fns[after.fns()..];
         for (id, instance) in &self.info.instances {
             let span = &self.instance_at[id];
             // The innermost function it's in.
-            let from = self
-                .fns
+            let from = fns
                 .iter()
                 .filter(|f| f.body.start <= span.start && span.end <= f.body.end)
                 .min_by_key(|f| f.body.end - f.body.start);
             let Some(from) = from else { continue };
-            let mut site = traits::Site::types(&ix, &from.symbol, *span, &mut uses);
+            let mut site = traits::Site::types(ix, &from.symbol, *span, &mut uses);
             match instance {
                 Instance::Fn(_, args) => {
                     for t in args {
@@ -3152,12 +3199,12 @@ impl Checker {
                 }
             }
             if let Instance::Fn(to, args) = instance {
-                self.call_uses(&ix, (&from.symbol, *span), to, args, &mut uses);
+                self.call_uses(ix, (&from.symbol, *span), to, args, &mut uses);
             }
         }
         // Each function's copies mention the types in its signature.
-        for f in &self.fns {
-            let mut site = traits::Site::types(&ix, &f.symbol, f.name.span, &mut uses);
+        for f in fns {
+            let mut site = traits::Site::types(ix, &f.symbol, f.name.span, &mut uses);
             self.mention_uses(&mut site, &f.scheme.ty);
         }
         // What an opaque type's hidden type implements was proved in its
@@ -3166,25 +3213,43 @@ impl Checker {
             let (Some(hidden), Some(from)) = (&o.hidden, ix.fn_symbol(&o.owner)) else {
                 continue;
             };
+            if self.fn_position(from).is_none_or(|i| i < after.fns()) {
+                continue;
+            }
             let generic = o.generic(symbol);
-            let mut site = traits::Site::new(&ix, from, o.span, &mut uses);
+            let mut site = traits::Site::new(ix, from, o.span, &mut uses);
             for p in &o.preds {
                 let t = replace(&p.ty, &generic, hidden);
                 self.proof_uses(&mut site, &t, &p.trait_name);
             }
             self.mention_uses(
-                &mut traits::Site::types(&ix, from, o.span, &mut uses),
+                &mut traits::Site::types(ix, from, o.span, &mut uses),
                 hidden,
             );
         }
-        uses.extend(self.dict_uses(&ix, &nodes, false));
-        uses.extend(self.unknown_uses(&ix));
-        uses.extend(self.type_graph(&ix, &nodes));
-        uses.extend(self.discard_uses());
-        // In source order, so the first one is reported.
+        uses.extend(self.dict_uses(ix, nodes, false, after));
+        uses.extend(self.unknown_uses(ix, after));
+        uses.extend(self.type_graph(ix, nodes, after));
+        uses.extend(self.discard_uses(after));
         uses.sort_by_key(|u| u.span.start);
+        uses
+    }
+
+    /// Keeps what the checks against polymorphic recursion find of the
+    /// libraries `self` has checked, for every program's checking, which
+    /// adds to it (`traits::LibraryGraphs`).
+    fn keep_library_graphs(&mut self) {
+        self.library_graphs = None;
+        let derived_eq = self.derived_eqs();
+        let (dicts, type_dicts) = traits::dict_names(&self.traits.impls);
+        let ix = self.index((&dicts, &type_dicts), &derived_eq);
+        let nodes = self.assoc_nodes();
         let params = self.graph_params(&ix, &nodes);
-        generics::polymorphic_recursion(&uses, &params, &|s| self.current(s))
+        let all = generics::Kept::new(&self.graph_uses(&ix, &nodes, traits::After(None)), &params);
+        let types = self.assoc_uses(&ix, &nodes, traits::After(None));
+        let types = generics::Kept::new(&types, &params);
+        let graphs = traits::LibraryGraphs::new(self, types, all);
+        self.library_graphs = Some(std::sync::Arc::new(graphs));
     }
 
     /// Is `span` in the package being checked, rather than one before it?

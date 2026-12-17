@@ -7,9 +7,10 @@ macOS's in 11, 13.7 to 18.5 minutes, on a runner about three times as slow as th
 four had (about 6 minutes, every binary and the build alike: `compiled` 405 s and 135, the build
 5.8 minutes and 1.6); in those four it was golden's, Ubuntu's or Windows's, 11.6 to 13.0.
 Since #246, macOS's `compiled` has a job of its own, since #248 the unit tests that go through
-every program have two, since #249 the interpreter's checks copy less, and since #252 golden and
-the docs' programs run on Linux alone and a third of `generated_more` runs in Ubuntu's test job
-(below, Done). On #249's own run: macOS's 16.2 minutes, on a runner slower still (the build 6.3,
+every program have two, since #249 the interpreter's checks copy less, since #252 golden and
+the docs' programs run on Linux alone and a third of `generated_more` runs in Ubuntu's test job,
+and now checking any program copies and goes through less of the libraries, `fn main() {}`
+27 ms where it was 50 (below, Done). On #249's own run: macOS's 16.2 minutes, on a runner slower still (the build 6.3,
 golden 216 s), then `generated_more`'s 8.7, Windows's 7.2 and `generated`'s 6.3, the rest 4.2 to
 5.2. On #252's own run: macOS's `compiled` 6.9, `programs_check_the_same_every_way`'s
 6.0, `generated_more`'s and golden's 5.5, macOS's 5.2, the rest 2.6 to 4.9.
@@ -58,6 +59,32 @@ On `main` at 4f00e9e, and on the pull request's own run:
 
 ## Done
 
+- What checking a program costs whatever the program is, profiled with `pprof` on one core at the
+  tests' `opt-level = 1`: `fn main() {}`, checked, lowered and run, 50.5 ms to 27.0.
+  - Polymorphic recursion's graph, 21% of it: every edge goes from a package to one it depends
+    on (M2 of `docs/14-packages.md`), so the libraries' uses are found once, as they're checked
+    (`keep_library_graphs`), and a program's checking finds only its own and goes through only
+    the part of the graph its edges reach and are reached from, as a cycle that makes types
+    bigger has one of them (`polymorphic_recursion_after`); `assoc_regular`'s the same.
+    `programs_check_the_same_every_way` works out the whole of both graphs again for each
+    program and compares the uses and what's found: taking a program's instances out of what's
+    found hangs it (a program whose polymorphic recursion goes unseen is lowered for ever), and
+    finding the libraries' impls' again fails it on every program.
+  - `law_pairs` borrowed the impls rather than copying all of them for each law, 4.5%; lifting
+    copied each impl and trait whole, method bodies too, before replacing their methods, 7%,
+    and now skips looking in the bodies `Program::flat` says declare nothing, 3%; `flat` hashes
+    with `Fx`, as every pass through all the functions asks it of each library one.
+  - Function bodies are `Arc`s, shared with the libraries' `Program` until one changes
+    (`Arc::make_mut`, as a closure's already were), so loading a program copies the libraries'
+    signatures and not their bodies, 13% with dropping them; and the checker's functions
+    (`FnDef`) the same, 4%.
+  - What `t build --emit-c` makes of every program in `tests/t`, and of T's 21 programs, and
+    what it says, the same bytes as 0.143.0's. `t check`, a `--release` build beside 0.143.0's,
+    best of 15: `fn main() {}` 246 ms to 227, t-chess 423 to 401, t-fmt 4.36 s to 4.31;
+    `--emit-c` of `fn main() {}` 281 to 258.
+  - On four cores here, the tests' binaries beside `main`'s: `generated_more` 195 s to 164,
+    `generated_short` 87 to 59, golden 176 to 136, `renaming` 119 to 84, `compiled` 171 to 150.
+    The families of few long programs, `maps` and `step_by`, didn't move; `captures` 38 to 25.
 - golden's `golden` and the docs' programs run on Linux alone, as golden's other tests did: what
   a program does in the interpreter is the same on every platform, its streams and files in
   memory, a NaN's bits not said, and a path shown with `/`. Of CI's runs from 15 October to 15
@@ -127,15 +154,13 @@ On `main` at 4f00e9e, and on the pull request's own run:
 
 ## Next
 
-- What checking a program costs whatever the program is: about 30% of `generated_more`'s time,
-  profiled on four cores here (`pprof`, all of its tests). The copy of the libraries' checker
-  that each program's checking starts from (`check::start`), 9%; the copy of the libraries'
-  syntax that `load::load_for` makes for each, 9%; `no_polymorphic_recursion`, which goes
-  through every use in the libraries again for each program, 8%; lifting every library
-  function, 3%. golden, `compiled`, `renaming` and the docs pay it for each of their programs
-  too. Beside it, the library bodies that lowering reaches, checked in full for each program,
-  11%, and the interpreter 29%. Here, at the tests' `opt-level = 1`, `fn main() {}` takes 46 ms
-  to check and lower, and a loop over a slice's `enumerate` 102.
+- What's left of what checking any program costs, of `fn main() {}`'s 27 ms: the copy of the
+  libraries' checker each starts from (`check::start`), 16%, spread over its maps (the law
+  posts, the refined signatures and `Info::instances` most, 2 to 3% each); the library bodies
+  lowering reaches, checked in full for each program (`finish_library_fns`), 12%, which a cache
+  of what checking each adds would save after the first; the copy of the libraries' syntax
+  `load::load_for` makes, signatures now, 9%, and dropping it, 5%; lifting every library
+  function, 9%.
 - `math_f64_as_mpfr`, the interpreter on the slow paths: 170 s on four cores here, from 303;
   298 s on #249's run (301 to 578 over six runs before). What's left of `atan`'s profile:
   making each call's refinements, 26% (`refined_at`: the parameters' 10%, the laws' `ensures`

@@ -27,7 +27,7 @@
 
 use super::{each_proj, fields, mentions};
 use crate::check::Checker;
-use crate::check::generics::Use;
+use crate::check::generics::{Kept, Use};
 use crate::error::Span;
 use crate::traits::{COPY, DEBUG, DISCARD, EQ, ImplDef, ORD, eq_subject};
 use crate::types::{Subst, Type};
@@ -80,7 +80,7 @@ pub(in crate::check) struct Index<'a> {
     schemes: HashMap<&'a str, &'a crate::types::Scheme>,
     /// The name of each derived `Eq`'s `eq` or `Debug`'s `fmt`, by impl,
     /// with its type parameters: the impl's, and `fmt`'s sink's.
-    derived_eq: &'a [Option<(String, Vec<String>)>],
+    pub(in crate::check) derived_eq: &'a [Option<(String, Vec<String>)>],
 }
 
 impl<'a> Index<'a> {
@@ -95,6 +95,64 @@ impl<'a> Index<'a> {
     /// The symbol `symbol` is of a function, as `Index` keeps it.
     pub(in crate::check) fn fn_symbol(&self, symbol: &str) -> Option<&'a str> {
         self.schemes.get_key_value(symbol).map(|(s, _)| *s)
+    }
+}
+
+/// What the checks against polymorphic recursion found of the libraries,
+/// kept once they're checked (`Checker::keep_library_graphs`): every edge
+/// goes from a package to one it depends on, or to `UNKNOWN`, so the edges
+/// of what's the libraries' are the same in every program's graph, which
+/// only the program's are found for (`generics::polymorphic_recursion_after`).
+pub(in crate::check) struct LibraryGraphs {
+    /// How many functions and impls the libraries had, and the names of
+    /// their structs and enums and of their traits: what's after them, or
+    /// isn't them, is a program's.
+    fns: usize,
+    impls: usize,
+    adts: HashSet<String>,
+    traits: HashSet<String>,
+    /// `Checker::assoc_regular`'s graph, of the types.
+    pub(in crate::check) types: Kept,
+    /// `Checker::no_polymorphic_recursion`'s.
+    pub(in crate::check) all: Kept,
+}
+
+impl LibraryGraphs {
+    /// What the libraries `cx` has checked had, with their graphs.
+    pub(in crate::check) fn new(cx: &Checker, types: Kept, all: Kept) -> LibraryGraphs {
+        LibraryGraphs {
+            fns: cx.fns.len(),
+            impls: cx.traits.impls.len(),
+            adts: cx.adts.keys().cloned().collect(),
+            traits: cx.traits.traits.keys().cloned().collect(),
+            types,
+            all,
+        }
+    }
+}
+
+/// Of what's after the libraries in `after`, whose graphs are kept, or of
+/// all there is if there are none: the index of the first function, and
+/// of the first impl, and whether a struct or enum, or a trait, of a name
+/// is.
+#[derive(Clone, Copy)]
+pub(in crate::check) struct After<'g>(pub(in crate::check) Option<&'g LibraryGraphs>);
+
+impl After<'_> {
+    pub(in crate::check) fn fns(self) -> usize {
+        self.0.map_or(0, |g| g.fns)
+    }
+
+    pub(in crate::check) fn impls(self) -> usize {
+        self.0.map_or(0, |g| g.impls)
+    }
+
+    fn adt(self, name: &str) -> bool {
+        self.0.is_none_or(|g| !g.adts.contains(name))
+    }
+
+    fn trait_(self, name: &str) -> bool {
+        self.0.is_none_or(|g| !g.traits.contains(name))
     }
 }
 
@@ -262,15 +320,16 @@ impl Checker {
     /// or the trait's default where it has none. And the dictionaries its
     /// own proofs pick, of its trait's supertraits and of what its
     /// associated types must implement, which code that has the dictionary
-    /// may use.
+    /// may use. Of the impls after `after`'s.
     pub(in crate::check) fn dict_uses<'a>(
         &'a self,
         ix: &Index<'a>,
         assoc: &'a [(usize, String, String)],
         types: bool,
+        after: After,
     ) -> Vec<Use<'a>> {
         let mut out = Vec::new();
-        for (k, d) in self.traits.impls.iter().enumerate() {
+        for (k, d) in self.traits.impls.iter().enumerate().skip(after.impls()) {
             let Some(tr) = &d.trait_name else { continue };
             let mut site = match types {
                 true => Site::types(ix, &ix.type_dicts[k], d.span, &mut out),
@@ -317,8 +376,12 @@ impl Checker {
 
     /// The uses of `UNKNOWN`: each method of an impl, and each default of a
     /// trait, with type parameters of its own gets them from it, as they
-    /// were, whoever called it.
-    pub(in crate::check) fn unknown_uses<'a>(&'a self, ix: &Index<'a>) -> Vec<Use<'a>> {
+    /// were, whoever called it. Of the impls and traits after `after`'s.
+    pub(in crate::check) fn unknown_uses<'a>(
+        &'a self,
+        ix: &Index<'a>,
+        after: After,
+    ) -> Vec<Use<'a>> {
         let mut out = Vec::new();
         let mut entry = |symbol: &str, skip: usize, span: Span| {
             let Some((&to, scheme)) = ix.schemes.get_key_value(symbol) else {
@@ -331,12 +394,13 @@ impl Checker {
                 Site::new(ix, UNKNOWN, span, &mut out).push(to, args, None);
             }
         };
-        for d in &self.traits.impls {
+        for d in self.traits.impls.iter().skip(after.impls()) {
             for (_, symbol) in &d.methods {
                 entry(symbol, d.params.as_slice().len(), d.span);
             }
         }
-        for def in self.traits.traits.values() {
+        let traits = self.traits.traits.iter().filter(|(t, _)| after.trait_(t));
+        for (_, def) in traits {
             for m in def.methods.iter().filter(|m| m.provided) {
                 entry(&m.symbol, 1, m.span.unwrap_or(Span::new(0, 0)));
             }
@@ -379,14 +443,15 @@ impl Checker {
 
     /// The uses of the graph of types: each struct or enum uses what its
     /// fields mention, each associated type what it says, and each type
-    /// dictionary its associated types.
+    /// dictionary its associated types. Of those after `after`'s.
     pub(in crate::check) fn type_graph<'a>(
         &'a self,
         ix: &Index<'a>,
         nodes: &'a [(usize, String, String)],
+        after: After,
     ) -> Vec<Use<'a>> {
         let mut uses = Vec::new();
-        let mut names: Vec<&String> = self.adts.keys().collect();
+        let mut names: Vec<&String> = self.adts.keys().filter(|a| after.adt(a)).collect();
         names.sort();
         for a in names {
             let def = &self.adts[a];
@@ -396,12 +461,12 @@ impl Checker {
                 self.mention_uses(&mut Site::types(ix, a, at, &mut uses), &f);
             }
         }
-        for (k, n, node) in nodes {
+        for (k, n, node) in nodes.iter().filter(|(k, ..)| *k >= after.impls()) {
             let d = &self.traits.impls[*k];
             let (_, t) = d.assoc.iter().find(|(m, _)| m == n).expect("it");
             self.mention_uses(&mut Site::types(ix, node, d.span, &mut uses), t);
         }
-        uses.extend(self.dict_uses(ix, nodes, true));
+        uses.extend(self.dict_uses(ix, nodes, true, after));
         uses
     }
 
@@ -420,10 +485,10 @@ impl Checker {
     /// monomorphisation makes with each copy of the type, as it's called
     /// wherever a value of it is dropped, which nothing names. Each of the
     /// impl's type parameters is the type's parameter it's in: a part of
-    /// it, so no bigger.
-    pub(in crate::check) fn discard_uses<'a>(&'a self) -> Vec<Use<'a>> {
+    /// it, so no bigger. Of the impls after `after`'s.
+    pub(in crate::check) fn discard_uses<'a>(&'a self, after: After) -> Vec<Use<'a>> {
         let mut out = Vec::new();
-        for d in &self.traits.impls {
+        for d in self.traits.impls.iter().skip(after.impls()) {
             let (Some(DISCARD), false, Type::Adt(name, ..)) =
                 (d.trait_name.as_deref(), d.derived, &d.self_ty)
             else {

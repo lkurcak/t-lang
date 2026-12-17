@@ -205,16 +205,12 @@ impl Checker {
     /// package's: the method's body there keeps the law, under both
     /// impls' bounds (lemmas L1 and L3 of docs/88-iterator-laws.md).
     fn law_pairs(&mut self, tr: &str, l: &LawDef) -> Result<(), Error> {
-        let impls = self.traits.impls.clone();
+        let impls = &self.traits.impls;
         let sig = self.refined.get(&l.symbol).cloned();
-        for (si, s) in impls.iter().enumerate() {
-            if s.trait_name.as_deref() != Some(tr) {
-                continue;
-            }
-            for (pi, p) in impls.iter().enumerate() {
-                if p.trait_name.as_ref() != Some(&l.of) {
-                    continue;
-                }
+        for &si in impls.of(Some(tr)) {
+            let s = &impls[si];
+            for &pi in impls.of(Some(&l.of)) {
+                let p = &impls[pi];
                 if si < self.impls_from && pi < self.impls_from {
                     continue;
                 }

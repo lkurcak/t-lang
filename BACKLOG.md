@@ -7,6 +7,12 @@
 
 ## Later
 
+- A law's promises once a package: `law_tables` adds each law's `LawPost`s again for every
+  package checked, the earlier packages' too, so after the libraries core's `Range::next` has
+  its two laws' promises six times, and each package of a program adds them again: what a call
+  learns has each `ensures` that many times, and each program's checker copies them. Adding
+  only those of a law or an impl of the package's changes what proofs see: compare
+  `t build --emit-c` of `tests/t` and T's programs with the release's before it merges.
 - One-way guesses that hold and prove nothing: 17 of t-fmt's bodies carry them in walks that
   prove what 0.137.0's did, about 40 ms of its 2 s on one thread (0.139.1). Knowing a guess
   proves nothing takes the walk with it; measure what a cheaper sign would cost first.
@@ -266,6 +272,10 @@
 
 ## Done
 
+- CI's tests, what checking any program costs: the libraries' graph of polymorphic recursion
+  found once, their function bodies shared, less copied for laws and lifting. `fn main() {}`
+  50.5 ms to 27.0 at the tests' optimization; on four cores, `generated_more` 195 s to 164,
+  golden 176 to 136, `renaming` 119 to 84; every program's C the same.
 - CI's tests, macOS's `compiled` in a job of its own, by forge's `macos-slow-tests` (forge#61):
   on the slow runner, macOS's two jobs 7.1 and 8.2 minutes, where its one took 13.5 to 18.5.
 - CI's tests, a first part: `compiled` checks and lowers each program once for its run and its C,
@@ -301,6 +311,3 @@
   gaps: `Self` in an impl's method was a type only in its signature and in paths, and what
   the names in a `where` clause mean was never worked out, so `where T::Out: Src<Item = W>`
   was "unknown type `W`". Checks within 1% of 0.139.2's.
-- `i128` and `u128` stay out: the owner's answer, the first given on almanac's form
-  (2026-12-12). In `docs/11-integers.md`, "Design decisions worth noticing"; t-aoc26's eleventh
-  day keeps its limbs.
