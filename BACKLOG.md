@@ -5,6 +5,8 @@
 1. [The test suite's speed](backlog/test-speed.md): a pull request waits for macOS's runners,
    none for 15 minutes on 15, 16 and 17 Dec; then its longest jobs, about 6 minutes, on any
    platform.
+1. Owner: [macOS on every pull request?](backlog/macos-on-pull-requests.md) While GitHub is
+   short of macOS runners, it's 15 minutes more on most pull requests.
 
 ## Later
 
@@ -273,6 +275,8 @@
 
 ## Done
 
+- CI's tests, the sanitizers' two runs side by side, each a job of its own: one after another
+  they took 10.0 to 15.6 minutes, which `forge land` waited for, where CI's longest job took 6.6.
 - CI's tests, what checking any program costs: the libraries' graph of polymorphic recursion
   found once, their function bodies shared, less copied for laws and lifting. `fn main() {}`
   50.5 ms to 27.0 at the tests' optimization; on four cores, `generated_more` 195 s to 164,
@@ -308,8 +312,3 @@
   field would, and a type parameter is held, as a `T` would be, each covariant, where Rust
   refuses one. An `Arg<'a>` of an address outlived what it was of, and an `Of<usize>` was an
   `Of<{ y: usize | y < 3 }>`, so safe code read what was gone and an index of 7 was proved.
-- Messages (0.139.3): twelve that said something else than what was wrong, three of them
-  t-aoc26's (`&s[a..b]`, `for _ in 0..3`, a refinement naming a later parameter). Two hid
-  gaps: `Self` in an impl's method was a type only in its signature and in paths, and what
-  the names in a `where` clause mean was never worked out, so `where T::Out: Src<Item = W>`
-  was "unknown type `W`". Checks within 1% of 0.139.2's.
