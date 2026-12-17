@@ -69,6 +69,16 @@ On `main` at 4f00e9e, and on the pull request's own run:
 
 ## Done
 
+- Sanitizers' two passes side by side (#256), `sanitizers (address)` and `sanitizers
+  (thread)`, `CC` set for the whole job so each keeps a build cache of its own. On its own run,
+  with no cache yet (each built for 1.2 and 1.6 minutes), 5.5 and 7.2 minutes, its tests 239 s
+  and 325, where the one job took 10.0 to 15.6. The pull request waited 7.2 minutes, for
+  `sanitizers (thread)`, macOS having its runners; then macOS's `compiled` 6.5, Windows's 6.4
+  (its build 4.6 minutes, 2.8 on #252's), `compiled` 6.0, the rest 3.2 to 5.5.
+- `math`, timed by function on four cores here: 186 s, of 830 core-seconds over its 50
+  functions' programs, the longest `asin` of `f64`, 60. So it's what they all take, not one
+  that's longest: a function's cases in several programs would make it no shorter.
+
 - What checking a program costs whatever the program is, profiled with `pprof` on one core at the
   tests' `opt-level = 1`: `fn main() {}`, checked, lowered and run, 50.5 ms to 27.0.
   - Polymorphic recursion's graph, 21% of it: every edge goes from a package to one it depends
@@ -169,6 +179,19 @@ On `main` at 4f00e9e, and on the pull request's own run:
 
 ## Next
 
+- What's left of `compiled`: the C compiler, 55% of it, `-O3` as releases are; checking the
+  2,500 programs that don't check, 9%, to know they don't. A lower level gains little: 34 of
+  the programs' C, a median 3,300 lines each, mostly what they reach of core, took clang 9.1 s
+  at `-O3`, 9.2 at `-O2`, 8.3 at `-O1` and 4.7 at `-O0`, 94% of it code generation.
+  `compiled` is four of the five longest jobs now (`compiled`'s, macOS's and the sanitizers'
+  two), so what makes it shorter makes the wait shorter. A cache of what the C compiler made,
+  by a hash of the C, the compiler's `--version` and the flags, kept between CI's runs, would
+  leave it only the C a change alters: a pull request that changes neither `cgen` nor what
+  programs reach of the libraries compiles none. It needs a cache of its own in each of those
+  jobs (an `actions/cache` step, which forge's rust-ci would have to offer, or the sanitizers'
+  own). Of the 857 programs of `tests/t` that `t build --emit-c` makes C of, 0.142.0's C was
+  the same as 0.141.0's for 63%, and 0.143.0's as 0.142.0's for 78%; #254's, a pull request
+  that doesn't release, for all of them.
 - What's left of what checking any program costs, of `fn main() {}`'s 27 ms: the copy of the
   libraries' checker each starts from (`check::start`), 16%, spread over its maps (the law
   posts, the refined signatures and `Info::instances` most, 2 to 3% each); the library bodies
@@ -184,13 +207,16 @@ On `main` at 4f00e9e, and on the pull request's own run:
 - The build of the tests: 3.7 to 6.3 minutes of macOS's job, 3.8 to 5.5 of Windows's, half of
   it. On four cores here, without incremental builds as in CI: 80 s, the library (57 s) and its
   unit tests (75 s) side by side, each the whole crate, then the 20 test binaries in 23 s. Only
-  fewer compiles of the crate would make it much shorter. Where Windows's goes isn't in its
-  log, one `Compiling t-lang` for all of it: `cargo test --no-run --timings` on a Windows
-  runner would say, whether it's the crate's two compiles or linking its 22 binaries, which
-  fewer small test binaries would cut.
-- What's left of `compiled`: the C compiler, 55% of it, `-O3` as releases are; checking the
-  2,500 programs that don't check, 9%, to know they don't. A lower level gains little: 34 of
-  the programs' C, a median 3,300 lines each, mostly what they reach of core, took clang 9.1 s
-  at `-O3`, 9.2 at `-O2`, 8.3 at `-O1` and 4.7 at `-O0`, 94% of it code generation.
+  fewer compiles of the crate would make it much shorter. On Windows, by `cargo test --no-run
+  --timings` after a change to the crate, twice on each of three runners (run 49982947997, on a
+  branch since deleted): 194 to 264 s, of which the library's unit tests, the crate again with
+  `cfg(test)`, 240 of 263, the library 184 beside it, and the test binaries 4 to 24 s each
+  after it. So it's compiling, not linking: `rust-lld` made it 0 to 8% shorter, no debug
+  information 11%, both 13%. Not building the unit tests there, 7 s of its tests, would make
+  it about 210 s.
+- From forge-config's `ci-speed.md`, which forge-config#67 dropped: `[profile.test]
+  opt-level` is 1, and 2 or 3 may check faster than the longer build costs; and whether
+  every pull request needs all of `generated`, golden and `compiled`, or the weekly run could
+  carry some of it.
 - Then maybe tests split into those for every platform and those for the home server only (a
   forge decision first).
