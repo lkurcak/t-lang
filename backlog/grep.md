@@ -30,14 +30,19 @@ whether T is ready for real programs. A grep first, as it goes where no program 
 ## Order
 
 1. A step of std's: directories (`Fs::read_dir`, each entry's name and kind), metadata (kind,
-   length, whether it's a symlink) and an exit status from `main`. A name that isn't UTF-8 is
-   the question: D4 of the Os design checks arguments at startup, and a program that finds such
-   a name in a directory can't stop there. The step's plan says what it does, with the owner.
+   length, whether it's a symlink) and an exit status from `main`. A name that isn't UTF-8,
+   which Linux allows and Windows' unpaired UTF-16 halves are too, is an error in its place
+   among the entries, `InvalidData` with the directory's path: the program says so and goes
+   on, and a grep exits 2, as for a file it can't read. Never a name with `U+FFFD` in it,
+   which opens nothing, and never skipped without a word. It's the rule D4 of the Os design
+   gave arguments, checked where they're read. A path of bytes, beside `&str`, once a program
+   needs to open such a file (the owner left it to Claude, 17 Dec).
 2. `regex` in t-libs, on bytes: literals, classes, `.`, `^` and `$`, `*`, `+`, `?`, `{m,n}`,
    alternation and groups, compiled to an NFA and run as a Pike VM, linear in the input. A lazy
    DFA once the program is timed and it's what's slow. Each finding goes in t-libs'
    `FRICTION.md`.
-3. The program, a repo of its own under forge, in almanac's T project, with its `FRICTION.md`:
+3. The program, `lkurcak/t-grep`, public as the others are (the owner agreed, 17 Dec), under
+   forge, in almanac's T project and the list of T's repos in `CLAUDE.md`, with its `FRICTION.md`:
    `PATTERN [PATH...]`, the directory it's in by default, recursive, `.gitignore` read; `-i`,
    `-v`, `-w`, `-c`, `-l`, line numbers and colors on a terminal. Its runs a `main.run`.
 4. Timed beside ripgrep and GNU grep on t-lang's tree and a bigger one, on one thread and all.
