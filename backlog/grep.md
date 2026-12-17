@@ -1,0 +1,44 @@
+[← Backlog](../BACKLOG.md)
+
+# A grep of T's
+
+The owner's idea, 17 Dec: some of Linux's coreutils, or something like ripgrep, as a test of
+whether T is ready for real programs. A grep first, as it goes where no program of T's has:
+
+- Most of coreutils call one system call each (`mkdir`, `chmod`, `ln`, `touch`, `stat`), so
+  they would test how much of the system std reaches, one intrinsic at a time, and the checker
+  hardly at all. Its text tools (`wc`, `sort`, `uniq`, `cut`, `tr`) are what t-aoc26 does every
+  day. Some need what's out of scope: `env`, `xargs` and `timeout` start processes.
+- A grep needs a regex engine, the biggest library of T's yet whose every index is proved:
+  states and transitions are indices into lists, a DFA's table `table[state * 256 + byte]`,
+  the shape the checker doesn't prove in nested loops (Later, "An index into a slice in three
+  nested `for` loops").
+- It reads bytes, not strings: a file's lines needn't be UTF-8, so it matches on `&[u8]`, with
+  `.` and classes taking UTF-8 sequences. Big files a buffer at a time, with a line across two
+  buffers; a file with a NUL is binary, and skipped.
+- It walks directories, which std can't: `std::fs` has no `read_dir` and no metadata
+  ("directories, metadata, seeking: not needed yet" in `docs/48-files.md`). And it skips what
+  `.gitignore` says, so it matches globs.
+- It searches files on several threads, from a queue of paths: `Threads::spawn`, `Atomic` and
+  `Mutex` are there, and no program has used them on a shared queue.
+- It exits 0 when something matched, 1 when nothing did and 2 on an error: `main` can give only
+  0, 1 and 101 today (`ExitCode` in `docs/47-io.md`).
+- It can be timed beside ripgrep and GNU grep on the same tree, the first time T's compiled
+  code races a program people use for its speed (the math functions race glibc). A literal is
+  found by skipping to its rarest byte, as `memchr` does, which T's C has to make fast.
+
+## Order
+
+1. A step of std's: directories (`Fs::read_dir`, each entry's name and kind), metadata (kind,
+   length, whether it's a symlink) and an exit status from `main`. A name that isn't UTF-8 is
+   the question: D4 of the Os design checks arguments at startup, and a program that finds such
+   a name in a directory can't stop there. The step's plan says what it does, with the owner.
+2. `regex` in t-libs, on bytes: literals, classes, `.`, `^` and `$`, `*`, `+`, `?`, `{m,n}`,
+   alternation and groups, compiled to an NFA and run as a Pike VM, linear in the input. A lazy
+   DFA once the program is timed and it's what's slow. Each finding goes in t-libs'
+   `FRICTION.md`.
+3. The program, a repo of its own under forge, in almanac's T project, with its `FRICTION.md`:
+   `PATTERN [PATH...]`, the directory it's in by default, recursive, `.gitignore` read; `-i`,
+   `-v`, `-w`, `-c`, `-l`, line numbers and colors on a terminal. Its runs a `main.run`.
+4. Timed beside ripgrep and GNU grep on t-lang's tree and a bigger one, on one thread and all.
+   What it finds is triaged into steps, as every program's was.

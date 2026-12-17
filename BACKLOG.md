@@ -2,11 +2,14 @@
 
 ## Now
 
-1. [The test suite's speed](backlog/test-speed.md): a pull request waits for macOS's runners,
-   none for 15 minutes on 15, 16 and 17 Dec; then its longest jobs, 6 to 7 minutes, four of
-   the five `compiled`'s.
-1. Owner: [macOS on every pull request?](backlog/macos-on-pull-requests.md) While GitHub is
-   short of macOS runners, it's 15 minutes more on most pull requests.
+1. macOS on the pull requests that release alone, as the owner chose (Decisions, in
+   `CLAUDE.md`): an input to forge's rust-ci, `macos: releases`, that its `changes` job reads, so
+   a pull request that changes `Cargo.toml`'s version tests macOS and the others don't; each
+   push to `main` tests it, and the next push no longer cancels its run.
+1. [A grep of T's](backlog/grep.md), searching a tree of files for a pattern as ripgrep does:
+   first a step of std's, directories and an exit status, then a regex library in t-libs.
+1. [The test suite's speed](backlog/test-speed.md): once macOS waits only for a release, its
+   longest jobs, 6 to 7 minutes, four of the five `compiled`'s.
 
 ## Later
 

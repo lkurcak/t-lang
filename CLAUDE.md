@@ -42,6 +42,11 @@ The language's decisions are in each step's doc, `docs/NN-*.md`, under its own
   inferred, so it's checked in full on every `t check` rather than only typed:
   `core::float::dec`'s took an empty program's check from about 100 ms to 180. The test
   `library_functions_say_their_effects` lists any that don't.
+- macOS's jobs run on the pull requests that release, those that change the version in
+  `Cargo.toml`, and on every push to `main`; the other pull requests test Linux and Windows
+  (the owner, 17 Dec 2026). GitHub had been short of macOS runners since 15 Dec, and of #242
+  to #255 one released: the rest needn't wait for macOS, and no release goes out to Homebrew
+  that no macOS ran. A problem on macOS alone shows on `main`, or holds up the next release.
 
 ## What's outside T
 
