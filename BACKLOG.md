@@ -2,14 +2,10 @@
 
 ## Now
 
-1. macOS on the pull requests that release alone, as the owner chose (Decisions, in
-   `CLAUDE.md`): an input to forge's rust-ci, `macos: releases`, that its `changes` job reads, so
-   a pull request that changes `Cargo.toml`'s version tests macOS and the others don't; each
-   push to `main` tests it, and the next push no longer cancels its run.
 1. [A grep of T's](backlog/grep.md), searching a tree of files for a pattern as ripgrep does:
    first a step of std's, directories and an exit status, then a regex library in t-libs.
-1. [The test suite's speed](backlog/test-speed.md): once macOS waits only for a release, its
-   longest jobs, 6 to 7 minutes, four of the five `compiled`'s.
+1. [The test suite's speed](backlog/test-speed.md): with macOS waiting only for a release,
+   its longest jobs, 6 to 7 minutes, four of the five `compiled`'s.
 
 ## Later
 
@@ -283,6 +279,9 @@
 
 ## Done
 
+- CI's macOS on the pull requests that release alone, as the owner chose, by forge's
+  `macos: releases` (forge#64): one that changes no version tests Linux and Windows, and every
+  push to `main` tests macOS too, its run no longer cancelled by the next push's.
 - CI's tests, the sanitizers' two runs side by side, each a job of its own: one after another
   they took 10.0 to 15.6 minutes, which `forge land` waited for, where CI's longest job took 6.6.
   On its own run 5.5 and 7.2, and the pull request waited 7.2.
@@ -317,7 +316,3 @@
   aoc 1 < example.txt`, each with what it prints and how it ends, in cram's shape; `t test` runs
   each after the tests, compiled or interpreted, in the program's directory, and `--bless`
   writes what a run printed. What t-aoc26's first day asked for, and six programs' scripts did.
-- A parameter no field mentions holds what it says (0.139.4): a lifetime borrows, as a `&'a ()`
-  field would, and a type parameter is held, as a `T` would be, each covariant, where Rust
-  refuses one. An `Arg<'a>` of an address outlived what it was of, and an `Of<usize>` was an
-  `Of<{ y: usize | y < 3 }>`, so safe code read what was gone and an index of 7 was proved.

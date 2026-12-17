@@ -25,14 +25,16 @@ it building the crate, as a change of `CC` rebuilds mimalloc and all after it. S
 longest wait whenever macOS had a runner: on #254's, 14.1 minutes where CI's longest job took
 6.6. The two passes are now jobs of their own, side by side.
 
-macOS's jobs are what waits longest now, and least in T's hands: the owner chose, on 17 Dec,
-that only a pull request that releases waits for them (Decisions, in `CLAUDE.md`). On
+macOS's jobs were what waited longest, and least in T's hands: the owner chose, on 17 Dec,
+that only a pull request that releases waits for them (Decisions, in `CLAUDE.md`), and forge's
+`macos: releases` does that since. On
 15 Dec GitHub's notice said "Due to capacity constraints, jobs targeting macOS arm64 runners
 may experience longer queue times": seven macOS jobs that day got no runner in 15 minutes and
 failed (#246, a53f312, forge#62, #248 twice, 3234d37, #249), each passing when re-run, `forge
 land` again after. On 16 Dec both of #252's did, and on the re-run `compiled`'s waited 10
 minutes more: of the 32 minutes from its push to its checks passing, 25 were macOS's runners'.
-On 17 Dec both of #254's did: 22 minutes, 16 of them macOS's. And a pull request's run beside
+On 17 Dec both of #254's did: 22 minutes, 16 of them macOS's; and forge#64's, which brought
+`macos: releases`, got none in three tries from 15:03 to 15:49. And a pull request's run beside
 `main`'s waits for Linux runners too: GitHub runs 20 jobs at once for the account, and a run
 of t-lang's is 17 (#249's four slow tests started 4 to 5 minutes late).
 
