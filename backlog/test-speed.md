@@ -17,14 +17,24 @@ and macOS's `compiled` 6.0, the rest 3.2 to 5.4, once macOS's had a runner, 15 m
 `scripts/ci_times.py` shows the trend, and `scripts/ci_times.py RUN_ID` where one run's time
 went.
 
-macOS's jobs are what waits longest now, and least in T's hands. On 15 Dec GitHub's notice said
-"Due to capacity constraints, jobs targeting macOS arm64 runners may experience longer queue
-times": seven macOS jobs that day got no runner in 15 minutes and failed (#246, a53f312,
-forge#62, #248 twice, 3234d37, #249), each passing when re-run, `forge land` again after. On 16
-Dec both of #252's did, and on the re-run `compiled`'s waited 10 minutes more: of the
-32 minutes from its push to its checks passing, 25 were macOS's runners'. And a
-pull request's run beside `main`'s waits for Linux runners too: GitHub runs 20 jobs at once for
-the account, and a run of t-lang's is 17 (#249's four slow tests started 4 to 5 minutes late).
+That left out Sanitizers, `sanitizers.yml`, which `forge land` waits for as it does every run
+of the head commit, though it isn't a required check: `compiled` again, with AddressSanitizer
+and UndefinedBehaviorSanitizer, then with ThreadSanitizer, one after another in one job. It
+took 10.0 to 15.6 minutes over its twelve runs to #254's, each pass 4.7 to 8.0, a minute of
+it building the crate, as a change of `CC` rebuilds mimalloc and all after it. So it was the
+longest wait whenever macOS had a runner: on #254's, 14.1 minutes where CI's longest job took
+6.6. The two passes are now jobs of their own, side by side.
+
+macOS's jobs are what waits longest now, and least in T's hands: whether a pull request waits
+for them is the owner's to say ([macOS on every pull request?](macos-on-pull-requests.md)). On
+15 Dec GitHub's notice said "Due to capacity constraints, jobs targeting macOS arm64 runners
+may experience longer queue times": seven macOS jobs that day got no runner in 15 minutes and
+failed (#246, a53f312, forge#62, #248 twice, 3234d37, #249), each passing when re-run, `forge
+land` again after. On 16 Dec both of #252's did, and on the re-run `compiled`'s waited 10
+minutes more: of the 32 minutes from its push to its checks passing, 25 were macOS's runners'.
+On 17 Dec both of #254's did: 22 minutes, 16 of them macOS's. And a pull request's run beside
+`main`'s waits for Linux runners too: GitHub runs 20 jobs at once for the account, and a run
+of t-lang's is 17 (#249's four slow tests started 4 to 5 minutes late).
 
 Before: #224 to #227 waited 15.5 to 19.7 minutes, one round each (retrospective 30), `generated`'s
 job 14.7 of the last, as its `math::math_f64_as_mpfr` ran 11 minutes of it, alone for the last

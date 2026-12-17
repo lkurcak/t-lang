@@ -27,28 +27,45 @@ permissions:
 
 jobs:
   # The C backend's differential tests again, each compiled program built
-  # with AddressSanitizer (and LeakSanitizer) and UndefinedBehaviorSanitizer,
-  # stopping at the first report: the C it writes must have no undefined
-  # behaviour and free all it allocates (docs/33-c-backend.md). Then with
-  # ThreadSanitizer. The first with gcc, as everything else here runs with
-  # clang, which `t` prefers (docs/105-float-speed.md), and must work with
-  # any C compiler.
+  # with sanitizers, stopping at the first report: the C it writes must
+  # have no undefined behavior and free all it allocates
+  # (docs/33-c-backend.md), and a program the checker accepted has no data
+  # races (lemma Z2 of docs/41-threads.md). ThreadSanitizer can't be with
+  # AddressSanitizer, so they're two runs of the tests, each in a job of
+  # its own, side by side: one after another they took 10 to 15 minutes,
+  # the longest wait of a pull request's (forge land waits for every run).
   sanitizers:
+    name: sanitizers (${{ matrix.name }})
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # AddressSanitizer (and LeakSanitizer) and
+          # UndefinedBehaviorSanitizer, with gcc, as everything else here
+          # runs with clang, which `t` prefers (docs/105-float-speed.md),
+          # and must work with any C compiler.
+          - name: address
+            cc: gcc
+            cflags: -fsanitize=address,undefined -fno-sanitize-recover=all
+          # ThreadSanitizer, with clang, which `t` takes where there is one,
+          # as it did here with no `CC`: a report, which changes what the
+          # program writes where errors go, fails the test.
+          - name: thread
+            cc: clang
+            cflags: -fsanitize=thread
+    # For the whole job, so the build cache, which keys on `CC`, is this
+    # pass's own: the C compiler builds mimalloc, and a change of it
+    # rebuilds the crate.
+    env:
+      CC: ${{ matrix.cc }}
+      T_LANG_CFLAGS: ${{ matrix.cflags }}
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
+      # ThreadSanitizer's shadow memory needs the kernel's address
+      # randomization turned down.
+      - if: matrix.name == 'thread'
+        run: sudo sysctl vm.mmap_rnd_bits=28
       - run: cargo test --test compiled --locked
-        env:
-          CC: gcc
-          T_LANG_CFLAGS: -fsanitize=address,undefined -fno-sanitize-recover=all
-      # And with ThreadSanitizer, which can't be with AddressSanitizer: a
-      # program the checker accepted has no data races (lemma Z2 of
-      # docs/41-threads.md), so a report, which changes what it writes
-      # where errors go, fails the test. Its shadow memory needs the
-      # kernel's address randomisation turned down.
-      - run: sudo sysctl vm.mmap_rnd_bits=28
-      - run: cargo test --test compiled --locked
-        env:
-          T_LANG_CFLAGS: -fsanitize=thread
