@@ -3,8 +3,8 @@
 ## Now
 
 1. [The test suite's speed](backlog/test-speed.md): a pull request waits for macOS's runners,
-   none for 15 minutes on 15, 16 and 17 Dec; then its longest jobs, about 6 minutes, on any
-   platform.
+   none for 15 minutes on 15, 16 and 17 Dec; then its longest jobs, 6 to 7 minutes, four of
+   the five `compiled`'s.
 1. Owner: [macOS on every pull request?](backlog/macos-on-pull-requests.md) While GitHub is
    short of macOS runners, it's 15 minutes more on most pull requests.
 
@@ -277,6 +277,7 @@
 
 - CI's tests, the sanitizers' two runs side by side, each a job of its own: one after another
   they took 10.0 to 15.6 minutes, which `forge land` waited for, where CI's longest job took 6.6.
+  On its own run 5.5 and 7.2, and the pull request waited 7.2.
 - CI's tests, what checking any program costs: the libraries' graph of polymorphic recursion
   found once, their function bodies shared, less copied for laws and lifting. `fn main() {}`
   50.5 ms to 27.0 at the tests' optimization; on four cores, `generated_more` 195 s to 164,
