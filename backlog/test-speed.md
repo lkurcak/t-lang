@@ -9,11 +9,11 @@ four had (about 6 minutes, every binary and the build alike: `compiled` 405 s an
 Since #246, macOS's `compiled` has a job of its own, since #248 the unit tests that go through
 every program have two, since #249 the interpreter's checks copy less, since #252 golden and
 the docs' programs run on Linux alone and a third of `generated_more` runs in Ubuntu's test job,
-and now checking any program copies and goes through less of the libraries, `fn main() {}`
-27 ms where it was 50 (below, Done). On #249's own run: macOS's 16.2 minutes, on a runner slower still (the build 6.3,
-golden 216 s), then `generated_more`'s 8.7, Windows's 7.2 and `generated`'s 6.3, the rest 4.2 to
-5.2. On #252's own run: macOS's `compiled` 6.9, `programs_check_the_same_every_way`'s
-6.0, `generated_more`'s and golden's 5.5, macOS's 5.2, the rest 2.6 to 4.9.
+and since #254 checking any program copies and goes through less of the libraries,
+`fn main() {}` 27 ms where it was 50 (below, Done). On #252's own run: macOS's `compiled` 6.9,
+`programs_check_the_same_every_way`'s 6.0, `generated_more`'s and golden's 5.5, macOS's 5.2,
+the rest 2.6 to 4.9. On #254's: Windows's 6.6 (its build 4.7), `generated`'s 6.3, `compiled`'s
+and macOS's `compiled` 6.0, the rest 3.2 to 5.4, once macOS's had a runner, 15 minutes after.
 `scripts/ci_times.py` shows the trend, and `scripts/ci_times.py RUN_ID` where one run's time
 went.
 
@@ -85,6 +85,11 @@ On `main` at 4f00e9e, and on the pull request's own run:
   - On four cores here, the tests' binaries beside `main`'s: `generated_more` 195 s to 164,
     `generated_short` 87 to 59, golden 176 to 136, `renaming` 119 to 84, `compiled` 171 to 150.
     The families of few long programs, `maps` and `step_by`, didn't move; `captures` 38 to 25.
+  - On its own run, beside #252's: golden 256 s to 162, `generated_more` 254 to 163,
+    `programs_check_the_same_every_way` 259 to 161 with the graphs compared too, `renaming` 157
+    to 117, macOS's `compiled` 280 to 237. Linux's `compiled`, 176 to 268, and `generated`, 174
+    to 294, had slower runners: their jobs took 5.7 to 7.7 and 6.2 to 11.0 minutes on `main` on
+    14 and 15 Dec, 6.0 and 6.3 here.
 - golden's `golden` and the docs' programs run on Linux alone, as golden's other tests did: what
   a program does in the interpreter is the same on every platform, its streams and files in
   memory, a NaN's bits not said, and a path shown with `/`. Of CI's runs from 15 October to 15

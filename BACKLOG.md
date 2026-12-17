@@ -3,7 +3,8 @@
 ## Now
 
 1. [The test suite's speed](backlog/test-speed.md): a pull request waits for macOS's runners,
-   none for 15 minutes on 15 and 16 Dec; then its longest jobs, 5 to 7 minutes, on any platform.
+   none for 15 minutes on 15, 16 and 17 Dec; then its longest jobs, about 6 minutes, on any
+   platform.
 
 ## Later
 
@@ -275,7 +276,8 @@
 - CI's tests, what checking any program costs: the libraries' graph of polymorphic recursion
   found once, their function bodies shared, less copied for laws and lifting. `fn main() {}`
   50.5 ms to 27.0 at the tests' optimization; on four cores, `generated_more` 195 s to 164,
-  golden 176 to 136, `renaming` 119 to 84; every program's C the same.
+  golden 176 to 136, `renaming` 119 to 84; every program's C the same. On its own CI run, golden's
+  and `generated_more`'s jobs 3.8 and 4.2 minutes, from 5.5.
 - CI's tests, macOS's `compiled` in a job of its own, by forge's `macos-slow-tests` (forge#61):
   on the slow runner, macOS's two jobs 7.1 and 8.2 minutes, where its one took 13.5 to 18.5.
 - CI's tests, a first part: `compiled` checks and lowers each program once for its run and its C,
