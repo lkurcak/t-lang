@@ -128,6 +128,20 @@ pass looks only at what comes after `Counts`, where the package starts.
 The crate root, module 0, is the exception. It's there, empty, before the
 libraries are read, and the program's first file fills it.
 
+What the checks against polymorphic recursion find of the libraries is
+kept too, as M2 lets it be. Their graph is made of uses, and each use's
+edges go from a package to one it depends on, or to the node that every
+impl's methods' own type parameters share (docs/29-closed-and-sealed-traits.md),
+so the libraries' uses are the same in every program's graph. They're
+found once, as the libraries are checked (`Checker::keep_library_graphs`),
+and a program's checking finds only its own. A cycle that makes types
+bigger has an edge of the program's, so it's in the part of the graph that
+the program's edges reach and are reached from, which is all that's gone
+through (`generics::polymorphic_recursion_after`): of `fn main() {}`'s,
+nothing. Finding all of it again took a fifth of the time checking and
+running `fn main() {}` took. `programs_check_the_same_every_way` compares
+the two, the uses and what's found, for every program in `tests/t`.
+
 `load` starts from the libraries as checking left them, with their paths
 resolved. So tools that only read a program (`t fmt` doesn't, but
 renaming and the language server do) get the libraries' checked text

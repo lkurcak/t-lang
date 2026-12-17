@@ -1945,7 +1945,7 @@ impl Rewrite<'_> {
             }
         }
         self.interface = None;
-        self.expr(&mut f.body)?;
+        self.expr(std::sync::Arc::make_mut(&mut f.body))?;
         self.interface = outer;
         self.params.truncate(self.params.len() - n);
         Ok(())

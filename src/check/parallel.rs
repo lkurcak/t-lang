@@ -570,7 +570,8 @@ impl Checker {
                 witnesses,
             } => {
                 for (i, t) in effects {
-                    if let Type::Fn(sig) = &mut self.fns[*i].scheme.ty {
+                    let f = std::sync::Arc::make_mut(&mut self.fns[*i]);
+                    if let Type::Fn(sig) = &mut f.scheme.ty {
                         *sig.effects = t.clone();
                     }
                 }
@@ -818,7 +819,7 @@ impl Outputs {
 #[cfg(test)]
 mod tests {
     use super::super::info::Info;
-    use super::super::{BODIES, Bodies, Libraries, MINTS, PANICS, RETRIED, check_against};
+    use super::super::{BODIES, Bodies, GRAPHS, Libraries, MINTS, PANICS, RETRIED, check_against};
     use super::FELL_BACK;
     use crate::size::LOWERED;
     use std::collections::{HashMap, HashSet};
@@ -921,7 +922,11 @@ mod tests {
     /// finds the same errors and warnings as `check_lowered` does, but for a
     /// type too big that only lowering finds (`size::LOWERED`), with its bodies
     /// checked at once too. Each program's bodies are checked at once one
-    /// of the ways, by turns, and never one at a time instead.
+    /// of the ways, by turns, and never one at a time instead. And as it's
+    /// checked that way, the checks against polymorphic recursion find what
+    /// they find of the whole graph, of which they go through only the part
+    /// the program's uses reach, with the libraries' kept: whose uses are
+    /// those of the libraries in it (`check::GRAPHS`).
     #[test]
     #[cfg_attr(
         not(target_os = "linux"),
@@ -948,11 +953,14 @@ mod tests {
         // time, and how many of those were proved: none should be.
         let tried = std::sync::atomic::AtomicUsize::new(0);
         let proved = std::sync::atomic::AtomicUsize::new(0);
+        let graphs = std::sync::Mutex::new(Vec::new());
+        let compared = std::sync::atomic::AtomicUsize::new(0);
         let check = |path: &Path, way: Bodies, full: bool| {
             let src = std::fs::read_to_string(path).unwrap();
             let read = &crate::load::read_file;
             checking(way, || {
                 RETRIED.set(Some((0, 0)));
+                GRAPHS.set((!full).then(|| (0, Vec::new())));
                 let checked = match full {
                     true => crate::check_files(path, &src, read),
                     false => crate::check_only_files(path, &src, read),
@@ -960,6 +968,11 @@ mod tests {
                 let (t, p) = RETRIED.get().unwrap_or_default();
                 tried.fetch_add(t, std::sync::atomic::Ordering::Relaxed);
                 proved.fetch_add(p, std::sync::atomic::Ordering::Relaxed);
+                let name = path.file_name().unwrap().to_string_lossy();
+                let (n, differences) = GRAPHS.take().unwrap_or_default();
+                compared.fetch_add(n, std::sync::atomic::Ordering::Relaxed);
+                let mut graphs = graphs.lock().unwrap();
+                graphs.extend(differences.into_iter().map(|d| format!("{name}: {d}")));
                 checked
             })
         };
@@ -1034,6 +1047,15 @@ mod tests {
                 .collect()
         });
         assert!(failures.is_empty(), "{}", failures.join("\n\n"));
+        let graphs = graphs.into_inner().unwrap();
+        assert!(graphs.is_empty(), "{}", graphs.join("\n"));
+        // Both graphs of each package of each program, but of one that
+        // doesn't get as far.
+        let compared = compared.into_inner();
+        assert!(
+            compared > paths.len(),
+            "the graphs were compared {compared} times"
+        );
         let (tried, proved) = (tried.into_inner(), proved.into_inner());
         assert!(
             proved == 0,

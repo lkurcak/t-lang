@@ -71,16 +71,16 @@ impl Checker {
             made: Vec::new(),
         };
         for f in &mut fns[from.fns..] {
-            w.expr(&mut f.body);
+            w.expr(std::sync::Arc::make_mut(&mut f.body));
         }
         for d in &mut impls[from.impls..] {
             for f in &mut d.methods {
-                w.expr(&mut f.body);
+                w.expr(std::sync::Arc::make_mut(&mut f.body));
             }
         }
         for t in &mut traits[from.traits..] {
             for m in t.methods.iter_mut().filter(|m| m.provided) {
-                w.expr(&mut m.decl.body);
+                w.expr(std::sync::Arc::make_mut(&mut m.decl.body));
             }
         }
         let (made, after) = (std::mem::take(&mut w.made), w.next_id);
