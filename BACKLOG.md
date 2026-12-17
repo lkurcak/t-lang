@@ -93,6 +93,11 @@
 - Proofs in a body of lets each of the one before read every fact: 800 such lets take 1.2 s
   to check, 1,600 take 4.5 ("What it doesn't do" in `docs/122-long-bodies.md`). Which facts
   mention each variable, kept by the walk as facts come and go, rather than made for each proof.
+- `t test` and `t check` of a directory walk into each directory under it by its name made
+  UTF-8 with `U+FFFD` (`walk` in `src/load.rs`): one whose name isn't UTF-8 is reported as
+  ``cannot read `a�` ``, a directory that isn't there, and where `a�` is there too, it's walked
+  twice and the other not at all. An entry it can't read is passed over without a word. Walk by
+  the names the OS gives, and say which isn't UTF-8, as `backlog/grep.md` has a grep do.
 - `usize::MAX`: today it's `core::num::greatest::<usize>()`, which is hard to find. Make it
   findable, or add associated consts.
 - What a `&mut` a call gives points to: `{ r: &mut M | r.rows() == 3 }` can't be proved
