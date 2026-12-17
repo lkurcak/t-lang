@@ -268,6 +268,11 @@
 - Doctests: the code in doc comments checked and run (`README.md`, Tests, calls them the
   natural next step).
 - Homebrew: `brew upgrade t` says there's no formula named `t`; check the tap's formula name.
+- A push's run on `main` whose macOS job gets no runner in 15 minutes fails, and since #261 no
+  pull request waits for it, so nothing re-runs it: ad277e5's `compiled` on macOS was cancelled
+  so, where its other macOS job passed. A real failure on macOS hides among those until the next
+  release's pull request: re-run them, by hand at each session's start or by something of
+  forge's, or say which failed for want of a runner.
 - A look at the process for every project, in the owner's `CLAUDE.md`, with forge reporting
   CI times across repos, if t-lang's (each retrospective, in its `CLAUDE.md`) pays.
 - Not decided, the owner's ideas for new programs: an embedded database (a B-tree over
@@ -281,7 +286,8 @@
 
 - CI's macOS on the pull requests that release alone, as the owner chose, by forge's
   `macos: releases` (forge#64): one that changes no version tests Linux and Windows, and every
-  push to `main` tests macOS too, its run no longer cancelled by the next push's.
+  push to `main` tests macOS too, its run no longer cancelled by the next push's. #261 itself
+  merged 7 minutes after it was opened, its run 6.2, 15 jobs where there were 17.
 - CI's tests, the sanitizers' two runs side by side, each a job of its own: one after another
   they took 10.0 to 15.6 minutes, which `forge land` waited for, where CI's longest job took 6.6.
   On its own run 5.5 and 7.2, and the pull request waited 7.2.
