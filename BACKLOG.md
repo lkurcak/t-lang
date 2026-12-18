@@ -9,6 +9,16 @@
 
 ## Later
 
+- t-aoc26's CI runs `t test` alone, where every other T program's `tests/run.sh` runs `t check
+  --deny-warnings` and `t fmt --check` too, and 12 of its 18 files aren't as `t fmt` writes them
+  (155 lines it makes 341). Formatted, every day checks so and the 49 cases pass: then
+  `tests/run.sh` with no case list runs all three, and CI runs it.
+- [t-aoc26 behind T](backlog/t-aoc26-behind-t.md): FRICTION.md says `i128` waits on the owner,
+  who decided it on 12 Dec, and links `tests/examples.tsv`, gone; days 7 and 12 keep workarounds
+  for `values_mut` and `map_or`, and days 5 and 6 keep sets as `Map<u64, ()>`, each tried in a copy.
+- [What t-aoc26's examples never reach](backlog/t-aoc26-untested.md): day 9's second try at an
+  undecided edge, which a `panic` can take the place of with every case passing; day 11's count
+  past 10^19; and every day's errors. Each is right today, against brute force and a count of 2^64.
 - tcalc's evaluator can't panic, and the README says "its type says so", but nothing holds it to
   that: tcalc writes no `with`, so `eval`'s is inferred, and a `checked_add(*n, 0).expect(..)` put
   in it passes `tests/run.sh`. `eval` saying `with {}` checks today, and refuses a `+` added to it.
@@ -391,6 +401,9 @@
 
 ## Done
 
+- A review of t-aoc26, its first, with nothing in particular in mind: its code, tests, docs and
+  friction log, each day's program on 20,000 mutated examples, day 9's loops against brute force,
+  and day 11's count past 64 bits. Three findings, the first three under Later.
 - A review of tcalc, its first, with nothing in particular in mind: its code, tests, docs,
   dependency and friction log, and its lines at the edges of an `i64` and of its input. Five
   findings, the first five under Later.
@@ -416,8 +429,3 @@
 - CI's tests, the sanitizers' two runs side by side, each a job of its own: one after another
   they took 10.0 to 15.6 minutes, which `forge land` waited for, where CI's longest job took 6.6.
   On its own run 5.5 and 7.2, and the pull request waited 7.2.
-- CI's tests, what checking any program costs: the libraries' graph of polymorphic recursion
-  found once, their function bodies shared, less copied for laws and lifting. `fn main() {}`
-  50.5 ms to 27.0 at the tests' optimization; on four cores, `generated_more` 195 s to 164,
-  golden 176 to 136, `renaming` 119 to 84; every program's C the same. On its own CI run, golden's
-  and `generated_more`'s jobs 3.8 and 4.2 minutes, from 5.5.
