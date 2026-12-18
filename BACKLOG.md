@@ -9,6 +9,23 @@
 
 ## Later
 
+- [t-nonograms' solver, which can freeze the game](backlog/t-nonograms-solver.md): its budget
+  counts guesses, and each guess solves every line again. Of sixty random 30x30 puzzles `load`ed,
+  three wait 15 to 36 s for "more than one solution" and three 91 to 94 s for "gave up", in
+  silence, compiled. Solving only the guessed cell's row and column again took 36 s to 9.8.
+- t-nonograms stops on a block within its line's length of the greatest `usize`: `load` of rows
+  `18446744073709551615` and columns `1` ends the game, "integer overflow" at `line.t:118`,
+  `i + block(clue, j)`, status 101. A block longer than its line can't fit: say so before adding.
+- [t-nonograms' docs behind T](backlog/t-nonograms-docs.md): the README and `CLAUDE.md` say
+  `t main.t` interprets, which it hasn't since 0.60.0; FRICTION.md's `into_ok`, and a `for` that
+  told the checker nothing of its range; `CLAUDE.md`'s modules, `.gitignore`, a usage message.
+- t-nonograms' transcript never gives the game a command line: `nonograms play 3`, the example
+  in `main.t`'s doc and FRICTION.md, runs in no test (`main.t:118`). Nor do `undo` with nothing
+  to undo, `new 0 3`, `new`'s and `play`'s usage, `hint` with no line to go on, or `solve` in a
+  puzzle with more than one solution.
+- t-nonograms' t-libs, 113 commits behind: `t.toml` pins `4bb7e6d` (t-libs#40, 10 Nov), and
+  `grid` and `term` have changed since. On t-libs' `f782a1d` with t 0.143.0, `tests/run.sh`
+  passes with the same transcript, so bump the `rev`.
 - [t-metal's timer, which nothing checks](backlog/t-metal-timer.md): `tests/run.sh` blanks every
   `uptime`, so it passes with no interrupt counted, `sleep` giving back at once and `uptime` in
   seconds. The kernel's one unit test checks T's `{:016x}`, not the kernel.
@@ -354,6 +371,9 @@
 
 ## Done
 
+- A review of t-nonograms, its first, with nothing in particular in mind: its code, tests, docs,
+  dependencies and friction log, its line solver against every way to fill a line of up to 7
+  cells, and its solver on random puzzles. Five findings, the first five under Later.
 - A review of t-metal, its first, with nothing in particular in mind: its code, tests, docs,
   dependencies and friction log, the kernel built and run on QEMU. Four findings, the first four
   under Later.
@@ -380,7 +400,3 @@
   and `generated_more`'s jobs 3.8 and 4.2 minutes, from 5.5.
 - CI's tests, macOS's `compiled` in a job of its own, by forge's `macos-slow-tests` (forge#61):
   on the slow runner, macOS's two jobs 7.1 and 8.2 minutes, where its one took 13.5 to 18.5.
-- CI's tests, a first part: `compiled` checks and lowers each program once for its run and its C,
-  and starts each without forking the test; `docs` runs its blocks on every core; the tests are
-  built with lines alone for debug information. On four cores, `compiled` 219 s to 165, `docs` 58
-  to 16, the build 105 to 79.
