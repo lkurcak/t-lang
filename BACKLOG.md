@@ -9,6 +9,16 @@
 
 ## Later
 
+- [t-fmt's syntax errors](backlog/t-fmt-errors.md): `tests/run.sh` checks only that t-fmt fails
+  where `t fmt` does, and 5 of the 130 errors in t-lang's files give another message: two
+  messages of steps 100 and 101 never came over. The README says they're t-lang's.
+- A repeated `#[test]`, `#[intrinsic]`, `#[measure]`, `#[blame_caller]` or `#[kernel]` is taken as
+  one, and `t fmt` drops the second. With a `///` between the two (`/// a`, `#[test]`, `/// b`,
+  `#[test]`, `fn f() {}`), `t fmt` refuses: "the output is a different program; this is a bug in
+  `t fmt`", and t-fmt prints the `/// b` moved. A syntax error in the parser's `head`, ported.
+- [t-fmt behind T](backlog/t-fmt-behind-t.md): 45 of its 64 calls of `text::item` and
+  `text::byte`, which panic where the checker couldn't prove an index, check as indexing on
+  0.143.0; four tuple matches stand in for guards; FRICTION.md still says T has no guards.
 - t-aoc26's CI runs `t test` alone, where every other T program's `tests/run.sh` runs `t check
   --deny-warnings` and `t fmt --check` too, and 12 of its 18 files aren't as `t fmt` writes them
   (155 lines it makes 341). Formatted, every day checks so and the 49 cases pass: then
@@ -401,6 +411,9 @@
 
 ## Done
 
+- A review of t-fmt, its first, with nothing in particular in mind: its code, tests, docs and
+  friction log, and the port beside `t fmt` on every other T repo's files and on about 31,000
+  copies of t-lang's, reshaped or broken. Three findings, the first three under Later.
 - A review of t-aoc26, its first, with nothing in particular in mind: its code, tests, docs and
   friction log, each day's program on 20,000 mutated examples, day 9's loops against brute force,
   and day 11's count past 64 bits. Three findings, the first three under Later.
@@ -426,6 +439,3 @@
   `macos: releases` (forge#64): one that changes no version tests Linux and Windows, and every
   push to `main` tests macOS too, its run no longer cancelled by the next push's. #261 itself
   merged 7 minutes after it was opened, its run 6.2, 15 jobs where there were 17.
-- CI's tests, the sanitizers' two runs side by side, each a job of its own: one after another
-  they took 10.0 to 15.6 minutes, which `forge land` waited for, where CI's longest job took 6.6.
-  On its own run 5.5 and 7.2, and the pull request waited 7.2.
