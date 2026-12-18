@@ -9,6 +9,18 @@
 
 ## Later
 
+- [t-metal's timer, which nothing checks](backlog/t-metal-timer.md): `tests/run.sh` blanks every
+  `uptime`, so it passes with no interrupt counted, `sleep` giving back at once and `uptime` in
+  seconds. The kernel's one unit test checks T's `{:016x}`, not the kernel.
+- [t-metal behind T](backlog/t-metal-behind-t.md): FRICTION.md says `trap`'s `Hex`, `into_ok` and
+  t-libs' `heap`, all gone, and that T has no match guards. The sieve's two `while`s with invariants
+  can be `for`s over `2..=n` and a `step_by`.
+- t-metal spins a host core while it waits for a key (`uart::get` polls the UART) or a `sleep`
+  (which polls the ticks): 5.0 s of CPU in 5 s idle at the prompt. Tried in a copy, a `wfi` in both
+  loops, an import from start.S, takes 0.02 s, and the timer's interrupt wakes it within 10 ms.
+- t-metal's t-libs, 101 commits behind: `shell/t.toml` pins `b1e77f0` (t-libs#52, t 0.85.0), and
+  `hashmap` has changed since (t-libs#68, t-libs#94). On t-libs' `f782a1d` with t 0.143.0,
+  `tests/run.sh` passes with the same transcript, so bump the `rev`.
 - [t-life's pool keeps its cores busy on a terminal](backlog/t-life-pool-spins.md), paused or
   not: 75 s of CPU in 4.7 s, where `one` takes 0.01 s, as its threads spin at a barrier between
   frames. `spawn`, which took 0.04 s, could be the default on a terminal.
@@ -342,6 +354,9 @@
 
 ## Done
 
+- A review of t-metal, its first, with nothing in particular in mind: its code, tests, docs,
+  dependencies and friction log, the kernel built and run on QEMU. Four findings, the first four
+  under Later.
 - A review of t-life, its first, with nothing in particular in mind: its code, tests, docs,
   dependencies and friction log, its engines under ThreadSanitizer and on a terminal. Five
   findings, the first five under Later.
@@ -369,6 +384,3 @@
   and starts each without forking the test; `docs` runs its blocks on every core; the tests are
   built with lines alone for debug information. On four cores, `compiled` 219 s to 165, `docs` 58
   to 16, the build 105 to 79.
-- Step 135 (0.143.0): a map's values changed in place, `Map::iter_mut`, `values_mut` and `for
-  (k, v) in &mut m`, in safe T: bounded by the map's length, which is known after. What
-  t-aoc26's seventh day asked for, where it built a second map.
