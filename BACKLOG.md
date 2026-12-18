@@ -9,6 +9,26 @@
 
 ## Later
 
+- tcalc's evaluator can't panic, and the README says "its type says so", but nothing holds it to
+  that: tcalc writes no `with`, so `eval`'s is inferred, and a `checked_add(*n, 0).expect(..)` put
+  in it passes `tests/run.sh`. `eval` saying `with {}` checks today, and refuses a `+` added to it.
+- A line of tcalc's input that isn't UTF-8 ends the session:
+  `printf '1+1\n\xff\n2+2\n' | t main.t` says "error: stream did not contain valid UTF-8" and
+  exits 1, `2+2` never read, where every other bad line is reported in its place and the next
+  goes on. `read_line` has read the whole line when it gives `InvalidData`, so `session` can say
+  so and go on.
+- [tcalc at the least `i64`, and after a tab](backlog/tcalc-edges.md): `m % -1` of the least says
+  overflow where it's 0, the least, which tcalc prints, can't be typed back, and a `^` after a tab
+  is in the wrong column. No test has them, where 21 of the 22 lines its `#[test]`s check are in
+  `main.run` too.
+- tcalc's one dependency, t-libs' `hashmap`, pinned 119 commits behind (t-libs#34, 9 Nov), can go:
+  `alloc::map::Map` (step 111) is looked up by a `&str` too, and with `use alloc::map::Map;` in
+  `eval.t` and no `[dependencies]` in `t.toml`, `tests/run.sh` passes with the same transcript.
+  Five other programs try T's packages. The README's paragraph on t-libs goes.
+- [tcalc behind T](backlog/tcalc-behind-t.md): the README's `Box`es and `cargo install t-lang
+  --version 0.32.0`, `CLAUDE.md`'s "`t` is an interpreter" and "no `std` yet", and four entries
+  of FRICTION.md T has overtaken. Its messages are built a `push` at a time, where `Display` and
+  `f".."` take `main.t` from 195 lines to 149.
 - [t-nonograms' solver, which can freeze the game](backlog/t-nonograms-solver.md): its budget
   counts guesses, and each guess solves every line again. Of sixty random 30x30 puzzles `load`ed,
   three wait 15 to 36 s for "more than one solution" and three 91 to 94 s for "gave up", in
@@ -371,6 +391,9 @@
 
 ## Done
 
+- A review of tcalc, its first, with nothing in particular in mind: its code, tests, docs,
+  dependency and friction log, and its lines at the edges of an `i64` and of its input. Five
+  findings, the first five under Later.
 - A review of t-nonograms, its first, with nothing in particular in mind: its code, tests, docs,
   dependencies and friction log, its line solver against every way to fill a line of up to 7
   cells, and its solver on random puzzles. Five findings, the first five under Later.
@@ -398,5 +421,3 @@
   50.5 ms to 27.0 at the tests' optimization; on four cores, `generated_more` 195 s to 164,
   golden 176 to 136, `renaming` 119 to 84; every program's C the same. On its own CI run, golden's
   and `generated_more`'s jobs 3.8 and 4.2 minutes, from 5.5.
-- CI's tests, macOS's `compiled` in a job of its own, by forge's `macos-slow-tests` (forge#61):
-  on the slow runner, macOS's two jobs 7.1 and 8.2 minutes, where its one took 13.5 to 18.5.
