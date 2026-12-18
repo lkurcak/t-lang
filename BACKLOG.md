@@ -9,6 +9,20 @@
 
 ## Later
 
+- [t-libs' GPU tests, checked where they can't run](backlog/t-libs-gpu-tests.md): without
+  `libcuda`, `tests/run.sh` skips `cuda`'s and `nn_gpu`'s tests whole, so CI never checks them,
+  though both check without a GPU. No pull request since t-libs#135 (6 Dec) says they ran, and
+  running them needs the PC.
+- [Tests of t-libs' `matrix`](backlog/t-libs-matrix-tests.md), the one package without them:
+  without a GPU, every test passes with `mul_tn_add` leaving out a batch's rows past a multiple of
+  4, a `Linear`'s weights' gradients, and with an `argmax` that always gives 0.
+- [t-libs' docs behind its code](backlog/t-libs-docs.md): the README says nothing in `cuda` is
+  `unsafe` and a kernel never reaches the host, which t-libs#112 found false; also the grid's
+  methods, `nn`'s `Seq<f32, ..>`, and FRICTION.md's formatted `panic` and `for` with an
+  `invariant`, both in T already.
+- [Copies in t-libs' `nn`](backlog/t-libs-copies.md): a row's softmax in both losses, and a
+  convolution's weights' gradients in `backward` and `learn`, where the order of every sum is what
+  t-mnist and `nn_gpu` follow to the bit.
 - [The programs the tests that go through every program miss](backlog/programs-the-tests-miss.md):
   `programs_check_the_same_every_way` reads only `tests/t/*.t`, so no program with a dependency
   is ever checked at once beside in order; two more unit tests skip them too, `t fmt`'s tests
@@ -300,6 +314,8 @@
 
 ## Done
 
+- A review of t-libs, its first, with nothing in particular in mind: its packages' code, tests,
+  docs and dependents. Four findings, the first four under Later.
 - A review of t-lang, its first, with nothing in particular in mind: its dependencies, code,
   docs, tests and scripts. Five findings, the first five under Later.
 - CI's macOS on the pull requests that release alone, as the owner chose, by forge's
@@ -332,7 +348,3 @@
 - Step 134 (0.142.0): `Option`'s `map_or`, `map_or_else`, `is_some_and` and `filter`, each
   asking for `Discard` only of what it throws away; where `is_some_and` says yes, `unwrap` after
   it can't panic. What t-aoc26's twelfth day asked for.
-- Step 133 (0.141.0): several programs. A `t.toml` lists the files beside it other programs
-  start in, `programs = ["part1.t", "part2.t"]`, sharing the directory's modules; `t test` and
-  `t check` of a directory, or with no path of `.`, do so for every program and library under
-  it. What t-aoc26's first day asked for: its twelve days pass with `t test` at its root.
