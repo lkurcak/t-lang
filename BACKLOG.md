@@ -9,6 +9,20 @@
 
 ## Later
 
+- [t-life's pool keeps its cores busy on a terminal](backlog/t-life-pool-spins.md), paused or
+  not: 75 s of CPU in 4.7 s, where `one` takes 0.01 s, as its threads spin at a barrier between
+  frames. `spawn`, which took 0.04 s, could be the default on a terminal.
+- [t-life's terminal test checks the count, not the boards](backlog/t-life-terminal-test.md): it
+  names no seed, so nothing compares what the engines draw, and with every engine's `load` broken
+  it still passes.
+- [t-life on a terminal smaller than its board](backlog/t-life-terminal-fit.md): with a `--size`
+  bigger than the terminal, each line wraps and the screen scrolls each frame, as in t-maze.
+- [The sizes in t-life's pool, said in its types](backlog/t-life-pool-sizes.md): refined `Mutex`es,
+  which FRICTION.md says the pool hasn't adopted, in place of run-time checks that would quietly
+  give a wrong board, or a hang.
+- [Smaller ones in t-life](backlog/t-life-smaller.md): a `sync` module `CLAUDE.md` names that went
+  in 0.90.0, its ThreadSanitizer line, `play`'s doc, the status line's thread count, the bench's
+  error on stdout, "neighbour", and exit 0 on a bad command line.
 - [t-maze's agent, never run in the interpreter](backlog/t-maze-interpreter.md): `learn.t`'s
   test, `tests/run.sh` and FRICTION.md say `t test` interprets a lesson. It has compiled tests
   since step 44, and CI interprets only the transcript, which never reaches the agent.
@@ -328,6 +342,9 @@
 
 ## Done
 
+- A review of t-life, its first, with nothing in particular in mind: its code, tests, docs,
+  dependencies and friction log, its engines under ThreadSanitizer and on a terminal. Five
+  findings, the first five under Later.
 - A review of t-maze, its first, with nothing in particular in mind: its code, tests, docs,
   dependencies and friction log. Five findings, the first five under Later.
 - A review of t-libs, its first, with nothing in particular in mind: its packages' code, tests,
@@ -355,9 +372,3 @@
 - Step 135 (0.143.0): a map's values changed in place, `Map::iter_mut`, `values_mut` and `for
   (k, v) in &mut m`, in safe T: bounded by the map's length, which is known after. What
   t-aoc26's seventh day asked for, where it built a second map.
-- T's programs' scripts as transcripts: what tcalc, t-nonograms, t-chess, t-maze and t-life print
-  is a `main.run`, which `t test` runs, and their scripts again interpreted where they did, each
-  run what the file it replaced said, to the byte (tcalc#145, t-nonograms#121, t-chess#9,
-  t-maze#103, t-life#93); t-aoc26's 48 cases are a `main.run` a day, and its CI runs `t test`
-  (t-aoc26#38). t-life's bench and t-maze's agent learning stay scripts'
-  (`docs/132-transcripts.md`).
