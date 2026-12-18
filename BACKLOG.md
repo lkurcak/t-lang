@@ -9,6 +9,22 @@
 
 ## Later
 
+- [The programs the tests that go through every program miss](backlog/programs-the-tests-miss.md):
+  `programs_check_the_same_every_way` reads only `tests/t/*.t`, so no program with a dependency
+  is ever checked at once beside in order; two more unit tests skip them too, `t fmt`'s tests
+  skip `core/float`, and the grammar's skip `std`.
+- [Copies that have drifted](backlog/drifted-copies.md): the built-in effects are spelled out in
+  seven places, and `effect global` is taken, then means the built-in; a `t.toml`'s `programs` is
+  read twice, so a name listed twice is checked twice and each error said twice.
+- [Checks weaker than they say](backlog/weak-checks.md): `bench/float/run.py` compares nbody's
+  and spectral's answers to 9 digits, not the bit; an error's fix passes where its error comes
+  back moved; `tests/extern.rs` takes more output than said; the docs' fragments are only parsed.
+- [What nothing reads](backlog/unread-code.md): five of `Info`'s maps, which every thread fills
+  and `parallel.rs` takes in and compares, unread since step 32; `exhaust::variant_inhabited`,
+  whose doc says the walk uses it; four `pub` methods and a field.
+- [Docs behind the code](backlog/stale-docs.md): README's lints (17 of 26), keywords, names of
+  consts, what the checker trusts and a test command that runs nothing; four comments in `src`;
+  and of Later, MNIST's `panic` and `for` and the bound of `2 * i * (2 * i + 1)`, done already.
 - A law's promises once a package: `law_tables` adds each law's `LawPost`s again for every
   package checked, the earlier packages' too, so after the libraries core's `Range::next` has
   its two laws' promises six times, and each package of a program adds them again: what a call
@@ -284,6 +300,8 @@
 
 ## Done
 
+- A review of t-lang, its first, with nothing in particular in mind: its dependencies, code,
+  docs, tests and scripts. Five findings, the first five under Later.
 - CI's macOS on the pull requests that release alone, as the owner chose, by forge's
   `macos: releases` (forge#64): one that changes no version tests Linux and Windows, and every
   push to `main` tests macOS too, its run no longer cancelled by the next push's. #261 itself
@@ -318,7 +336,3 @@
   start in, `programs = ["part1.t", "part2.t"]`, sharing the directory's modules; `t test` and
   `t check` of a directory, or with no path of `.`, do so for every program and library under
   it. What t-aoc26's first day asked for: its twelve days pass with `t test` at its root.
-- Step 132 (0.140.0): transcripts. `main.run`, beside `main.t`, holds runs of the program, `  $
-  aoc 1 < example.txt`, each with what it prints and how it ends, in cram's shape; `t test` runs
-  each after the tests, compiled or interpreted, in the program's directory, and `--bless`
-  writes what a run printed. What t-aoc26's first day asked for, and six programs' scripts did.
