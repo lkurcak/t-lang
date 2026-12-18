@@ -9,6 +9,20 @@
 
 ## Later
 
+- [t-maze's agent, never run in the interpreter](backlog/t-maze-interpreter.md): `learn.t`'s
+  test, `tests/run.sh` and FRICTION.md say `t test` interprets a lesson. It has compiled tests
+  since step 44, and CI interprets only the transcript, which never reaches the agent.
+- [t-maze on a terminal it doesn't fit](backlog/t-maze-terminal.md): narrower than the help line,
+  with an odd number of rows, the screen scrolls each frame and the maze's top wall is lost; a
+  size bigger than the terminal can't be read. No test plays the size that fills the terminal.
+- [t-maze's t-libs, 18 commits behind](backlog/t-maze-t-libs-pin.md), from before the graph moved
+  to alloc's heap (t-libs#144). On main, one case of `main.run` needs blessing again. Every T
+  repo's pin drifts, as `forge bump` moves only `t`: that's a forge check.
+- Seven `panic`s in t-maze's agent that the checker now proves can't happen: five "a network for
+  another view" and two "a walk past the last". Without them it checks with `--deny-warnings`.
+- [Smaller ones in t-maze](backlog/t-maze-smaller.md): the limit on a walk's steps spelled four
+  ways, `around` twice, "colour" where the owner writes "color", and `main.t`'s doc without the
+  agent.
 - [t-libs' GPU tests, checked where they can't run](backlog/t-libs-gpu-tests.md): without
   `libcuda`, `tests/run.sh` skips `cuda`'s and `nn_gpu`'s tests whole, so CI never checks them,
   though both check without a GPU. No pull request since t-libs#135 (6 Dec) says they ran, and
@@ -314,6 +328,8 @@
 
 ## Done
 
+- A review of t-maze, its first, with nothing in particular in mind: its code, tests, docs,
+  dependencies and friction log. Five findings, the first five under Later.
 - A review of t-libs, its first, with nothing in particular in mind: its packages' code, tests,
   docs and dependents. Four findings, the first four under Later.
 - A review of t-lang, its first, with nothing in particular in mind: its dependencies, code,
@@ -345,6 +361,3 @@
   t-maze#103, t-life#93); t-aoc26's 48 cases are a `main.run` a day, and its CI runs `t test`
   (t-aoc26#38). t-life's bench and t-maze's agent learning stay scripts'
   (`docs/132-transcripts.md`).
-- Step 134 (0.142.0): `Option`'s `map_or`, `map_or_else`, `is_some_and` and `filter`, each
-  asking for `Discard` only of what it throws away; where `is_some_and` says yes, `unwrap` after
-  it can't panic. What t-aoc26's twelfth day asked for.
