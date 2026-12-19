@@ -1157,7 +1157,10 @@ fn programs_read_directories_and_end_with_their_status() {
         symlink("sub", top.join("to-sub")).unwrap();
         let pipe = std::ffi::CString::new(top.join("pipe").to_str().unwrap()).unwrap();
         assert_eq!(unsafe { libc::mkfifo(pipe.as_ptr(), 0o644) }, 0);
-        want.extend(["top/broken link not found (os error 2)", "top/pipe other other"]);
+        want.extend([
+            "top/broken link not found (os error 2)",
+            "top/pipe other other",
+        ]);
     }
     want.extend(["top/sub dir dir", "top/sub/z.txt file file 2"]);
     #[cfg(unix)]
@@ -1176,7 +1179,12 @@ fn programs_read_directories_and_end_with_their_status() {
         if interp || cfg!(windows) {
             c.arg("--interp");
         }
-        let out = c.arg("walk.t").arg("top").current_dir(&dir).output().unwrap();
+        let out = c
+            .arg("walk.t")
+            .arg("top")
+            .current_dir(&dir)
+            .output()
+            .unwrap();
         assert_eq!(String::from_utf8_lossy(&out.stdout), want, "{out:?}");
         assert_eq!(out.status.code(), Some(status), "{out:?}");
         // What isn't there, the status the program says for it.
@@ -1184,7 +1192,12 @@ fn programs_read_directories_and_end_with_their_status() {
         if interp || cfg!(windows) {
             c.arg("--interp");
         }
-        let out = c.arg("walk.t").arg("missing").current_dir(&dir).output().unwrap();
+        let out = c
+            .arg("walk.t")
+            .arg("missing")
+            .current_dir(&dir)
+            .output()
+            .unwrap();
         assert_eq!(out.status.code(), Some(3), "{out:?}");
         assert!(out.stderr.is_empty(), "{out:?}");
     }

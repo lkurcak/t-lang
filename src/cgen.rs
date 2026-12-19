@@ -682,10 +682,10 @@ impl<'e> Gen<'e> {
                     // file's `struct t_file` is; where the directory's
                     // `struct t_dir` is.
                     Some(
-                        IntrinsicType::JoinHandle | IntrinsicType::ReadFile | IntrinsicType::ReadDir,
-                    ) => {
-                        members.push_str(" void *p;")
-                    }
+                        IntrinsicType::JoinHandle
+                        | IntrinsicType::ReadFile
+                        | IntrinsicType::ReadDir,
+                    ) => members.push_str(" void *p;"),
                     // Nothing: the stream or capability is the machine's.
                     Some(
                         IntrinsicType::Message
