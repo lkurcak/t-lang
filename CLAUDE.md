@@ -7,7 +7,7 @@ default branch, so it has to be true there.
 
 - Sections: a `# Backlog` title, then `## Now` (one ordered list, in order), `## Later`,
   `## Done`. Later may be grouped under `###` headings; Now may not. Every item under Now
-  may be numbered `1.`, so that removing one doesn't renumber the rest.
+  is numbered `1.`, so that adding or removing one doesn't renumber the rest.
 - An item is one list item of a line or two, and something that can be finished. If it needs
   more, it links to a details file as a plain Markdown link
   (`1. [Jump and fast fall](backlog/jump.md)`), deleted when the item is done. A details
