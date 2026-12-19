@@ -9,6 +9,18 @@
 
 ## Later
 
+- [t-mnist's IDX reader on a bad file](backlog/t-mnist-idx.md): a header of 16 bytes whose count
+  times its rows and columns passes 2^64 stops it with "integer overflow" (`idx/lib.t:87`, status
+  101), where every other bad file is an `Error`. Labels of the wrong length are blamed on the
+  images file, and no test reads a bad file.
+- t-mnist's `tests/run.sh` checks `main.t` and `gpu/main.t` with `--deny-warnings`, but a
+  dependency's warnings are its own (`tests/t/pkg_dep_warnings`), so `idx/`'s fail nothing: an
+  unused import and an unused variable put in `idx/lib.t` pass. `t check --deny-warnings` of the
+  directory checks all three, in the same 18 s.
+- [Smaller ones in t-mnist](backlog/t-mnist-smaller.md): `CLAUDE.md`'s `backlog/ml-path.md`, gone
+  since 5 Dec; FRICTION.md's wait for a manifest of several programs, which came in 0.141.0 and
+  doesn't help; `gpu/main.t`'s "no model called" on stdout, and its write errors dropped; `Set`'s
+  `side * side`.
 - [t-fmt's syntax errors](backlog/t-fmt-errors.md): `tests/run.sh` checks only that t-fmt fails
   where `t fmt` does, and 5 of the 130 errors in t-lang's files give another message: two
   messages of steps 100 and 101 never came over. The README says they're t-lang's.
@@ -411,6 +423,9 @@
 
 ## Done
 
+- A review of t-mnist, its first, with nothing in particular in mind: its code, tests, docs,
+  dependencies and friction log, every model's full run in T, Rust and PyTorch, and its reader on
+  broken IDX files. Three findings, the first three under Later.
 - A review of t-fmt, its first, with nothing in particular in mind: its code, tests, docs and
   friction log, and the port beside `t fmt` on every other T repo's files and on about 31,000
   copies of t-lang's, reshaped or broken. Three findings, the first three under Later.
@@ -435,7 +450,3 @@
   docs and dependents. Four findings, the first four under Later.
 - A review of t-lang, its first, with nothing in particular in mind: its dependencies, code,
   docs, tests and scripts. Five findings, the first five under Later.
-- CI's macOS on the pull requests that release alone, as the owner chose, by forge's
-  `macos: releases` (forge#64): one that changes no version tests Linux and Windows, and every
-  push to `main` tests macOS too, its run no longer cancelled by the next push's. #261 itself
-  merged 7 minutes after it was opened, its run 6.2, 15 jobs where there were 17.
