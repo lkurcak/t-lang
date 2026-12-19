@@ -3,7 +3,7 @@
 ## Now
 
 1. [A grep of T's](backlog/grep.md), searching a tree of files for a pattern as ripgrep does:
-   first a step of std's, directories and an exit status, then a regex library in t-libs.
+   std's directories and exit status are in (step 136); next a regex library in t-libs.
 1. [The test suite's speed](backlog/test-speed.md): with macOS waiting only for a release,
    its longest jobs, 6 to 7 minutes, four of the five `compiled`'s.
 1. T's site on GitHub Pages, `lkurcak.github.io/t-lang`: an mdBook of `docs/reference.md` and
@@ -239,6 +239,12 @@
   ``cannot read `a�` ``, a directory that isn't there, and where `a�` is there too, it's walked
   twice and the other not at all. An entry it can't read is passed over without a word. Walk by
   the names the OS gives, and say which isn't UTF-8, as `backlog/grep.md` has a grep do.
+- What an `Error` says, which its kind alone decides: one of the operating system's that has no
+  kind of its own is `Other`, "input/output error", so `read_dir` of a file says
+  `input/output error (os error 20)`, `ENOTDIR`, and a link to itself the same of `ELOOP`; and
+  `InvalidData` says Rust's "stream did not contain valid UTF-8" of a directory's name too
+  (step 136). The system's words, `strerror`'s, or kinds of their own (`NotADirectory`, as
+  Rust's), once t-grep's messages show it.
 - `usize::MAX`: today it's `core::num::greatest::<usize>()`, which is hard to find. Make it
   findable, or add associated consts.
 - What a `&mut` a call gives points to: `{ r: &mut M | r.rows() == 3 }` can't be proved
@@ -431,6 +437,9 @@
 
 ## Done
 
+- Step 136, 0.144.0: directories, metadata and an exit status, the first of a grep's four
+  parts: `fs.read_dir`, sorted by the names' bytes, a name that isn't UTF-8 an error in its
+  place; `metadata` and `symlink_metadata`; and `main` giving back a `std::ExitCode`.
 - A review of t-mnist, its first, with nothing in particular in mind: its code, tests, docs,
   dependencies and friction log, every model's full run in T, Rust and PyTorch, and its reader on
   broken IDX files. Three findings, the first three under Later.
@@ -456,5 +465,3 @@
   dependencies and friction log. Five findings, the first five under Later.
 - A review of t-libs, its first, with nothing in particular in mind: its packages' code, tests,
   docs and dependents. Four findings, the first four under Later.
-- A review of t-lang, its first, with nothing in particular in mind: its dependencies, code,
-  docs, tests and scripts. Five findings, the first five under Later.

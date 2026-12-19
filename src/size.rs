@@ -269,7 +269,10 @@ impl<'h, H: Held> Sizes<'h, H> {
 fn intrinsic(symbol: &str, args: &[Type]) -> Option<Layout> {
     let u64_ = Layout::scalar(8);
     Some(match IntrinsicType::from_symbol(symbol)? {
-        IntrinsicType::Ptr | IntrinsicType::JoinHandle | IntrinsicType::ReadFile => Layout::word(),
+        IntrinsicType::Ptr
+        | IntrinsicType::JoinHandle
+        | IntrinsicType::ReadFile
+        | IntrinsicType::ReadDir => Layout::word(),
         IntrinsicType::Box => match args.first()? {
             Type::Slice(_) | Type::Str => Layout::of_struct(&[Layout::word(), u64_]),
             _ => Layout::word(),

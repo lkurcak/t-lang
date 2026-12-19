@@ -289,10 +289,11 @@ fn same(
             "errors\n  interpreted: {want_err:?}\n  compiled:    {got_err:?}"
         ));
     }
-    let want_code = match run.failed() {
-        true if run.panicked && !freestanding => 101,
-        true => 1,
-        false => 0,
+    // A freestanding program that panics halts as any failure does: it
+    // can't give back an `ExitCode`, so 101 is only a panic's.
+    let want_code = match run.status() {
+        101 if freestanding => 1,
+        status => i32::from(status),
     };
     if out.status.code() != Some(want_code) {
         diffs.push(format!(

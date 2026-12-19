@@ -244,6 +244,31 @@ impl RunResult {
             Err(_) => true,
         }
     }
+
+    /// The status it ends with, as a compiled program's would: 101 if it
+    /// panicked, 1 if it failed another way, or else what `main` gave back
+    /// says (`status_of`).
+    pub fn status(&self) -> u8 {
+        match &self.result {
+            Ok(v) => status_of(v),
+            Err(_) if self.panicked => PANICKED as u8,
+            Err(_) => 1,
+        }
+    }
+}
+
+/// The status a program ends with whose `main` gave back `v`: 1 for an
+/// `Err`, which it reported, an `ExitCode`'s own (docs/136-directories.md),
+/// or else 0.
+pub fn status_of(v: &Value) -> u8 {
+    match v {
+        Value::Variant(_, variant, _) if variant == "Err" => 1,
+        Value::Struct(name, fields) if name == check::EXIT_CODE => match fields.as_slice() {
+            [(_, Value::Int(code, _))] => *code as u8,
+            _ => panic!("an `ExitCode` of one field, its status: `{v}`"),
+        },
+        _ => 0,
+    }
 }
 
 /// Checks and then interprets a program of one file, as `check_source`,
@@ -745,8 +770,7 @@ pub fn test_files(path: &Path, src: &str, read: load::Read, filter: Option<&str>
                 (ended, term)
             });
             let status = match ended.result {
-                Ok(Value::Variant(_, variant, _)) if variant == "Err" => 1,
-                Ok(_) => 0,
+                Ok(v) => i32::from(status_of(&v)),
                 // As `t run` says it, where errors go.
                 Err(e) => {
                     term.printed.extend(e.render_in(&shown).as_bytes());
@@ -1085,6 +1109,14 @@ impl Files {
         std::fs::remove_file(self.at(path))
     }
 
+    fn read_dir(&self, path: &str) -> std::io::Result<interp::Listing> {
+        interp::os_read_dir(&self.at(path))
+    }
+
+    fn metadata(&self, path: &str, follow: bool) -> std::io::Result<(u8, u64)> {
+        interp::os_metadata(&self.at(path), follow)
+    }
+
     fn count(&self) -> usize {
         self.open.iter().filter(|f| f.is_some()).count()
     }
@@ -1354,6 +1386,14 @@ impl interp::Terminal for Fixture {
     fn files_open(&self) -> usize {
         self.files.count()
     }
+
+    fn read_dir(&mut self, path: &str) -> std::io::Result<interp::Listing> {
+        self.files.read_dir(path)
+    }
+
+    fn metadata(&mut self, path: &str, follow: bool) -> std::io::Result<(u8, u64)> {
+        self.files.metadata(path, follow)
+    }
 }
 
 impl interp::Terminal for Process {
@@ -1426,6 +1466,14 @@ impl interp::Terminal for Process {
 
     fn files_open(&self) -> usize {
         self.files.count()
+    }
+
+    fn read_dir(&mut self, path: &str) -> std::io::Result<interp::Listing> {
+        self.files.read_dir(path)
+    }
+
+    fn metadata(&mut self, path: &str, follow: bool) -> std::io::Result<(u8, u64)> {
+        self.files.metadata(path, follow)
     }
 
     #[cfg(unix)]

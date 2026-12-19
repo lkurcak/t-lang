@@ -254,23 +254,13 @@ fn run() -> ExitCode {
             eprintln!("{w}\n");
         }
     });
-    match &run.result {
-        // `main` gave back an error, and reported it.
-        Ok(_) if run.failed() => ExitCode::FAILURE,
-        Ok(_) => ExitCode::SUCCESS,
-        Err(e) => {
-            eprintln!("{}", e.render_in(&run.sources));
-            match run.panicked {
-                true => ExitCode::from(PANICKED),
-                false => ExitCode::FAILURE,
-            }
-        }
+    // An error `main` gave back it reported; one that stopped it is said
+    // here.
+    if let Err(e) = &run.result {
+        eprintln!("{}", e.render_in(&run.sources));
     }
+    ExitCode::from(run.status())
 }
-
-/// What a program that panicked ends with, compiled or interpreted, as in
-/// Rust: anything else that fails ends with 1 (docs/44-runs-and-holes.md).
-const PANICKED: u8 = 101;
 
 /// `t run <file.t>`, compiled: builds the program as `t build` does, into
 /// a directory of its own that's removed after, and runs it with this

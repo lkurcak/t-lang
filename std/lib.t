@@ -11,6 +11,9 @@
 //! or take entropy only through what it was given. It all starts out in
 //! the `Os` that `main` takes, and no code can make any of it.
 //!
+//! What a program ends with, its exit status, is what `main` gives back:
+//! 0 for `()`, 1 for an `Err`, and any of 0 to 255 for an `ExitCode`.
+//!
 //! Nothing here is in the prelude: a program says what it uses.
 
 export mod entropy;
@@ -53,4 +56,29 @@ export struct Os {
     export entropy: Entropy,
     /// The right to start threads.
     export threads: Threads,
+}
+
+/// The status a program ends with, when `main` gives it back: 0 says it
+/// went as it should, and anything else, up to 255, what went wrong, as
+/// each program says. A grep ends with 0 when it found something, 1 when
+/// it found nothing, and 2 when something failed.
+///
+/// 101 is what a panic ends with, and 1 what an error `main` gives back
+/// does: a program that gives either back itself can't be told from one
+/// that panicked, or failed so.
+#[derive(Discard, Copy, Debug, Eq, Send, Sync)]
+export struct ExitCode { code: u8 }
+
+impl ExitCode {
+    /// The status `code`.
+    export fn new(code: u8) -> ExitCode { ExitCode { code } }
+
+    /// 0: it went as it should.
+    export fn success() -> ExitCode { ExitCode { code: 0 } }
+
+    /// 1: something went wrong.
+    export fn failure() -> ExitCode { ExitCode { code: 1 } }
+
+    /// Its number.
+    export fn code(&self) -> u8 { self.code }
 }

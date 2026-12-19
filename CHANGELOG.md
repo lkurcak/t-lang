@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.144.0 (2026-12-19)
+
+Step 136: directories, metadata and an exit status. See
+[docs/136-directories.md](docs/136-directories.md).
+
+### Added
+
+- `fs.read_dir(path)`, what a directory holds, read whole: a `ReadDir`,
+  an iterator of `Result<Entry, Error>`, each `Entry` its `name`, a
+  `String`, and its `kind`, a `Kind`: `File`, `Dir`, `Symlink` or
+  `Other`, the entry's own, so a link is a `Symlink`. The entries come in
+  the order of their names' bytes, without `.` and `..`, the same on every
+  file system, compiled or interpreted. A name that isn't UTF-8, Linux's
+  bytes or Windows' UTF-16 with half a pair, is an `InvalidData` error in
+  its place, and the rest come after it.
+- `fs.metadata(path)`, a path's `kind` and `len`, following a symbolic
+  link, and `fs.symlink_metadata(path)`, not following one.
+- `std::ExitCode`, which `main` may give back: the status the program
+  ends with, 0 to 255, `ExitCode::new(2)`, `success()` or `failure()`.
+  `t run`, compiled or interpreted, `t test`'s transcripts and a built
+  program end with it. A grep's 0, 1 and 2 are the first to need it.
+
 ## 0.143.0 (2026-12-15)
 
 Step 135: a map's values changed in place. See

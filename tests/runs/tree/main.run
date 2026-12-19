@@ -1,0 +1,31 @@
+What `find` finds of each word under a directory: the paths whose names
+have the word in them, in the order of their names' bytes, a directory's
+before what's in it.
+
+  $ find a files
+  files/a.txt
+  files/sub/apple
+  files/sub/banana.txt
+  $ find .txt files
+  files/B.txt
+  files/a.txt
+  files/sub/apple/d.txt
+  files/sub/banana.txt
+  files/sub/c.txt
+
+Where it looks is its own directory if it's not said.
+
+  $ find .run
+  ./main.run
+
+It ends with 1 if it found nothing, and 2 if something failed, or it
+wasn't told what to find: a grep's statuses.
+
+  $ find zebra files
+  [1]
+  $ find a missing
+  missing: not found
+  [2]
+  $ find
+  say a word to find, and where: `find WORD [DIR]`
+  [2]
