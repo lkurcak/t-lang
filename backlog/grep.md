@@ -46,12 +46,24 @@ whether T is ready for real programs. A grep first, as it goes where no program 
    haystacks (`regex/tests/differential/`, which a change to it runs). A lazy DFA once the
    program is timed and it's what's slow. Its friction is the last section of t-libs'
    `FRICTION.md`: four small gaps, for step 4's triage.
-3. The program, `lkurcak/t-grep`, public as the others are (the owner agreed, 17 Dec), under
-   forge, in almanac's T project and the list of T's repos in `CLAUDE.md`, with its `FRICTION.md`:
-   `PATTERN [PATH...]`, the directory it's in by default, recursive, `.gitignore` read; `-i`,
-   `-v`, `-w`, `-c`, `-l`, line numbers and colors on a terminal. Its runs a `main.run`.
+3. Done, `lkurcak/t-grep` (public, under forge, in almanac's T project). `tgrep PATTERN
+   [PATH...]`: the directory it's in by default, recursive in the names' order, `.gitignore`s
+   read (git's globs, `!`, `/`, `**`, each from its own directory), hidden names and binary
+   files skipped, symbolic links not followed; `-i`, `-v`, `-w`, `-c`, `-l`, `-n` and `-N`,
+   line numbers and ripgrep's colors on a terminal, `-j`. Files go on a `Mutex<Deque>` that
+   every thread takes from, and each file's lines are printed together in the walk's order,
+   the same on any number of threads. Nothing in it panics (`implicit_panics`, no `with
+   panic`). On t-lang's tree it prints what `rg --no-heading` does, file for file, for every
+   option but `-w` near a letter that isn't ASCII. Its `main.run` runs it on a tree of its
+   own, compiled, and interpreted for all but the files bigger than its buffer (45 s for 79 KB
+   there); `tests/terminal.py`, its colors. Its `FRICTION.md` is for step 4.
 4. Timed beside ripgrep and GNU grep on t-lang's tree and a bigger one, on one thread and all.
-   What it finds is triaged into steps, as every program's was.
+   What it finds is triaged into steps, as every program's was, with t-grep's and t-libs'
+   `regex` friction: a value's drop that keeps its borrows alive where Rust's drop check
+   wouldn't, and a note naming another value's drop; no way to wait but spinning, which costs
+   the interpreter most of its turns; `-w` wanting `\b{start-half}`; slice patterns; `Chars`'
+   `as_str`. Before any timing: `-c 'fn [a-z_]+\('` of t-lang's tree took 0.38 s on one
+   thread with `--release`, ripgrep 0.07; 0.08 s on 8 or 12, ripgrep 0.02.
 
 ## What `regex` gives the program
 

@@ -3,8 +3,8 @@
 ## Now
 
 1. [A grep of T's](backlog/grep.md), searching a tree of files for a pattern as ripgrep does:
-   std's directories and exit status are in (step 136), and t-libs' `regex` (t-libs#155); next
-   the program, `lkurcak/t-grep`.
+   std's directories and exit status are in (step 136), t-libs' `regex` (t-libs#155) and the
+   program, `lkurcak/t-grep`; next, timing it beside ripgrep and GNU grep, and its triage.
 1. [The test suite's speed](backlog/test-speed.md): with macOS waiting only for a release,
    its longest jobs, 6 to 7 minutes, four of the five `compiled`'s.
 1. T's site on GitHub Pages, `lkurcak.github.io/t-lang`: an mdBook of `docs/reference.md` and
@@ -438,6 +438,9 @@
 
 ## Done
 
+- t-grep, the third of a grep's four parts: `tgrep PATTERN [PATH...]`, recursive with
+  `.gitignore`s, `-i`, `-v`, `-w`, `-c`, `-l`, line numbers and colors, on threads from a
+  shared queue, printing what `rg --no-heading` does on t-lang's tree; nothing in it panics.
 - t-libs' `regex`, the second of a grep's four parts (t-libs#155): regular expressions on bytes,
   Rust's syntax less captures and Unicode's classes, an NFA and a Pike VM with every index
   proved, matching where Rust's `regex` does on 163,000 random patterns.
@@ -465,5 +468,3 @@
 - A review of t-life, its first, with nothing in particular in mind: its code, tests, docs,
   dependencies and friction log, its engines under ThreadSanitizer and on a terminal. Five
   findings, the first five under Later.
-- A review of t-maze, its first, with nothing in particular in mind: its code, tests, docs,
-  dependencies and friction log. Five findings, the first five under Later.
