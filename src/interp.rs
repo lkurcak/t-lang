@@ -52,7 +52,7 @@ use crate::ast::*;
 use crate::error::{Error, Span};
 use crate::intrinsic::{
     ArgsOp, ArrayOp, AtomicOp, ClockOp, EnvOp, FloatOp, FsOp, Intrinsic, MessageOp, Output,
-    OutputOp, PtrOp, RawBufOp, ReadFileOp, SliceOp, SlotsOp, StdinOp, VolatileOp,
+    OutputOp, PtrOp, RawBufOp, ReadDirOp, ReadFileOp, SliceOp, SlotsOp, StdinOp, VolatileOp,
 };
 use crate::mono::{glue_name, is_glue};
 use crate::types::{FloatTy, IntTy, Type};
@@ -374,6 +374,7 @@ impl<'p, 'o> Interp<'p, 'o> {
             threads: threads::Threads::default(),
             exe: program,
             term,
+            dirs: Vec::new(),
             bits,
             steps,
             out_of_steps: false,
@@ -553,6 +554,13 @@ impl<'p> Interp<'p, '_> {
             unsound(&format!(
                 "file leak: {} files were never closed",
                 self.term.files_open()
+            ));
+        }
+        // Each `ReadDir` is dropped, and its `discard` frees what it read.
+        let dirs = self.dirs.iter().filter(|d| d.is_some()).count();
+        if dirs > 0 {
+            unsound(&format!(
+                "directory leak: {dirs} directories read were never dropped"
             ));
         }
         // A `Raw` is dropped, and its `discard` puts the terminal back, by
@@ -814,6 +822,10 @@ struct Interp<'p, 'o> {
     /// The operating system's streams, as the program's `std::Os` reaches
     /// them.
     term: &'o mut dyn Terminal,
+    /// The directories read, by number, as a `ReadDir` holds one: each
+    /// listing, and how many of its entries `os_next` has gone through.
+    /// `None` once its `ReadDir` is dropped.
+    dirs: Vec<Option<(Listing, usize)>>,
 }
 
 /// The streams of the operating system, for the intrinsics of `std::io`'s
@@ -869,6 +881,15 @@ pub trait Terminal {
 
     /// How many files are open.
     fn files_open(&self) -> usize;
+
+    /// What the directory at `path`, which has no `\0`, holds, read whole,
+    /// for `std::fs::Fs::read_dir`.
+    fn read_dir(&mut self, path: &str) -> std::io::Result<Listing>;
+
+    /// What `path`, which has no `\0`, is, following a symbolic link if
+    /// `follow`, for `std::fs::Fs::metadata`: its kind, as `kind` gives it,
+    /// and its length.
+    fn metadata(&mut self, path: &str, follow: bool) -> std::io::Result<(u8, u64)>;
 
     /// Now, by a clock that only goes forward, in nanoseconds since some
     /// moment before the program began: for `std::time::Clock::now`.
@@ -959,6 +980,60 @@ pub fn os_entropy(buf: &mut [u8]) -> std::io::Result<()> {
 /// was given: `ENOENT`, which is 2 wherever T runs.
 fn not_found() -> std::io::Error {
     std::io::Error::from_raw_os_error(2)
+}
+
+/// What a directory holds, as `std::fs::Fs::read_dir` reads it whole (see
+/// docs/136-directories.md): each entry's name, as the operating system
+/// has it, and its kind, as `kind` gives it, or why it couldn't be found;
+/// sorted by the names' bytes, as a compiled program's are, without `.`
+/// and `..`.
+pub type Listing = Vec<(Vec<u8>, std::io::Result<u8>)>;
+
+/// The place in `std::fs::Kind` of the kind `t` says: `File`, `Dir`,
+/// `Symlink` or `Other`.
+pub fn kind(t: std::fs::FileType) -> u8 {
+    match () {
+        _ if t.is_file() => 0,
+        _ if t.is_dir() => 1,
+        _ if t.is_symlink() => 2,
+        _ => 3,
+    }
+}
+
+/// The operating system's directory at `path`, read whole, as a compiled
+/// program reads it: each entry's kind not following a link, and one that's
+/// gone by the time its kind is asked left out, as if it had gone before.
+/// A name is the operating system's bytes: on Windows, WTF-8, which isn't
+/// UTF-8 where its UTF-16 isn't either.
+pub fn os_read_dir(path: &std::path::Path) -> std::io::Result<Listing> {
+    let mut listing = Vec::new();
+    for entry in std::fs::read_dir(path)? {
+        let entry = entry?;
+        let name = entry.file_name().as_encoded_bytes().to_vec();
+        match entry.file_type() {
+            Ok(t) => listing.push((name, Ok(kind(t)))),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => listing.push((name, Err(e))),
+        }
+    }
+    listing.sort_by(|a, b| a.0.cmp(&b.0));
+    Ok(listing)
+}
+
+/// What the operating system says `path` is, following a symbolic link if
+/// `follow`: its kind, as `kind` gives it, and its length.
+pub fn os_metadata(path: &std::path::Path, follow: bool) -> std::io::Result<(u8, u64)> {
+    let m = match follow {
+        true => std::fs::metadata(path)?,
+        false => std::fs::symlink_metadata(path)?,
+    };
+    Ok((kind(m.file_type()), m.len()))
+}
+
+/// The failure of an operating system's asked for a directory of what
+/// isn't one: `ENOTDIR`, which is 20 on Linux and macOS.
+fn not_a_dir() -> std::io::Error {
+    std::io::Error::from_raw_os_error(20)
 }
 
 /// Streams in memory: input given ahead, and what's written kept, none a
@@ -1077,6 +1152,28 @@ impl Terminal for Captured {
 
     fn files_open(&self) -> usize {
         self.open.iter().filter(|f| f.is_some()).count()
+    }
+
+    /// The one directory, `.`, holds the files, in the order of their
+    /// names, which is their bytes'.
+    fn read_dir(&mut self, path: &str) -> std::io::Result<Listing> {
+        match path {
+            "." => Ok((self.files.keys())
+                .map(|name| (name.as_bytes().to_vec(), Ok(0)))
+                .collect()),
+            _ if self.files.contains_key(path) => Err(not_a_dir()),
+            _ => Err(not_found()),
+        }
+    }
+
+    /// `.` is a directory, whose length means nothing, so it's 0; each
+    /// file is a file, of its bytes. There are no links to follow.
+    fn metadata(&mut self, path: &str, _follow: bool) -> std::io::Result<(u8, u64)> {
+        match (path, self.files.get(path)) {
+            (".", _) => Ok((1, 0)),
+            (_, Some(held)) => Ok((0, held.len() as u64)),
+            (_, None) => Err(not_found()),
+        }
     }
 }
 
@@ -3091,6 +3188,7 @@ impl<'p> Interp<'p, '_> {
             Intrinsic::Env(op) => Ok(self.env(op, copy, args)),
             Intrinsic::Fs(op) => Ok(self.fs(op, copy, args)),
             Intrinsic::ReadFile(op) => Ok(self.read_file(op, args)),
+            Intrinsic::ReadDir(op) => Ok(self.read_dir(op, args)),
             Intrinsic::Clock(op) => Ok(self.clock(op, args)),
             Intrinsic::EntropyFill => Ok(self.entropy(args)),
             Intrinsic::UnsafeAsMut | Intrinsic::UnsafeAsRef => Ok(self.unsafe_cell(args)),
@@ -3366,7 +3464,114 @@ impl<'p> Interp<'p, '_> {
                 let path = self.text(path);
                 status(self.term.remove(&path))
             }
+            (FsOp::ReadDir, [_, path]) => {
+                let path = self.text(path);
+                let TypeExprKind::Named(result, _) = &self.fns[copy].ret.kind else {
+                    unsound("`Fs::os_read_dir` gives a `Result`")
+                };
+                let result = result.clone();
+                match self.term.read_dir(&path) {
+                    Ok(listing) => {
+                        self.dirs.push(Some((listing, 0)));
+                        let dir = Value::Struct(
+                            "std::fs::ReadDir".into(),
+                            vec![("dir".into(), self.usize_of(self.dirs.len() - 1))],
+                        );
+                        Value::Variant(result, "Ok".into(), vec![dir])
+                    }
+                    Err(e) => Value::Variant(
+                        result,
+                        "Err".into(),
+                        vec![Value::Int(i128::from(io_failure(&e)), IntTy::U64)],
+                    ),
+                }
+            }
+            (FsOp::Metadata, [_, path, Value::Bool(follow), Value::Ref(len)]) => {
+                let (path, follow, len) = (self.text(path), *follow, len.clone());
+                let r = match self.term.metadata(&path, follow) {
+                    Ok((kind, n)) => {
+                        *self.memory.get_mut(&len) = Value::Int(i128::from(n), IntTy::U64);
+                        u64::from(kind)
+                    }
+                    Err(e) => io_failure(&e),
+                };
+                Value::Int(i128::from(r), IntTy::U64)
+            }
             _ => unsound(&format!("`Fs`'s `{op:?}` of the wrong arguments")),
+        }
+    }
+
+    /// An intrinsic method of `std::fs::ReadDir`, with arguments `args`. A
+    /// `ReadDir` is a struct of one field the program can't name, its
+    /// number in `dirs`.
+    fn read_dir(&mut self, op: ReadDirOp, args: Vec<Value>) -> Value {
+        let number = |interp: &Self, v: &Value| -> usize {
+            let v = match v {
+                Value::Ref(p) => interp.memory.get(p),
+                v => v,
+            };
+            match v {
+                Value::Struct(_, fields) => match fields.as_slice() {
+                    [(_, Value::Int(n, _))] => *n as usize,
+                    _ => unsound("a `ReadDir` without its number"),
+                },
+                v => unsound(&format!("`{v}` as a `ReadDir`")),
+            }
+        };
+        match (op, args.as_slice()) {
+            (ReadDirOp::Next, [dir]) => {
+                let dir = number(self, dir);
+                let Some(Some((listing, at))) = self.dirs.get_mut(dir) else {
+                    unsound("a `ReadDir` gone on with after it was dropped")
+                };
+                let r = match listing.get(*at) {
+                    None => 0,
+                    Some((name, kind)) => {
+                        *at += 1;
+                        match kind {
+                            Ok(kind) => u64::from(*kind) << 32 | name.len() as u64,
+                            Err(e) => io_failure(e),
+                        }
+                    }
+                };
+                Value::Int(i128::from(r), IntTy::U64)
+            }
+            (ReadDirOp::Name, [dir, buf]) => {
+                let dir = number(self, dir);
+                let Some(Some((listing, at))) = self.dirs.get(dir) else {
+                    unsound("a `ReadDir`'s name read after it was dropped")
+                };
+                let name = match at.checked_sub(1) {
+                    Some(i) => listing[i].0.clone(),
+                    None => Vec::new(),
+                };
+                let Value::Ref(
+                    p @ Ptr {
+                        range: Some((lo, len)),
+                        ..
+                    },
+                ) = buf
+                else {
+                    unsound("`os_name` into something that isn't a slice")
+                };
+                let (p, lo, len) = (p.clone(), *lo, *len);
+                let Value::Slots(slots) = self.memory.get_mut(&p) else {
+                    unsound("a slice that isn't of slots")
+                };
+                for (i, &b) in name.iter().take(len).enumerate() {
+                    slots[lo + i] = Value::Int(i128::from(b), IntTy::U8);
+                }
+                Value::Unit
+            }
+            (ReadDirOp::Close, [dir]) => {
+                let dir = number(self, dir);
+                match self.dirs.get_mut(dir) {
+                    Some(d @ Some(_)) => *d = None,
+                    _ => unsound("a `ReadDir` dropped twice, or never read"),
+                }
+                Value::Unit
+            }
+            _ => unsound(&format!("`ReadDir`'s `{op:?}` of the wrong arguments")),
         }
     }
 

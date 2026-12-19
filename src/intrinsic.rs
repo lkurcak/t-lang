@@ -84,6 +84,8 @@ pub enum Intrinsic {
     Fs(FsOp),
     /// An intrinsic method of `std::fs::ReadFile`.
     ReadFile(ReadFileOp),
+    /// An intrinsic method of `std::fs::ReadDir`.
+    ReadDir(ReadDirOp),
     /// An intrinsic method of `std::time::Clock`.
     Clock(ClockOp),
     /// `std::entropy::Entropy::os_fill`.
@@ -259,12 +261,22 @@ pub enum FsOp {
     Open,
     Write,
     Remove,
+    ReadDir,
+    Metadata,
 }
 
 /// An intrinsic method of `std::fs::ReadFile`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum ReadFileOp {
     Read,
+    Close,
+}
+
+/// An intrinsic method of `std::fs::ReadDir`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum ReadDirOp {
+    Next,
+    Name,
     Close,
 }
 
@@ -378,8 +390,13 @@ impl Intrinsic {
             Fs(FsOp::Open),
             Fs(FsOp::Write),
             Fs(FsOp::Remove),
+            Fs(FsOp::ReadDir),
+            Fs(FsOp::Metadata),
             ReadFile(ReadFileOp::Read),
             ReadFile(ReadFileOp::Close),
+            ReadDir(ReadDirOp::Next),
+            ReadDir(ReadDirOp::Name),
+            ReadDir(ReadDirOp::Close),
             Clock(ClockOp::Now),
             Clock(ClockOp::SleepUntil),
             Clock(ClockOp::UnixTime),
@@ -523,10 +540,17 @@ impl Intrinsic {
                 FsOp::Open => "std::fs::Fs::os_open",
                 FsOp::Write => "std::fs::Fs::os_write",
                 FsOp::Remove => "std::fs::Fs::os_remove",
+                FsOp::ReadDir => "std::fs::Fs::os_read_dir",
+                FsOp::Metadata => "std::fs::Fs::os_metadata",
             },
             ReadFile(op) => match op {
                 ReadFileOp::Read => "std::fs::ReadFile::os_read",
                 ReadFileOp::Close => "std::fs::ReadFile::os_close",
+            },
+            ReadDir(op) => match op {
+                ReadDirOp::Next => "std::fs::ReadDir::os_next",
+                ReadDirOp::Name => "std::fs::ReadDir::os_name",
+                ReadDirOp::Close => "std::fs::ReadDir::os_close",
             },
             Clock(op) => match op {
                 ClockOp::Now => "std::time::Clock::os_now",
@@ -586,6 +610,8 @@ pub enum IntrinsicType {
     Fs,
     /// `std::fs::ReadFile`.
     ReadFile,
+    /// `std::fs::ReadDir`.
+    ReadDir,
     /// `std::time::Clock`.
     Clock,
     /// `std::entropy::Entropy`.
@@ -602,7 +628,7 @@ impl IntrinsicType {
         use IntrinsicType::*;
         &[
             Message, Ptr, Box, RawBuf, Slots, Stdin, Stdout, Stderr, Args, Env, Fs, ReadFile,
-            Clock, Entropy, Threads, JoinHandle,
+            ReadDir, Clock, Entropy, Threads, JoinHandle,
         ]
     };
 
@@ -622,6 +648,7 @@ impl IntrinsicType {
             Env => "std::env::Env",
             Fs => "std::fs::Fs",
             ReadFile => "std::fs::ReadFile",
+            ReadDir => "std::fs::ReadDir",
             Clock => "std::time::Clock",
             Entropy => "std::entropy::Entropy",
             Threads => "std::thread::Threads",

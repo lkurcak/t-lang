@@ -36,7 +36,7 @@ use crate::error::{Error, Span};
 use crate::intrinsic::FloatOp;
 use crate::intrinsic::{
     ArgsOp, ArrayOp, AtomicOp, ClockOp, EnvOp, FsOp, Intrinsic, IntrinsicType, MessageOp, Output,
-    OutputOp, PtrOp, RawBufOp, ReadFileOp, SliceOp, SlotsOp, StdinOp, VolatileOp,
+    OutputOp, PtrOp, RawBufOp, ReadDirOp, ReadFileOp, SliceOp, SlotsOp, StdinOp, VolatileOp,
 };
 use crate::mir::*;
 use crate::mono::{Executable, Shape, glue_name};
@@ -679,10 +679,13 @@ impl<'e> Gen<'e> {
                         members.push_str(" void **items; uint64_t len; uint64_t cap;");
                     }
                     // Where the thread's packet is: see `start`; where the
-                    // file's `struct t_file` is.
-                    Some(IntrinsicType::JoinHandle | IntrinsicType::ReadFile) => {
-                        members.push_str(" void *p;")
-                    }
+                    // file's `struct t_file` is; where the directory's
+                    // `struct t_dir` is.
+                    Some(
+                        IntrinsicType::JoinHandle
+                        | IntrinsicType::ReadFile
+                        | IntrinsicType::ReadDir,
+                    ) => members.push_str(" void *p;"),
                     // Nothing: the stream or capability is the machine's.
                     Some(
                         IntrinsicType::Message
@@ -1928,6 +1931,18 @@ impl<'e> Gen<'e> {
                     "    return t_file_write(a1.ptr, a1.len, a2.ptr, a2.len, a3);\n".to_string()
                 }
                 FsOp::Remove => "    return t_file_remove(a1.ptr, a1.len);\n".to_string(),
+                FsOp::ReadDir => {
+                    let (ok, err) = (self.variant(ret, "Ok"), self.variant(ret, "Err"));
+                    let dir = self.variants(ret)[ok].1[0].clone();
+                    let d = self.cty(&dir);
+                    format!(
+                        "    struct t_dir *p = NULL;\n    \
+                         uint64_t e = t_dir_open(a1.ptr, a1.len, &p, s);\n    \
+                         if (e != 0) return ({r}){{.tag = {err}, .u.v{err} = {{e}}}};\n    \
+                         return ({r}){{.tag = {ok}, .u.v{ok} = {{({d}){{p}}}}}};\n"
+                    )
+                }
+                FsOp::Metadata => "    return t_metadata(a1.ptr, a1.len, a2, a3);\n".to_string(),
             },
             Intrinsic::Clock(op) => match op {
                 ClockOp::Now => "    return t_clock_now();\n".to_string(),
@@ -1938,6 +1953,11 @@ impl<'e> Gen<'e> {
             Intrinsic::ReadFile(op) => match op {
                 ReadFileOp::Read => "    return t_file_read(a0->p, a1.ptr, a1.len);\n".to_string(),
                 ReadFileOp::Close => format!("    t_file_close(a0.p);\n{unit}"),
+            },
+            Intrinsic::ReadDir(op) => match op {
+                ReadDirOp::Next => "    return t_dir_next(a0->p);\n".to_string(),
+                ReadDirOp::Name => format!("    t_dir_name(a0->p, a1.ptr, a1.len);\n{unit}"),
+                ReadDirOp::Close => format!("    t_dir_close(a0.p);\n{unit}"),
             },
             // An `Unsafe` is a struct of what's in it (lemma U5 of
             // docs/46-unsafe-cell.md).
@@ -2441,7 +2461,8 @@ impl<'e> Gen<'e> {
 
     /// What C's `main` does to run `entry`, `main` or a test, with
     /// arguments `args`: runs it, reports the error it gives back, if any,
-    /// drops what it gives back, and returns with what `t_exit` says.
+    /// drops what it gives back, and returns with what `t_exit` says: 1 if
+    /// it gave back an error, the status an `ExitCode` says, or else 0.
     fn entry_body(&mut self, entry: &str, args: &str) -> String {
         let exe: &'e Executable = self.exe;
         let body = exe.body(entry).expect("an entry's body");
@@ -2450,7 +2471,11 @@ impl<'e> Gen<'e> {
         let ret = self.cty(&ret_ty);
         let mut out = String::new();
         let _ = writeln!(out, "    {ret} r = {f}({args});");
-        let mut failed = "false".to_string();
+        // An `ExitCode`'s one field is its status.
+        let mut status = match &ret_ty {
+            Type::Adt(symbol, ..) if symbol == crate::check::EXIT_CODE => "r.f0".to_string(),
+            _ => "0".to_string(),
+        };
         let _ = writeln!(out, "    (void)r;");
         if let Some(report) = exe.report(entry) {
             let err = self.variant(&ret_ty, "Err");
@@ -2462,15 +2487,15 @@ impl<'e> Gen<'e> {
                 out,
                 "    if (r.tag == {err}) {{ {e_ty} e = r.u.v{err}.f0; {report}(&e, ({stderr}){{0}}); }}"
             );
-            let _ = writeln!(out, "    bool failed = r.tag == {err};");
-            failed = "failed".to_string();
+            let _ = writeln!(out, "    int status = r.tag == {err} ? 1 : 0;");
+            status = "status".to_string();
         }
         if let Some(glue) = exe.entry_drop(entry) {
             let glue = self.fn_names[glue].clone();
             let _ = writeln!(out, "    {glue}(r);");
         }
         let at = self.site_id(self.decls[entry].name.span);
-        let _ = writeln!(out, "    return t_exit({failed}, {at});");
+        let _ = writeln!(out, "    return t_exit({status}, {at});");
         out
     }
 

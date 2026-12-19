@@ -14,7 +14,9 @@
 #include <stdatomic.h>
 #include <termios.h>
 #include <time.h>
+#include <dirent.h>
 #include <sys/ioctl.h>
+#include <sys/stat.h>
 #include <sys/types.h>
 #include <sys/random.h>
 #if defined(__linux__)
@@ -230,6 +232,177 @@ static uint64_t t_file_remove(const uint8_t *p, uint64_t n) {
     return unlink(path) == 0 ? 0 : t_io_fail(errno);
 }
 
+/* What kind of file `mode` says, by its place in `std::fs::Kind`: `File`,
+ * `Dir`, `Symlink` or `Other`. */
+static uint64_t t_kind(mode_t mode) {
+    if (S_ISREG(mode)) return 0;
+    if (S_ISDIR(mode)) return 1;
+    if (S_ISLNK(mode)) return 2;
+    return 3;
+}
+
+/* What the file at path `p`, `n` bytes long, is, following a symbolic link
+ * if `follow`: its kind, as `t_kind` gives it, with its length in `*len`,
+ * or the failure, which leaves `*len` as it was. */
+static uint64_t t_metadata(const uint8_t *p, uint64_t n, bool follow, uint64_t *len) {
+    char path[4096];
+    int e = t_path(path, p, n);
+    if (e != 0) return t_io_fail(e);
+    struct stat st;
+    int r;
+    do r = follow ? stat(path, &st) : lstat(path, &st); while (r != 0 && errno == EINTR);
+    if (r != 0) return t_io_fail(errno);
+    *len = st.st_size < 0 ? 0 : (uint64_t)st.st_size;
+    return t_kind(st.st_mode);
+}
+
+/* One of what a directory holds: its name, at first where it starts in the
+ * directory's names, and once they're all read, its address there; how
+ * long it is; and its kind, as `t_kind` gives it, or the failure finding
+ * it. */
+struct t_dir_entry {
+    union {
+        size_t at;
+        const char *p;
+    } name;
+    size_t len;
+    uint64_t kind;
+};
+
+/* A directory read whole (docs/136-directories.md): where a `ReadDir`
+ * points. Its entries, sorted by their names' bytes, and how many there
+ * are, and how many `t_dir_next` has gone through; their names, one after
+ * another, each with a `\0` after it; and how big each block is. Only the
+ * one `ReadDir` reaches it, by `&mut` to go on, by `&` to read a name, or
+ * by value to free it, so no two threads do at once. */
+struct t_dir {
+    struct t_dir_entry *e;
+    size_t n, at, e_cap;
+    char *names;
+    size_t names_cap;
+};
+
+/* The block `p`, `*cap` bytes, aligned to `align`, or none if it's `NULL`,
+ * grown to at least `need` bytes, doubling, with `*cap` its new size. If
+ * there's no memory, the program stops, at `site`, as when a `List` can't
+ * grow. */
+static void *t_grow(void *p, size_t *cap, size_t need, size_t align, uint32_t site) {
+    if (need <= *cap) return p;
+    size_t c = *cap ? *cap : 256;
+    while (c < need) {
+        if (c > SIZE_MAX / 2) t_fail("out of memory", site);
+        c *= 2;
+    }
+    void *q = p ? t_platform_realloc(p, *cap, align, c) : t_platform_alloc(c, align);
+    if (q == NULL) t_fail("out of memory", site);
+    *cap = c;
+    return q;
+}
+
+/* The order of two entries' names, by their bytes, as `strcmp` compares
+ * them, each `unsigned char`. Two names of a directory are never the
+ * same. */
+static int t_dir_order(const void *a, const void *b) {
+    return strcmp(((const struct t_dir_entry *)a)->name.p, ((const struct t_dir_entry *)b)->name.p);
+}
+
+/* Frees what's in `d`, but not `d`. */
+static void t_dir_free(struct t_dir *d) {
+    if (d->e) t_platform_free(d->e, d->e_cap, _Alignof(struct t_dir_entry));
+    if (d->names) t_platform_free(d->names, d->names_cap, 1);
+}
+
+/* Reads the directory at path `p`, `n` bytes long, whole, into `*d`, but
+ * for `.` and `..`, sorted by their names: 0, or the failure, as
+ * `t_io_fail` gives it. An entry's kind is what `readdir` says, or if it
+ * doesn't, `fstatat`, not following a link; one that's gone by then is
+ * left out, as if it had gone before. What it reads is memory: if there's
+ * none, the program stops, at `site`. */
+static uint64_t t_dir_open(const uint8_t *p, uint64_t n, struct t_dir **d, uint32_t site) {
+    char path[4096];
+    int e = t_path(path, p, n);
+    if (e != 0) return t_io_fail(e);
+    DIR *dir;
+    do dir = opendir(path); while (dir == NULL && errno == EINTR);
+    if (dir == NULL) return t_io_fail(errno);
+    struct t_dir r = {0};
+    size_t used = 0;
+    for (;;) {
+        errno = 0;
+        struct dirent *de = readdir(dir);
+        if (de == NULL) {
+            if (errno == 0) break;
+            e = errno;
+            t_dir_free(&r);
+            (void)closedir(dir);
+            return t_io_fail(e);
+        }
+        const char *name = de->d_name;
+        if (name[0] == '.' && (name[1] == 0 || (name[1] == '.' && name[2] == 0))) continue;
+        uint64_t kind;
+        switch (de->d_type) {
+        case DT_REG: kind = 0; break;
+        case DT_DIR: kind = 1; break;
+        case DT_LNK: kind = 2; break;
+        case DT_UNKNOWN: {
+            struct stat st;
+            if (fstatat(dirfd(dir), name, &st, AT_SYMLINK_NOFOLLOW) == 0) {
+                kind = t_kind(st.st_mode);
+            } else if (errno == ENOENT) {
+                continue;
+            } else {
+                kind = t_io_fail(errno);
+            }
+            break;
+        }
+        default: kind = 3; break;
+        }
+        size_t len = strlen(name);
+        r.names = t_grow(r.names, &r.names_cap, used + len + 1, 1, site);
+        memcpy(r.names + used, name, len + 1);
+        r.e = t_grow(r.e, &r.e_cap, (r.n + 1) * sizeof *r.e, _Alignof(struct t_dir_entry), site);
+        r.e[r.n].name.at = used;
+        r.e[r.n].len = len;
+        r.e[r.n].kind = kind;
+        r.n++;
+        used += len + 1;
+    }
+    (void)closedir(dir);
+    for (size_t i = 0; i < r.n; i++) r.e[i].name.p = r.names + r.e[i].name.at;
+    if (r.n > 1) qsort(r.e, r.n, sizeof *r.e, t_dir_order);
+    *d = t_alloc(sizeof **d, _Alignof(struct t_dir), site);
+    **d = r;
+    return 0;
+}
+
+/* Goes on to the next of `d`'s entries: 0 if there's none, or else its
+ * name's length, which isn't 0, and its kind shifted up 32 bits; or the
+ * failure finding its kind. A name too long to say in 32 bits, which no
+ * system's is, is `ENAMETOOLONG`. */
+static uint64_t t_dir_next(struct t_dir *d) {
+    if (d->at == d->n) return 0;
+    struct t_dir_entry *e = &d->e[d->at++];
+    if (e->kind >> 63) return e->kind;
+    if (e->len > 0xFFFFFFFFu) return t_io_fail(ENAMETOOLONG);
+    return e->kind << 32 | (uint64_t)e->len;
+}
+
+/* Writes the name of the entry `t_dir_next` went on to last, as much of it
+ * as fits, into `buf`, `n` bytes long: nothing, if it hasn't gone on to
+ * one. */
+static void t_dir_name(struct t_dir *d, uint8_t *buf, uint64_t n) {
+    if (d->at == 0) return;
+    struct t_dir_entry *e = &d->e[d->at - 1];
+    size_t k = n < e->len ? (size_t)n : e->len;
+    if (k > 0) memcpy(buf, e->name.p, k);
+}
+
+/* Frees `d`, and what it read. */
+static void t_dir_close(struct t_dir *d) {
+    t_dir_free(d);
+    t_free(d, sizeof *d, _Alignof(struct t_dir));
+}
+
 /* What the program was started with (docs/47-io.md): its name, then its
  * arguments, and its environment's variables, each `NAME=value`, with
  * where its `=` is. Kept as they were when it started: nothing in T
@@ -422,10 +595,10 @@ static uint64_t t_term_size(int fd) {
     return (uint64_t)w.ws_col << 16 | w.ws_row;
 }
 
-/* Ends the program after `main` returned: flushes its output, and fails
- * if `failed`, as `t run` does; a failed flush is shown at `site`, where
- * `main` is. */
-static int t_exit(bool failed, uint32_t site) {
+/* Ends the program after `main` returned: flushes its output, and ends
+ * with `status`, as `t run` does; a failed flush is shown at `site`, where
+ * `main` is, and ends it with 1. */
+static int t_exit(int status, uint32_t site) {
     errno = 0;
     if (fflush(stdout) != 0) {
         int e = errno;
@@ -437,7 +610,7 @@ static int t_exit(bool failed, uint32_t site) {
         t_say(")");
         t_end(site);
     }
-    return failed ? 1 : 0;
+    return status;
 }
 
 #if !T_FMA_ALWAYS && defined(__x86_64__) && !defined(T_FMA_SOFT)

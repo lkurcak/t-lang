@@ -1218,6 +1218,10 @@ pub(super) struct Literal {
 /// The symbol of the std library's `Os`, which `main` can take.
 pub(crate) const OS: &str = "std::Os";
 
+/// The symbol of the std library's `ExitCode`, which `main` can give back:
+/// the status the program ends with (docs/136-directories.md).
+pub(crate) const EXIT_CODE: &str = "std::ExitCode";
+
 /// The symbol of the core library's `Display`, which the error `main` gives
 /// back must implement, to be reported.
 pub(crate) const DISPLAY: &str = "core::fmt::Display";
@@ -1234,7 +1238,7 @@ impl Checker {
     /// every stream the program can use descends from that one value (see
     /// docs/19-std-io.md). It gives back `()`, or a `Result<(), E>` whose
     /// error is reported, so it's `Display`, and then thrown away, so it's
-    /// `Discard`.
+    /// `Discard`; or a `std::ExitCode`, the status it ends with.
     /// Gives back the error type, if it's a `Result`.
     fn main_signature(
         &self,
@@ -1249,10 +1253,14 @@ impl Checker {
                 format!("`main` takes nothing, or the `std::Os`, as `fn main(os: Os)`, not `{t}`"),
             ));
         }
-        let error = self.entry_result(f, sig, "`main`")?;
-        // What reports the error is std's runtime (lemma F4 of
-        // docs/39-freestanding.md).
-        if error.is_some() && self.modules.target == crate::Target::Freestanding {
+        let exit_code = matches!(&*sig.ret, Type::Adt(symbol, ..) if symbol == EXIT_CODE);
+        let error = match exit_code {
+            true => None,
+            false => self.entry_result(f, sig, "`main`", ", or a `std::ExitCode` it ends with")?,
+        };
+        // What reports the error, and ends with a status, is std's runtime
+        // (lemma F4 of docs/39-freestanding.md).
+        if (error.is_some() || exit_code) && self.modules.target == crate::Target::Freestanding {
             return Err(Error::ty(
                 f.ret.span,
                 "on the freestanding target, `main` gives back `()`: what reports an error it \
@@ -1266,11 +1274,14 @@ impl Checker {
     /// `main`, or a test, `what`. It gives back `()`, or a `Result<(), E>`
     /// whose error is reported, so it's `Display`, and then thrown away,
     /// so it's `Discard`. Gives back the error type, if it's a `Result`.
+    /// What else it could give back, which its caller has seen to, `or`
+    /// says, for the error when it's none of these.
     fn entry_result(
         &self,
         f: &FnDecl,
         sig: &crate::types::FnType,
         what: &str,
+        or: &str,
     ) -> Result<Option<Type>, Error> {
         let error = match &*sig.ret {
             Type::Unit => return Ok(None),
@@ -1279,8 +1290,8 @@ impl Checker {
                 return Err(Error::ty(
                     f.ret.span,
                     format!(
-                        "{what} gives back `()`, or a `Result<(), E>` whose error is reported, \
-                         not `{t}`"
+                        "{what} gives back `()`, or a `Result<(), E>` whose error is \
+                         reported{or}, not `{t}`"
                     ),
                 ));
             }
@@ -1342,7 +1353,7 @@ impl Checker {
                 "a test can't say `with unsafe`: nothing calls it to keep its obligations",
             ));
         }
-        self.entry_result(f, sig, "a test")
+        self.entry_result(f, sig, "a test", "")
     }
 
     /// Checks that each test of the package just checked can pass, now

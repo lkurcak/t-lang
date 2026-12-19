@@ -236,7 +236,8 @@ run each compiled program in a new directory holding them.
 |---|---|---|
 | `WriteFile`, writing bit by bit | linear, and how `?` meets it isn't decided | when needed |
 | replacing a file atomically (`fs.replace`) | write a new file, then rename it over the old | — |
-| directories, metadata, seeking | not needed yet | — |
+| directories, metadata | not needed yet | 136 ✅ |
+| seeking | not needed yet | — |
 | capabilities for one directory | `Fs` is the whole file system (D2) | — |
 | paths that aren't UTF-8 | a `Path` type | — |
 | clocks, randomness, raw terminal mode | each its own capability in the `Os` | 49 ✅ |

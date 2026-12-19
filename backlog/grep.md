@@ -29,8 +29,9 @@ whether T is ready for real programs. A grep first, as it goes where no program 
 
 ## Order
 
-1. A step of std's: directories (`Fs::read_dir`, each entry's name and kind), metadata (kind,
-   length, whether it's a symlink) and an exit status from `main`. A name that isn't UTF-8,
+1. Done, step 136 (0.144.0, `docs/136-directories.md`). A step of std's: directories
+   (`Fs::read_dir`, each entry's name and kind), metadata (kind, length, whether it's a
+   symlink) and an exit status from `main`. A name that isn't UTF-8,
    which Linux allows and Windows' unpaired UTF-16 halves are too, is an error in its place
    among the entries, `InvalidData` with the directory's path: the program says so and goes
    on, and a grep exits 2, as for a file it can't read. Never a name with `U+FFFD` in it,

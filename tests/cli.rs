@@ -193,6 +193,20 @@ fn test_runs_the_transcript() {
         "{stdout}"
     );
 
+    // A `find` that walks directories, and ends with the statuses its
+    // `ExitCode`s say (docs/136-directories.md).
+    let find = format!("{dir}/tree/main.t");
+    for interp in [false, true] {
+        let mut args = vec!["test", &find];
+        if interp {
+            args.push("--interp");
+        }
+        let out = t_runs(&args);
+        assert_eq!(out.status.code(), Some(0), "{out:?}");
+        let stdout = String::from_utf8(out.stdout).unwrap();
+        assert!(stdout.ends_with("\n6 passed; 0 failed\n"), "{stdout}");
+    }
+
     // A library has no `main` to run.
     let out = t_runs(&["test", &format!("{dir}/library/lib.t")]);
     assert_eq!(out.status.code(), Some(1), "{out:?}");
@@ -1033,5 +1047,204 @@ fn build_compiles_programs() {
     assert_eq!(out.status.code(), Some(1));
     let stderr = String::from_utf8(out.stderr).unwrap();
     assert!(stderr.contains("has no `main` to run or build"), "{stderr}");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// What walks the directory its argument names, depth first, saying of
+/// each entry its path, its kind, and what it leads to, and of each that
+/// can't be read, why; it ends with 2 if one couldn't (docs/136-directories.md).
+const WALK: &str = "\
+use alloc::string::String;
+use std::ExitCode;
+use std::fs::{Fs, Kind};
+use std::io::{Error, Stdout};
+
+fn kind(k: Kind) -> &'static str {
+    match k {
+        Kind::File => \"file\",
+        Kind::Dir => \"dir\",
+        Kind::Symlink => \"link\",
+        Kind::Other => \"other\",
+    }
+}
+
+fn walk(fs: &Fs, out: &mut Stdout, dir: &str) -> Result<bool, Error> with alloc {
+    let mut failed = false;
+    for entry in fs.read_dir(dir)? {
+        let entry = match entry {
+            Ok(entry) => entry,
+            Err(e) => {
+                out.put(&dir)?;
+                out.put(&\": \")?;
+                out.line(&e)?;
+                failed = true;
+                continue;
+            },
+        };
+        let mut path = String::from(dir);
+        path.push('/');
+        path.push_str(entry.name.as_str());
+        out.put(&path.as_str())?;
+        out.put(&\" \")?;
+        out.put(&kind(entry.kind))?;
+        out.put(&\" \")?;
+        match fs.metadata(path.as_str()) {
+            Ok(m) if m.kind == Kind::File => {
+                out.put(&\"file \")?;
+                out.line(&m.len)?;
+            },
+            Ok(m) => out.line(&kind(m.kind))?,
+            Err(e) => out.line(&e)?,
+        }
+        if fs.symlink_metadata(path.as_str())?.kind != entry.kind {
+            out.line(&\"its kind differs\")?;
+        }
+        if entry.kind == Kind::Dir {
+            failed = walk(fs, out, path.as_str())? || failed;
+        }
+    }
+    Ok(failed)
+}
+
+fn main(os: std::Os) -> ExitCode with alloc {
+    let mut out = os.stdout;
+    match walk(&os.fs, &mut out, os.args.get(0).unwrap_or(\".\")) {
+        Ok(false) => ExitCode::success(),
+        Ok(true) => ExitCode::new(2),
+        Err(e) => {
+            let _ = out.line(&e);
+            ExitCode::new(3)
+        },
+    }
+}
+";
+
+/// A program reads a directory of the system's, compiled and interpreted
+/// the same: its entries in the order of their names' bytes, each kind,
+/// symbolic links not followed but by `metadata`, and a name that isn't
+/// UTF-8 an error in its place, after which it goes on: one of Linux's
+/// bytes, or Windows' UTF-16 with half a pair. macOS's file systems take
+/// only UTF-8. It ends with the status `main` gives back.
+#[test]
+fn programs_read_directories_and_end_with_their_status() {
+    let dir = std::env::temp_dir().join(format!("t-cli-walk-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let top = dir.join("top");
+    std::fs::create_dir_all(top.join("sub")).unwrap();
+    std::fs::write(dir.join("walk.t"), WALK).unwrap();
+    std::fs::write(top.join("a.txt"), "a").unwrap();
+    std::fs::write(top.join("B.txt"), "Bee").unwrap();
+    std::fs::write(top.join("é.txt"), "ok").unwrap();
+    std::fs::write(top.join("sub/z.txt"), "zz").unwrap();
+    let mut want = vec!["top/B.txt file file 3", "top/a.txt file file 1"];
+    // It couldn't read the name that isn't UTF-8.
+    let status = match cfg!(any(target_os = "linux", windows)) {
+        true => 2,
+        false => 0,
+    };
+    #[cfg(target_os = "linux")]
+    {
+        use std::os::unix::ffi::OsStrExt;
+        let bad = std::ffi::OsStr::from_bytes(b"bad\xFF.txt");
+        std::fs::write(top.join(bad), "x").unwrap();
+        want.push("top: stream did not contain valid UTF-8");
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::symlink;
+        symlink("nowhere", top.join("broken")).unwrap();
+        symlink("a.txt", top.join("to-a")).unwrap();
+        symlink("sub", top.join("to-sub")).unwrap();
+        let pipe = std::ffi::CString::new(top.join("pipe").to_str().unwrap()).unwrap();
+        assert_eq!(unsafe { libc::mkfifo(pipe.as_ptr(), 0o644) }, 0);
+        want.extend([
+            "top/broken link not found (os error 2)",
+            "top/pipe other other",
+        ]);
+    }
+    want.extend(["top/sub dir dir", "top/sub/z.txt file file 2"]);
+    #[cfg(unix)]
+    want.extend(["top/to-a link file 1", "top/to-sub link dir"]);
+    #[cfg(windows)]
+    {
+        use std::os::windows::ffi::OsStringExt;
+        let bad = std::ffi::OsString::from_wide(&[u16::from(b'x'), 0xD800]);
+        std::fs::write(top.join(bad), "x").unwrap();
+        want.push("top: stream did not contain valid UTF-8");
+    }
+    want.push("top/é.txt file file 2");
+    let want = want.join("\n") + "\n";
+    for interp in [false, true] {
+        let mut c = Command::new(env!("CARGO_BIN_EXE_t"));
+        if interp || cfg!(windows) {
+            c.arg("--interp");
+        }
+        let out = c
+            .arg("walk.t")
+            .arg("top")
+            .current_dir(&dir)
+            .output()
+            .unwrap();
+        assert_eq!(String::from_utf8_lossy(&out.stdout), want, "{out:?}");
+        assert_eq!(out.status.code(), Some(status), "{out:?}");
+        // What isn't there, the status the program says for it.
+        let mut c = Command::new(env!("CARGO_BIN_EXE_t"));
+        if interp || cfg!(windows) {
+            c.arg("--interp");
+        }
+        let out = c
+            .arg("walk.t")
+            .arg("missing")
+            .current_dir(&dir)
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(3), "{out:?}");
+        assert!(out.stderr.is_empty(), "{out:?}");
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// `main` ends the program with the status an `ExitCode` says, from 0 to
+/// 255, compiled, run by `t` or built, and interpreted alike.
+#[test]
+fn main_ends_with_its_exit_code() {
+    let src = "\
+use std::ExitCode;
+
+fn main(os: std::Os) -> ExitCode {
+    match os.args.get(0) {
+        Some(\"2\") => ExitCode::new(2),
+        Some(\"255\") => ExitCode::new(255),
+        Some(\"1\") => ExitCode::failure(),
+        _ => ExitCode::success(),
+    }
+}
+";
+    let dir = std::env::temp_dir().join(format!("t-cli-exit-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("exit.t");
+    std::fs::write(&path, src).unwrap();
+    let file = path.to_str().unwrap();
+    let exe = dir.join("exit");
+    if !cfg!(windows) {
+        let built = t(&["build", "-o", exe.to_str().unwrap(), file]);
+        assert!(built.status.success(), "{built:?}");
+    }
+    for code in ["0", "1", "2", "255"] {
+        let want: i32 = code.parse().unwrap();
+        for interp in [false, true] {
+            let mut args = vec![file, code];
+            if interp || cfg!(windows) {
+                args.insert(0, "--interp");
+            }
+            let out = t(&args);
+            assert_eq!(out.status.code(), Some(want), "{args:?}: {out:?}");
+            assert!(out.stdout.is_empty() && out.stderr.is_empty(), "{out:?}");
+        }
+        if !cfg!(windows) {
+            let out = Command::new(&exe).arg(code).output().unwrap();
+            assert_eq!(out.status.code(), Some(want), "{out:?}");
+        }
+    }
     std::fs::remove_dir_all(&dir).unwrap();
 }
