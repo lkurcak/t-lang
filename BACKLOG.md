@@ -6,6 +6,12 @@
    first a step of std's, directories and an exit status, then a regex library in t-libs.
 1. [The test suite's speed](backlog/test-speed.md): with macOS waiting only for a release,
    its longest jobs, 6 to 7 minutes, four of the five `compiled`'s.
+1. T's site on GitHub Pages, `lkurcak.github.io/t-lang`: an mdBook of `docs/reference.md` and
+   the design notes, built by a `pages.yml` of t-lang's own (in forge-config's `own_workflows`,
+   as auburn's playground is) with its Rust Playground buttons off, and the repo's homepage set
+   to it. The book goes in it next.
+1. Deep: [T's book, its first edition](backlog/book.md): a way into T for someone new, of an
+   approach of its own, on the site; revised in editions, as the reference is with every step.
 
 ## Later
 
@@ -406,6 +412,8 @@
   ("What it doesn't do" in `docs/111-maps.md` and `docs/135-map-iter-mut.md`).
 - Doctests: the code in doc comments checked and run (`README.md`, Tests, calls them the
   natural next step).
+- API docs of core, alloc and std, from their doc comments (a `t doc`), on the site beside the
+  book and the reference: what a reader looks up most, and T has none.
 - Homebrew: `brew upgrade t` says there's no formula named `t`; check the tap's formula name.
 - A push's run on `main` whose macOS job gets no runner in 15 minutes fails, and since #261 no
   pull request waits for it, so nothing re-runs it: ad277e5's `compiled` on macOS was cancelled
