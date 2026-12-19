@@ -2,10 +2,9 @@
 
 ## Now
 
-1. [`regex`'s speed, and t-grep's](backlog/regex-speed.md): tgrep takes 6 to 115 times
-   ripgrep's time on one thread, as t-libs' Pike VM steps through every byte. A skip to a match's
-   first byte, tried, takes t-lang's tree from 0.37 s to 0.06 (ripgrep 0.036): literals, then a
-   buffer at a time, then a lazy DFA, in t-libs and t-grep.
+1. [A lazy DFA for `regex`](backlog/regex-speed.md): a pattern with no literal,
+   `[A-Za-z0-9_]{5}\s+…`, takes tgrep 87 s on Linux's tree on one thread where ripgrep takes 3.4,
+   as t-libs' Pike VM steps through each byte; `table[state * 256 + byte]`, kept in the `Cache`.
 1. [What t-grep found](backlog/t-grep-found.md), a step of T's: a slice's length and one more,
    `first` and `last` saying the length, `to_digit`'s bound, `Chars::as_str`, `invariant a, b`,
    a note that names another value's drop, what an `Error` says, and a list's refinement once
@@ -38,13 +37,15 @@
   took tgrep from 0.35 s to 0.26. Find what keeps them out of line, measured with
   `bench/float/run.py` too.
 - glibc's `malloc` on many threads, which T's hosted runtime calls: tgrep's alternation in
-  Linux's `drivers/net` on 12 threads spends 6 to 10 s in the kernel, its threads asleep in
+  Linux's `drivers/net` on 12 threads spent 6 to 10 s in the kernel, its threads asleep in
   futexes, where one thread spends 0.05; with mimalloc preloaded, 0.05 s, and 1.28 s of wall
-  time for 2.28. It's `regex` allocating its lists at every search, which the step of what
-  t-grep found stops: then see whether a program still pays it.
+  time for 2.28. It was `regex` allocating its lists at every search, which the step of what
+  t-grep found stops, and which a pattern with a literal no longer reaches but on the lines it's
+  on: then see whether a program still pays it.
 - A byte's place in a slice at `memchr`'s speed: a `while` loop of T's that looks for a byte takes
-  0.47 ns a byte, the same loop in C 0.24, glibc's `memchr` 0.016. Once `regex` skips to literals
-  and it's what's slow.
+  0.47 ns a byte, the same loop in C 0.24, t-libs' `memchr`, eight bytes at a time as a `u64`,
+  0.06, and glibc's, with vector instructions, 0.016. On Linux's tree, tgrep's `-c PM_RESUME`
+  takes 0.97 s, of which the walk and reading are 0.69.
 - `-w` as ripgrep's: t-libs' `regex` has no half word boundaries (Rust's `\b{start-half}` and
   `\b{end-half}`), so t-grep's `-w` looks at each match's sides, and `-w 'ab|abc'` doesn't match
   `abc`, where ripgrep's does. In `regex`, then t-grep.
@@ -464,6 +465,10 @@
 
 ## Done
 
+- `regex` looks for literals first, with t-libs' new `memchr`, eight bytes at a time in plain T,
+  and t-grep searches a buffer at a time, the VM run only on a line `Regex::candidate` points to
+  (t-libs#156, t-grep#2): for a pattern with a literal, on one thread, less than ripgrep's time
+  on t-lang's tree and 1.1 to 1.8 times it on Linux's, where it took 6 to 115 times.
 - A grep of T's, its last part: tgrep timed beside ripgrep and GNU grep on t-lang's tree and
   Linux's, on one thread and twelve, printing what they do in every run and taking 6 to 115 times
   ripgrep's time, as `regex` steps a Pike VM through every byte. With its friction, triaged into

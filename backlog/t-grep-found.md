@@ -54,10 +54,11 @@ and what's left as it is is below, with why.
 
    `clear` ensures `len() == 0`, but what's proved of a list's values isn't proved again of none.
    So `regex`'s `Threads::clear` takes an `at` no less than it had, and each search makes its
-   lists of threads anew, where its `Cache` would keep them: every line, in tgrep. On 12 threads,
-   that's what glibc's `malloc` locks against: tgrep's alternation in Linux's `drivers/net` spends
-   6 to 10 s in the kernel, where one thread spends 0.05 (`backlog/regex-speed.md`). Once the
-   step is in, `regex`'s `Cache` keeps them.
+   lists of threads anew, where its `Cache` would keep them: in tgrep, every line a literal of the
+   pattern is on, and every line for a pattern with none. On 12 threads, that's what glibc's
+   `malloc` locks against: tgrep's alternation in Linux's `drivers/net` spent 6 to 10 s in the
+   kernel, where one thread spends 0.05, before `regex` looked for literals first. Once the step
+   is in, `regex`'s `Cache` keeps them.
 
 ## Under Later
 
