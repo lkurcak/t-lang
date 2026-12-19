@@ -371,6 +371,10 @@ impl Walk<'_> {
             .collect();
         for (m, v) in measured {
             let w = self.freshen_val(s, fresh, &v);
+            // A new value of the measure, which its refinement holds of.
+            if w != v {
+                self.measure_law(&m, &w, false);
+            }
             self.measured.insert((p, m), w);
         }
         if let Some(tree) = self.trees.get(&o).cloned() {

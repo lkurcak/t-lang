@@ -979,7 +979,7 @@ pub fn os_entropy(buf: &mut [u8]) -> std::io::Result<()> {
 /// The failure of an operating system's that has no file at the path it
 /// was given: `ENOENT`, which is 2 wherever T runs.
 fn not_found() -> std::io::Error {
-    std::io::Error::from_raw_os_error(2)
+    std::io::Error::new(std::io::ErrorKind::NotFound, Errno(2))
 }
 
 /// What a directory holds, as `std::fs::Fs::read_dir` reads it whole (see
@@ -1033,7 +1033,7 @@ pub fn os_metadata(path: &std::path::Path, follow: bool) -> std::io::Result<(u8,
 /// The failure of an operating system's asked for a directory of what
 /// isn't one: `ENOTDIR`, which is 20 on Linux and macOS.
 fn not_a_dir() -> std::io::Error {
-    std::io::Error::from_raw_os_error(20)
+    std::io::Error::new(std::io::ErrorKind::NotADirectory, Errno(20))
 }
 
 /// Streams in memory: input given ahead, and what's written kept, none a
@@ -1180,23 +1180,102 @@ impl Terminal for Captured {
 /// What a stream's intrinsic gives back for `e`: bit 63, the `ErrorKind`
 /// by its place in `core::io`'s enum in bits 32 to 39, and the operating
 /// system's number for it, if it has one, in the low 32 bits, as
-/// `std::io::failure` reads it.
+/// `std::io::failure` reads it. One of the in-memory files' (`Errno`) is
+/// the same on every machine; on a Unix, one of the operating system's is
+/// of its `errno` as a compiled program's is (`t_io_fail` in
+/// `cgen/hosted.h`), and elsewhere of the kind Rust gives it.
 pub fn io_failure(e: &std::io::Error) -> u64 {
     use std::io::ErrorKind as K;
-    let kind: u64 = match e.kind() {
-        K::NotFound => 0,
-        K::PermissionDenied => 1,
-        K::AlreadyExists => 2,
-        K::BrokenPipe => 3,
-        K::InvalidData => 4,
-        K::UnexpectedEof => 5,
-        K::Unsupported => 6,
+    let errno = (e.get_ref().and_then(|x| x.downcast_ref::<Errno>())).map(|n| n.0);
+    #[cfg(unix)]
+    let errno = errno.or(e.raw_os_error());
+    let kind: u64 = match (errno, e.kind()) {
+        (Some(n), _) => errno_kind(n),
+        (None, K::NotFound) => 0,
+        (None, K::PermissionDenied) => 1,
+        (None, K::AlreadyExists) => 2,
+        (None, K::BrokenPipe) => 3,
+        (None, K::InvalidData) => 4,
+        (None, K::UnexpectedEof) => 5,
+        (None, K::Unsupported) => 6,
+        (None, K::InvalidInput) => 7,
+        (None, K::NotADirectory) => 8,
+        (None, K::IsADirectory) => 9,
+        (None, K::DirectoryNotEmpty) => 10,
+        (None, K::ReadOnlyFilesystem) => 11,
+        (None, K::StorageFull) => 13,
+        (None, K::QuotaExceeded) => 14,
+        (None, K::FileTooLarge) => 15,
+        (None, K::ResourceBusy) => 16,
+        (None, K::ExecutableFileBusy) => 17,
+        (None, K::InvalidFilename) => 18,
+        (None, K::OutOfMemory) => 19,
         _ if e.raw_os_error() == Some(ENOTTY) => 6,
-        _ => 8,
+        _ => 20,
     };
-    let code = e.raw_os_error().unwrap_or(0) as u32;
-    (1 << 63) | (kind << 32) | u64::from(code)
+    let code = match errno {
+        Some(n) => n,
+        None => e.raw_os_error().unwrap_or(0),
+    };
+    (1 << 63) | (kind << 32) | u64::from(code as u32)
 }
+
+/// The place in `core::io::ErrorKind` of `errno` `n`, as `t_io_fail` gives
+/// it: Linux's and macOS's numbers, which the in-memory files' are too.
+fn errno_kind(n: i32) -> u64 {
+    #[cfg(unix)]
+    use libc::{
+        EACCES, EBUSY, EDQUOT, EEXIST, EFBIG, EINVAL, EISDIR, ELOOP, ENAMETOOLONG, ENOENT, ENOMEM,
+        ENOSPC, ENOSYS, ENOTDIR, ENOTEMPTY, ENOTSUP, EPERM, EPIPE, EROFS, ETXTBSY,
+    };
+    #[cfg(not(unix))]
+    const ENOENT: i32 = 2;
+    #[cfg(not(unix))]
+    const ENOTDIR: i32 = 20;
+    #[cfg(unix)]
+    let kind = match n {
+        ENOENT => 0,
+        EACCES | EPERM => 1,
+        EEXIST => 2,
+        EPIPE => 3,
+        ENOSYS | ENOTSUP | ENOTTY => 6,
+        EINVAL => 7,
+        ENOTDIR => 8,
+        EISDIR => 9,
+        ENOTEMPTY => 10,
+        EROFS => 11,
+        ELOOP => 12,
+        ENOSPC => 13,
+        EDQUOT => 14,
+        EFBIG => 15,
+        EBUSY => 16,
+        ETXTBSY => 17,
+        ENAMETOOLONG => 18,
+        ENOMEM => 19,
+        _ => 20,
+    };
+    #[cfg(not(unix))]
+    let kind = match n {
+        ENOENT => 0,
+        ENOTDIR => 8,
+        _ => 20,
+    };
+    kind
+}
+
+/// A failure of the in-memory files', with the `errno` a compiled program
+/// gets there, which `io_failure` reads on every machine: so the
+/// interpreter's is the same on Windows, whose own numbers are others.
+#[derive(Debug)]
+struct Errno(i32);
+
+impl std::fmt::Display for Errno {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "errno {}", self.0)
+    }
+}
+
+impl std::error::Error for Errno {}
 
 /// What an intrinsic that gives back 0 or a failure gives back for `r`.
 fn status(r: std::io::Result<()>) -> Value {
@@ -3777,7 +3856,7 @@ impl<'p> Interp<'p, '_> {
         let (p, lo, len) = (p.clone(), *lo, *len);
         // The copy of `Option` it returns.
         let option = || -> String {
-            let TypeExprKind::Named(option, _) = &self.fns[copy].ret.kind else {
+            let TypeExprKind::Named(option, _) = &self.fns[copy].ret.unrefined().kind else {
                 unsound(&format!("`{name}` returns an `Option`"))
             };
             option.clone()

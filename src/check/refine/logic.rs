@@ -134,6 +134,59 @@ pub(crate) fn product(kinds: &mut Vec<Kind>, u: Var, v: Var) -> Var {
     (kinds.len() - 1) as Var
 }
 
+/// Whether fact `f` is a bound of integer variable `x` that its range can
+/// say, `x <= l` or `l <= x` for a sum `l` of constants and `Bound`s: then
+/// it's in `x`'s range, which is narrowed to it if `narrow` and it's
+/// narrower, or it's said by the range already. So it needn't be a fact,
+/// which would join every variable it bounds by the `Bound`s it names
+/// (`connected_taken`).
+pub(crate) fn in_range(kinds: &mut [Kind], x: Var, f: &Formula, narrow: bool) -> bool {
+    let Formula::Le(l) = f else {
+        return false;
+    };
+    let Some(&(_, c)) = l.terms.iter().find(|(v, _)| *v == x) else {
+        return false;
+    };
+    // `c·x + rest <= 0`.
+    let rest = Lin {
+        terms: (l.terms.iter()).filter(|(v, _)| *v != x).copied().collect(),
+        k: l.k,
+    };
+    if c.abs() != 1
+        || rest
+            .terms
+            .iter()
+            .any(|(v, _)| !matches!(kinds[*v as usize], Kind::Bound(..)))
+    {
+        return false;
+    }
+    let Kind::Int(lo, hi) = kinds[x as usize].clone() else {
+        return false;
+    };
+    // `x <= -rest` or `x >= rest`.
+    let Some(bound) = (if c == 1 { rest.scale(-1) } else { Some(rest) }) else {
+        return false;
+    };
+    // How far the range's bound is inside the new one, at least, whatever
+    // the `Bound`s are.
+    let inside = |a: &Lin, b: &Lin| a.sub(b).and_then(|d| range_of(&d, kinds)).map(|r| r.0);
+    let (kept, narrower) = match c {
+        1 => (inside(&bound, &hi), inside(&hi, &bound)),
+        _ => (inside(&lo, &bound), inside(&bound, &lo)),
+    };
+    if kept.is_some_and(|d| d >= 0) {
+        return true;
+    }
+    if !narrow || narrower.is_none_or(|d| d < 0) {
+        return false;
+    }
+    kinds[x as usize] = match c {
+        1 => Kind::Int(lo, bound),
+        _ => Kind::Int(bound, hi),
+    };
+    true
+}
+
 /// The least and greatest values `l` can have by its variables' ranges
 /// alone, which hold of every value of them, if those are constants.
 pub(crate) fn range_of(l: &Lin, kinds: &[Kind]) -> Option<(i128, i128)> {

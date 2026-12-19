@@ -2,10 +2,6 @@
 
 ## Now
 
-1. [What t-grep found](backlog/t-grep-found.md), a step of T's: a slice's length and one more,
-   `first` and `last` saying the length, `to_digit`'s bound, `Chars::as_str`, `invariant a, b`,
-   a note that names another value's drop, what an `Error` says, and a list's refinement once
-   it's empty, which has `regex`'s VM allocate at every search.
 1. [The test suite's speed](backlog/test-speed.md): with macOS waiting only for a release,
    its longest jobs, 6 to 7 minutes, four of the five `compiled`'s.
 1. T's site on GitHub Pages, `lkurcak.github.io/t-lang`: an mdBook of `docs/reference.md` and
@@ -50,8 +46,8 @@
   Linux's `drivers/net` on 12 threads spent 6 to 10 s in the kernel, its threads asleep in
   futexes, where one thread spends 0.05; with mimalloc preloaded, 0.05 s, and 1.28 s of wall
   time for 2.28. It was `regex` allocating its VM's lists at every search, which tgrep no longer
-  reaches, as `regex`'s lazy DFA searches in the VM's place, and which the step of what t-grep
-  found stops where the VM runs: then see whether a program still pays it.
+  reaches, as `regex`'s lazy DFA searches in the VM's place, and which `regex` doesn't since
+  0.145.0, keeping them in its `Cache`: see whether a program still pays it.
 - A byte's place in a slice at `memchr`'s speed: a `while` loop of T's that looks for a byte takes
   0.47 ns a byte, the same loop in C 0.24, t-libs' `memchr`, eight bytes at a time as a `u64`,
   0.06, and glibc's, with vector instructions, 0.016. On Linux's tree, tgrep's `-c PM_RESUME`
@@ -482,6 +478,11 @@
 
 ## Done
 
+- Step 137, 0.145.0: what t-grep found. A length is at most the greatest `isize`, so one more
+  fits, and what a measure's result says is known; `first` and `last` say the length;
+  `to_digit`'s bound; `Chars::as_str`; `invariant a, b`; an `Error`'s kinds, Rust's; a list
+  known empty has every refinement, so t-libs' `regex` keeps its lists of threads; and the note
+  of a drop names the value that holds the reference.
 - A lazy DFA in t-libs' `regex`, as `regex-automata`'s `hybrid`, every index into its table proved
   (t-libs#157, t-grep#3): tgrep's pattern of classes over Linux's tree takes 3.5 s on one thread
   where it took 87 and ripgrep takes 3.4, and less than ripgrep's time on t-lang's tree.

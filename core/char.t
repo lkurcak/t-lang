@@ -117,8 +117,12 @@ impl char {
 
     /// Its value as a digit in base `radix`, or `None` if it isn't one:
     /// `0` to `9` and then `a` to `z`, or `A` to `Z`, for 10 to 35, as far
-    /// as `radix` goes.
-    export fn to_digit(self, radix: { r: u32 | r >= 2 && r <= 36 }) -> Option<u32> {
+    /// as `radix` goes. So it's less than `radix`, as its type says: `n *
+    /// 10 + d` of a digit `d` of base 10 is at most `n * 10 + 9`.
+    export fn to_digit(
+        self,
+        radix: { r: u32 | r >= 2 && r <= 36 },
+    ) -> Option<{ d: u32 | d < radix }> {
         let d = match self {
             '0'..='9' => self as u32 - 0x30,
             'a'..='z' => self as u32 - 0x61 + 10,

@@ -1,5 +1,52 @@
 # Changelog
 
+## 0.145.0 (2026-12-20)
+
+Step 137: what t-grep found. See
+[docs/137-t-grep-found.md](docs/137-t-grep-found.md).
+
+### Added
+
+- A slice's, a `str`'s, a list's and a `String`'s `len()`, and a list's
+  `capacity()`, are at most the greatest `isize`, as every value takes a
+  byte: so `i + 1` of an `i <= s.len()` fits, and so does the sum of two
+  lengths. A buffer of more than `PTRDIFF_MAX` bytes runs out of memory,
+  and `Ptr::slice` of one stops the program. What a measure's result
+  says, `{ n: usize | n <= .. }`, is known wherever it's a variable; it
+  can't name `self`.
+- `first` and `last` give a `Some` exactly when the slice or list isn't
+  empty, and `get` and `get_mut` exactly when the index is below its
+  length.
+- `char::to_digit(radix)` gives a digit less than `radix`.
+- `Chars::as_str`, what's left of the string.
+- `invariant a, b`, as `invariant a invariant b`, a comma after the last
+  too. `t fmt` writes each after its own `invariant`, as before.
+- A list or a deque known to be empty has every refinement of its
+  values: emptied with `clear`, it can be taken to be of anything again,
+  as t-libs' `regex` keeps its lists of threads in its `Cache`.
+- `ErrorKind`'s `NotADirectory`, `IsADirectory`, `DirectoryNotEmpty`,
+  `ReadOnlyFilesystem`, `FilesystemLoop`, `StorageFull`, `QuotaExceeded`,
+  `FileTooLarge`, `ResourceBusy`, `ExecutableFileBusy`, `InvalidFilename`
+  and `OutOfMemory`, Rust's, each with its own words, and
+  `InvalidInput` from `EINVAL`: `not a directory (os error 20)`, where it
+  was `input/output error (os error 20)`.
+
+### Changed
+
+- `ErrorKind::Other` says "other error", not "input/output error", and
+  a name in a directory that isn't UTF-8 is `InvalidFilename`, "invalid
+  file name", not `InvalidData`. A `match` of every `ErrorKind` needs the
+  new kinds, or a `_`.
+- A loop or a function that adds lengths may no longer need `with
+  panic`: `t check` warns of each that doesn't.
+
+### Fixed
+
+- The note on a value moved out while a drop keeps it borrowed names the
+  value whose drop that is, one dropped after the move that may hold the
+  reference, where it named the first drop between the borrow and its
+  last use: a `for` loop's iterator, or a value with no reference in it.
+
 ## 0.144.0 (2026-12-19)
 
 Step 136: directories, metadata and an exit status. See

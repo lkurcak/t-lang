@@ -69,9 +69,10 @@ impl String {
     /// Its bytes, its UTF-8.
     export fn as_bytes(&self) -> { b: &[u8] | b.len() == self.len() } { self.bytes.as_slice() }
 
-    /// How many bytes it has: not how many characters. It's a measure.
+    /// How many bytes it has: not how many characters. It's a measure, at
+    /// most the greatest `isize`.
     #[measure]
-    export fn len(&self) -> usize { self.bytes.len() }
+    export fn len(&self) -> { n: usize | n <= core::num::greatest::<isize>() } { self.bytes.len() }
 
     /// Has it none?
     #[measure]

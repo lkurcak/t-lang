@@ -2351,7 +2351,7 @@
     "named": true,
     "fields": {
       "bound": {
-        "multiple": false,
+        "multiple": true,
         "required": false,
         "types": [
           {
@@ -2361,7 +2361,7 @@
         ]
       },
       "predicate": {
-        "multiple": false,
+        "multiple": true,
         "required": true,
         "types": [
           {

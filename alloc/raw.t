@@ -30,7 +30,8 @@ export struct RawBuf<T> {}
 
 impl<T> RawBuf<T> {
     /// A buffer of `cap` uninitialised slots. Like everything that
-    /// allocates, it aborts if there isn't the memory for them.
+    /// allocates, it aborts if there isn't the memory for them, as it
+    /// does if they'd take more bytes than the greatest `isize`.
     #[intrinsic]
     export fn new(cap: usize) -> { b: RawBuf<T> | b.cap() == cap } with alloc;
 
@@ -40,14 +41,16 @@ impl<T> RawBuf<T> {
     export fn empty() -> { b: RawBuf<T> | b.cap() == 0 };
 
     /// How many slots it has. It's a measure, so refinements can say it.
+    /// It's at most the greatest `isize`, as every slot takes a byte or
+    /// more: `new` and `grow` abort rather than make more.
     #[intrinsic]
     #[measure]
-    export fn cap(&self) -> usize;
+    export fn cap(&self) -> { n: usize | n <= core::num::greatest::<isize>() };
 
     /// Gives it `extra` more slots, keeping what's in the first `cap()`.
-    /// The slots after them are uninitialised. More slots than a `usize`
-    /// can count are more memory than there is, so it aborts then, as it
-    /// does when there isn't the memory.
+    /// The slots after them are uninitialised. Slots of more bytes than
+    /// the greatest `isize` are more memory than there is, so it aborts
+    /// then, as it does when there isn't the memory.
     #[intrinsic]
     export fn grow(&mut self, extra: usize)
     with alloc

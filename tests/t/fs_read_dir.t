@@ -2,7 +2,7 @@
 // `B` before `a`; what a file written since holds; and what each path is
 // (docs/136-directories.md).
 use std::fs::{Fs, Kind};
-use std::io::{Error, ErrorKind, Stdout};
+use std::io::{Error, Stdout};
 
 /// Each name in `.`, with what kind it is and how long.
 fn list(fs: &Fs, out: &mut Stdout) -> Result<(), Error> with alloc {
@@ -56,7 +56,7 @@ fn main(os: std::Os) -> Result<(), Error> with alloc {
     // A file isn't a directory: the operating system's `ENOTDIR`.
     match fs.read_dir("a.txt") {
         Ok(_) => out.line(&"read")?,
-        Err(e) => out.line(&(e.kind() == ErrorKind::Other && e.os_code() == Some(20)))?, // expect: true
+        Err(e) => out.line(&e)?, // expect: not a directory (os error 20)
     }
     match fs.read_dir(".\0") {
         Ok(_) => out.line(&"read")?,

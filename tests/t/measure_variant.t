@@ -8,7 +8,9 @@ fn small(n: u8) -> { r: Option<u8> | r.is_some() == (n < 100) } {
 }
 
 /// Moves every value of `from` onto `to`, last first: how many is known.
-fn drain(from: &mut List<u8>, to: &mut List<u8>) with {alloc, panic}
+/// It can't panic, as two lengths, each at most the greatest `isize`,
+/// have a sum that fits.
+fn drain(from: &mut List<u8>, to: &mut List<u8>) with alloc
 ensures
     to.len() == old(to.len()) + old(from.len()),
 {
@@ -18,7 +20,7 @@ ensures
     }
 }
 
-fn main(os: std::Os) -> Result<(), std::io::Error> with {alloc, panic} {
+fn main(os: std::Os) -> Result<(), std::io::Error> with alloc {
     let mut out = os.stdout;
     let r = small(4);
     let t: { t: bool | t } = r.is_some();

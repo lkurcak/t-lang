@@ -22,10 +22,10 @@ impl str {
     export fn as_bytes(&self) -> { b: &[u8] | b.len() == self.len() };
 
     /// How many bytes it has: not how many characters. It's a measure, of
-    /// the reference, as a slice's is.
+    /// the reference, as a slice's is, and at most the greatest `isize`.
     #[intrinsic]
     #[measure]
-    export fn len(&self) -> usize;
+    export fn len(&self) -> { n: usize | n <= crate::num::greatest::<isize>() };
 
     /// Has it none?
     #[measure]
@@ -560,8 +560,25 @@ export fn from_utf8(b: &[u8]) -> Option<&str> {
 export fn from_utf8_unchecked(b: &[u8]) -> { s: &str | s.len() == b.len() } with unsafe;
 
 /// What `chars` gives: each character of `bytes` from `at` on.
+///
+/// # Invariant
+///
+/// `bytes` are a `str`'s, so UTF-8, and a character starts at `at`, or
+/// it's their end: `chars` starts it at 0, and `next` moves it past one
+/// character. `as_str` counts on it.
 #[derive(Discard, Send, Sync)]
 export struct Chars<'a> { bytes: &'a [u8], at: { a: usize | a <= bytes.len() } }
+
+impl<'a> Chars<'a> {
+    /// What's left of the string: the characters it has yet to give, as a
+    /// `str`, as Rust's. Of `"ab".chars()` once it's given `a`, `"b"`.
+    export fn as_str(&self) -> { s: &'a str | s.len() == self.most() } {
+        let rest: &'a [u8] = self.bytes.cut(self.at).1;
+        // SAFETY: they're the bytes of a `str` from where a character
+        // starts, or none, by the invariant: so they're UTF-8.
+        unsafe { from_utf8_unchecked(rest) }
+    }
+}
 
 /// How many characters it has yet to give, at most: one a byte, as each
 /// takes at least one.

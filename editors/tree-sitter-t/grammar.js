@@ -1057,9 +1057,18 @@ module.exports = grammar({
     // `invariant lo <= hi`, between a loop's head and its body: what holds
     // each time round.
     // A clause may be said only where a bound holds: `invariant n +
-    // it.most() <= cap where I: BoundedIterator`. A loop may have several.
-    invariant_clause: $ => seq(
+    // it.most() <= cap where I: BoundedIterator`. A loop may have several,
+    // each after an `invariant` of its own or a comma, and a comma may end
+    // them: `invariant i <= n, n <= cap`. A `{` after a comma is the
+    // loop's body, as T's parser takes it.
+    invariant_clause: $ => prec.left(seq(
       'invariant',
+      $._invariant_predicate,
+      repeat(seq(',', $._invariant_predicate)),
+      optional(','),
+    )),
+
+    _invariant_predicate: $ => seq(
       field('predicate', $._expression),
       optional(seq('where', field('bound', $.where_predicate))),
     ),

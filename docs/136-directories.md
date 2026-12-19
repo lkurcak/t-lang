@@ -93,7 +93,8 @@ fn main(os: std::Os) -> Result<(), Error> with alloc {
 A `String` is UTF-8, and a name needn't be. Linux takes any bytes in a
 name but `/` and `\0`; Windows' names are UTF-16, and may hold half of a
 pair; macOS's file systems take only UTF-8. A name that isn't is an
-error in its place among the entries, of kind `InvalidData`, and the
+error in its place among the entries, of kind `InvalidData` (since step
+137 `InvalidFilename`, docs/137-t-grep-found.md), and the
 `ReadDir` goes on after it (D3). The program knows which directory it
 read, so it says so, with that path, and goes on to the next entry; a
 grep ends with 2, as for a file it can't read:

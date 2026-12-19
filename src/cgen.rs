@@ -2033,11 +2033,14 @@ impl<'e> Gen<'e> {
                     PtrOp::To => format!("    return ({r}){{(void *)a0}};\n"),
                     PtrOp::ToFirst => format!("    return ({r}){{(void *)a0.ptr}};\n"),
                     PtrOp::Cast => format!("    return ({r}){{a0.p}};\n"),
+                    // More values than the greatest `isize` of bytes can
+                    // hold are more than are there.
                     PtrOp::Slice | PtrOp::SliceMut => {
                         let e = e(self, ret);
                         format!(
                             "    if (a1 == 0) return ({r}){{({e} *)T_NOWHERE, 0}};\n    \
-                             if ({}) {broken};\n    return ({r}){{({e} *)a0.p, a1}};\n",
+                             if ({} || a1 > (uint64_t)PTRDIFF_MAX / sizeof({e})) {broken};\n    \
+                             return ({r}){{({e} *)a0.p, a1}};\n",
                             bad(&e)
                         )
                     }
@@ -2088,7 +2091,7 @@ impl<'e> Gen<'e> {
                 match op {
                     RawBufOp::New => format!(
                         "    if (a0 == 0) return ({r}){{({e} *)T_NOWHERE, 0}};\n    \
-                         if (a0 > UINT64_MAX / sizeof({e})) t_oom_slots(a0, s);\n    \
+                         if (a0 > (uint64_t)PTRDIFF_MAX / sizeof({e})) t_oom_slots(a0, s);\n    \
                          {e} *p = t_platform_alloc(a0 * sizeof({e}), _Alignof({e}));\n    \
                          if (!p) t_oom_slots(a0, s);\n    \
                          return ({r}){{p, a0}};\n"
@@ -2097,7 +2100,7 @@ impl<'e> Gen<'e> {
                     RawBufOp::Cap => "    return a0->cap;\n".to_string(),
                     RawBufOp::Grow => format!(
                         "    uint64_t n = a0->cap + a1;\n    \
-                         if (n < a0->cap || n > UINT64_MAX / sizeof({e})) t_oom_slots(n, s);\n    \
+                         if (n < a0->cap || n > (uint64_t)PTRDIFF_MAX / sizeof({e})) t_oom_slots(n, s);\n    \
                          if (n == 0) return (t_unit){{0}};\n    \
                          {e} *p = a0->cap\n        \
                          ? t_platform_realloc(a0->ptr, a0->cap * sizeof({e}), _Alignof({e}), n * sizeof({e}))\n        \

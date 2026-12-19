@@ -6335,12 +6335,53 @@
       ]
     },
     "invariant_clause": {
+      "type": "PREC_LEFT",
+      "value": 0,
+      "content": {
+        "type": "SEQ",
+        "members": [
+          {
+            "type": "STRING",
+            "value": "invariant"
+          },
+          {
+            "type": "SYMBOL",
+            "name": "_invariant_predicate"
+          },
+          {
+            "type": "REPEAT",
+            "content": {
+              "type": "SEQ",
+              "members": [
+                {
+                  "type": "STRING",
+                  "value": ","
+                },
+                {
+                  "type": "SYMBOL",
+                  "name": "_invariant_predicate"
+                }
+              ]
+            }
+          },
+          {
+            "type": "CHOICE",
+            "members": [
+              {
+                "type": "STRING",
+                "value": ","
+              },
+              {
+                "type": "BLANK"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "_invariant_predicate": {
       "type": "SEQ",
       "members": [
-        {
-          "type": "STRING",
-          "value": "invariant"
-        },
         {
           "type": "FIELD",
           "name": "predicate",

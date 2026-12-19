@@ -235,8 +235,8 @@ pub(crate) fn check(b: &Builder, sol: &Solution) -> Result<(), Error> {
                 index: i,
             };
             in_region(b, sol, &mut live, point);
-            if let Err(e) =
-                pin_reads(b, &at, sol, &live, point).and_then(|()| conflicts(b, sol, &live, s))
+            if let Err(e) = pin_reads(b, &at, sol, &live, point)
+                .and_then(|()| conflicts(b, sol, &live, s, point))
                 && first.as_ref().is_none_or(|f| e.span.start < f.span.start)
             {
                 first = Some(e);
@@ -362,25 +362,32 @@ fn pin_reads(
             sol,
             live,
             &[(pin.place.clone(), Access::Inspect)],
-            pin.span,
+            (pin.span, point),
         )?;
     }
     Ok(())
 }
 
-/// The first clash between what `s` does and the loans in `live`.
-fn conflicts(b: &Builder, sol: &Solution, live: &Set, s: &Statement) -> Result<(), Error> {
-    clashes(b, sol, live, &accesses(s), s.span)
+/// The first clash between what `s`, at `point`, does and the loans in
+/// `live`.
+fn conflicts(
+    b: &Builder,
+    sol: &Solution,
+    live: &Set,
+    s: &Statement,
+    point: Point,
+) -> Result<(), Error> {
+    clashes(b, sol, live, &accesses(s), (s.span, point))
 }
 
-/// The first clash between accesses `accesses`, at `span`, and the loans
-/// in `live`.
+/// The first clash between accesses `accesses`, at `span` and `point`, and
+/// the loans in `live`.
 fn clashes(
     b: &Builder,
     sol: &Solution,
     live: &Set,
     accesses: &[(Place, Access)],
-    span: Span,
+    (span, point): (Span, Point),
 ) -> Result<(), Error> {
     for (place, access) in accesses.iter().cloned() {
         for loan in live.iter().map(|i| &b.loans[i]) {
@@ -391,7 +398,7 @@ fn clashes(
             if overlaps(b, loan, &place, access) {
                 let escapes = !sol.ends(loan.region, b.regions.universal.len()).is_empty();
                 let e = clash(b, loan, mutable, &place, access, span, escapes);
-                return Err(match dropped_later(b, sol, loan) {
+                return Err(match dropped_later(b, sol, loan, point) {
                     Some((name, span)) => e.with_note(
                         span,
                         format!(
@@ -407,25 +414,62 @@ fn clashes(
     Ok(())
 }
 
-/// Where a drop that uses what it drops keeps `loan` alive, if one does:
-/// the first, by where it is, of those its region holds (`Body::drop_uses`),
-/// with what's dropped there.
-fn dropped_later(b: &Builder, sol: &Solution, loan: &Loan) -> Option<(String, Span)> {
-    let mut points: Vec<&Point> = (b.body.drop_uses.iter())
+/// Where a drop that uses what it drops keeps `loan` alive at `at`, where
+/// it clashes, if one does (`Body::drop_uses`), with what's dropped there:
+/// a drop after `at`, of a value with a region in its type that `loan`'s
+/// outlives, so that the value may hold the reference, which its region
+/// holds. The first such, by where it is. A drop before `at`, or of a value
+/// that can't hold the reference, is in the region only as it's between
+/// the loan and a later use (t-grep's, docs/137-t-grep-found.md).
+fn dropped_later(b: &Builder, sol: &Solution, loan: &Loan, at: Point) -> Option<(String, Span)> {
+    let body = &b.body;
+    // The regions whose points `loan`'s gets: those it outlives.
+    let mut into = vec![false; b.regions.count];
+    into[loan.region] = true;
+    let mut todo = vec![loan.region];
+    while let Some(r) = todo.pop() {
+        for c in b.regions.constraints.iter().filter(|c| c.sup == r) {
+            if !into[c.sub] {
+                into[c.sub] = true;
+                todo.push(c.sub);
+            }
+        }
+    }
+    // The blocks reached from `at`'s, after it.
+    let mut after = vec![false; body.blocks.len()];
+    let mut todo = body.successors(at.block);
+    while let Some(bb) = todo.pop() {
+        if !after[bb.0] {
+            after[bb.0] = true;
+            todo.extend(body.successors(bb));
+        }
+    }
+    let local = |p: &Point| match &body.blocks[p.block.0].stmts[p.index].kind {
+        StmtKind::Dead(l) => Some(*l),
+        StmtKind::Assign { place, .. } => Some(place.local),
+        _ => None,
+    };
+    let mut points: Vec<&Point> = (body.drop_uses.iter())
         .filter(|p| sol.holds(loan.region, **p))
+        .filter(|p| after[p.block.0] || (p.block == at.block && p.index >= at.index))
+        .filter(|p| {
+            local(p).is_some_and(|l| {
+                let regions = body.locals[l.0].ty.regions();
+                regions.iter().any(|r| match r {
+                    crate::types::Region::Var(v) => into[*v],
+                    _ => false,
+                })
+            })
+        })
         .collect();
     points.sort_by_key(|p| (p.block.0, p.index));
-    let s = &b.body.blocks[points.first()?.block.0].stmts[points.first()?.index];
-    let l = match &s.kind {
-        StmtKind::Dead(l) => *l,
-        StmtKind::Assign { place, .. } => place.local,
-        _ => return None,
-    };
-    let name = match &b.body.locals[l.0].name {
+    let p = points.first()?;
+    let l = local(p)?;
+    let name = match &body.locals[l.0].name {
         Some(n) => format!("`{n}`"),
         None => "a temporary".to_string(),
     };
-    Some((name, s.span))
+    Some((name, body.blocks[p.block.0].stmts[p.index].span))
 }
 
 /// The error for `access` to `place` at `span` while `loan` is in scope,

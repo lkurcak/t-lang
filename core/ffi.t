@@ -55,7 +55,9 @@ impl<T> Ptr<T> {
     ///
     /// Unless `n` is 0, the address isn't null, and is aligned for a `T`,
     /// and `n` values of `T` are there, one after another, which nothing
-    /// writes while the slice lives, T or C.
+    /// writes while the slice lives, T or C. They take at most the
+    /// greatest `isize` of bytes, as anything in memory does, so a slice's
+    /// length is at most that (docs/137-t-grep-found.md).
     #[intrinsic]
     export fn slice<'a>(self, n: usize) -> { s: &'a [T] | s.len() == n } with unsafe;
 

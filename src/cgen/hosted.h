@@ -83,7 +83,28 @@ static uint64_t t_io_fail(int e) {
     case EEXIST: kind = 2; break;
     case EPIPE: kind = 3; break;
     case ENOSYS: case ENOTSUP: case ENOTTY: kind = 6; break;
-    default: kind = 8; break;
+    case EINVAL: kind = 7; break;
+    case ENOTDIR: kind = 8; break;
+    case EISDIR: kind = 9; break;
+#ifdef ENOTEMPTY
+    case ENOTEMPTY: kind = 10; break;
+#endif
+    case EROFS: kind = 11; break;
+#ifdef ELOOP
+    case ELOOP: kind = 12; break;
+#endif
+    case ENOSPC: kind = 13; break;
+#ifdef EDQUOT
+    case EDQUOT: kind = 14; break;
+#endif
+    case EFBIG: kind = 15; break;
+    case EBUSY: kind = 16; break;
+#ifdef ETXTBSY
+    case ETXTBSY: kind = 17; break;
+#endif
+    case ENAMETOOLONG: kind = 18; break;
+    case ENOMEM: kind = 19; break;
+    default: kind = 20; break;
     }
     return ((uint64_t)1 << 63) | (kind << 32) | (uint32_t)e;
 }

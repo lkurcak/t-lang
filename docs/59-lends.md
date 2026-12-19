@@ -230,9 +230,10 @@ and a loop that pops until it can't knows what's left:
 ```rust
 use alloc::list::List;
 
-/// Moves every value of `from` onto `to`, the last first.
+/// Moves every value of `from` onto `to`, the last first: the sum of two
+/// lengths fits (docs/137-t-grep-found.md).
 fn drain(from: &mut List<u8>, to: &mut List<u8>)
-with {alloc, panic}
+with alloc
 ensures
     to.len() == old(to.len()) + old(from.len()),
 {
@@ -242,7 +243,7 @@ ensures
     }
 }
 
-fn main(os: std::Os) -> Result<(), std::io::Error> with {alloc, panic} {
+fn main(os: std::Os) -> Result<(), std::io::Error> with alloc {
     let mut out = os.stdout;
     let mut a: List<u8> = List::new();
     a.push(1);
