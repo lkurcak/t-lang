@@ -2,9 +2,14 @@
 
 ## Now
 
-1. [A grep of T's](backlog/grep.md), searching a tree of files for a pattern as ripgrep does:
-   std's directories and exit status are in (step 136), t-libs' `regex` (t-libs#155) and the
-   program, `lkurcak/t-grep`; next, timing it beside ripgrep and GNU grep, and its triage.
+1. [`regex`'s speed, and t-grep's](backlog/regex-speed.md): tgrep takes 6 to 115 times
+   ripgrep's time on one thread, as t-libs' Pike VM steps through every byte. A skip to a match's
+   first byte, tried, takes t-lang's tree from 0.37 s to 0.06 (ripgrep 0.036): literals, then a
+   buffer at a time, then a lazy DFA, in t-libs and t-grep.
+1. [What t-grep found](backlog/t-grep-found.md), a step of T's: a slice's length and one more,
+   `first` and `last` saying the length, `to_digit`'s bound, `Chars::as_str`, `invariant a, b`,
+   a note that names another value's drop, what an `Error` says, and a list's refinement once
+   it's empty, which has `regex` allocate at every search.
 1. [The test suite's speed](backlog/test-speed.md): with macOS waiting only for a release,
    its longest jobs, 6 to 7 minutes, four of the five `compiled`'s.
 1. T's site on GitHub Pages, `lkurcak.github.io/t-lang`: an mdBook of `docs/reference.md` and
@@ -16,6 +21,33 @@
 
 ## Later
 
+- [A drop that uses only what the drops it reaches can reach](backlog/drop-check.md): a
+  `#[derive(Discard)] struct Walk<'a> { s: &'a Shared, l: List<u8> }` keeps `shared` borrowed to
+  the end of its scope, as if the list's drop could use it, though it holds no reference: Rust's
+  drop check accepts it, and t-grep moved its walk into a function of its own.
+- [Waiting without spinning](backlog/waiting.md): `Mutex`, `Barrier` and t-grep's queue spin.
+  Interpreted, t-grep takes 2.1 s on one thread and 7.3 on twelve; t-life's pool takes 75 s of
+  CPU in 4.7 on a terminal. A wait on an atomic and a wake, the system's futexes, under them.
+- Slice patterns, `[path] => ..` and `[first, rest @ ..]`: t-grep matches
+  `(c.paths.len(), c.paths.first())` instead ("No slice patterns" in its `FRICTION.md`).
+- A sort of slices and lists: core and alloc have none, and t-libs' `regex` puts a class's ranges
+  in order by an insertion sort of `class.t`'s own.
+- T's C for a Pike VM, at half Rust's speed: `regex`'s VM ported line for line to Rust takes 11 ns
+  a byte, in tgrep 22 to 25 ("Speed" in t-grep's `FRICTION.md`). `List::push` and
+  `Threads::add`, 28 and 14 million calls for 14 MB, stay calls; `-mllvm -inline-threshold=2000`
+  took tgrep from 0.35 s to 0.26. Find what keeps them out of line, measured with
+  `bench/float/run.py` too.
+- glibc's `malloc` on many threads, which T's hosted runtime calls: tgrep's alternation in
+  Linux's `drivers/net` on 12 threads spends 6 to 10 s in the kernel, its threads asleep in
+  futexes, where one thread spends 0.05; with mimalloc preloaded, 0.05 s, and 1.28 s of wall
+  time for 2.28. It's `regex` allocating its lists at every search, which the step of what
+  t-grep found stops: then see whether a program still pays it.
+- A byte's place in a slice at `memchr`'s speed: a `while` loop of T's that looks for a byte takes
+  0.47 ns a byte, the same loop in C 0.24, glibc's `memchr` 0.016. Once `regex` skips to literals
+  and it's what's slow.
+- `-w` as ripgrep's: t-libs' `regex` has no half word boundaries (Rust's `\b{start-half}` and
+  `\b{end-half}`), so t-grep's `-w` looks at each match's sides, and `-w 'ab|abc'` doesn't match
+  `abc`, where ripgrep's does. In `regex`, then t-grep.
 - [t-mnist's IDX reader on a bad file](backlog/t-mnist-idx.md): a header of 16 bytes whose count
   times its rows and columns passes 2^64 stops it with "integer overflow" (`idx/lib.t:87`, status
   101), where every other bad file is an `Error`. Labels of the wrong length are blamed on the
@@ -239,13 +271,7 @@
   UTF-8 with `U+FFFD` (`walk` in `src/load.rs`): one whose name isn't UTF-8 is reported as
   ``cannot read `a�` ``, a directory that isn't there, and where `a�` is there too, it's walked
   twice and the other not at all. An entry it can't read is passed over without a word. Walk by
-  the names the OS gives, and say which isn't UTF-8, as `backlog/grep.md` has a grep do.
-- What an `Error` says, which its kind alone decides: one of the operating system's that has no
-  kind of its own is `Other`, "input/output error", so `read_dir` of a file says
-  `input/output error (os error 20)`, `ENOTDIR`, and a link to itself the same of `ELOOP`; and
-  `InvalidData` says Rust's "stream did not contain valid UTF-8" of a directory's name too
-  (step 136). The system's words, `strerror`'s, or kinds of their own (`NotADirectory`, as
-  Rust's), once t-grep's messages show it.
+  the names the OS gives, and say which isn't UTF-8, as t-grep does.
 - `usize::MAX`: today it's `core::num::greatest::<usize>()`, which is hard to find. Make it
   findable, or add associated consts.
 - What a `&mut` a call gives points to: `{ r: &mut M | r.rows() == 3 }` can't be proved
@@ -438,6 +464,10 @@
 
 ## Done
 
+- A grep of T's, its last part: tgrep timed beside ripgrep and GNU grep on t-lang's tree and
+  Linux's, on one thread and twelve, printing what they do in every run and taking 6 to 115 times
+  ripgrep's time, as `regex` steps a Pike VM through every byte. With its friction, triaged into
+  two items under Now and eight under Later.
 - t-grep, the third of a grep's four parts: `tgrep PATTERN [PATH...]`, recursive with
   `.gitignore`s, `-i`, `-v`, `-w`, `-c`, `-l`, line numbers and colors, on threads from a
   shared queue, printing what `rg --no-heading` does on t-lang's tree; nothing in it panics.
@@ -462,9 +492,3 @@
 - A review of t-nonograms, its first, with nothing in particular in mind: its code, tests, docs,
   dependencies and friction log, its line solver against every way to fill a line of up to 7
   cells, and its solver on random puzzles. Five findings, the first five under Later.
-- A review of t-metal, its first, with nothing in particular in mind: its code, tests, docs,
-  dependencies and friction log, the kernel built and run on QEMU. Four findings, the first four
-  under Later.
-- A review of t-life, its first, with nothing in particular in mind: its code, tests, docs,
-  dependencies and friction log, its engines under ThreadSanitizer and on a terminal. Five
-  findings, the first five under Later.
