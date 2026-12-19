@@ -49,7 +49,10 @@ impl<T> [T] {
 
     /// The value at `i`, to change, or `None` if there's none.
     #[intrinsic]
-    export fn get_mut(&mut self, i: usize) -> { r: Option<&mut T> | r.is_some() == (i < self.len()) };
+    export fn get_mut(
+        &mut self,
+        i: usize,
+    ) -> { r: Option<&mut T> | r.is_some() == (i < self.len()) };
 
     /// The first value, or `None` if it's empty: so a `Some` says it isn't.
     export fn first(&self) -> { r: Option<&T> | r.is_some() == (self.len() > 0) } { self.get(0) }

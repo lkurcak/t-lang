@@ -22,9 +22,7 @@ grep (`backlog/grep.md`). The first is the one each of them met:
 
 ```rust
 /// The place after the match at `i`, which may be the end.
-fn after(hay: &[u8], i: { i: usize | i <= hay.len() }) -> usize with {} {
-    i + 1
-}
+fn after(hay: &[u8], i: { i: usize | i <= hay.len() }) -> usize with {} { i + 1 }
 
 fn main(os: std::Os) -> Result<(), std::io::Error> {
     let mut out = os.stdout;
@@ -46,9 +44,7 @@ greatest::<isize>() }`, as Rust's slices are at most `isize::MAX` bytes. So one 
 length fits a `usize`, and so does the sum of two:
 
 ```rust
-fn both(s: &[u8], t: &str) -> usize with {} {
-    s.len() + t.len()
-}
+fn both(s: &[u8], t: &str) -> usize with {} { s.len() + t.len() }
 
 fn main(os: std::Os) -> Result<(), std::io::Error> {
     let mut out = os.stdout;
@@ -124,7 +120,7 @@ impl Pair {
 }
 
 fn main() {
-    let _ = Pair { a: 1, b: 2 }.least();
+    let _ = (Pair { a: 1, b: 2 }).least();
 }
 // error: a measure's result can say only what holds of every value it gives, so `least`'s can't name `self`
 ```
@@ -208,7 +204,7 @@ a comma was "expected `{`, found `,`", where `ensures` takes one. Now
 `invariant` takes clauses with commas between, and one after the last,
 each with its own `where` if it has one:
 
-```rust
+```rust,unformatted
 fn count(s: &[u8]) -> usize with {} {
     let mut i: usize = 0;
     let mut n: usize = 0;
