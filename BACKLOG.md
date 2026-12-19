@@ -2,13 +2,10 @@
 
 ## Now
 
-1. [A lazy DFA for `regex`](backlog/regex-speed.md): a pattern with no literal,
-   `[A-Za-z0-9_]{5}\s+…`, takes tgrep 87 s on Linux's tree on one thread where ripgrep takes 3.4,
-   as t-libs' Pike VM steps through each byte; `table[state * 256 + byte]`, kept in the `Cache`.
 1. [What t-grep found](backlog/t-grep-found.md), a step of T's: a slice's length and one more,
    `first` and `last` saying the length, `to_digit`'s bound, `Chars::as_str`, `invariant a, b`,
    a note that names another value's drop, what an `Error` says, and a list's refinement once
-   it's empty, which has `regex` allocate at every search.
+   it's empty, which has `regex`'s VM allocate at every search.
 1. [The test suite's speed](backlog/test-speed.md): with macOS waiting only for a release,
    its longest jobs, 6 to 7 minutes, four of the five `compiled`'s.
 1. T's site on GitHub Pages, `lkurcak.github.io/t-lang`: an mdBook of `docs/reference.md` and
@@ -26,26 +23,43 @@
   drop check accepts it, and t-grep moved its walk into a function of its own.
 - [Waiting without spinning](backlog/waiting.md): `Mutex`, `Barrier` and t-grep's queue spin.
   Interpreted, t-grep takes 2.1 s on one thread and 7.3 on twelve; t-life's pool takes 75 s of
-  CPU in 4.7 on a terminal. A wait on an atomic and a wake, the system's futexes, under them.
+  CPU in 4.7 on a terminal; compiled, t-grep's twelve threads take 2.6 times one thread's CPU for
+  `-c PM_RESUME` on Linux's tree, and 1.5 times ripgrep's time. A wait on an atomic and a wake,
+  the system's futexes, under them.
 - Slice patterns, `[path] => ..` and `[first, rest @ ..]`: t-grep matches
   `(c.paths.len(), c.paths.first())` instead ("No slice patterns" in its `FRICTION.md`).
 - A sort of slices and lists: core and alloc have none, and t-libs' `regex` puts a class's ranges
   in order by an insertion sort of `class.t`'s own.
 - T's C for a Pike VM, at half Rust's speed: `regex`'s VM ported line for line to Rust takes 11 ns
-  a byte, in tgrep 22 to 25 ("Speed" in t-grep's `FRICTION.md`). `List::push` and
-  `Threads::add`, 28 and 14 million calls for 14 MB, stay calls; `-mllvm -inline-threshold=2000`
-  took tgrep from 0.35 s to 0.26. Find what keeps them out of line, measured with
+  a byte, in tgrep 22 to 25 ("Speed" in t-grep's `FRICTION.md`); tgrep searches with `regex`'s
+  lazy DFA now, and the VM runs for `Regex`'s own methods and where the DFA gives up.
+  `List::push` and `Threads::add`, 28 and 14 million calls for 14 MB, stay calls; `-mllvm
+  -inline-threshold=2000` took tgrep from 0.35 s to 0.26. Find what keeps them out of line,
+  measured with `bench/float/run.py` too.
+- Every local of a C function zeroed where it starts (C2, `function` in `src/cgen.rs`): clang
+  keeps the store for a local written only on a branch, so t-libs' `regex` zeroed a 4 KB `Dfa`,
+  made only when the regex changed, at every search, and tgrep's pattern of classes over Linux's
+  tree took 4.6 s where the search takes 3.5 ("Every local zeroed where its function starts" in
+  t-libs' `FRICTION.md`; `Dfa::renew` makes it in a method of its own now). Zero a local where
+  it's first written, or not at all where every path to a read writes it, timed with
   `bench/float/run.py` too.
 - glibc's `malloc` on many threads, which T's hosted runtime calls: tgrep's alternation in
   Linux's `drivers/net` on 12 threads spent 6 to 10 s in the kernel, its threads asleep in
   futexes, where one thread spends 0.05; with mimalloc preloaded, 0.05 s, and 1.28 s of wall
-  time for 2.28. It was `regex` allocating its lists at every search, which the step of what
-  t-grep found stops, and which a pattern with a literal no longer reaches but on the lines it's
-  on: then see whether a program still pays it.
+  time for 2.28. It was `regex` allocating its VM's lists at every search, which tgrep no longer
+  reaches, as `regex`'s lazy DFA searches in the VM's place, and which the step of what t-grep
+  found stops where the VM runs: then see whether a program still pays it.
 - A byte's place in a slice at `memchr`'s speed: a `while` loop of T's that looks for a byte takes
   0.47 ns a byte, the same loop in C 0.24, t-libs' `memchr`, eight bytes at a time as a `u64`,
   0.06, and glibc's, with vector instructions, 0.016. On Linux's tree, tgrep's `-c PM_RESUME`
   takes 0.97 s, of which the walk and reading are 0.69.
+- Several literals at once in `regex`: tgrep's `-c 'ERR_SYS|PME_TURN_OFF|LINK_REQ_RST|CFG_BME_EVT'`
+  takes 1.7 s on Linux's tree on one thread, where ripgrep takes 0.94, as the rarest bytes at one
+  place of all four, `_` or `K`, are one byte in 25 of Linux's C, and each found is a look at four
+  needles. ripgrep's Teddy looks for a few bytes of each literal at once, with vector
+  instructions; two places at once, eight bytes at a time in plain T, was tried and was slower,
+  six comparisons a word for a `-i` needle's two sets of two. `-i pm_resume` takes 1.4 times
+  ripgrep's time, looked for by `u` or `U`.
 - `-w` as ripgrep's: t-libs' `regex` has no half word boundaries (Rust's `\b{start-half}` and
   `\b{end-half}`), so t-grep's `-w` looks at each match's sides, and `-w 'ab|abc'` doesn't match
   `abc`, where ripgrep's does. In `regex`, then t-grep.
@@ -465,6 +479,9 @@
 
 ## Done
 
+- A lazy DFA in t-libs' `regex`, as `regex-automata`'s `hybrid`, every index into its table proved
+  (t-libs#157, t-grep#3): tgrep's pattern of classes over Linux's tree takes 3.5 s on one thread
+  where it took 87 and ripgrep takes 3.4, and less than ripgrep's time on t-lang's tree.
 - `regex` looks for literals first, with t-libs' new `memchr`, eight bytes at a time in plain T,
   and t-grep searches a buffer at a time, the VM run only on a line `Regex::candidate` points to
   (t-libs#156, t-grep#2): for a pattern with a literal, on one thread, less than ripgrep's time
@@ -494,6 +511,3 @@
 - A review of tcalc, its first, with nothing in particular in mind: its code, tests, docs,
   dependency and friction log, and its lines at the edges of an `i64` and of its input. Five
   findings, the first five under Later.
-- A review of t-nonograms, its first, with nothing in particular in mind: its code, tests, docs,
-  dependencies and friction log, its line solver against every way to fill a line of up to 7
-  cells, and its solver on random puzzles. Five findings, the first five under Later.
