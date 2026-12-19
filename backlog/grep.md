@@ -38,13 +38,31 @@ whether T is ready for real programs. A grep first, as it goes where no program 
    which opens nothing, and never skipped without a word. It's the rule D4 of the Os design
    gave arguments, checked where they're read. A path of bytes, beside `&str`, once a program
    needs to open such a file (the owner left it to Claude, 17 Dec).
-2. `regex` in t-libs, on bytes: literals, classes, `.`, `^` and `$`, `*`, `+`, `?`, `{m,n}`,
-   alternation and groups, compiled to an NFA and run as a Pike VM, linear in the input. A lazy
-   DFA once the program is timed and it's what's slow. Each finding goes in t-libs'
-   `FRICTION.md`.
+2. Done, t-libs#155 (`regex/`). Regular expressions on bytes, Rust's syntax less captures,
+   Unicode's classes and cases, and `(?m)`, `(?s)` and `(?x)`; compiled to an NFA and run as a
+   Pike VM, every index proved, nothing `with panic`. `Regex::find` says `m.end <= hay.len()`, a
+   `Cache` keeps a search's flags for the next, `Options { ignore_case }` folds ASCII's letters
+   alone. Where it matches is where Rust's `regex::bytes` does, on 163,000 random patterns and
+   haystacks (`regex/tests/differential/`, which a change to it runs). A lazy DFA once the
+   program is timed and it's what's slow. Its friction is the last section of t-libs'
+   `FRICTION.md`: four small gaps, for step 4's triage.
 3. The program, `lkurcak/t-grep`, public as the others are (the owner agreed, 17 Dec), under
    forge, in almanac's T project and the list of T's repos in `CLAUDE.md`, with its `FRICTION.md`:
    `PATTERN [PATH...]`, the directory it's in by default, recursive, `.gitignore` read; `-i`,
    `-v`, `-w`, `-c`, `-l`, line numbers and colors on a terminal. Its runs a `main.run`.
 4. Timed beside ripgrep and GNU grep on t-lang's tree and a bigger one, on one thread and all.
    What it finds is triaged into steps, as every program's was.
+
+## What `regex` gives the program
+
+- `-i` is `Options { ignore_case: true }`, ASCII's letters alone: É and é stay apart, where
+  ripgrep folds Unicode's. Unicode's case folding would be tables of `regex`'s.
+- Searching each line is what `regex` does today: `^` and `$` are the haystack's ends, and
+  `[^a]` and `\s` take a `\n`. Searching a buffer and finding the lines around a match, as
+  ripgrep does, wants a `(?m)` and classes that leave a line's end out.
+- Each match of a line for its colors is `find_at` from the last match's end; one that's empty
+  moves on a byte. `\B` can hold between two bytes of one char, as Rust's `(?-u:\B)` does.
+- Before any of the timing, on one thread, `Cache::is_match` of each of 92,000 lines (3.6 MB of
+  t-lang's Rust) took 90 to 140 ms with `--release`, where `grep -cP` took 4 to 5 and Python's
+  `re` 30 to 90, every count the same. It has no literal to skip to, and keeps lists of threads
+  at each byte.
