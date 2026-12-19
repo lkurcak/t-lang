@@ -17,6 +17,9 @@
 
 ## Later
 
+- A goal the checker can't prove is printed without the parentheses of what's divided: `(x + 1) /
+  2 == x` has the note `required condition: (x + 1 / 2) == x`, which reads as `x + 0`, and its
+  "known here" the same.
 - [A drop that uses only what the drops it reaches can reach](backlog/drop-check.md): a
   `#[derive(Discard)] struct Walk<'a> { s: &'a Shared, l: List<u8> }` keeps `shared` borrowed to
   the end of its scope, as if the list's drop could use it, though it holds no reference: Rust's

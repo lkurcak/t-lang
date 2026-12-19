@@ -42,6 +42,16 @@ Ours to choose. Three ideas to start from, none decided:
   in `// expect:` comments, checked.
 - Tested on readers: a fresh agent given only the book writes a few programs, and its friction
   is the edition's review. t-aoc26 has done that by accident.
+- Proofs about numbers, a chapter or an appendix (the owner's idea, 20 Dec: something like Lean's
+  mathlib, far smaller, to try what the checker can prove and as a way into refinements): a theorem
+  is a function whose result's refinement is the claim, and recursion is induction. On 0.144.0,
+  Gauss's sum, the odd numbers' sum `n * n`, `(a + b) * (a + b)` and an integer square root, `r * r
+  <= n && n < (r + 1) * (r + 1)`, check. The sum of cubes is refused (three unknowns multiplied),
+  "`d` divides `a`" can't be said (`%` only by a constant), nor can "for every" or "there is". And
+  nothing checks that a function ends: `fn f(n: u64) -> { r: u64 | r < n && r > n } { f(n) }`
+  checks, so a theorem holds only if its recursion gets smaller, which the reader checks. Where it
+  stops is the chapter's end: T's types are claims about a program's numbers, not a proof
+  assistant's.
 
 ## Order
 
