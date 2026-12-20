@@ -170,21 +170,22 @@ were written to succeed.
 
 A new generated family is a module of `tests/generated/` (see its `main.rs`), not a test
 binary of its own: cargo runs test binaries one after another, and a family alone in one
-leaves all but a core or two idle while it runs. The families are in three binaries:
-`generated` (`main.rs`), which has `math` alone, and `generated_more`
-(`tests/generated_more.rs`), a job each in CI, and `generated_short`
-(`tests/generated_short.rs`), which runs in Ubuntu's test job. A new one goes in
-`generated_more` or `generated_short`, whichever job `scripts/ci_times.py` says takes less
-(`generated_short`'s is `ubuntu`). A family that takes cores of its own, as `math` does, is
-timed by CI's log, which has when each test finished (`gh run view --job ID --log`), not alone
-on four cores here, which its C compiler gets past.
+leaves all but a core or two idle while it runs. The families are in three binaries, a job each
+in CI and each about a third of their time: `generated` (`main.rs`), which has `math`,
+`generated_more` (`tests/generated_more.rs`) and `generated_rest` (`tests/generated_rest.rs`). A
+new one goes in whichever's job `scripts/ci_times.py` says takes least. A family that takes cores
+of its own, as `math` does, is timed by CI's log, which has when each test finished (`gh run view
+--job ID --log`), not alone on four cores here, which its C compiler gets past.
 
 A test binary that takes minutes on Linux is named in `slow-tests` in
 `.github/workflows/ci.yml`: there each has a job of its own, side by side, and the test job runs
 the rest one after another. A pull request waits for the longest job, so a new long binary
 belongs on that list, and one that outgrows the others is split. A unit test of the library's
 that takes minutes, one that sees what it doesn't export, is named in `slow-unit-tests`, by a
-part of its name: a job of its own runs it, and Ubuntu's job skips it (forge#62).
+part of its name: a job of its own runs it (forge#62). The library's other unit tests run on
+Linux alone, in `test (unit)` (`unit-tests: linux`), and no platform's test job builds them, as
+they're the crate compiled again: so a unit test is of what's the same on every platform, and
+what isn't is tested from `tests/`.
 
 A test of many programs runs them on every core, with `tests/shared/cores.rs` and mimalloc: on
 macOS and Windows every binary runs in one job, one after another, and `docs.rs`, on one core,
