@@ -11,7 +11,8 @@ every program have two, since #249 the interpreter's checks copy less, since #25
 the docs' programs run on Linux alone and a third of `generated_more` runs in Ubuntu's test job,
 and since #254 checking any program copies and goes through less of the libraries,
 `fn main() {}` 27 ms where it was 50, and since forge#66 what the C compiler made of each
-program of `compiled` is kept from one run to the next (below, Done). On #252's own run: macOS's `compiled` 6.9,
+program of `compiled` is kept from one run to the next, and since #283 the interpreter works out
+each call's refinements once (below, Done). On #252's own run: macOS's `compiled` 6.9,
 `programs_check_the_same_every_way`'s 6.0, `generated_more`'s and golden's 5.5, macOS's 5.2,
 the rest 2.6 to 4.9. On #254's: Windows's 6.6 (its build 4.7), `generated`'s 6.3, `compiled`'s
 and macOS's `compiled` 6.0, the rest 3.2 to 5.4, once macOS's had a runner, 15 minutes after.
@@ -87,7 +88,12 @@ On `main` at 4f00e9e, and on the pull request's own run:
   544, whose C compiler, not kept here, is most of it. And what's kept is copied by `cp` on
   Unix, where the test copied it itself: `compiled` failed on this change's first run, a program
   copied as another thread started one "Text file busy", which a test of eight threads taking
-  and running a hundred each makes every time with the old copy.
+  and running a hundred each makes every time with the old copy. On CI, its two runs and
+  `main`'s after it (3991804): `generated`'s job 3.4, 3.6 and 2.7 minutes, where `main`'s five
+  before took 4.1 to 6.8 (`math` 123, 141 and 97 s, 231 on c0a339e's); `compiled`'s 2.3 and 2.7,
+  and macOS's 2.4 where it took 5.5, their C compiler's work kept. The longest then: macOS's 6.7
+  (its build 4.1), Ubuntu's 6.2 (2.4) and Windows's 6.0 (4.3), then `generated_more`'s, 3.9 to
+  5.6 over the three.
 - `opt-level` of the tests, on four cores here: at 2 their build takes 104.5 s where it takes 82
   at 1, and golden takes 124 s where it took 141, `generated_more` 151 where 167: what the tests
   win, the build loses, and every job builds. At 0 the build takes 22 s, and the tests that run

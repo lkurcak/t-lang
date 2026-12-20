@@ -2,9 +2,9 @@
 
 ## Now
 
-1. [The test suite's speed](backlog/test-speed.md): with `compiled`'s C compiler's work kept
-   between runs, its longest jobs, 5 to 7 minutes, Windows's (its build 4.5), Ubuntu's and
-   `generated`'s.
+1. [The test suite's speed](backlog/test-speed.md): its longest jobs, 6 to 7 minutes, are the
+   platforms' own, each mostly its build: Windows's (4.3), macOS's (4.1) and Ubuntu's (2.4, then
+   `generated_short` and the unit tests); then `generated_more`'s, 4 to 6.
 1. T's site on GitHub Pages, `lkurcak.github.io/t-lang`: an mdBook of `docs/reference.md` and
    the design notes, built by a `pages.yml` of t-lang's own (in forge-config's `own_workflows`,
    as auburn's playground is) with its Rust Playground buttons off, and the repo's homepage set
@@ -481,7 +481,8 @@
 
 - The interpreter's run-time refinements worked out once, not at every call, its maps and the
   measures' hashed with `Fx`, and `math` checking each program once and keeping the C compiler's
-  work: on four cores here, `math` 184 s to 108 and `generated_more` 11% less CPU.
+  work: `generated`'s job 2.7 to 3.6 minutes on CI, where `main`'s last five took 4.1 to 6.8.
+  And what `compiled`'s cache keeps, copied by `cp`: a copy the test wrote was "Text file busy".
 - What the C compiler made of each program of `compiled`, kept between CI's runs (forge#66's
   `test-cache`, and the sanitizers' own): its job 4.2 minutes to 2.4, macOS's 5.4 to 3.5, the
   sanitizers' 4.5 and 5.5 to 2.9 and 3.3.
