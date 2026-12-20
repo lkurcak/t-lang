@@ -5912,7 +5912,7 @@ impl Walk<'_> {
     /// A value of measure `symbol` nothing's known of but what its result's
     /// refinement says, which holds of every value it gives, as it's proved
     /// of its body or, of an intrinsic, trusted: so it's a law, which no
-    /// path forgets (lemma L1 of docs/137-t-grep-found.md). It names only
+    /// path forgets (lemma L2 of docs/137-t-grep-found.md). It names only
     /// the result (`Checker::measure_result`).
     fn measure_fresh(&mut self, symbol: &str) -> Val {
         let ret = self.cx.measures[symbol].ret.clone();
