@@ -12,7 +12,8 @@ the docs' programs run on Linux alone and a third of `generated_more` runs in Ub
 and since #254 checking any program copies and goes through less of the libraries,
 `fn main() {}` 27 ms where it was 50, and since forge#66 what the C compiler made of each
 program of `compiled` is kept from one run to the next, and since #283 the interpreter works out
-each call's refinements once (below, Done). On #252's own run: macOS's `compiled` 6.9,
+each call's refinements once, and since forge#67 the library's unit tests are built and run in a
+Linux job of their own and the generated families are three jobs (below, Done). On #252's own run: macOS's `compiled` 6.9,
 `programs_check_the_same_every_way`'s 6.0, `generated_more`'s and golden's 5.5, macOS's 5.2,
 the rest 2.6 to 4.9. On #254's: Windows's 6.6 (its build 4.7), `generated`'s 6.3, `compiled`'s
 and macOS's `compiled` 6.0, the rest 3.2 to 5.4, once macOS's had a runner, 15 minutes after.
@@ -73,6 +74,37 @@ On `main` at 4f00e9e, and on the pull request's own run:
 
 ## Done
 
+- The library's unit tests in a Linux job of their own, `test (unit)`, by forge's new `unit-tests:
+  linux` (forge#67): they're the crate compiled again, with `cfg(test)`, beside the crate the
+  binaries and integration tests link, so every platform's test job built it twice. Building the
+  tests after a change to the crate on CI's runners, all of it and then all but the unit tests,
+  twice each in one job (run 50690345458): Windows 251 and 232 s, 147 and 148 without; Ubuntu 115
+  and 118, 73 and 73. The unit tests alone took 116 s and 61, the plain library 114 and 59. What
+  they test is the same on every platform, as golden's is: a unit test of what isn't goes in
+  `tests/` (`CLAUDE.md`).
+- Windows's build, tried and dropped: Defender's real-time scanning, off and on in turn in one job,
+  changed nothing (run 50692859485): 125, 141 and 129 s on and 124, 123 and 125 off on an EPYC
+  9V74, 173, 169 and 171 and 173, 171 and 170 on a 7763. A Dev Drive for `target` (by `diskpart`
+  and `Format-Volume -DevDrive`, trusted, as the repo's actions don't allow `setup-dev-drive`): 269
+  and 241 s, as the plain runner's 251 and 232. What varies is the runner's CPU, by a third.
+- The generated families in three binaries, each a job and about a third of their time:
+  `generated_short` took 76 s of Ubuntu's test job, which had become the longest. Each test alone
+  on CI's runner, one at a time (run 50692976080): `generated_more`'s 478 s (247 side by side on
+  four cores), `generated_short`'s 152 (76), `math`'s 134 (97). So `generated` has `math` and
+  `floats`, `laws`, `places` and `rebound` (124 s alone); `generated_more` `captures`,
+  `enumerate_index`, `inclusive`, `items`, `maps`, `semantics` and `step_by` (264); and
+  `generated_rest`, which was `generated_short`, `counts_inferred` and `open_bounds` too (243).
+- The tests at `opt-level` 0 on Windows alone, reckoned again with the crate built once: its
+  build 158 s and its tests 72 on the branch's run, so a build 3.7 times as quick and tests 3.5
+  times as long, as here, would make its job about a minute longer, not shorter.
+- Both, on the branch's run (50695123810), every job and macOS's: 5.3 minutes from its start to
+  its last job's end. Golden 4.9 (its tests 200 s), Windows 4.2 (the build 2m38s), `generated_rest`
+  3.7 (136 s), macOS 3.6 (the build 2m04s), `generated_more` 3.5 (120 s),
+  `programs_check_the_same_every_way` 3.4, `lowering_what_it_reaches` 3.2, `generated` 3.0 (118 s),
+  `compiled` 2.9, macOS's `compiled` 2.6, Ubuntu 2.6 (the build 1m12s), `renaming` 2.4 and `unit`
+  2.2 (37.5 s). On `main`'s last run, 3991804: Windows 6.0 (the build 4.3), Ubuntu 6.2 (2.4) and
+  macOS 6.7 (4.1). A pull request's run is now 19 jobs, `main`'s 21 with macOS's two, of the 20
+  GitHub runs at once for the account; only the dozen that take minutes count for long.
 - The interpreter's run-time refinements, worked out once where they were worked out at every
   call: the refinements written in each type, what each predicate reads (the names it names,
   its measures and its sides of an `==` of whole values found at the call), the measure each
@@ -228,16 +260,16 @@ On `main` at 4f00e9e, and on the pull request's own run:
 
 ## Next
 
-- The build of the tests, Windows's most, whose job is the longest of a pull request's now: 3.7
-  to 6.3 minutes of macOS's job, 3.8 to 5.5 of Windows's, half of it. On four cores here,
-  without incremental builds as in CI: 80 s, the library (57 s) and its unit tests (75 s) side
-  by side, each the whole crate, then the 20 test binaries in 23 s. Only fewer compiles of the
-  crate would make it much shorter. On Windows, by `cargo test --no-run --timings` after a
-  change to the crate, twice on each of three runners (run 49982947997, on a branch since
-  deleted): 194 to 264 s, of which the library's unit tests, the crate again with `cfg(test)`,
-  240 of 263, the library 184 beside it, and the test binaries 4 to 24 s each after it. So it's
+- golden, now the longest job: 4.9 minutes on the branch's run of the unit tests' change, 3.8 to
+  5.6 on `main`'s before, its six tests 200 s, of which the four that go through every program,
+  each on every core. `renaming_keeps_meaning` has a binary of its own already (#244); one of
+  `node_ids_are_unique` and `golden` in another would make two jobs of about 100 s.
+- The build of the tests, Windows's most: 2m38s of its job on the unit tests' change, the crate
+  once (114 s alone on one runner, 96 on another), then the bin and the 20 test binaries, 33 s.
+  On four cores here, without incremental builds as in CI, it was 80 s with the unit tests, the
+  library (57 s) and its unit tests (75 s) side by side, then the test binaries in 23 s. It's
   compiling, not linking: `rust-lld` made it 0 to 8% shorter, no debug information 11%, both
-  13%. Not building the unit tests there, 7 s of its tests, would make it about 210 s.
+  13% (run 49982947997).
 - What's left of `compiled`, its C compiler's work kept: checking the 2,500 programs that don't
   check, to know they don't, and the interpreter's run of the rest. A step that changes what
   programs reach of core compiles most of them again: of the 857 programs of `tests/t` that
@@ -258,11 +290,6 @@ On `main` at 4f00e9e, and on the pull request's own run:
   copied with each name as a `String`; checking a refined variable's refinement each time it's
   used, found by its slot in a map (`Interp::ptr`), 5%; what's dropped looked through for what
   would leak (`Interp::dead`), 5%.
-- The tests at `opt-level` 0 on Windows alone (above, Done): there the build of the crate is 164
-  s of codegen to 19.5 of the rest, and its tests 50 s, so a build 3.7 times as quick, as here,
-  and tests 3.5 times as long would make its job about a minute shorter. Worth a measurement on
-  its runners (as run 49982947997 was), then an input of forge's for the profile of one
-  platform's test job.
 - From forge-config's `ci-speed.md`, which forge-config#67 dropped: whether every pull request
   needs all of `generated`, golden and `compiled`, or the weekly run could carry some of it.
 - Then maybe tests split into those for every platform and those for the home server only (a

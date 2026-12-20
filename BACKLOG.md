@@ -2,9 +2,9 @@
 
 ## Now
 
-1. [The test suite's speed](backlog/test-speed.md): its longest jobs, 6 to 7 minutes, are the
-   platforms' own, each mostly its build: Windows's (4.3), macOS's (4.1) and Ubuntu's (2.4, then
-   `generated_short` and the unit tests); then `generated_more`'s, 4 to 6.
+1. [The test suite's speed](backlog/test-speed.md): a pull request's longest jobs are golden's,
+   4 to 5 minutes (200 s of its four tests that go through every program), and Windows's, about 4
+   (its build 2.6); the rest take 2.2 to 3.7.
 1. T's site on GitHub Pages, `lkurcak.github.io/t-lang`: an mdBook of `docs/reference.md` and
    the design notes, built by a `pages.yml` of t-lang's own (in forge-config's `own_workflows`,
    as auburn's playground is) with its Rust Playground buttons off, and the repo's homepage set
@@ -479,6 +479,10 @@
 
 ## Done
 
+- The library's unit tests in a Linux job of their own, `test (unit)` (forge#67's `unit-tests:
+  linux`), so no platform's test job builds the crate again for them, and the generated families
+  in three binaries of a job each: Windows's job 6.0 to 6.5 minutes to 4.2, Ubuntu's 6.2 to 2.6.
+  Defender's scanning off and a Dev Drive, tried on Windows's runners, made its build no quicker.
 - The interpreter's run-time refinements worked out once, not at every call, its maps and the
   measures' hashed with `Fx`, and `math` checking each program once and keeping the C compiler's
   work: `generated`'s job 2.7 to 3.6 minutes on CI, where `main`'s last five took 4.1 to 6.8.
