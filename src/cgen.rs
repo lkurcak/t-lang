@@ -31,6 +31,8 @@
 //! it out, to refuse one too big (lemma A7 of docs/22-arrays.md): a change
 //! to one is a change to the other.
 
+mod cache;
+
 use crate::ast::{BinOp, FnDecl, UnOp};
 use crate::error::{Error, Span};
 use crate::intrinsic::FloatOp;
@@ -42,6 +44,7 @@ use crate::mir::*;
 use crate::mono::{Executable, Shape, glue_name};
 use crate::source::Sources;
 use crate::types::{FloatTy, IntTy, Region, Type};
+pub use cache::keep_in;
 use std::collections::{HashMap, HashSet};
 use std::fmt::Write;
 use std::path::Path;
@@ -2552,6 +2555,42 @@ pub fn compile_linked(
     if cfg!(windows) && target == crate::Target::Hosted {
         return Err(CompileError::Unsupported);
     }
+    let cc = c_compiler();
+    let extra = std::env::var("T_LANG_CFLAGS").unwrap_or_default();
+    let freestanding: &[&str] = match target {
+        crate::Target::Hosted => &["-pthread"],
+        crate::Target::Freestanding => &["-ffreestanding", "-fno-stack-protector", "-c"],
+    };
+    // `-O3`, as Rust's release builds are: at `-O2`, gcc inlines too
+    // little of the small functions T's C is made of, and clang unrolls
+    // too little (docs/105-float-speed.md). Each float operation rounded
+    // once, as IEEE 754 says, as the interpreter does (lemma F7 of
+    // docs/101-floats.md).
+    let flags: Vec<String> = ["-std=c11", "-O3", "-ffp-contract=off", "-fno-math-errno"]
+        .iter()
+        .chain(freestanding)
+        .map(|f| f.to_string())
+        .collect();
+    // The C libraries the program's packages link, then the C math
+    // library, after the program, which may import their functions
+    // (docs/40-extern.md); T's floats need none of it.
+    let after: Vec<String> = (links.iter().map(|l| format!("-l{l}")))
+        .chain(match target {
+            crate::Target::Hosted => Some("-lm".to_string()),
+            crate::Target::Freestanding => None,
+        })
+        .chain(args.iter().cloned())
+        .chain(extra.split_whitespace().map(str::to_string))
+        .collect();
+    // What a test keeps of what the compiler made before (`cache`).
+    let entry = cache::entry(
+        &cc,
+        &[&flags[..], &["-o".to_string()], &after[..]].concat(),
+        c,
+    );
+    if entry.as_ref().is_some_and(|e| cache::take(e, out)) {
+        return Ok(());
+    }
     use std::sync::atomic::{AtomicUsize, Ordering};
     static N: AtomicUsize = AtomicUsize::new(0);
     let dir = std::env::temp_dir().join(format!(
@@ -2565,33 +2604,12 @@ pub fn compile_linked(
     let result = (|| {
         std::fs::write(&file, c)
             .map_err(|e| CompileError::Failed(format!("cannot write `{}`: {e}", file.display())))?;
-        let cc = c_compiler();
-        let extra = std::env::var("T_LANG_CFLAGS").unwrap_or_default();
-        let freestanding: &[&str] = match target {
-            crate::Target::Hosted => &["-pthread"],
-            crate::Target::Freestanding => &["-ffreestanding", "-fno-stack-protector", "-c"],
-        };
         let output = std::process::Command::new(&cc)
-            // `-O3`, as Rust's release builds are: at `-O2`, gcc inlines
-            // too little of the small functions T's C is made of, and clang
-            // unrolls too little (docs/105-float-speed.md). Each float
-            // operation rounded once, as IEEE 754 says, as the interpreter
-            // does (lemma F7 of docs/101-floats.md).
-            .args(["-std=c11", "-O3", "-ffp-contract=off", "-fno-math-errno"])
-            .args(freestanding)
+            .args(&flags)
             .arg("-o")
             .arg(out)
             .arg(&file)
-            // The C libraries the program's packages link, then the C
-            // math library, after the program, which may import their
-            // functions (docs/40-extern.md); T's floats need none of it.
-            .args(links.iter().map(|l| format!("-l{l}")))
-            .args(match target {
-                crate::Target::Hosted => &["-lm"][..],
-                crate::Target::Freestanding => &[],
-            })
-            .args(args)
-            .args(extra.split_whitespace())
+            .args(&after)
             .output()
             .map_err(|e| match e.kind() {
                 std::io::ErrorKind::NotFound => CompileError::NoCompiler(cc.clone()),
@@ -2606,6 +2624,9 @@ pub fn compile_linked(
         }
     })();
     let _ = std::fs::remove_dir_all(&dir);
+    if let (Ok(()), Some(entry)) = (&result, entry) {
+        cache::keep(out, &entry);
+    }
     result
 }
 
