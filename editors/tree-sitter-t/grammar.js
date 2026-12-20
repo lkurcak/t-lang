@@ -66,6 +66,9 @@ module.exports = grammar({
     [$.where_clause],
     // `ensures p, {` could go on to another predicate (a block) or end.
     [$.ensures_clause],
+    // So could `invariant p, {`, a loop's body after it, and after `,` an
+    // `invariant` could be a name or another clause.
+    [$.invariant_clause],
     [$._path, $.projection_type],
     [$._path, $.variant_expression],
     [$._path, $.generic_function, $._type_identifier],
@@ -1057,9 +1060,17 @@ module.exports = grammar({
     // `invariant lo <= hi`, between a loop's head and its body: what holds
     // each time round.
     // A clause may be said only where a bound holds: `invariant n +
-    // it.most() <= cap where I: BoundedIterator`. A loop may have several.
+    // it.most() <= cap where I: BoundedIterator`. A loop may have several,
+    // each after an `invariant` of its own or a comma, and a comma may end
+    // them: `invariant i <= n, n <= cap`.
     invariant_clause: $ => seq(
       'invariant',
+      $._invariant_predicate,
+      repeat(seq(',', $._invariant_predicate)),
+      optional(','),
+    ),
+
+    _invariant_predicate: $ => seq(
       field('predicate', $._expression),
       optional(seq('where', field('bound', $.where_predicate))),
     ),

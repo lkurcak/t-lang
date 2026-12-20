@@ -1136,6 +1136,11 @@ fn programs_read_directories_and_end_with_their_status() {
     std::fs::write(top.join("B.txt"), "Bee").unwrap();
     std::fs::write(top.join("é.txt"), "ok").unwrap();
     std::fs::write(top.join("sub/z.txt"), "zz").unwrap();
+    #[cfg(unix)]
+    let eloop = format!(
+        "top/loop link too many levels of symbolic links (os error {})",
+        libc::ELOOP
+    );
     let mut want = vec!["top/B.txt file file 3", "top/a.txt file file 1"];
     // It couldn't read the name that isn't UTF-8.
     let status = match cfg!(any(target_os = "linux", windows)) {
@@ -1147,18 +1152,22 @@ fn programs_read_directories_and_end_with_their_status() {
         use std::os::unix::ffi::OsStrExt;
         let bad = std::ffi::OsStr::from_bytes(b"bad\xFF.txt");
         std::fs::write(top.join(bad), "x").unwrap();
-        want.push("top: stream did not contain valid UTF-8");
+        want.push("top: invalid file name");
     }
     #[cfg(unix)]
     {
         use std::os::unix::fs::symlink;
         symlink("nowhere", top.join("broken")).unwrap();
+        // A link to itself: its kind's own words, the same both ways
+        // (docs/137-t-grep-found.md).
+        symlink("loop", top.join("loop")).unwrap();
         symlink("a.txt", top.join("to-a")).unwrap();
         symlink("sub", top.join("to-sub")).unwrap();
         let pipe = std::ffi::CString::new(top.join("pipe").to_str().unwrap()).unwrap();
         assert_eq!(unsafe { libc::mkfifo(pipe.as_ptr(), 0o644) }, 0);
         want.extend([
             "top/broken link not found (os error 2)",
+            eloop.as_str(),
             "top/pipe other other",
         ]);
     }
@@ -1170,7 +1179,7 @@ fn programs_read_directories_and_end_with_their_status() {
         use std::os::windows::ffi::OsStringExt;
         let bad = std::ffi::OsString::from_wide(&[u16::from(b'x'), 0xD800]);
         std::fs::write(top.join(bad), "x").unwrap();
-        want.push("top: stream did not contain valid UTF-8");
+        want.push("top: invalid file name");
     }
     want.push("top/é.txt file file 2");
     let want = want.join("\n") + "\n";

@@ -648,8 +648,11 @@ the whole type of a function parameter, result, single-variable `let`,
 or struct or variant field, or a type argument there of any type, at any depth, such
 as `Option<{ v: i64 | v > 0 }>` or `List<{ s: u8 | s < 64 }>`: each value
 at that position satisfies it (each field of a variant whose type is that
-parameter, when the value is that variant). See [refined type
-arguments](60-refined-type-arguments.md). They can refine any type, using
+parameter, when the value is that variant). A `List` or a `Deque` known to
+be empty, as after `clear`, has every such refinement, as it holds no
+value, where one is proved of it. See [refined type
+arguments](60-refined-type-arguments.md) and [what t-grep
+found](137-t-grep-found.md). They can refine any type, using
 integers, booleans, and measures in their conditions. They cannot appear
 on closure parameters or trait methods. An impl's method of a trait can
 refine its result and add `ensures`, which calls the checker knows are of
@@ -719,7 +722,10 @@ as a measure of what's behind it. `s.slice(a..b)` and `slice_mut` give a
 sub-slice of a slice, an array or a list for a range proved in it (`[..]`
 takes one index, so `&s[a..b]` is an error that says so), and
 `split_at` and `str::get` say how long what they give is. See
-[field paths and sub-slices](56-field-paths-and-slices.md).
+[field paths and sub-slices](56-field-paths-and-slices.md). `first`,
+`last`, `get` and `get_mut` give a `Some` exactly where there's a value,
+`c.to_digit(r)` gives a digit below `r`, and `Chars::as_str` what's left
+of its string.
 `s.copy_from_slice(src)` copies `Copy` values from a slice proved as long,
 and `List::extend_from_slice` and `List::from_slice` copy them into a
 list (see [waiting and copying](75-waiting-and-copying.md)).
@@ -727,7 +733,11 @@ list (see [waiting and copying](75-waiting-and-copying.md)).
 A measure is a method marked `#[measure]` that takes only `&self`, returns
 an integer (or a type parameter `T: Int`) or boolean, has no effects, and
 has a body accepted by the refinement logic. Measures such as a slice's `len()` connect values to
-proofs. Indexing calls `index` or `index_mut`; the standard containers
+proofs. What a measure's result says, as `len()`'s `{ n: usize | n <=
+greatest::<isize>() }`, is known of it wherever it's a variable, so it
+can't name `self`: a slice's, a `str`'s, a list's and a `String`'s length
+is at most the greatest `isize`, as every value takes a byte, and one more
+than it, or the sum of two, fits a `usize`. Indexing calls `index` or `index_mut`; the standard containers
 require the checker to prove that the `usize` index is in range.
 
 ```rust
@@ -779,7 +789,8 @@ which each value it gives takes one off, and a range's `next` moves
 `it.start()` by one, so `for x in it: l.iter() invariant n + it.len() <=
 l.len()` proves a count `n` doesn't overflow. `swap` exchanges what's
 known of its two places. A loop can have several `invariant` clauses,
-and one may end `where T: Trait`: it's said, assumed and proved, only
+`invariant a invariant b` or `invariant a, b`, and one may end `where
+T: Trait`: it's said, assumed and proved, only
 where the bound holds, and can call the trait's measures. `old(x)` in an
 invariant is what a parameter of the function was when it was called.
 `least::<T>()` and `greatest::<T>()` of an integer type can be written in
@@ -859,7 +870,11 @@ warnings.
 
 I/O requires a stream passed as a value, usually from `main`'s `std::Os`.
 It has no separate effect: stream methods report failures as `Result`s,
-with the one `core::io::Error`. Code generic over where bytes come from
+with the one `core::io::Error`, a kind and the system's number, whose
+words are its kind's, the same on every system, as `not a directory (os
+error 20)`: Rust's kinds, `NotFound`, `NotADirectory`, `FilesystemLoop`
+and the rest, and `Other` for one of the system's with no kind (see
+[what t-grep found](137-t-grep-found.md)). Code generic over where bytes come from
 and go uses `core::io::{Read, Write}`; `core::io::Bytes` and
 `List<u8>` are those in memory, and `alloc::io::read_line` reads a line
 from any `Read` (see [I/O](47-io.md)). Files are reached through
@@ -867,7 +882,7 @@ from any `Read` (see [I/O](47-io.md)). Files are reached through
 read bit by bit through the `ReadFile` that `open` gives (see
 [files](48-files.md)). `fs.read_dir(path)` gives what a directory holds,
 each `Entry` its `name` and `kind`, in the order of the names' bytes, a
-name that isn't UTF-8 an `InvalidData` error in its place; `metadata`
+name that isn't UTF-8 an `InvalidFilename` error in its place; `metadata`
 and `symlink_metadata` say a path's kind and length, following a link or
 not (see [directories](136-directories.md)). The time is `os.clock`, unguessable bytes are
 `os.entropy`, and `os.stdin.raw()` puts the terminal in raw mode for as

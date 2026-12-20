@@ -20,9 +20,13 @@ impl<T> [T] {
     /// How many values it has. It's a measure, so refinements can say it:
     /// `i: { i: usize | i < s.len() }`. It's of the reference, which knows
     /// it, so nothing written through a `&mut [T]` changes it.
+    ///
+    /// It's at most the greatest `isize`, as every value takes a byte or
+    /// more and nothing in memory takes more than that: so `i + 1` of an
+    /// `i <= s.len()` fits, and the sum of two lengths does.
     #[intrinsic]
     #[measure]
-    export fn len(&self) -> usize;
+    export fn len(&self) -> { n: usize | n <= crate::num::greatest::<isize>() };
 
     /// Has it none?
     #[measure]
@@ -39,19 +43,22 @@ impl<T> [T] {
     export fn index_mut(&mut self, i: { i: usize | i < self.len() }) -> &mut T;
 
     /// The value at `i`, or `None` if there's none: if `i` isn't less than
-    /// `len()`.
+    /// `len()`, as its result says.
     #[intrinsic]
-    export fn get(&self, i: usize) -> Option<&T>;
+    export fn get(&self, i: usize) -> { r: Option<&T> | r.is_some() == (i < self.len()) };
 
     /// The value at `i`, to change, or `None` if there's none.
     #[intrinsic]
-    export fn get_mut(&mut self, i: usize) -> Option<&mut T>;
+    export fn get_mut(
+        &mut self,
+        i: usize,
+    ) -> { r: Option<&mut T> | r.is_some() == (i < self.len()) };
 
-    /// The first value, or `None` if it's empty.
-    export fn first(&self) -> Option<&T> { self.get(0) }
+    /// The first value, or `None` if it's empty: so a `Some` says it isn't.
+    export fn first(&self) -> { r: Option<&T> | r.is_some() == (self.len() > 0) } { self.get(0) }
 
-    /// The last value, or `None` if it's empty.
-    export fn last(&self) -> Option<&T> {
+    /// The last value, or `None` if it's empty: so a `Some` says it isn't.
+    export fn last(&self) -> { r: Option<&T> | r.is_some() == (self.len() > 0) } {
         let n = self.len();
         if n == 0 { None } else { self.get(n - 1) }
     }

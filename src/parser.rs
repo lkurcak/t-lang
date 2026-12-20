@@ -76,7 +76,8 @@
 //! while    = "while" ("let" pattern "=")? expr invariant? block
 //! loop     = "loop" invariant? block
 //! for      = "for" pattern "in" (IDENT ":")? expr invariant? block  -- the name is the iterator's
-//! invariant = "invariant" expr                               -- a predicate, never run
+//! invariant = ("invariant" clause ("," clause)* ","?)+      -- predicates, never run
+//! clause   = expr ("where" type ":" bound)?
 //! match    = "match" expr "{" (pattern "=>" expr ","?)* "}"  -- `,` optional after a block/if/match
 //! field_init = IDENT (":" expr)?                             -- `x` is short for `x: x`
 //!
@@ -3289,23 +3290,30 @@ impl Parser {
     ///
     /// A clause may end `where T: Trait`, to be said only where that
     /// holds, and there may be several, each after its own `invariant`
-    /// (docs/92-where-a-bound-holds.md).
+    /// (docs/92-where-a-bound-holds.md) or after a comma, as `ensures`
+    /// takes them: `invariant a, b` is `invariant a invariant b`
+    /// (docs/137-t-grep-found.md).
     fn invariant(&mut self) -> Result<Invariant, Error> {
         let mut clauses = Vec::new();
         // It comes after a loop's head, where no name can.
         while self.eat_word("invariant").is_some() {
-            let p = self.structs(false, Self::expr)?;
-            clauses.push(match self.eat(&Tok::Where) {
-                true => {
-                    let guard = self.guard()?;
-                    Expr {
-                        span: p.span.to(guard.span),
-                        kind: ExprKind::Where(Box::new(p), Box::new(guard)),
-                        id: self.id(),
+            loop {
+                let p = self.structs(false, Self::expr)?;
+                clauses.push(match self.eat(&Tok::Where) {
+                    true => {
+                        let guard = self.guard()?;
+                        Expr {
+                            span: p.span.to(guard.span),
+                            kind: ExprKind::Where(Box::new(p), Box::new(guard)),
+                            id: self.id(),
+                        }
                     }
+                    false => p,
+                });
+                if !self.eat(&Tok::Comma) || *self.peek() == Tok::LBrace {
+                    break;
                 }
-                false => p,
-            });
+            }
         }
         if clauses.len() < 2 {
             return Ok(clauses.pop().map(Box::new));

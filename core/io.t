@@ -33,7 +33,33 @@ export enum ErrorKind {
     Unsupported,
     /// What it was given can't be right: a path with a `\0` in it, say.
     InvalidInput,
-    /// Something else.
+    /// A path goes through what isn't a directory: `a.txt/b`.
+    NotADirectory,
+    /// What was to be a file is a directory: reading one as a file.
+    IsADirectory,
+    /// A directory to be removed holds something.
+    DirectoryNotEmpty,
+    /// What's to be changed is on storage that can only be read.
+    ReadOnlyFilesystem,
+    /// A path goes through symbolic links too many times: a link to itself.
+    FilesystemLoop,
+    /// The storage is full.
+    StorageFull,
+    /// The program's owner has used all the storage they may.
+    QuotaExceeded,
+    /// A file would be bigger than the storage lets one be.
+    FileTooLarge,
+    /// What's asked for is in use, and can't be had now.
+    ResourceBusy,
+    /// A program that's running can't be written.
+    ExecutableFileBusy,
+    /// A name can't be one: too long, or, of a directory's entry, not
+    /// UTF-8, which a `String` must be.
+    InvalidFilename,
+    /// The operating system had no memory for it.
+    OutOfMemory,
+    /// Something else: of the operating system's, one with no kind here,
+    /// which its number says.
     Other,
 }
 
@@ -77,7 +103,19 @@ impl Display for Error {
             ErrorKind::UnexpectedEnd => "unexpected end of input",
             ErrorKind::Unsupported => "unsupported",
             ErrorKind::InvalidInput => "invalid input",
-            ErrorKind::Other => "input/output error",
+            ErrorKind::NotADirectory => "not a directory",
+            ErrorKind::IsADirectory => "is a directory",
+            ErrorKind::DirectoryNotEmpty => "directory not empty",
+            ErrorKind::ReadOnlyFilesystem => "read-only file system",
+            ErrorKind::FilesystemLoop => "too many levels of symbolic links",
+            ErrorKind::StorageFull => "no space left",
+            ErrorKind::QuotaExceeded => "quota exceeded",
+            ErrorKind::FileTooLarge => "file too large",
+            ErrorKind::ResourceBusy => "resource busy",
+            ErrorKind::ExecutableFileBusy => "executable file busy",
+            ErrorKind::InvalidFilename => "invalid file name",
+            ErrorKind::OutOfMemory => "out of memory",
+            ErrorKind::Other => "other error",
         })?;
         if self.code != 0 {
             w.write_str(" (os error ")?;

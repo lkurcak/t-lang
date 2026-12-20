@@ -83,9 +83,9 @@ export struct Entry {
 /// directory or taken from it since isn't in it. Dropping it frees what's
 /// left.
 ///
-/// An entry whose name isn't UTF-8 is an `InvalidData` error in its place,
-/// as is one whose kind couldn't be found: the program can say so, and go
-/// on to the next.
+/// An entry whose name isn't UTF-8 is an `InvalidFilename` error in its
+/// place, and one whose kind couldn't be found the operating system's: the
+/// program can say so, and go on to the next.
 #[derive(Send, Sync)]
 #[intrinsic]
 export struct ReadDir {}
@@ -294,7 +294,7 @@ impl Discard for ReadDir {
 }
 
 /// Each entry, in the order of their names' bytes: its name and its kind,
-/// or `InvalidData` if its name isn't UTF-8, which a `String` must be. Each
+/// or `InvalidFilename` if its name isn't UTF-8, which a `String` must be. Each
 /// name is a new `String`, so it's `with alloc`.
 impl Iterator for ReadDir {
     type Item = Result<Entry, Error>;
@@ -312,7 +312,7 @@ impl Iterator for ReadDir {
         self.os_name(name.as_mut_slice());
         match String::from_utf8(name) {
             Ok(name) => Some(Ok(Entry { name, kind: kind(r >> 32) })),
-            Err(_) => Some(Err(Error::new(ErrorKind::InvalidData))),
+            Err(_) => Some(Err(Error::new(ErrorKind::InvalidFilename))),
         }
     }
 }

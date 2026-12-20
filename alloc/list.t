@@ -4,6 +4,7 @@ use core::cmp::Ordering;
 use core::fmt::{Debug, Display, Write};
 use core::io;
 use core::iter::FromIterator;
+use core::num::greatest;
 use core::ops::Range;
 use core::slice::{Iter, IterMut};
 
@@ -38,17 +39,19 @@ impl<T> List<T> {
     { List { buf: RawBuf::new(cap), len: 0 } }
 
     /// How many values it holds. It's a measure, so refinements can say
-    /// it: `l[i]` needs `i < l.len()`.
+    /// it: `l[i]` needs `i < l.len()`. It's at most the greatest `isize`,
+    /// as its buffer's room is.
     #[measure]
-    export fn len(&self) -> usize { self.len }
+    export fn len(&self) -> { n: usize | n <= greatest::<isize>() } { self.len }
 
     /// Does it hold none?
     #[measure]
     export fn is_empty(&self) -> bool { self.len() == 0 }
 
-    /// How many values it has room for before it grows.
+    /// How many values it has room for before it grows: at most the
+    /// greatest `isize`.
     #[measure]
-    export fn capacity(&self) -> usize { self.buf.cap() }
+    export fn capacity(&self) -> { n: usize | n <= greatest::<isize>() } { self.buf.cap() }
 
     /// Puts `v` at the end. When there's no room, it doubles the buffer
     /// first, which moves its values somewhere new: so it allocates only
@@ -188,8 +191,10 @@ impl<T> List<T> {
     { self.as_mut_slice().slice_mut(r) }
 
     /// The value at `i`, or `None` if there's none: if `i` isn't less than
-    /// `len()`.
-    export fn get(&self, i: usize) -> Option<&T> { self.as_slice().get(i) }
+    /// `len()`, as its result says.
+    export fn get(&self, i: usize) -> { r: Option<&T> | r.is_some() == (i < self.len()) } {
+        self.as_slice().get(i)
+    }
 
     /// The value at `i`, to change, or `None` if there's none.
     export fn get_mut(&mut self, i: usize) -> Option<&mut T>
@@ -198,11 +203,15 @@ impl<T> List<T> {
         self.capacity() == old(self.capacity()),
     { self.as_mut_slice().get_mut(i) }
 
-    /// The first value, or `None` if it's empty.
-    export fn first(&self) -> Option<&T> { self.as_slice().first() }
+    /// The first value, or `None` if it's empty: so a `Some` says it isn't.
+    export fn first(&self) -> { r: Option<&T> | r.is_some() == (self.len() > 0) } {
+        self.as_slice().first()
+    }
 
-    /// The last value, or `None` if it's empty.
-    export fn last(&self) -> Option<&T> { self.as_slice().last() }
+    /// The last value, or `None` if it's empty: so a `Some` says it isn't.
+    export fn last(&self) -> { r: Option<&T> | r.is_some() == (self.len() > 0) } {
+        self.as_slice().last()
+    }
 
     /// Its values, by reference, front to back.
     export fn iter(&self) -> { it: Iter<T> | it.len() == self.len() } { self.as_slice().iter() }

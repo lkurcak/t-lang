@@ -123,7 +123,7 @@ fn spend(t: Token) -> u8 {
     id
 }
 
-fn main(os: std::Os) -> Result<(), std::io::Error> with {alloc, panic} {
+fn main(os: std::Os) -> Result<(), std::io::Error> with alloc {
     let mut out = os.stdout;
     out.line(&((1u8, 'b') < (2u8, 'a')))?; // expect: true
     let t = (1u8, "two", (true, '3'));

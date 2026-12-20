@@ -675,7 +675,18 @@ impl Walk<'_> {
         t: &Type,
         pos: &[usize],
     ) -> Vec<(Vec<Formula>, Cand)> {
-        self.values_at_depth(v, t, pos, &[], 0, true)
+        self.values_at_depth(v, t, pos, &[], 0, Seen::Now)
+    }
+
+    /// As `values_at`, for a proof that they have a refinement: of a list
+    /// that's empty, there are none (`Walk::holds_some`).
+    pub(super) fn values_held(
+        &mut self,
+        v: &Val,
+        t: &Type,
+        pos: &[usize],
+    ) -> Vec<(Vec<Formula>, Cand)> {
+        self.values_at_depth(v, t, pos, &[], 0, Seen::Held)
     }
 
     /// What's declared of the values at position `pos` of `v`, of type
@@ -695,7 +706,7 @@ impl Walk<'_> {
         t: &Type,
         pos: &[usize],
     ) -> Vec<(Vec<Formula>, Cand)> {
-        self.values_at_depth(v, t, pos, &[], 0, false)
+        self.values_at_depth(v, t, pos, &[], 0, Seen::Declared)
     }
 
     /// What `declared_at` says at each position of `v`, of type `t`, that
@@ -752,7 +763,7 @@ impl Walk<'_> {
         pos: &[usize],
         above: &[Disj],
         depth: usize,
-        now: bool,
+        seen: Seen,
     ) -> Vec<(Vec<Formula>, Cand)> {
         let mut reg = self.registered(Self::obj_of(v), pos);
         reg.retain(|d| !above.contains(d));
@@ -761,7 +772,7 @@ impl Walk<'_> {
         // refinements said, as `widen` (a call's "one of the values it
         // had" is what's in an `Unsafe` it made, which nothing else can
         // see).
-        if !now && !self.lent_writable(t, pos) {
+        if seen == Seen::Declared && !self.lent_writable(t, pos) {
             reg = (reg.iter())
                 .map(|d| widen(&vec![(Vec::new(), d.clone())]))
                 .filter_map(|w| w.into_iter().next().map(|(_, d)| d))
@@ -783,20 +794,94 @@ impl Walk<'_> {
         let Some((&k, rest)) = pos.split_first() else {
             return match v {
                 Val::Other => with(vec![(Vec::new(), Cand::Any)]),
-                _ if !now => with(vec![(Vec::new(), Cand::Any)]),
+                _ if seen == Seen::Declared => with(vec![(Vec::new(), Cand::Any)]),
                 v => with(vec![(Vec::new(), Cand::Exact(v.clone()))]),
             };
         };
         if depth > DEPTH {
             return with(vec![(Vec::new(), Cand::Any)]);
         }
+        // Of a list that's empty now, there's no value there: each is one
+        // only where it isn't (lemma E1 of docs/137-t-grep-found.md). Only
+        // for a proof that they have a refinement: not of what's declared,
+        // which what's written later must keep, nor of what a `let` or a
+        // call takes them to be, which would say it of a place.
+        let some = match seen {
+            Seen::Held => self.holds_some(v, t),
+            Seen::Now | Seen::Declared => None,
+        };
+        let cases = self.values_below(v, t, k, rest, &reg, &down, depth, seen);
+        match some {
+            Some(some) => (cases.into_iter())
+                .map(|(mut g, c)| {
+                    g.insert(0, some.clone());
+                    (g, c)
+                })
+                .collect(),
+            None => cases,
+        }
+    }
+
+    /// That `v`, of type `t`, holds values of its type arguments, if it's
+    /// a list or a deque, as it does only where its `len()` isn't 0: its
+    /// values are in the first `len()` slots of its buffer, by its
+    /// invariant (`alloc/list.t`, `alloc/deque.t`).
+    fn holds_some(&mut self, v: &Val, t: &Type) -> Option<Formula> {
+        let Type::Adt(symbol, ..) = t else {
+            return None;
+        };
+        if !HOLD_BY_LEN.contains(&symbol.as_str()) {
+            return None;
+        }
+        let o = obj_of(v)?;
+        let len = (self.cx.traits.impls.iter())
+            .filter(|d| d.trait_name.is_none())
+            .filter(|d| matches!(&d.self_ty, Type::Adt(s, ..) if s == symbol))
+            .flat_map(|d| d.methods.iter())
+            .find(|(name, s)| name == "len" && self.cx.measures.contains_key(s))
+            .map(|(_, s)| s.clone())?;
+        let recv = Val::Ref(o, Pointee::Val(Box::new(v.clone())));
+        match self.measure(&len, recv) {
+            Val::Int(n) => Formula::lt(&Lin::constant(0), &n),
+            _ => None,
+        }
+    }
+
+    /// As `values_at_depth`, below the top of `v`, of type `t`, at type
+    /// argument `k` and then `rest`, with what's said of its object there,
+    /// `reg`, and above, `down`.
+    #[allow(clippy::too_many_arguments)]
+    fn values_below(
+        &mut self,
+        v: &Val,
+        t: &Type,
+        k: usize,
+        rest: &[usize],
+        reg: &[Disj],
+        down: &[Disj],
+        depth: usize,
+        seen: Seen,
+    ) -> Vec<(Vec<Formula>, Cand)> {
+        let down = down.to_vec();
+        let with = |cases: Vec<(Vec<Formula>, Cand)>| -> Vec<(Vec<Formula>, Cand)> {
+            if reg.is_empty() {
+                return cases;
+            }
+            (cases.into_iter())
+                .map(|(g, c)| {
+                    let mut all = reg.to_vec();
+                    all.push(Disj::one(c));
+                    (g, Cand::all(all))
+                })
+                .collect()
+        };
         let mut cases = Vec::new();
         let opaque = match (v, t) {
             (Val::Struct(_, vals), Type::Tuple(ts)) => {
                 match (vals.get(k), ts.get(k)) {
                     (Some(e), Some(et)) => {
                         let et = self.cx.solved(et);
-                        cases = self.values_at_depth(e, &et, rest, &down, depth + 1, now);
+                        cases = self.values_at_depth(e, &et, rest, &down, depth + 1, seen);
                     }
                     _ => cases.push((Vec::new(), Cand::Any)),
                 }
@@ -813,7 +898,7 @@ impl Walk<'_> {
                     };
                     let mut at = rho;
                     at.extend_from_slice(rest);
-                    cases.extend(self.values_at_depth(fv, &ft, &at, &down, depth + 1, now));
+                    cases.extend(self.values_at_depth(fv, &ft, &at, &down, depth + 1, seen));
                 }
                 unseen
             }
@@ -837,7 +922,7 @@ impl Walk<'_> {
                     let mut at = rho;
                     at.extend_from_slice(rest);
                     let under: Vec<Disj> = down.iter().map(|d| d.under(&tag)).collect();
-                    for (mut g, c) in self.values_at_depth(&fv, &ft, &at, &under, depth + 1, now) {
+                    for (mut g, c) in self.values_at_depth(&fv, &ft, &at, &under, depth + 1, seen) {
                         g.insert(0, tag.clone());
                         cases.push((g, c));
                     }
@@ -846,7 +931,7 @@ impl Walk<'_> {
             }
             (Val::Ref(_, Pointee::Val(w)), Type::Ref(_, _, inner) | Type::Box(inner)) if k == 0 => {
                 let (w, inner) = ((**w).clone(), self.cx.solved(inner));
-                cases = self.values_at_depth(&w, &inner, rest, &down, depth + 1, now);
+                cases = self.values_at_depth(&w, &inner, rest, &down, depth + 1, seen);
                 false
             }
             // What a call's shared reference or box points to, one value
@@ -855,7 +940,7 @@ impl Walk<'_> {
                 if k == 0 && self.ref_inner.contains_key(&o) =>
             {
                 let (w, inner) = (self.pointee_of(o), self.cx.solved(inner));
-                cases = self.values_at_depth(&w, &inner, rest, &down, depth + 1, now);
+                cases = self.values_at_depth(&w, &inner, rest, &down, depth + 1, seen);
                 false
             }
             (Val::Ref(_, Pointee::Place(p)), Type::Ref(_, _, inner) | Type::Box(inner))
@@ -863,7 +948,7 @@ impl Walk<'_> {
             {
                 let inner = self.cx.solved(inner);
                 let w = self.read_place(&p.clone());
-                cases = self.values_at_depth(&w, &inner, rest, &down, depth + 1, now);
+                cases = self.values_at_depth(&w, &inner, rest, &down, depth + 1, seen);
                 false
             }
             _ => true,
@@ -871,7 +956,7 @@ impl Walk<'_> {
         if opaque {
             return match reg.is_empty() {
                 true => vec![(Vec::new(), Cand::Any)],
-                false => vec![(Vec::new(), Cand::all(reg))],
+                false => vec![(Vec::new(), Cand::all(reg.to_vec()))],
             };
         }
         with(cases)
@@ -1225,7 +1310,7 @@ impl Walk<'_> {
             let Some((pt, var)) = self.followed(t, pos, span) else {
                 continue;
             };
-            let cases = self.values_at(v, t, pos);
+            let cases = self.values_held(v, t, pos);
             if let Err(reason) = self.implies(&cases, d, &pt) {
                 let text = d.condition();
                 let error = Error::ty(span, format!("can't prove {text} for {what}"));
@@ -2812,6 +2897,21 @@ impl Walk<'_> {
 }
 
 /// The object value `v` is, if it has one.
+/// Which values `Walk::values_at_depth` gives: what's declared of a
+/// place's (`declared_at`), what's known of those there now (`values_at`),
+/// or those, for a proof that they have a refinement, which of an empty
+/// list are none (`values_held`).
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Seen {
+    Declared,
+    Now,
+    Held,
+}
+
+/// The types whose values hold values of their type arguments only where
+/// their `len()` isn't 0 (`Walk::holds_some`).
+const HOLD_BY_LEN: [&str; 2] = ["alloc::list::List", "alloc::deque::Deque"];
+
 pub(super) fn obj_of(v: &Val) -> Option<Obj> {
     match v {
         Val::Struct(o, _) | Val::Ref(o, _) | Val::Obj(o) | Val::Array(o, _) => Some(*o),

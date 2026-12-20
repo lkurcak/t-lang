@@ -62,8 +62,10 @@ impl<T, const N: usize> [T; N] {
     ) -> { t: &'a mut [T] | t.len() + r.start() == r.end() } { self.as_mut_slice().slice_mut(r) }
 
     /// The value at `i`, or `None` if there's none: if `i` isn't less than
-    /// `len()`.
-    export fn get(&self, i: usize) -> Option<&T> { self.as_slice().get(i) }
+    /// `len()`, as its result says.
+    export fn get(&self, i: usize) -> { r: Option<&T> | r.is_some() == (i < self.len()) } {
+        self.as_slice().get(i)
+    }
 
     /// The value at `i`, to change, or `None` if there's none.
     export fn get_mut(&mut self, i: usize) -> Option<&mut T> { self.as_mut_slice().get_mut(i) }

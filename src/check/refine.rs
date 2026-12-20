@@ -1493,8 +1493,39 @@ impl Checker {
         }
         self.pred_reach = None;
         checked?;
+        if f.measure.is_some() {
+            self.measure_result(f, &sig)?;
+        }
         let symbol = self.sig_owner.0.clone();
         self.refined.insert(symbol, sig);
+        Ok(())
+    }
+
+    /// Fails if measure `f`'s result's refinement, in `sig`, names its
+    /// `self`: what it says is a law of every value the measure gives,
+    /// wherever it's a variable, where there's no `self` to read
+    /// (`Walk::measure_fresh`).
+    fn measure_result(&self, f: &FnDecl, sig: &RefinedSig) -> Result<(), Error> {
+        for pred in sig.ret.iter().flat_map(Refinement::preds) {
+            let mut named = None;
+            each_expr(pred, &mut |e| {
+                if named.is_none()
+                    && let Some(PredName::Param(_)) = self.pred_names.get(&e.id)
+                {
+                    named = Some(e.span);
+                }
+            });
+            if let Some(span) = named {
+                return Err(Error::ty(
+                    span,
+                    format!(
+                        "a measure's result can say only what holds of every value it gives, \
+                         so `{}`'s can't name `self`",
+                        f.name.name
+                    ),
+                ));
+            }
+        }
         Ok(())
     }
 
@@ -5868,14 +5899,52 @@ impl Walk<'_> {
             }
         };
         let Some(o) = of else {
-            return self.measure_value(&m.ret);
+            return self.measure_fresh(symbol);
         };
         if let Some(v) = self.measured.get(&(o, symbol.to_string())) {
             return v.clone();
         }
-        let v = self.measure_value(&m.ret);
+        let v = self.measure_fresh(symbol);
         self.measured.insert((o, symbol.to_string()), v.clone());
         v
+    }
+
+    /// A value of measure `symbol` nothing's known of but what its result's
+    /// refinement says, which holds of every value it gives, as it's proved
+    /// of its body or, of an intrinsic, trusted: so it's a law, which no
+    /// path forgets (lemma L2 of docs/137-t-grep-found.md). It names only
+    /// the result (`Checker::measure_result`).
+    fn measure_fresh(&mut self, symbol: &str) -> Val {
+        let ret = self.cx.measures[symbol].ret.clone();
+        let v = self.measure_value(&ret);
+        self.measure_law(symbol, &v, true);
+        v
+    }
+
+    /// That `v`, a value of measure `symbol`, is as its result's refinement
+    /// says. What's a bound of its variable is said by the variable's range,
+    /// narrowed to it if `new`, as a variable no fact names yet can be; the
+    /// rest is a law.
+    fn measure_law(&mut self, symbol: &str, v: &Val, new: bool) {
+        let Some(r) = self.cx.refined.get(symbol).and_then(|s| s.ret.clone()) else {
+            return;
+        };
+        let Some(f) = self.pred(&r, v, Env::Post(&[], None, &[])) else {
+            return;
+        };
+        let x = match v {
+            Val::Int(l) => l.as_var(),
+            _ => None,
+        };
+        let each = match f {
+            Formula::And(fs) => fs,
+            f => vec![f],
+        };
+        for f in each {
+            if !x.is_some_and(|x| logic::in_range(&mut self.kinds, x, &f, new)) {
+                self.laws.push(f);
+            }
+        }
     }
 
     /// A value of what a measure gives, `ret`, nothing's known of. One of
@@ -7208,8 +7277,7 @@ impl Walk<'_> {
                 if !(vals.iter().flatten()).all(|v| matches!(v, Val::Int(_) | Val::Bool(_))) {
                     continue;
                 }
-                let ret = self.cx.measures[&m].ret.clone();
-                let v = self.measure_value(&ret);
+                let v = self.measure_fresh(&m);
                 self.measured.insert((o, m), v.clone());
                 joined.push((v, vals));
             }
@@ -7322,8 +7390,7 @@ impl Walk<'_> {
             let v = match self.measured.get(&(x, m.clone())) {
                 Some(v) => v.clone(),
                 None => {
-                    let ret = self.cx.measures[&m].ret.clone();
-                    let v = self.measure_value(&ret);
+                    let v = self.measure_fresh(&m);
                     self.measured.insert((x, m), v.clone());
                     v
                 }
