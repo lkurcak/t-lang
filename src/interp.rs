@@ -50,14 +50,17 @@
 
 use crate::ast::*;
 use crate::error::{Error, Span};
+use crate::fx::FxBuild;
 use crate::intrinsic::{
     ArgsOp, ArrayOp, AtomicOp, ClockOp, EnvOp, FloatOp, FsOp, Intrinsic, MessageOp, Output,
     OutputOp, PtrOp, RawBufOp, ReadDirOp, ReadFileOp, SliceOp, SlotsOp, StdinOp, VolatileOp,
 };
 use crate::mono::{glue_name, is_glue};
 use crate::types::{FloatTy, IntTy, Type};
+use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::fmt;
+use std::rc::Rc;
 
 mod floats;
 mod threads;
@@ -195,10 +198,10 @@ struct Frame<'p> {
     slots: Vec<Option<Ptr>>,
     /// What each `old(..)` in its loops' invariants was when it was
     /// called, by node (`Interp::entry_olds`).
-    olds: HashMap<NodeId, PredValue>,
+    olds: HashMap<NodeId, PredValue, FxBuild>,
     /// What each guess the checker kept of its `for`s' loops was of as its
     /// loop last started, by the guess (`Interp::starts`).
-    starts: HashMap<usize, i128>,
+    starts: HashMap<usize, i128, FxBuild>,
 }
 
 /// Where a function or closure being run is: the `unsafe` blocks of its
@@ -328,7 +331,7 @@ impl<'p, 'o> Interp<'p, 'o> {
     ) -> Interp<'p, 'o> {
         let prog = program.program();
         let fns = prog.fns.iter().map(|f| (f.name.name.as_str(), f)).collect();
-        let derived = |tr: &str| -> HashSet<&str> {
+        let derived = |tr: &str| -> HashSet<&str, FxBuild> {
             let with = prog.types.iter().filter(|d| d.derive_of(tr).is_some());
             with.map(|d| d.name().name.as_str()).collect()
         };
@@ -356,8 +359,8 @@ impl<'p, 'o> Interp<'p, 'o> {
             structs,
             enums,
             nowhere,
-            literals: HashMap::new(),
-            statics: HashMap::new(),
+            literals: HashMap::default(),
+            statics: HashMap::default(),
             copy: derived("Copy"),
             discard: derived("Discard"),
             aborting: false,
@@ -370,7 +373,11 @@ impl<'p, 'o> Interp<'p, 'o> {
             sites: Vec::new(),
             proved: &prog.proved,
             measures: &prog.measures,
-            refined: HashMap::new(),
+            refined: HashMap::default(),
+            type_refinements: RefCell::default(),
+            pred_reads: RefCell::default(),
+            measure_calls: RefCell::default(),
+            body_olds: RefCell::default(),
             threads: threads::Threads::default(),
             exe: program,
             term,
@@ -769,24 +776,24 @@ struct Interp<'p, 'o> {
     steps: Option<u64>,
     /// Did it stop because `steps` ran out?
     out_of_steps: bool,
-    fns: HashMap<&'p str, &'p FnDecl>,
+    fns: HashMap<&'p str, &'p FnDecl, FxBuild>,
     /// For putting struct literals' fields in declaration order.
-    structs: HashMap<&'p str, &'p StructDecl>,
+    structs: HashMap<&'p str, &'p StructDecl, FxBuild>,
     /// For the copies of `Option` that intrinsics make.
-    enums: HashMap<&'p str, &'p EnumDecl>,
+    enums: HashMap<&'p str, &'p EnumDecl, FxBuild>,
     /// The `Slots` every empty slice is of.
     nowhere: Ptr,
     /// Where each literal's bytes are, by what they are: slots of `u8`s,
     /// never freed nor changed, made the first time they're needed.
-    literals: HashMap<Vec<u8>, Ptr>,
+    literals: HashMap<Vec<u8>, Ptr, FxBuild>,
     /// Where each static is, by symbol, once it's been used: a slot made
     /// then from its value, worked out while compiling, so it doesn't
     /// matter when (lemma Y6 of docs/38-statics.md). It's never freed.
-    statics: HashMap<String, Ptr>,
+    statics: HashMap<String, Ptr, FxBuild>,
     /// The structs and enums that are `Copy`, and that are `Discard`, as
     /// monomorphisation's copies of them say.
-    copy: HashSet<&'p str>,
-    discard: HashSet<&'p str>,
+    copy: HashSet<&'p str, FxBuild>,
+    discard: HashSet<&'p str, FxBuild>,
     /// Is a run-time error on its way out? Then what's dropped isn't
     /// checked for leaks: a panic aborts.
     aborting: bool,
@@ -814,7 +821,20 @@ struct Interp<'p, 'o> {
     measures: &'p crate::ast::Measures,
     /// The refinement of each refined variable, by its slot and the
     /// slot's generation: what each assignment to it must keep.
-    refined: HashMap<(usize, u64), Refined<'p>>,
+    refined: HashMap<(usize, u64), Refined<'p>, FxBuild>,
+    /// The refinements written in each type `type_refined` was asked of,
+    /// by where the type is: found once, as the program doesn't change, where
+    /// they were found at every call (`refinements_in`).
+    type_refinements: Found<*const TypeExpr, Parts<'p>>,
+    /// What `refined_at` reads of each predicate, by where it is and
+    /// whether it's a postcondition's, found once (`reads_of`).
+    pred_reads: Found<(*const Expr, bool), Rc<PredReads<'p>>>,
+    /// What each measure call calls, by its node, found once
+    /// (`measure_at`).
+    measure_calls: Found<NodeId, MeasureAt<'p>>,
+    /// Each `old(..)` in the loops' invariants of each body run, by where
+    /// the body is, found once (`olds_in`).
+    body_olds: Found<*const crate::mir::Body, Olds<'p>>,
     /// What runs: the MIR of each copy of a function and closure.
     exe: &'p crate::mono::Executable,
     /// The program's threads, and which is running (see `threads`).
@@ -1298,7 +1318,38 @@ struct Refined<'p> {
     /// What each measure the predicate calls of a name other than its
     /// binder gives, by node: found when it's made, as the predicate is
     /// about then, and what's behind a reference may change after.
-    measured: HashMap<NodeId, PredValue, crate::fx::FxBuild>,
+    measured: Measured,
+}
+
+/// What `Refined::measured` holds: few, as a predicate calls few measures,
+/// so a list, where a map took more to make than to read.
+#[derive(Clone, Default)]
+struct Measured(Vec<(NodeId, PredValue)>);
+
+impl Measured {
+    fn get(&self, id: &NodeId) -> Option<&PredValue> {
+        self.0.iter().find(|(n, _)| n == id).map(|(_, v)| v)
+    }
+
+    fn contains_key(&self, id: &NodeId) -> bool {
+        self.0.iter().any(|(n, _)| n == id)
+    }
+
+    /// Says `v` of `id`, in place of what it said before, if it did.
+    fn insert(&mut self, id: NodeId, v: PredValue) {
+        match self.0.iter_mut().find(|(n, _)| *n == id) {
+            Some(at) => at.1 = v,
+            None => self.0.push((id, v)),
+        }
+    }
+}
+
+impl Extend<(NodeId, PredValue)> for Measured {
+    fn extend<I: IntoIterator<Item = (NodeId, PredValue)>>(&mut self, items: I) {
+        for (id, v) in items {
+            self.insert(id, v);
+        }
+    }
 }
 
 /// One predicate of a `Refined`, as the program has it: a refinement is
@@ -1403,8 +1454,8 @@ fn pred_op(op: BinOp, a: PredValue, b: PredValue) -> PredValue {
 impl Refined<'_> {
     /// Does it name anything behind a `&mut` (`behind_mut`), which may
     /// change?
-    fn reads_behind_mut(&self, behind_mut: &HashSet<NodeId>) -> bool {
-        fn reads(e: &Expr, ids: &HashSet<NodeId>) -> bool {
+    fn reads_behind_mut(&self, behind_mut: &HashSet<NodeId, FxBuild>) -> bool {
+        fn reads(e: &Expr, ids: &HashSet<NodeId, FxBuild>) -> bool {
             ids.contains(&e.id) || e.children().into_iter().any(|c| reads(c, ids))
         }
         self.parts.iter().any(|p| reads(p.pred, behind_mut))
@@ -1413,7 +1464,7 @@ impl Refined<'_> {
     /// Stops the program, as the checker is wrong, unless it holds of `v`,
     /// which is `what`: each part of it, of each part of `v` it's of that
     /// `v` has, being those variants.
-    fn check(&self, i: &Interp, v: &Value, what: &str) {
+    fn check(&self, i: &Interp, v: &Value, what: &dyn std::fmt::Display) {
         for part in &self.parts {
             // Each value at its position, wherever in `v` that is.
             if let Some(reach) = &part.reach {
@@ -1560,7 +1611,7 @@ impl Refined<'_> {
 fn each_measure_call<'e>(
     e: &'e Expr,
     post: bool,
-    at_return: &HashSet<NodeId>,
+    at_return: &HashSet<NodeId, FxBuild>,
     out: &mut Vec<(&'e Expr, &'e str)>,
 ) {
     match &e.kind {
@@ -1604,8 +1655,8 @@ fn path_root(e: &Expr) -> Option<&str> {
 fn each_value_side<'e>(
     e: &'e Expr,
     post: bool,
-    at_return: &HashSet<NodeId>,
-    values: &HashSet<NodeId>,
+    at_return: &HashSet<NodeId, FxBuild>,
+    values: &HashSet<NodeId, FxBuild>,
     out: &mut Vec<&'e Expr>,
 ) {
     match &e.kind {
@@ -1624,14 +1675,46 @@ fn each_value_side<'e>(
     e.each_child(&mut |c| each_value_side(c, post, at_return, values, out));
 }
 
-/// Does `e` name `name`?
-fn names(e: &Expr, name: &str) -> bool {
-    if matches!(&e.kind, ExprKind::Var(n, _) if n == name) {
-        return true;
+/// The names `e` names, each once.
+fn names_in(e: &Expr) -> Vec<&str> {
+    fn go<'e>(e: &'e Expr, out: &mut Vec<&'e str>) {
+        if let ExprKind::Var(n, _) = &e.kind
+            && !out.contains(&n.as_str())
+        {
+            out.push(n);
+        }
+        e.each_child(&mut |c| go(c, out));
     }
-    let mut found = false;
-    e.each_child(&mut |c| found = found || names(c, name));
-    found
+    let mut out = Vec::new();
+    go(e, &mut out);
+    out
+}
+
+/// What the interpreter works out once, of the program, which doesn't
+/// change while it runs: by where it's found, or by node.
+type Found<K, V> = RefCell<HashMap<K, V, FxBuild>>;
+
+/// The binder and predicate of each refinement written in a type
+/// (`Interp::refinements_in`).
+type Parts<'p> = Rc<[(&'p str, &'p Expr)]>;
+
+/// Each `old(..)` in the loops' invariants of a body, and what it's of
+/// (`Interp::olds_in`).
+type Olds<'p> = Rc<[(&'p Expr, &'p Expr)]>;
+
+/// The measure a call in a predicate or a measure's body calls, by
+/// symbol, how many references and boxes of what it's of to go through
+/// first, and its body, if it has one (`Interp::measure_at`).
+type MeasureAt<'p> = (&'p str, usize, Option<&'p Option<Expr>>);
+
+/// What `Interp::refined_at` reads of a predicate, the same each time:
+/// the names it names (`names_in`), its measure calls and fields found when
+/// it's made (`each_measure_call`), and the sides of its `==`s of whole
+/// values found then (`each_value_side`), each with the names it names.
+struct PredReads<'p> {
+    names: Vec<&'p str>,
+    calls: Vec<(&'p Expr, &'p str)>,
+    sides: Vec<(&'p Expr, Vec<&'p str>)>,
 }
 
 impl<'p> Interp<'p, '_> {
@@ -1644,10 +1727,49 @@ impl<'p> Interp<'p, '_> {
         env: &[(&str, &Value)],
         post: bool,
     ) -> Option<Refined<'p>> {
-        let parts: Vec<(&'p str, &'p Expr)> = (t.refinements().into_iter())
+        let parts = self.refinements_in(t);
+        (!parts.is_empty()).then(|| self.refined_at(&parts, env, post))
+    }
+
+    /// The binder and predicate of each refinement written in type `t`,
+    /// found the first time it's asked of `t` (`type_refinements`).
+    fn refinements_in(&self, t: &'p TypeExpr) -> Parts<'p> {
+        let key: *const TypeExpr = t;
+        if let Some(parts) = self.type_refinements.borrow().get(&key) {
+            return parts.clone();
+        }
+        let parts: Parts<'p> = (t.refinements().into_iter())
             .map(|(_, v, pred)| (v.name.as_str(), pred))
             .collect();
-        (!parts.is_empty()).then(|| self.refined_at(&parts, env, post))
+        (self.type_refinements.borrow_mut()).insert(key, parts.clone());
+        parts
+    }
+
+    /// What `refined_at` reads of predicate `pred`, of a postcondition
+    /// (`post`) or not, found the first time it's asked (`pred_reads`).
+    fn reads_of(&self, pred: &'p Expr, post: bool) -> Rc<PredReads<'p>> {
+        let key: (*const Expr, bool) = (pred, post);
+        if let Some(reads) = self.pred_reads.borrow().get(&key) {
+            return reads.clone();
+        }
+        let measures = self.measures;
+        let mut calls = Vec::new();
+        each_measure_call(pred, post, &measures.behind_mut, &mut calls);
+        let mut sides = Vec::new();
+        each_value_side(
+            pred,
+            post,
+            &measures.behind_mut,
+            &measures.values,
+            &mut sides,
+        );
+        let reads = Rc::new(PredReads {
+            names: names_in(pred),
+            calls,
+            sides: sides.into_iter().map(|e| (e, names_in(e))).collect(),
+        });
+        self.pred_reads.borrow_mut().insert(key, reads.clone());
+        reads
     }
 
     /// The refinement with parts `parts`, each a binder and a predicate,
@@ -1661,8 +1783,11 @@ impl<'p> Interp<'p, '_> {
         post: bool,
     ) -> Refined<'p> {
         let measures = self.measures;
+        let reads: Vec<Rc<PredReads<'p>>> = (parts.iter())
+            .map(|&(_, pred)| self.reads_of(pred, post))
+            .collect();
         let env = (env.iter())
-            .filter(|(n, _)| parts.iter().any(|(_, pred)| names(pred, n)))
+            .filter(|(n, _)| reads.iter().any(|r| r.names.iter().any(|m| m == n)))
             .map(|&(n, v)| (n.to_string(), v.clone()))
             .collect();
         let mut r = Refined {
@@ -1678,12 +1803,10 @@ impl<'p> Interp<'p, '_> {
                 })
                 .collect(),
             env,
-            measured: HashMap::default(),
+            measured: Measured::default(),
         };
-        for &(binder, pred) in parts {
-            let mut calls = Vec::new();
-            each_measure_call(pred, post, &self.measures.behind_mut, &mut calls);
-            for (e, root) in calls {
+        for (&(binder, _), reads) in parts.iter().zip(&reads) {
+            for &(e, root) in &reads.calls {
                 if root != binder {
                     let m = r.eval(self, e, binder, &Value::Unit);
                     r.measured.insert(e.id, m);
@@ -1691,16 +1814,8 @@ impl<'p> Interp<'p, '_> {
             }
             // A whole value `==` compares, as it is now, what a box owns
             // too, which may change by when it's checked.
-            let mut sides = Vec::new();
-            each_value_side(
-                pred,
-                post,
-                &self.measures.behind_mut,
-                &self.measures.values,
-                &mut sides,
-            );
-            for side in sides {
-                if !names(side, binder)
+            for (side, names) in &reads.sides {
+                if !names.contains(&binder)
                     && let PredValue::Val(v) = r.eval(self, side, binder, &Value::Unit)
                 {
                     r.measured.insert(side.id, PredValue::Val(self.model(&v)));
@@ -1767,15 +1882,30 @@ impl<'p> Interp<'p, '_> {
     /// What the measure call at `node`, in a predicate or a measure's body,
     /// gives of receiver `recv`, through the `*`s the checker found.
     fn measure_call(&self, node: NodeId, recv: &Value) -> PredValue {
-        let Some((symbol, derefs, by)) = self.measures.calls.get(&node) else {
+        let (symbol, peel, body) = self.measure_at(node);
+        let this = (0..peel).fold(recv, |v, _| self.pred_target(v));
+        self.measure_of(symbol, body, this)
+    }
+
+    /// The measure the call at `node` calls, how many references and boxes
+    /// of what it's of to go through first, and the measure's body, if
+    /// it's one (`Measures::bodies`): found once, by the node, where they
+    /// were found by the measure's symbol at every call (`measure_calls`).
+    fn measure_at(&self, node: NodeId) -> MeasureAt<'p> {
+        if let Some(&at) = self.measure_calls.borrow().get(&node) {
+            return at;
+        }
+        let measures = self.measures;
+        let Some((symbol, derefs, by)) = measures.calls.get(&node) else {
             unsound("a measure the checker didn't find")
         };
         let peel = match by {
             Some(_) if *derefs > 0 => derefs - 1,
             _ => *derefs,
         };
-        let this = (0..peel).fold(recv, |v, _| self.pred_target(v));
-        self.measure(symbol, this)
+        let at = (symbol.as_str(), peel, measures.bodies.get(symbol.as_str()));
+        self.measure_calls.borrow_mut().insert(node, at);
+        at
     }
 
     /// What a reference or box `v` points to, if it's one, but a slice's
@@ -1801,7 +1931,13 @@ impl<'p> Interp<'p, '_> {
     /// What measure `symbol` gives of `this`, its `&self`, or what that
     /// points to: its body's value, or an intrinsic's.
     fn measure(&self, symbol: &str, this: &Value) -> PredValue {
-        match self.measures.bodies.get(symbol) {
+        self.measure_of(symbol, self.measures.bodies.get(symbol), this)
+    }
+
+    /// `measure`, of the body `body` the measures have of `symbol`, if
+    /// they have one.
+    fn measure_of(&self, symbol: &str, body: Option<&Option<Expr>>, this: &Value) -> PredValue {
+        match body {
             Some(Some(body)) => {
                 let term = match &body.kind {
                     ExprKind::Block(_, Some(tail)) => &**tail,
@@ -2039,7 +2175,9 @@ impl<'p> Interp<'p, '_> {
         let name = glue_name("{drop}", ty);
         let exe = self.exe;
         match exe.body(&name) {
-            Some(body) => self.run(body, None, vec![v], Vec::new(), span).map(|_| ()),
+            Some(body) => self
+                .run(body, None, false, vec![v], Vec::new(), span)
+                .map(|_| ()),
             None if self.needs_drop(&v) => unsound(&format!("no drop glue for `{v}`, as `{name}`")),
             None => Ok(()),
         }
@@ -2172,7 +2310,7 @@ impl<'p> Interp<'p, '_> {
                 let exe = self.exe;
                 let body = (exe.body(&name))
                     .unwrap_or_else(|| unsound(&format!("glue `{name}` has no body")));
-                self.run(body, None, args, Vec::new(), span)
+                self.run(body, None, false, args, Vec::new(), span)
             }
             Value::Fn(name, Some(at)) => {
                 // Called through a value made at `at`: what aborts in it
@@ -2251,7 +2389,7 @@ impl<'p> Interp<'p, '_> {
                         r.check(
                             self,
                             v,
-                            &format!("argument `{}` of `{}`", p.name.name, decl.name.name),
+                            &format_args!("argument `{}` of `{}`", p.name.name, decl.name.name),
                         );
                     }
                     // One of what's behind a `&mut` is what the argument
@@ -2284,21 +2422,30 @@ impl<'p> Interp<'p, '_> {
                     // conditions hold of what it's given may happen.
                     let allowed = self.allowed_effects(decl, &env);
                     self.frames.push((name.to_string(), allowed));
-                    let result = self.run(body, Some(name), args, refined, span);
+                    let blames = decl.blame_caller.is_some();
+                    let result = self.run(body, Some(name), blames, args, refined, span);
                     self.frames.pop();
                     result
                 };
                 if let (Ok(v), Some(r)) = (&result, ret) {
-                    r.check(self, v, &format!("the result of `{}`", decl.name.name));
+                    r.check(self, v, &format_args!("the result of `{}`", decl.name.name));
                 }
                 if let (Ok(v), Some(r)) = (&result, their_ret) {
-                    let what = format!("the result of `{}`, as its trait's says", decl.name.name);
-                    r.check(self, v, &what);
+                    let name = &decl.name.name;
+                    r.check(
+                        self,
+                        v,
+                        &format_args!("the result of `{name}`, as its trait's says"),
+                    );
                 }
                 if let Ok(v) = &result {
                     for r in &law_rets {
-                        let what = format!("the result of `{}`, as a law says", decl.name.name);
-                        r.check(self, v, &what);
+                        let name = &decl.name.name;
+                        r.check(
+                            self,
+                            v,
+                            &format_args!("the result of `{name}`, as a law says"),
+                        );
                     }
                 }
                 if let (Ok(v), Some(free), Some(given)) = (&result, free, &given) {
@@ -2306,8 +2453,8 @@ impl<'p> Interp<'p, '_> {
                 }
                 if result.is_ok() {
                     for r in &ensures {
-                        let what = format!("what `{}` ensures", decl.name.name);
-                        r.check(self, &Value::Unit, &what);
+                        let name = &decl.name.name;
+                        r.check(self, &Value::Unit, &format_args!("what `{name}` ensures"));
                     }
                 }
                 result
@@ -2324,7 +2471,7 @@ impl<'p> Interp<'p, '_> {
                     None => {
                         let mut all = vec![Value::Closure(c.clone())];
                         all.extend(args);
-                        self.run(body, None, all, Vec::new(), span)
+                        self.run(body, None, false, all, Vec::new(), span)
                     }
                     Some(_) => {
                         unsound("a closure whose body takes it by reference called by value")
@@ -2355,23 +2502,24 @@ impl<'p> Interp<'p, '_> {
         let all = std::iter::once(Value::Ref(at.clone()))
             .chain(args)
             .collect();
-        self.run(body, None, all, Vec::new(), span)
+        self.run(body, None, false, all, Vec::new(), span)
     }
 
     /// Runs MIR `body`, of function `f` or else of a closure or glue, with
     /// its parameters `args`, the first the closure if it's a closure's, those with
-    /// refinements having them, called at `span`. Each local's slot is made
-    /// when it's first given a value, and freed when it goes out of scope
-    /// (`StmtKind::Dead`), which drops what's in it.
+    /// refinements having them, called at `span`; `blames` if `f` blames
+    /// its caller. Each local's slot is made when it's first given a value,
+    /// and freed when it goes out of scope (`StmtKind::Dead`), which drops
+    /// what's in it.
     fn run(
         &mut self,
         body: &'p crate::mir::Body,
         f: Option<&'p str>,
+        blames: bool,
         args: Vec<Value>,
         refined: Vec<Option<Refined<'p>>>,
         span: Span,
     ) -> Result<Value, Error> {
-        let blames = f.is_some_and(|f| self.fns.get(f).is_some_and(|d| d.blame_caller.is_some()));
         let blame = match blames {
             true => Blame::Caller,
             false => Blame::No,
@@ -2405,8 +2553,8 @@ impl<'p> Interp<'p, '_> {
             body,
             f,
             slots: vec![None; body.locals.len()],
-            olds: HashMap::new(),
-            starts: HashMap::new(),
+            olds: HashMap::default(),
+            starts: HashMap::default(),
         };
         // A function's parameters come after its closure, if it's a
         // closure's.
@@ -2553,7 +2701,7 @@ impl<'p> Interp<'p, '_> {
         if let Some(r) = self.refined.get(&(p.slot, p.generation))
             && !self.taken_apart(self.memory.get(&p))
         {
-            r.check(self, self.memory.get(&p), "a refined variable used");
+            r.check(self, self.memory.get(&p), &"a refined variable used");
         }
         for proj in &place.proj {
             p = match (proj, self.memory.get(&p)) {
@@ -2840,7 +2988,7 @@ impl<'p> Interp<'p, '_> {
         if p.path.is_empty()
             && let Some(r) = self.refined.get(&(p.slot, p.generation))
         {
-            r.check(self, &v, "a refined variable assigned");
+            r.check(self, &v, &"a refined variable assigned");
         }
         let old = std::mem::replace(self.memory.get_mut(&p), v);
         self.left_behind(&old, "assigned over");
@@ -2929,34 +3077,16 @@ impl<'p> Interp<'p, '_> {
         let refined = self.refined_at(&parts, &env, false);
         let p = self.ptr(fr, &crate::mir::Place::local(l));
         let name = fr.body.locals[l.0].name.as_deref().unwrap_or("_");
-        refined.check(self, self.memory.get(&p), &format!("`{name}`"));
+        refined.check(self, self.memory.get(&p), &format_args!("`{name}`"));
         self.refined.insert((p.slot, p.generation), refined);
     }
 
     /// What each `old(..)` in the invariants of the loops of `fr`'s body
     /// is, now that it's called: of its parameters, as they are.
-    fn entry_olds(&self, fr: &Frame) -> HashMap<NodeId, PredValue> {
-        fn olds<'e>(e: &'e Expr, out: &mut Vec<(&'e Expr, &'e Expr)>) {
-            match &e.kind {
-                ExprKind::Call(f, args)
-                    if args.len() == 1
-                        && matches!(&f.kind, ExprKind::Var(n, t) if n == "old" && t.is_empty()) =>
-                {
-                    out.push((e, &args[0]))
-                }
-                _ => e.children().into_iter().for_each(|c| olds(c, out)),
-            }
-        }
-        let mut found = Vec::new();
-        for s in fr.body.blocks.iter().flat_map(|b| &b.stmts) {
-            if let crate::mir::StmtKind::Holds(r) = s.kind {
-                for (_, pred) in &fr.body.refinements[r].parts {
-                    olds(pred, &mut found);
-                }
-            }
-        }
+    fn entry_olds(&self, fr: &Frame<'p>) -> HashMap<NodeId, PredValue, FxBuild> {
+        let found = self.olds_in(fr.body);
         if found.is_empty() {
-            return HashMap::new();
+            return HashMap::default();
         }
         let env: Vec<(String, Value)> = (1..=fr.body.params)
             .filter_map(|l| {
@@ -2968,11 +3098,42 @@ impl<'p> Interp<'p, '_> {
         let at_entry = Refined {
             parts: Vec::new(),
             env,
-            measured: HashMap::default(),
+            measured: Measured::default(),
         };
-        (found.into_iter())
-            .map(|(old, x)| (old.id, at_entry.eval(self, x, "", &Value::Unit)))
+        (found.iter())
+            .map(|&(old, x)| (old.id, at_entry.eval(self, x, "", &Value::Unit)))
             .collect()
+    }
+
+    /// Each `old(..)` in the invariants of the loops of `body`, and what
+    /// it's of, found the first time it's asked (`body_olds`).
+    fn olds_in(&self, body: &'p crate::mir::Body) -> Olds<'p> {
+        fn olds<'e>(e: &'e Expr, out: &mut Vec<(&'e Expr, &'e Expr)>) {
+            match &e.kind {
+                ExprKind::Call(f, args)
+                    if args.len() == 1
+                        && matches!(&f.kind, ExprKind::Var(n, t) if n == "old" && t.is_empty()) =>
+                {
+                    out.push((e, &args[0]))
+                }
+                _ => e.children().into_iter().for_each(|c| olds(c, out)),
+            }
+        }
+        let key: *const crate::mir::Body = body;
+        if let Some(found) = self.body_olds.borrow().get(&key) {
+            return found.clone();
+        }
+        let mut found = Vec::new();
+        for s in body.blocks.iter().flat_map(|b| &b.stmts) {
+            if let crate::mir::StmtKind::Holds(r) = s.kind {
+                for (_, pred) in &body.refinements[r].parts {
+                    olds(pred, &mut found);
+                }
+            }
+        }
+        let found: Olds<'p> = found.into();
+        self.body_olds.borrow_mut().insert(key, found.clone());
+        found
     }
 
     /// Stops the program, as the checker is wrong, unless loop invariant
@@ -4555,7 +4716,7 @@ impl<'p> Interp<'p, '_> {
                 r.check(
                     self,
                     &fields[j].1,
-                    &format!("field `{}` of a `{name}` {what}", f.name.name),
+                    &format_args!("field `{}` of a `{name}` {what}", f.name.name),
                 );
             }
         }
@@ -4584,7 +4745,7 @@ impl<'p> Interp<'p, '_> {
                 r.check(
                     self,
                     &values[j],
-                    &format!("field {j} of a `{name}::{variant}` {what}"),
+                    &format_args!("field {j} of a `{name}::{variant}` {what}"),
                 );
             }
             for (_, binder, pred) in f.refinements() {

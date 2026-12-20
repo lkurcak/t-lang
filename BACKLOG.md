@@ -479,6 +479,9 @@
 
 ## Done
 
+- The interpreter's run-time refinements worked out once, not at every call, its maps and the
+  measures' hashed with `Fx`, and `math` checking each program once and keeping the C compiler's
+  work: on four cores here, `math` 184 s to 108 and `generated_more` 11% less CPU.
 - What the C compiler made of each program of `compiled`, kept between CI's runs (forge#66's
   `test-cache`, and the sanitizers' own): its job 4.2 minutes to 2.4, macOS's 5.4 to 3.5, the
   sanitizers' 4.5 and 5.5 to 2.9 and 3.3.
@@ -510,6 +513,3 @@
 - A review of t-mnist, its first, with nothing in particular in mind: its code, tests, docs,
   dependencies and friction log, every model's full run in T, Rust and PyTorch, and its reader on
   broken IDX files. Three findings, the first three under Later.
-- A review of t-fmt, its first, with nothing in particular in mind: its code, tests, docs and
-  friction log, and the port beside `t fmt` on every other T repo's files and on about 31,000
-  copies of t-lang's, reshaped or broken. Three findings, the first three under Later.

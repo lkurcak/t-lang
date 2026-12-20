@@ -70,45 +70,45 @@ pub struct Program {
 pub struct Measures {
     /// By the node of the call: the measure's symbol, how many `*`s its
     /// receiver goes through, and then the `&` or `&mut`, if there's one.
-    pub calls: std::collections::HashMap<NodeId, (String, usize, Option<bool>)>,
+    pub calls: std::collections::HashMap<NodeId, (String, usize, Option<bool>), crate::fx::FxBuild>,
     /// By symbol: its body, or `None` for an intrinsic.
-    pub bodies: std::collections::HashMap<String, Option<Expr>>,
+    pub bodies: std::collections::HashMap<String, Option<Expr>, crate::fx::FxBuild>,
     /// By the node of a refinement's predicate that's of a type argument
     /// of an enum: the ways to each part of the value it's of, as the
     /// variant and field of each enum on the way (see
     /// docs/53-refined-type-arguments.md). One of the whole value isn't
     /// in it.
-    pub ways: std::collections::HashMap<NodeId, Vec<Vec<(String, usize)>>>,
+    pub ways: std::collections::HashMap<NodeId, Vec<Vec<(String, usize)>>, crate::fx::FxBuild>,
     /// By the node of a refinement's predicate that's *carried*, of every
     /// value at a position no way through enums gets to: how to get from a
     /// value of the type it's in to each of those values (see `Reach` and
     /// docs/60-refined-type-arguments.md).
-    pub reach: std::collections::HashMap<NodeId, Vec<Reach>>,
+    pub reach: std::collections::HashMap<NodeId, Vec<Reach>, crate::fx::FxBuild>,
     /// By the node of a function's name: its free type parameters, of
     /// which what it gives is what it was given (see `Free` and
     /// docs/55-free-theorems.md), for the interpreter to check.
-    pub free: std::collections::HashMap<NodeId, Vec<Free>>,
+    pub free: std::collections::HashMap<NodeId, Vec<Free>, crate::fx::FxBuild>,
     /// The nodes of the fields and measure calls in predicates that are of
     /// what's behind a `&mut`, which may change: in a postcondition, only
     /// those are found at return; the rest are what they were at the call.
-    pub behind_mut: std::collections::HashSet<NodeId>,
+    pub behind_mut: std::collections::HashSet<NodeId, crate::fx::FxBuild>,
     /// The nodes of the `==`s and `!=`s in predicates of whole values that
     /// aren't integers or `bool`s, which are equal if they're the same
     /// value, as the logic sees values (see docs/85-values-in-predicates.md).
-    pub values: std::collections::HashSet<NodeId>,
+    pub values: std::collections::HashSet<NodeId, crate::fx::FxBuild>,
     /// By the node of a measure's call, in a predicate or a measure's
     /// body: the type of what it's a measure of, its `Self`, as it's
     /// written there, in terms of that signature's or impl's type
     /// parameters. A trait's measure is the impl's for that type, which
     /// monomorphisation finds (see docs/86-trait-contracts.md).
-    pub recv: std::collections::HashMap<NodeId, crate::types::Type>,
+    pub recv: std::collections::HashMap<NodeId, crate::types::Type, crate::fx::FxBuild>,
     /// The measures that are traits' methods, by symbol: the trait, and
     /// the method's name.
-    pub of_trait: std::collections::HashMap<String, (String, String)>,
+    pub of_trait: std::collections::HashMap<String, (String, String), crate::fx::FxBuild>,
     /// The measures what each is depends on the type it's of: traits',
     /// and those whose bodies call one, maybe of a value of one of their
     /// type parameters' types (`Checker::depends_on_type`).
-    pub typed: std::collections::HashSet<String>,
+    pub typed: std::collections::HashSet<String, crate::fx::FxBuild>,
 }
 
 /// One node of the way to the values at a position of a value (see

@@ -1027,8 +1027,8 @@ impl Checker {
     /// Fills `Measures::of_trait` and `Measures::typed`, for
     /// monomorphisation.
     pub(super) fn measure_tables(&mut self) {
-        let mut of_trait = HashMap::new();
-        let mut typed = HashSet::new();
+        let mut of_trait = HashMap::default();
+        let mut typed = HashSet::default();
         for (symbol, m) in &self.measures {
             if let Some(tr) = &m.of_trait {
                 of_trait.insert(symbol.clone(), (tr.clone(), m.name.clone()));
@@ -1341,7 +1341,7 @@ impl Checker {
 
     /// The free type parameters of every function that has any, by the
     /// node of its name: what the interpreter checks at each call.
-    pub(super) fn free_table(&self) -> HashMap<NodeId, Vec<crate::ast::Free>> {
+    pub(super) fn free_table(&self) -> HashMap<NodeId, Vec<crate::ast::Free>, crate::fx::FxBuild> {
         let own: HashMap<&str, (&Type, &str)> = (self.traits.impls.iter())
             .filter_map(|d| Some((d, d.trait_name.as_deref()?)))
             .flat_map(|(d, tr)| {
