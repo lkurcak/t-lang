@@ -23,6 +23,12 @@
 //! It needs a C compiler, `$CC`, `clang` or `cc`. `$T_LANG_CFLAGS` adds flags, as
 //! for `t build`: CI runs this again with
 //! `-fsanitize=address,undefined -fno-sanitize-recover=all`.
+//!
+//! Where `$FORGE_TEST_CACHE` names a directory, which CI keeps from one of
+//! its runs to the next, what the C compiler made of a program is kept in
+//! it, and taken from it when the compiler, its flags and the C are the
+//! same again (`t_lang::cgen::keep_in`): the C compiler was half of this
+//! test's time, and most programs' C is the same from one run to the next.
 
 #[path = "shared/cores.rs"]
 mod cores;
@@ -312,9 +318,17 @@ fn same(
     }
 }
 
+/// Keeps what the C compiler makes where CI says, if it says.
+fn keep_what_the_compiler_makes() {
+    if let Some(dir) = std::env::var_os("FORGE_TEST_CACHE") {
+        t_lang::cgen::keep_in(PathBuf::from(dir).join("compiled"));
+    }
+}
+
 #[test]
 #[cfg_attr(windows, ignore = "the C backend is for Linux and macOS, for now")]
 fn compiled_runs_as_interpreted() {
+    keep_what_the_compiler_makes();
     let dir = std::env::temp_dir().join(format!("t-lang-compiled-{}", std::process::id()));
     fs::create_dir_all(&dir).unwrap();
     let paths = programs();
@@ -366,6 +380,7 @@ fn compiled_runs_as_interpreted() {
 #[test]
 #[cfg_attr(windows, ignore = "the C backend is for Linux and macOS, for now")]
 fn compiled_tests_run_as_interpreted() {
+    keep_what_the_compiler_makes();
     let paths: Vec<PathBuf> = (files().into_iter())
         .filter(|p| {
             let files = expect::files_of(p);

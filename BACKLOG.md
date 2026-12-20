@@ -2,8 +2,9 @@
 
 ## Now
 
-1. [The test suite's speed](backlog/test-speed.md): with macOS waiting only for a release,
-   its longest jobs, 6 to 7 minutes, four of the five `compiled`'s.
+1. [The test suite's speed](backlog/test-speed.md): with `compiled`'s C compiler's work kept
+   between runs, its longest jobs, 5 to 7 minutes, Windows's (its build 4.5), Ubuntu's and
+   `generated`'s.
 1. T's site on GitHub Pages, `lkurcak.github.io/t-lang`: an mdBook of `docs/reference.md` and
    the design notes, built by a `pages.yml` of t-lang's own (in forge-config's `own_workflows`,
    as auburn's playground is) with its Rust Playground buttons off, and the repo's homepage set
@@ -478,6 +479,9 @@
 
 ## Done
 
+- What the C compiler made of each program of `compiled`, kept between CI's runs (forge#66's
+  `test-cache`, and the sanitizers' own): its job 4.2 minutes to 2.4, macOS's 5.4 to 3.5, the
+  sanitizers' 4.5 and 5.5 to 2.9 and 3.3.
 - Step 137, 0.145.0: what t-grep found. A length is at most the greatest `isize`, so one more
   fits, and what a measure's result says is known; `first` and `last` say the length;
   `to_digit`'s bound; `Chars::as_str`; `invariant a, b`; an `Error`'s kinds, Rust's; a list
@@ -509,9 +513,3 @@
 - A review of t-fmt, its first, with nothing in particular in mind: its code, tests, docs and
   friction log, and the port beside `t fmt` on every other T repo's files and on about 31,000
   copies of t-lang's, reshaped or broken. Three findings, the first three under Later.
-- A review of t-aoc26, its first, with nothing in particular in mind: its code, tests, docs and
-  friction log, each day's program on 20,000 mutated examples, day 9's loops against brute force,
-  and day 11's count past 64 bits. Three findings, the first three under Later.
-- A review of tcalc, its first, with nothing in particular in mind: its code, tests, docs,
-  dependency and friction log, and its lines at the edges of an `i64` and of its input. Five
-  findings, the first five under Later.

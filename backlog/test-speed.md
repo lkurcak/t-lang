@@ -10,7 +10,8 @@ Since #246, macOS's `compiled` has a job of its own, since #248 the unit tests t
 every program have two, since #249 the interpreter's checks copy less, since #252 golden and
 the docs' programs run on Linux alone and a third of `generated_more` runs in Ubuntu's test job,
 and since #254 checking any program copies and goes through less of the libraries,
-`fn main() {}` 27 ms where it was 50 (below, Done). On #252's own run: macOS's `compiled` 6.9,
+`fn main() {}` 27 ms where it was 50, and since forge#66 what the C compiler made of each
+program of `compiled` is kept from one run to the next (below, Done). On #252's own run: macOS's `compiled` 6.9,
 `programs_check_the_same_every_way`'s 6.0, `generated_more`'s and golden's 5.5, macOS's 5.2,
 the rest 2.6 to 4.9. On #254's: Windows's 6.6 (its build 4.7), `generated`'s 6.3, `compiled`'s
 and macOS's `compiled` 6.0, the rest 3.2 to 5.4, once macOS's had a runner, 15 minutes after.
@@ -71,6 +72,19 @@ On `main` at 4f00e9e, and on the pull request's own run:
 
 ## Done
 
+- What the C compiler made of each program of `compiled`, kept from one run to the next: by
+  forge's new `test-cache` (forge#66) in `test (compiled)` and macOS's, which gives each slow
+  test's job a directory, `FORGE_TEST_CACHE`, and in the sanitizers' jobs, which do the same
+  themselves. Each entry is named by a hash of the C, the flags and the compiler's `--version`
+  (`cgen::keep_in`, which only `compiled.rs` calls); a run starts from the last one's on its
+  branch, else on `main`, for the runner's image, and one that isn't a pull request's keeps what
+  it used and saves it if it made anything new. Tried by two runs on a branch, cold then warm:
+  `compiled`'s job 4.2 minutes to 2.4 (its tests 166 s to 70), macOS's 5.4 to 3.5 (188 to 96),
+  the sanitizers' 4.5 and 5.5 to 2.9 and 3.3 (205 s and 246 to 85 and 114). Each restored in
+  seconds: 2.7 MB on Linux and 2.4 on macOS, ThreadSanitizer's 223, as its runtime is in each
+  program. On four cores here, 150 s to 55, of 1,363 compiles. What's left is the build, about a
+  minute, and the interpreter's run and the checking of each program. On the warm run, the longest
+  were Windows's 6.5 minutes (its build 4.5), Ubuntu's 5.4 (1.8) and `generated`'s 5.2.
 - Sanitizers' two passes side by side (#256), `sanitizers (address)` and `sanitizers
   (thread)`, `CC` set for the whole job so each keeps a build cache of its own. On its own run,
   with no cache yet (each built for 1.2 and 1.6 minutes), 5.5 and 7.2 minutes, its tests 239 s
@@ -181,19 +195,21 @@ On `main` at 4f00e9e, and on the pull request's own run:
 
 ## Next
 
-- What's left of `compiled`: the C compiler, 55% of it, `-O3` as releases are; checking the
-  2,500 programs that don't check, 9%, to know they don't. A lower level gains little: 34 of
-  the programs' C, a median 3,300 lines each, mostly what they reach of core, took clang 9.1 s
-  at `-O3`, 9.2 at `-O2`, 8.3 at `-O1` and 4.7 at `-O0`, 94% of it code generation.
-  `compiled` is four of the five longest jobs now (`compiled`'s, macOS's and the sanitizers'
-  two), so what makes it shorter makes the wait shorter. A cache of what the C compiler made,
-  by a hash of the C, the compiler's `--version` and the flags, kept between CI's runs, would
-  leave it only the C a change alters: a pull request that changes neither `cgen` nor what
-  programs reach of the libraries compiles none. It needs a cache of its own in each of those
-  jobs (an `actions/cache` step, which forge's rust-ci would have to offer, or the sanitizers'
-  own). Of the 857 programs of `tests/t` that `t build --emit-c` makes C of, 0.142.0's C was
-  the same as 0.141.0's for 63%, and 0.143.0's as 0.142.0's for 78%; #254's, a pull request
-  that doesn't release, for all of them.
+- The build of the tests, Windows's most, whose job is the longest of a pull request's now: 3.7
+  to 6.3 minutes of macOS's job, 3.8 to 5.5 of Windows's, half of it. On four cores here,
+  without incremental builds as in CI: 80 s, the library (57 s) and its unit tests (75 s) side
+  by side, each the whole crate, then the 20 test binaries in 23 s. Only fewer compiles of the
+  crate would make it much shorter. On Windows, by `cargo test --no-run --timings` after a
+  change to the crate, twice on each of three runners (run 49982947997, on a branch since
+  deleted): 194 to 264 s, of which the library's unit tests, the crate again with `cfg(test)`,
+  240 of 263, the library 184 beside it, and the test binaries 4 to 24 s each after it. So it's
+  compiling, not linking: `rust-lld` made it 0 to 8% shorter, no debug information 11%, both
+  13%. Not building the unit tests there, 7 s of its tests, would make it about 210 s.
+- What's left of `compiled`, its C compiler's work kept: checking the 2,500 programs that don't
+  check, to know they don't, and the interpreter's run of the rest. A step that changes what
+  programs reach of core compiles most of them again: of the 857 programs of `tests/t` that
+  `t build --emit-c` makes C of, 0.142.0's C was the same as 0.141.0's for 63%, and 0.143.0's as
+  0.142.0's for 78%.
 - What's left of what checking any program costs, of `fn main() {}`'s 27 ms: the copy of the
   libraries' checker each starts from (`check::start`), 16%, spread over its maps (the law
   posts, the refined signatures and `Info::instances` most, 2 to 3% each); the library bodies
@@ -206,16 +222,6 @@ On `main` at 4f00e9e, and on the pull request's own run:
   making each call's refinements, 26% (`refined_at`: the parameters' 10%, the laws' `ensures`
   of each `next` of a `for`'s range 6%); the checker's maps of measures, hashed with SipHash by
   node; and each call's function and laws found by name.
-- The build of the tests: 3.7 to 6.3 minutes of macOS's job, 3.8 to 5.5 of Windows's, half of
-  it. On four cores here, without incremental builds as in CI: 80 s, the library (57 s) and its
-  unit tests (75 s) side by side, each the whole crate, then the 20 test binaries in 23 s. Only
-  fewer compiles of the crate would make it much shorter. On Windows, by `cargo test --no-run
-  --timings` after a change to the crate, twice on each of three runners (run 49982947997, on a
-  branch since deleted): 194 to 264 s, of which the library's unit tests, the crate again with
-  `cfg(test)`, 240 of 263, the library 184 beside it, and the test binaries 4 to 24 s each
-  after it. So it's compiling, not linking: `rust-lld` made it 0 to 8% shorter, no debug
-  information 11%, both 13%. Not building the unit tests there, 7 s of its tests, would make
-  it about 210 s.
 - From forge-config's `ci-speed.md`, which forge-config#67 dropped: `[profile.test]
   opt-level` is 1, and 2 or 3 may check faster than the longer build costs; and whether
   every pull request needs all of `generated`, golden and `compiled`, or the weekly run could

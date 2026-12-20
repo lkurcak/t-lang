@@ -68,4 +68,46 @@ jobs:
       # randomization turned down.
       - if: matrix.name == 'thread'
         run: sudo sysctl vm.mmap_rnd_bits=28
+      # What the C compiler made of each program, by its C and flags and
+      # the compiler's version (tests/compiled.rs), kept from one run to
+      # the next, as the shared CI keeps its slow tests' (`test-cache`):
+      # most programs' C is the same from one to the next, and the C
+      # compiler was half of this job's tests. One for each image of the
+      # runner, as what the C includes and links is its. Saved by a run
+      # that isn't a pull request's, so a pull request starts from the
+      # last of `main`'s, and doesn't wait for a save.
+      - id: cache
+        name: Where the tests keep what they made
+        env:
+          PASS: ${{ matrix.name }}
+        run: |
+          echo "FORGE_TEST_CACHE=$RUNNER_TEMP/test-cache" >>"$GITHUB_ENV"
+          echo "key=test-cache-sanitizers-$PASS-$ImageOS-$ImageVersion" >>"$GITHUB_OUTPUT"
+      - uses: actions/cache/restore@v6
+        with:
+          path: ${{ runner.temp }}/test-cache
+          key: ${{ steps.cache.outputs.key }}-${{ github.run_id }}
+          restore-keys: ${{ steps.cache.outputs.key }}-
+      - name: What the tests start with
+        run: |
+          touch "$RUNNER_TEMP/test-cache-start"
+          mkdir -p "$FORGE_TEST_CACHE"
+          find "$FORGE_TEST_CACHE" -type f | sort >"$RUNNER_TEMP/test-cache-restored"
       - run: cargo test --test compiled --locked
+      # Only what this run used, which the tests touched, and only if they
+      # made something new: else what it started from holds all they used.
+      - if: github.event_name != 'pull_request'
+        id: used
+        name: What the tests used
+        run: |
+          find "$FORGE_TEST_CACHE" -type f ! -newer "$RUNNER_TEMP/test-cache-start" -delete
+          new=$(find "$FORGE_TEST_CACHE" -type f | sort | comm -13 "$RUNNER_TEMP/test-cache-restored" -)
+          echo "New: $(grep -c . <<<"$new")"
+          if [[ -n "$new" ]]; then
+            echo "save=true" >>"$GITHUB_OUTPUT"
+          fi
+      - if: steps.used.outputs.save == 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: ${{ runner.temp }}/test-cache
+          key: ${{ steps.cache.outputs.key }}-${{ github.run_id }}
