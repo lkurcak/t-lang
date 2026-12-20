@@ -18,25 +18,27 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 /// A program's output, run by the interpreter and, compiled, natively,
-/// which must agree.
-fn run_both(name: &str, src: &str) -> String {
-    let checked = t_lang::check_source(src);
-    let program = checked
-        .result
-        .unwrap_or_else(|e| panic!("{name}: {}\n{src}", e.render_in(&checked.sources)));
-    let mut terminal = t_lang::interp::Captured::default();
-    if let Err(e) = t_lang::interp::run(&program.lower(), &mut terminal) {
-        panic!("{name}: the interpreter failed: {}", e.message);
-    }
-    let interp = String::from_utf8(terminal.out).unwrap();
-    let read = |p: &Path| t_lang::no_files(p);
+/// which must agree: checked and lowered once for both, as the interpreter
+/// is most of the time this takes and checking each program the rest but
+/// for the C compiler, whose work is kept where CI says (`keep_in`).
+fn run_both(name: &str, src: &str) -> Vec<String> {
     let options = t_lang::cgen::Options {
         lines: false,
         target: t_lang::Target::Hosted,
         release: false,
     };
-    let c = t_lang::build_c(Path::new("math.t"), src, &read, options)
-        .result
+    let (run, c) = t_lang::run_files_and_build_c(
+        Path::new("math.t"),
+        src,
+        Vec::new(),
+        t_lang::interp::Captured::default(),
+        options,
+    );
+    if let Err(e) = &run.result {
+        panic!("{name}: {}\n{src}", e.render_in(&run.sources));
+    }
+    let c = c
+        .expect("a program that ran has C")
         .unwrap_or_else(|e| panic!("{name}: didn't build: {}", e.message));
     let dir = std::env::temp_dir().join(format!("t-lang-math-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
@@ -45,9 +47,22 @@ fn run_both(name: &str, src: &str) -> String {
         .unwrap_or_else(|e| panic!("{name}: didn't compile: {}", String::from(e)));
     let out = std::process::Command::new(&exe).output().unwrap();
     let _ = std::fs::remove_file(&exe);
-    let native = String::from_utf8(out.stdout).unwrap();
-    assert_eq!(interp, native, "{name}: the interpreter and C disagree");
+    let native: Vec<String> = String::from_utf8(out.stdout)
+        .unwrap()
+        .lines()
+        .map(str::to_string)
+        .collect();
+    assert_eq!(run.output, native, "{name}: the interpreter and C disagree");
     native
+}
+
+/// Keeps what the C compiler makes where CI says, if it says: the C of a
+/// function's cases is the same from one run to the next until the
+/// function, or what's made of it, changes.
+fn keep_what_the_compiler_makes() {
+    if let Some(dir) = std::env::var_os("FORGE_TEST_CACHE") {
+        t_lang::cgen::keep_in(std::path::PathBuf::from(dir).join("math"));
+    }
 }
 
 /// One input and MPFR's answer, as bits.
@@ -96,6 +111,7 @@ fn is_nan(b: u64, ty: &str) -> bool {
 /// functions run side by side, as the slow paths take the interpreter a
 /// while: a function's cases are one program.
 fn check(ty: &str) {
+    keep_what_the_compiler_makes();
     let all: Vec<((String, String), Vec<Case>)> = vectors()
         .into_iter()
         .filter(|((_, t), _)| t == ty)
@@ -158,7 +174,7 @@ fn check_one(name: &str, ty: &str, cases: &[Case]) -> Vec<String> {
         ys.join(", "),
     );
     let out = run_both(&format!("{name}_{ty}"), &src);
-    let got: Vec<u64> = out.lines().map(|l| l.parse().unwrap()).collect();
+    let got: Vec<u64> = out.iter().map(|l| l.parse().unwrap()).collect();
     assert_eq!(got.len(), n, "{name} of {ty}: not every case printed");
     for (c, g) in cases.iter().zip(got) {
         if g != c.want && !(is_nan(g, ty) && is_nan(c.want, ty)) {

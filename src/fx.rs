@@ -3,9 +3,10 @@
 //! entries in an order that depends only on what's in it, where the
 //! standard library's picks a new order each time a program runs.
 
-/// rustc's `FxHasher`.
+/// rustc's `FxHasher`. Public, though no one outside can name it, as the
+/// maps of `ast::Measures`, whose fields are, hash with it.
 #[derive(Default)]
-pub(crate) struct Fx(u64);
+pub struct Fx(u64);
 
 impl std::hash::Hasher for Fx {
     fn finish(&self) -> u64 {
@@ -40,4 +41,4 @@ impl std::hash::Hasher for Fx {
 }
 
 /// Maps and sets that hash with `Fx`.
-pub(crate) type FxBuild = std::hash::BuildHasherDefault<Fx>;
+pub type FxBuild = std::hash::BuildHasherDefault<Fx>;

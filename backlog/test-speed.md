@@ -72,6 +72,33 @@ On `main` at 4f00e9e, and on the pull request's own run:
 
 ## Done
 
+- The interpreter's run-time refinements, worked out once where they were worked out at every
+  call: the refinements written in each type, what each predicate reads (the names it names,
+  its measures and its sides of an `==` of whole values found at the call), the measure each
+  measure call calls and its body, and the `old(..)`s of each body's loops' invariants, each
+  kept by where it is in the program, or by node. The measures' maps and the interpreter's own
+  hash with `Fx`, a failed refinement's message is made only when one fails, and a refinement's
+  measured values are a list. `math` checks and lowers each function's program once for its run
+  and its C (`run_files_and_build_c`), and keeps what the C compiler makes where CI says, as
+  `compiled` does. `asin`'s program of `f64`, run on one core here: 35.4 s to 20.3. On four
+  cores here, CPU time of each binary beside `main`'s (another session's tests took 12 of the
+  container's 16 cores, so wall time says less): `math` 689 s to 413 (wall 204 to 117; 184 to
+  108 with the machine quiet), `generated_more` 613 to 543, golden 554 to 544, `compiled` 547 to
+  544, whose C compiler, not kept here, is most of it. And what's kept is copied by `cp` on
+  Unix, where the test copied it itself: `compiled` failed on this change's first run, a program
+  copied as another thread started one "Text file busy", which a test of eight threads taking
+  and running a hundred each makes every time with the old copy.
+- `opt-level` of the tests, on four cores here: at 2 their build takes 104.5 s where it takes 82
+  at 1, and golden takes 124 s where it took 141, `generated_more` 151 where 167: what the tests
+  win, the build loses, and every job builds. At 0 the build takes 22 s, and the tests that run
+  on Windows take 209 s where they take 59 (`lsp` 17 to 75, `cli` 15 to 47, the unit tests 6 to
+  27), 3.5 times as long (below, Next).
+- What checking a program costs, in what golden's `golden` does, profiled with `pprof` on four
+  cores here: checking 80%, of which the library bodies lowering reaches, checked in full for
+  each program (`finish_library_fns`), 23%, the copy of the libraries' checker each starts from
+  (`check::start`) 10%, the copy of their syntax (`load::load_for`) 6%, and the renames of the
+  naming warnings' fixes 5%, of about 20 programs, as each checks the program again; the
+  interpreter 16%.
 - What the C compiler made of each program of `compiled`, kept from one run to the next: by
   forge's new `test-cache` (forge#66) in `test (compiled)` and macOS's, which gives each slow
   test's job a directory, `FORGE_TEST_CACHE`, and in the sanitizers' jobs, which do the same
@@ -216,15 +243,21 @@ On `main` at 4f00e9e, and on the pull request's own run:
   lowering reaches, checked in full for each program (`finish_library_fns`), 12%, which a cache
   of what checking each adds would save after the first; the copy of the libraries' syntax
   `load::load_for` makes, signatures now, 9%, and dropping it, 5%; lifting every library
-  function, 9%.
-- `math_f64_as_mpfr`, the interpreter on the slow paths: 170 s on four cores here, from 303;
-  298 s on #249's run (301 to 578 over six runs before). What's left of `atan`'s profile:
-  making each call's refinements, 26% (`refined_at`: the parameters' 10%, the laws' `ensures`
-  of each `next` of a `for`'s range 6%); the checker's maps of measures, hashed with SipHash by
-  node; and each call's function and laws found by name.
-- From forge-config's `ci-speed.md`, which forge-config#67 dropped: `[profile.test]
-  opt-level` is 1, and 2 or 3 may check faster than the longer build costs; and whether
-  every pull request needs all of `generated`, golden and `compiled`, or the weekly run could
-  carry some of it.
+  function, 9%. Of golden's `golden`, `finish_library_fns` is 23% and `check::start` 10%
+  (above, Done): a cache of the first would go through how `check/parallel.rs` takes in what a
+  body's checking adds, and the ids of the nodes it makes up, and the tests would then check
+  each library body in full once, where `t run` checks those it reaches each time.
+- `math`, the interpreter on the slow paths: 108 s on four cores here, from 184. What's left of
+  `asin`'s profile: making each call's refinements, 24% (`refined_at`), of which their values,
+  copied with each name as a `String`; checking a refined variable's refinement each time it's
+  used, found by its slot in a map (`Interp::ptr`), 5%; what's dropped looked through for what
+  would leak (`Interp::dead`), 5%.
+- The tests at `opt-level` 0 on Windows alone (above, Done): there the build of the crate is 164
+  s of codegen to 19.5 of the rest, and its tests 50 s, so a build 3.7 times as quick, as here,
+  and tests 3.5 times as long would make its job about a minute shorter. Worth a measurement on
+  its runners (as run 49982947997 was), then an input of forge's for the profile of one
+  platform's test job.
+- From forge-config's `ci-speed.md`, which forge-config#67 dropped: whether every pull request
+  needs all of `generated`, golden and `compiled`, or the weekly run could carry some of it.
 - Then maybe tests split into those for every platform and those for the home server only (a
   forge decision first).

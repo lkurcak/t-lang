@@ -605,7 +605,10 @@ impl Checker {
     /// Takes in what thread copy `cx` found of the bodies `checked` that
     /// isn't in order: what's kept by node, by closure or by symbol.
     fn absorb(&mut self, cx: Checker, checked: &[usize], jobs: &Jobs) {
-        fn map<K: std::hash::Hash + Eq, V>(into: &mut HashMap<K, V>, from: HashMap<K, V>) {
+        fn map<K: std::hash::Hash + Eq, V, S: std::hash::BuildHasher>(
+            into: &mut HashMap<K, V, S>,
+            from: HashMap<K, V, S>,
+        ) {
             for (k, v) in from {
                 into.entry(k).or_insert(v);
             }
@@ -1254,22 +1257,22 @@ mod tests {
     }
 
     /// Each entry of `map` whose key `base` hasn't, as a line.
-    fn map<K: Hash + Eq + Debug, V: Debug>(
+    fn map<K: Hash + Eq + Debug, V: Debug, S: std::hash::BuildHasher>(
         out: &mut Vec<String>,
         name: &str,
-        map: &HashMap<K, V>,
-        base: &HashMap<K, V>,
+        map: &HashMap<K, V, S>,
+        base: &HashMap<K, V, S>,
     ) {
         let new = map.iter().filter(|(k, _)| !base.contains_key(k));
         out.extend(new.map(|(k, v)| format!("{name} {k:?}: {v:?}")));
     }
 
     /// Each element of `set` that `base` hasn't, as a line.
-    fn set<K: Hash + Eq + Debug>(
+    fn set<K: Hash + Eq + Debug, S: std::hash::BuildHasher>(
         out: &mut Vec<String>,
         name: &str,
-        set: &HashSet<K>,
-        base: &HashSet<K>,
+        set: &HashSet<K, S>,
+        base: &HashSet<K, S>,
     ) {
         out.extend((set.iter().filter(|k| !base.contains(k))).map(|k| format!("{name} {k:?}")));
     }
