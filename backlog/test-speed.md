@@ -84,7 +84,10 @@ On `main` at 4f00e9e, and on the pull request's own run:
   cores here, CPU time of each binary beside `main`'s (another session's tests took 12 of the
   container's 16 cores, so wall time says less): `math` 689 s to 413 (wall 204 to 117; 184 to
   108 with the machine quiet), `generated_more` 613 to 543, golden 554 to 544, `compiled` 547 to
-  544, whose C compiler, not kept here, is most of it.
+  544, whose C compiler, not kept here, is most of it. And what's kept is copied by `cp` on
+  Unix, where the test copied it itself: `compiled` failed on this change's first run, a program
+  copied as another thread started one "Text file busy", which a test of eight threads taking
+  and running a hundred each makes every time with the old copy.
 - `opt-level` of the tests, on four cores here: at 2 their build takes 104.5 s where it takes 82
   at 1, and golden takes 124 s where it took 141, `generated_more` 151 where 167: what the tests
   win, the build loses, and every job builds. At 0 the build takes 22 s, and the tests that run

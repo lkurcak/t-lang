@@ -63,8 +63,27 @@ fn name(cc: &str, version: &str, args: &[String], c: &str) -> String {
 }
 
 /// Puts what `entry` keeps at `out`, if it keeps anything, touching it.
+/// On Unix `cp` copies it, as the C compiler writes what it makes, from a
+/// process of its own: a copy this process wrote would be open for writing
+/// in each program another of its threads started as it wrote, until that
+/// program's own code replaced the test's, and the copy run meanwhile
+/// fails, "Text file busy" (`compiled` on CI, once in its first few runs).
 pub(super) fn take(entry: &Path, out: &Path) -> bool {
-    if std::fs::copy(entry, out).is_err() {
+    if !entry.is_file() {
+        return false;
+    }
+    #[cfg(unix)]
+    let copied = std::process::Command::new("cp")
+        .arg("--")
+        .args([entry, out])
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+        .is_ok_and(|s| s.success());
+    #[cfg(not(unix))]
+    let copied = std::fs::copy(entry, out).is_ok();
+    if !copied {
         return false;
     }
     if let Ok(file) = std::fs::File::options().write(true).open(entry) {
@@ -158,6 +177,42 @@ mod tests {
             .map(|e| e.unwrap().file_name())
             .collect();
         assert_eq!(left.len(), 3, "{left:?}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// What's taken runs, though other threads start programs as it's
+    /// taken: one they start doesn't hold it open for writing.
+    #[cfg(unix)]
+    #[test]
+    fn what_is_taken_runs_while_others_start_programs() {
+        let dir = crate::scratch_dir("cache-busy");
+        let entry = dir.join("entry");
+        std::fs::write(&entry, "#!/bin/sh\n").unwrap();
+        std::fs::set_permissions(&entry, std::os::unix::fs::PermissionsExt::from_mode(0o755))
+            .unwrap();
+        let busy: Vec<String> = std::thread::scope(|s| {
+            let threads: Vec<_> = (0..8)
+                .map(|t| {
+                    let (dir, entry) = (&dir, &entry);
+                    s.spawn(move || {
+                        let mut busy = Vec::new();
+                        for i in 0..100 {
+                            let out = dir.join(format!("out-{t}-{i}"));
+                            assert!(take(entry, &out));
+                            if let Err(e) = std::process::Command::new(&out).status() {
+                                busy.push(format!("{}: {e}", out.display()));
+                            }
+                        }
+                        busy
+                    })
+                })
+                .collect();
+            threads
+                .into_iter()
+                .flat_map(|t| t.join().unwrap())
+                .collect()
+        });
+        assert!(busy.is_empty(), "{busy:#?}");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
