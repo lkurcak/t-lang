@@ -88,12 +88,25 @@ jobs:
           path: ${{ runner.temp }}/test-cache
           key: ${{ steps.cache.outputs.key }}-${{ github.run_id }}
           restore-keys: ${{ steps.cache.outputs.key }}-
-      - run: touch "$RUNNER_TEMP/test-cache-start"
+      - name: What the tests start with
+        run: |
+          touch "$RUNNER_TEMP/test-cache-start"
+          mkdir -p "$FORGE_TEST_CACHE"
+          find "$FORGE_TEST_CACHE" -type f | sort >"$RUNNER_TEMP/test-cache-restored"
       - run: cargo test --test compiled --locked
-      # Only what this run used, which the tests touched.
+      # Only what this run used, which the tests touched, and only if they
+      # made something new: else what it started from holds all they used.
       - if: github.event_name != 'pull_request'
-        run: find "$FORGE_TEST_CACHE" -type f ! -newer "$RUNNER_TEMP/test-cache-start" -delete
-      - if: github.event_name != 'pull_request'
+        id: used
+        name: What the tests used
+        run: |
+          find "$FORGE_TEST_CACHE" -type f ! -newer "$RUNNER_TEMP/test-cache-start" -delete
+          new=$(find "$FORGE_TEST_CACHE" -type f | sort | comm -13 "$RUNNER_TEMP/test-cache-restored" -)
+          echo "New: $(grep -c . <<<"$new")"
+          if [[ -n "$new" ]]; then
+            echo "save=true" >>"$GITHUB_OUTPUT"
+          fi
+      - if: steps.used.outputs.save == 'true'
         uses: actions/cache/save@v6
         with:
           path: ${{ runner.temp }}/test-cache
