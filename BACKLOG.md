@@ -9,6 +9,17 @@
 
 ## Later
 
+- [What t-chess's tests miss](backlog/t-chess-tests.md): its moves match perft's published counts,
+  but a `safe` without `apply`, which takes no pawn en passant, passes all 20 tests, as does the
+  computer without its promotion and en passant terms. `ai-mate.txt` is a game of two players.
+- [t-chess's place in T](backlog/t-chess-standing.md), said three ways: its `CLAUDE.md` says it
+  isn't updated for a new `t`, where eight pull requests since its port have followed T; t-lang's
+  times it "at its commit pinned to that release", with no pin, and lists T's repos without it;
+  forge-config's backlog would manage it. Nothing runs its games when T changes.
+- Light: t-chess's docs. The README says it's written for `t` 0.77.0; it needs 0.140.0, for
+  `main.run`. It and `main.t`'s doc say only `board::step` makes a square, where `main::square`,
+  `show`, `apply` and `castles` make them by arithmetic the checker proves. FRICTION.md says the
+  game "answers 200 recorded input scripts", of which 11 were kept. "colour" 5 times in `rules.t`.
 - [t-grep holds a file's lines until its search ends](backlog/t-grep-whole-file.md), on any
   number of threads: `tgrep fox big.txt | head -1` on 220 MB reads the whole file and holds 212
   MB, where ripgrep and GNU grep stop at once with 10. The file next in the walk's order can be
@@ -499,6 +510,7 @@
 
 ## Done
 
+- A review of t-chess, with nothing in particular in mind: three findings, at the top of Later.
 - A review of t-grep, with nothing in particular in mind: four findings, at the top of
   Later.
 - T's site on GitHub Pages, `lkurcak.github.io/t-lang`: the README, the reference and the design
@@ -538,6 +550,3 @@
   Linux's, on one thread and twelve, printing what they do in every run and taking 6 to 115 times
   ripgrep's time, as `regex` steps a Pike VM through every byte. With its friction, triaged into
   two items under Now and eight under Later.
-- t-grep, the third of a grep's four parts: `tgrep PATTERN [PATH...]`, recursive with
-  `.gitignore`s, `-i`, `-v`, `-w`, `-c`, `-l`, line numbers and colors, on threads from a
-  shared queue, printing what `rg --no-heading` does on t-lang's tree; nothing in it panics.
