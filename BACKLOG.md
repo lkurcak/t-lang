@@ -2,10 +2,6 @@
 
 ## Now
 
-1. T's site on GitHub Pages, `lkurcak.github.io/t-lang`: an mdBook of `docs/reference.md` and
-   the design notes, built by a `pages.yml` of t-lang's own (in forge-config's `own_workflows`,
-   as auburn's playground is) with its Rust Playground buttons off, and the repo's homepage set
-   to it. The book goes in it next.
 1. Deep: [T's book, its first edition](backlog/book.md): a way into T for someone new, of an
    approach of its own, on the site; revised in editions, as the reference is with every step.
 
@@ -482,6 +478,10 @@
 
 ## Done
 
+- T's site on GitHub Pages, `lkurcak.github.io/t-lang`: the README, the reference and the design
+  notes as an mdBook with no Rust Playground buttons, built by `scripts/site.py`, which lists the
+  notes in their steps' order and fails on a link that goes nowhere, and published by a
+  `pages.yml` of t-lang's own; the repo's homepage.
 - A rename, an editor's or a naming warning's fix's, checks the renamed program as `t check`
   does, not with every library body in full: `t check` of a program with one badly cased name
   0.25 s where it took 1.34, and `lsp`'s tests half as long. And Windows builds none of the
@@ -521,6 +521,3 @@
 - t-libs' `regex`, the second of a grep's four parts (t-libs#155): regular expressions on bytes,
   Rust's syntax less captures and Unicode's classes, an NFA and a Pike VM with every index
   proved, matching where Rust's `regex` does on 163,000 random patterns.
-- Step 136, 0.144.0: directories, metadata and an exit status, the first of a grep's four
-  parts: `fs.read_dir`, sorted by the names' bytes, a name that isn't UTF-8 an error in its
-  place; `metadata` and `symlink_metadata`; and `main` giving back a `std::ExitCode`.

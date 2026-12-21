@@ -1,0 +1,30 @@
+# T's site, lkurcak.github.io/t-lang: the README, the language reference and
+# the design notes. scripts/site.py copies them beside this file, in
+# target/site, writes their SUMMARY.md and builds it; .github/workflows/pages.yml
+# publishes it.
+
+[book]
+title = "T"
+description = "A small systems language with no garbage collector and no runtime: its reference and design notes."
+language = "en"
+
+[build]
+create-missing = false
+# No `{{#include}}` read in the pages, and README.md stays README.html, so the
+# links to it work; the first page is index.html too.
+use-default-preprocessors = false
+
+[output.html]
+site-url = "/t-lang/"
+git-repository-url = "https://github.com/lkurcak/t-lang"
+# The design notes are numbered by their steps.
+no-section-label = true
+
+# T's code is in `rust` blocks, for its highlighting, but it isn't Rust: no
+# button sends it to Rust's playground.
+[output.html.playground]
+runnable = false
+
+# Every page on one: 49,000 lines.
+[output.html.print]
+enable = false

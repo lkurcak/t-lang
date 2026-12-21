@@ -56,6 +56,16 @@ The language's decisions are in each step's doc, `docs/NN-*.md`, under its own
   step keeps the book's code passing with the smallest fix, so the book can be out of date but
   never wrong. Both are on GitHub Pages, at `lkurcak.github.io/t-lang` (the owner, 19 Dec 2026).
 
+## The site
+
+T's site, `lkurcak.github.io/t-lang`, is the README, `docs/reference.md` and the design notes as
+an mdBook (`site/book.toml`), built by `python3 scripts/site.py`, with the mdBook `pages.yml`
+pins on `PATH` or in `$MDBOOK`, into `target/site/book`. `pages.yml` builds it on a pull request
+that changes them and publishes it from `main`. A new design note is on it with nothing added, as
+its `SUMMARY.md` is written from the notes' titles in the order of their steps; a link to a file
+of the repo that isn't a page goes to GitHub, and one to a file or a heading that isn't there
+fails the build.
+
 ## What's outside T
 
 A soundness argument that rests on what something outside T can't do, C, a driver or a device,
