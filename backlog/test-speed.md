@@ -93,6 +93,14 @@ On `main` at 4f00e9e, and on the pull request's own run:
   keep what the C compiler made of their programs, as `math` does (`tests/shared/kept.rs`),
   `floats` 69 core-seconds to 46. On four cores here, with that kept: `generated` 92 s,
   `generated_more` 85, `generated_rest` 86, golden 80 and `node_ids` 55, beside `renaming`'s 84.
+  On CI, #287's own run and `main`'s after it (50719839477, 50720489696), neither with the
+  families' C kept yet, as a pull request's run saves none and `math`'s is in a directory of
+  their own now: `generated` 3.7 and 3.3 minutes (136 s of tests and 111), `generated_more` 4.3
+  and 2.9 (176 and 109, the first on a slow runner), `generated_rest` 3.3 and 3.0, golden 3.2
+  and 2.9 (114 and 89), `node_ids` 3.0 and 2.3 (95 and 72), where `generated` and golden took
+  5.3 and 3.9 on `main`'s run before. The longest were Windows's, 4.5 and 4.7 (its build 2m50s
+  and 2m58s), and `programs_check_the_same_every_way`'s, 4.1 and 4.3; the runs 4.75 and 4.95
+  minutes from their first job's start to their last's end.
 - The library's unit tests in a Linux job of their own, `test (unit)`, by forge's new `unit-tests:
   linux` (forge#67): they're the crate compiled again, with `cfg(test)`, beside the crate the
   binaries and integration tests link, so every platform's test job built it twice. Building the
@@ -284,15 +292,15 @@ On `main` at 4f00e9e, and on the pull request's own run:
 ## Next
 
 - `programs_check_the_same_every_way`, the longest of Linux's jobs once the slow binaries are
-  balanced (above, Done): 139 to 157 s of tests over #285's three runs, its job 3.4 to 4.1
-  minutes, about Windows's, 3.3 to 4.6; on four cores here 128 s, 495 core-seconds, where every
-  slow binary now takes 55 to 92 and `lowering_what_it_reaches` 77. It's one unit test, on every
-  core: two, each the programs at every other place in the order of their names (each still
+  balanced (above, Done): 148 and 182 s of tests on #287's run and `main`'s after it, its job 4.1
+  and 4.3 minutes, about Windows's, 4.5 and 4.7; on four cores here 128 s, 495 core-seconds, where
+  every slow binary now takes 55 to 92 and `lowering_what_it_reaches` 77. It's one unit test, on
+  every core: two, each the programs at every other place in the order of their names (each still
   checked at once the way its place in the whole order says, `AT_ONCE`), named apart in
-  `slow-unit-tests` (`_even`, `_odd`, as its filter is a part of a name), would be two jobs of
-  half its time, and a pull request's run 21 jobs of the 20 GitHub runs at once, of which the
-  short ones end within a minute. Its `tried > 20`, of 37, would be said of the two together, or
-  of each a lesser bound. Worth it once Windows's job is shorter.
+  `slow-unit-tests` (`_even`, `_odd`, as its filter is a part of a name), would be two jobs of half
+  its time, and a pull request's run 21 jobs of the 20 GitHub runs at once, of which the short ones
+  end within a minute. Its `tried > 20`, of 37, would be said of the two together, or of each a
+  lesser bound. Worth it once Windows's job is shorter.
 - The build of the tests, Windows's most: 2m38s of its job on the unit tests' change, the crate
   once (114 s alone on one runner, 96 on another), then the bin and the 20 test binaries, 33 s.
   On four cores here, without incremental builds as in CI, it was 80 s with the unit tests, the
