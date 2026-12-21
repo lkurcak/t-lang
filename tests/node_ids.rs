@@ -4,7 +4,10 @@
 //! own, 218 core-seconds of the 530 golden's tests took on four cores here
 //! (21 Dec 2026), whose job had become the longest with `generated`'s.
 //!
-//! It finds the same on any platform, so it's run on Linux alone.
+//! It finds the same on any platform, so it's run on Linux alone: elsewhere
+//! it's empty, as the test jobs of Windows and macOS build every test binary.
+
+#![cfg(target_os = "linux")]
 
 #[path = "shared/cores.rs"]
 mod cores;
@@ -24,10 +27,6 @@ use std::path::Path;
 /// checker has rewritten the program (paths resolved, `for` loops and
 /// ranges written out), in programs that check and programs that don't.
 #[test]
-#[cfg_attr(
-    not(target_os = "linux"),
-    ignore = "the same on every platform: run on Linux"
-)]
 fn node_ids_are_unique() {
     let results = on_all_cores(&programs(), |path| {
         let files = expect::files_of(path);

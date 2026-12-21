@@ -286,7 +286,6 @@ fn program(c: Contract, i: Impl, honest: bool, caller: Caller) -> String {
 }
 
 #[test]
-#[cfg_attr(not(target_os = "linux"), ignore)]
 fn contracts() {
     let contracts = [
         Contract::Result,

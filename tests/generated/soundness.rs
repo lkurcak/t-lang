@@ -324,10 +324,6 @@ fn all() -> Vec<(String, u32, String)> {
 }
 
 #[test]
-#[cfg_attr(
-    not(target_os = "linux"),
-    ignore = "the same on every platform: run on Linux"
-)]
 fn no_abstraction_point_breaks_a_refinement() {
     let mut broke = Vec::new();
     for (label, v, src) in all() {
@@ -341,10 +337,6 @@ fn no_abstraction_point_breaks_a_refinement() {
 /// Writing what keeps the refinement, through what can be checked, is
 /// accepted: the rules refuse what could break it, not everything.
 #[test]
-#[cfg_attr(
-    not(target_os = "linux"),
-    ignore = "the same on every platform: run on Linux"
-)]
 fn keeping_the_refinement_is_accepted_where_it_can_be_checked() {
     let checked = [
         "& pattern into a variant's Cell",
@@ -372,10 +364,6 @@ fn keeping_the_refinement_is_accepted_where_it_can_be_checked() {
 /// to the refinement it's about: a family that only made programs it
 /// refused for some other reason would test nothing.
 #[test]
-#[cfg_attr(
-    not(target_os = "linux"),
-    ignore = "the same on every platform: run on Linux"
-)]
 fn each_program_is_about_the_refinement() {
     let mut off = Vec::new();
     for (label, v, src) in all() {

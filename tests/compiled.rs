@@ -29,6 +29,10 @@
 //! it, and taken from it when the compiler, its flags and the C are the
 //! same again (`t_lang::cgen::keep_in`): the C compiler was half of this
 //! test's time, and most programs' C is the same from one run to the next.
+//!
+//! The C backend is for Linux and macOS, for now: on Windows this is empty.
+
+#![cfg(not(windows))]
 
 #[path = "shared/cores.rs"]
 mod cores;
@@ -326,7 +330,6 @@ fn keep_what_the_compiler_makes() {
 }
 
 #[test]
-#[cfg_attr(windows, ignore = "the C backend is for Linux and macOS, for now")]
 fn compiled_runs_as_interpreted() {
     keep_what_the_compiler_makes();
     let dir = std::env::temp_dir().join(format!("t-lang-compiled-{}", std::process::id()));
@@ -378,7 +381,6 @@ fn compiled_runs_as_interpreted() {
 /// the same (docs/44-runs-and-holes.md). Left out are those that fail where only
 /// the interpreter can say, as for `compiled_runs_as_interpreted`.
 #[test]
-#[cfg_attr(windows, ignore = "the C backend is for Linux and macOS, for now")]
 fn compiled_tests_run_as_interpreted() {
     keep_what_the_compiler_makes();
     let paths: Vec<PathBuf> = (files().into_iter())

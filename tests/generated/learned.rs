@@ -201,7 +201,6 @@ fn same_path(place: Place) -> bool {
 }
 
 #[test]
-#[cfg_attr(not(target_os = "linux"), ignore)]
 fn learned_on_a_path_stays_on_it() {
     let learns = [Learn::Let, Learn::Argument, Learn::Assign, Learn::Field];
     let places = [

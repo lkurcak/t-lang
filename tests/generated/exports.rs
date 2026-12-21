@@ -181,7 +181,6 @@ fn checked(src: &str, target: Target) -> Option<String> {
 }
 
 #[test]
-#[cfg_attr(not(target_os = "linux"), ignore = "the same on every platform")]
 fn exports_keep_to_what_an_interrupt_allows() {
     let mut failures = Vec::new();
     let mut n = 0;

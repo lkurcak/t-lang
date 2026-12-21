@@ -224,10 +224,6 @@ fn main(os: std::Os) -> Result<(), std::io::Error> with alloc {{
 }
 
 #[test]
-#[cfg_attr(
-    not(target_os = "linux"),
-    ignore = "the same on every platform: run on Linux"
-)]
 fn floats_keep_their_bits_in_every_place() {
     let mut wrong = Vec::new();
     for ty in [F64, F32] {

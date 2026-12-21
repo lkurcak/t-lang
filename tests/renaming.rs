@@ -4,7 +4,10 @@
 //! through every program too, CI's job for them all took 10 to 14.5
 //! minutes.
 //!
-//! It finds the same on any platform, so it's run on Linux alone.
+//! It finds the same on any platform, so it's run on Linux alone: elsewhere
+//! it's empty, as the test jobs of Windows and macOS build every test binary.
+
+#![cfg(target_os = "linux")]
 
 #[path = "shared/cores.rs"]
 mod cores;
@@ -22,10 +25,6 @@ use t_lang::check::NoteKind;
 /// accepted, and leaves a program that does the same. So every name for
 /// it is found, and nothing else is touched.
 #[test]
-#[cfg_attr(
-    not(target_os = "linux"),
-    ignore = "the same on every platform: run on Linux"
-)]
 fn renaming_keeps_meaning() {
     // Every batch of renames checks a program again, the core library and
     // all.

@@ -256,10 +256,6 @@ fn each(want: Option<usize>, mut ok: impl FnMut(Holder, &Verdict) -> bool) {
 /// What's kept is the value moved or copied out, whatever `v` holds after:
 /// each program prints the old value's 5.
 #[test]
-#[cfg_attr(
-    not(target_os = "linux"),
-    ignore = "the same on every platform: run on Linux"
-)]
 fn rebound_keeps_the_old_value() {
     each(
         None,
@@ -269,10 +265,6 @@ fn rebound_keeps_the_old_value() {
 
 /// Nothing's known of what's kept as the new value's: needing 3 is refused.
 #[test]
-#[cfg_attr(
-    not(target_os = "linux"),
-    ignore = "the same on every platform: run on Linux"
-)]
 fn rebound_is_not_the_new_value() {
     each(
         Some(3),
@@ -283,10 +275,6 @@ fn rebound_is_not_the_new_value() {
 /// What's known of what's kept is the old value's, where the walk follows
 /// it: needing 5 is accepted there, and runs.
 #[test]
-#[cfg_attr(
-    not(target_os = "linux"),
-    ignore = "the same on every platform: run on Linux"
-)]
 fn rebound_knows_the_old_value() {
     each(Some(5), |holder, got| match got {
         Verdict::Ran(out) => out == "5",

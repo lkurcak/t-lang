@@ -13,8 +13,10 @@ and since #254 checking any program copies and goes through less of the librarie
 `fn main() {}` 27 ms where it was 50, and since forge#66 what the C compiler made of each
 program of `compiled` is kept from one run to the next, and since #283 the interpreter works out
 each call's refinements once, and since forge#67 the library's unit tests are built and run in a
-Linux job of their own and the generated families are three jobs, and since then the slow
-binaries are balanced by what their tests take of every core, golden's in two (below, Done).
+Linux job of their own and the generated families are three jobs, and since #287 the slow
+binaries are balanced by what their tests take of every core, golden's in two, and since then a
+rename checks the renamed program as `t check` does, Windows builds none of the test binaries
+it doesn't run, and `programs_check_the_same_every_way` is two jobs (below, Done).
 On #252's own run: macOS's `compiled` 6.9,
 `programs_check_the_same_every_way`'s 6.0, `generated_more`'s and golden's 5.5, macOS's 5.2,
 the rest 2.6 to 4.9. On #254's: Windows's 6.6 (its build 4.7), `generated`'s 6.3, `compiled`'s
@@ -76,6 +78,30 @@ On `main` at 4f00e9e, and on the pull request's own run:
 
 ## Done
 
+- A rename checks the renamed program as `t check` does, the libraries' bodies only typed
+  (`src/rename.rs`): an editor's and a naming warning's fix's checked it with every library body
+  checked in full, which a process works out once, about a second. So `t check` of a program of
+  three lines with a variable `fooBar` took 1.34 s where `foo_bar`'s took 0.23 (0.25 now), a
+  `--release` build's, and each of `lsp`'s 20 tests that rename 2 s here, as each starts a `t
+  lsp` of its own: `lsp` on four cores here 62 core-seconds to 30 (16.8 s to 7.7), 37 s of
+  Windows's 76 s of tests on `main`'s last run; `renaming` 338 to 310. And the test binaries
+  Windows's and macOS's test jobs built and never ran are empty off Linux, `#![cfg(target_os =
+  "linux")]`, and `compiled` on Windows alone: CI's build of the tests on four cores here 53.5 s
+  to 48.7, the library 42 of either, and what's after it 12 to 7. And
+  `programs_check_the_same_every_way` is two tests, `_even` and `_odd`, each of the programs at
+  every other place in the order of their names, so two jobs: 68 s for both on eight cores here,
+  and each half's `tried` 21 and 22.
+- The build of the tests, tried and dropped (21 Dec 2026). rustc's passes on the library at the
+  tests' `opt-level` 1, on four cores here (`-Ztime-passes`, by `RUSTC_BOOTSTRAP`): 42 s, of which
+  about 20 the frontend and 22 waiting on LLVM, 20 of them its ThinLTO across the crate's 16
+  codegen units, Cargo's "thin local LTO". With `lto = "off"` CI's build of the tests took 45.0 s
+  where it took 53.1, the library 32.5 where 41.9, but the tests about 9% longer (golden 330
+  core-seconds to 360, `renaming` 337 to 362, `generated_more` 377 to 415, `lsp` 62 to 68): even
+  on Linux's jobs, maybe 20 s off Windows's, and every local run of the tests longer. And rustc's
+  incremental compilation, its cache kept from `main`'s run for a pull request's (CI turns it
+  off): built from #282's base, #282's change (`src/cgen.rs` and `src/cgen/cache.rs`) took 36.2 s
+  where CI's way took 53.6, but #283's 50.3 where 53.3 and step 137's 55.7 where 53.7, most of it
+  compiled again, with a cache of 0.7 to 1.4 GB; a build of nothing changed took 4.7 s.
 - The slow binaries balanced by what their tests take of four cores here, each test alone and
   each binary whole (21 Dec 2026): `generated` had `math`, 361 core-seconds on threads of its
   own, beside `floats`, `laws`, `places` and `rebound`, 120 on a thread a test, and took 136 s, as
@@ -291,22 +317,15 @@ On `main` at 4f00e9e, and on the pull request's own run:
 
 ## Next
 
-- `programs_check_the_same_every_way`, the longest of Linux's jobs once the slow binaries are
-  balanced (above, Done): 148 and 182 s of tests on #287's run and `main`'s after it, its job 4.1
-  and 4.3 minutes, about Windows's, 4.5 and 4.7; on four cores here 128 s, 495 core-seconds, where
-  every slow binary now takes 55 to 92 and `lowering_what_it_reaches` 77. It's one unit test, on
-  every core: two, each the programs at every other place in the order of their names (each still
-  checked at once the way its place in the whole order says, `AT_ONCE`), named apart in
-  `slow-unit-tests` (`_even`, `_odd`, as its filter is a part of a name), would be two jobs of half
-  its time, and a pull request's run 21 jobs of the 20 GitHub runs at once, of which the short ones
-  end within a minute. Its `tried > 20`, of 37, would be said of the two together, or of each a
-  lesser bound. Worth it once Windows's job is shorter.
-- The build of the tests, Windows's most: 2m38s of its job on the unit tests' change, the crate
-  once (114 s alone on one runner, 96 on another), then the bin and the 20 test binaries, 33 s.
-  On four cores here, without incremental builds as in CI, it was 80 s with the unit tests, the
-  library (57 s) and its unit tests (75 s) side by side, then the test binaries in 23 s. It's
+- The build of the tests, Windows's most: 2m50s and 2m58s of its job on #287's run and `main`'s
+  after it, where Linux's took 1m14s, the crate once, then the bin and the test binaries. It's
   compiling, not linking: `rust-lld` made it 0 to 8% shorter, no debug information 11%, both
-  13% (run 49982947997).
+  13% (run 49982947997); the frontend and LLVM about half each, and what else was tried, above
+  (Done). And Windows's `cargo test` updates crates.io's index first, 3 to 7 s, which Linux's
+  doesn't, from the same cache.
+- What's left of Windows's tests, `lsp`'s renames checked as `t check` checks: `cli` 15 s, `git`
+  8.5, `tree_sitter` 5.2, `fmt` 3.9, `lsp` about 17, of 76 on `main`'s last run, one binary after
+  another.
 - What's left of `compiled`, its C compiler's work kept: checking the 2,500 programs that don't
   check, to know they don't, and the interpreter's run of the rest. A step that changes what
   programs reach of core compiles most of them again: of the 857 programs of `tests/t` that

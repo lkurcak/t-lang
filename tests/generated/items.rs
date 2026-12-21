@@ -144,7 +144,6 @@ fn main(os: std::Os) -> Result<(), std::io::Error> {{
 }
 
 #[test]
-#[cfg_attr(not(target_os = "linux"), ignore)]
 fn ranges_through_adapters() {
     let ads = adapters();
     let mut count = 0;
@@ -242,7 +241,6 @@ fn change_output(change: &str) -> String {
 }
 
 #[test]
-#[cfg_attr(not(target_os = "linux"), ignore)]
 fn iterators_changed_in_loops() {
     for (change, kept) in CHANGES {
         let src = change_program(change);

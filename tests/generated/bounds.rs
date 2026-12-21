@@ -324,10 +324,6 @@ fn all() -> Vec<(String, bool, String)> {
 }
 
 #[test]
-#[cfg_attr(
-    not(target_os = "linux"),
-    ignore = "the same on every platform: run on Linux"
-)]
 fn no_bound_is_broken() {
     let mut broke = Vec::new();
     for (label, breaks, src) in all() {
@@ -347,10 +343,6 @@ fn no_bound_is_broken() {
 /// arguments do break their bounds, and that the run above means
 /// something.
 #[test]
-#[cfg_attr(
-    not(target_os = "linux"),
-    ignore = "the same on every platform: run on Linux"
-)]
 fn each_breaking_argument_is_refused() {
     let mut off = Vec::new();
     for (label, breaks, src) in all() {
@@ -367,10 +359,6 @@ fn each_breaking_argument_is_refused() {
 /// docs/70-bounds-in-impls.md), and an impl can't bound an associated
 /// effect (docs/68.1-effect-bindings.md).
 #[test]
-#[cfg_attr(
-    not(target_os = "linux"),
-    ignore = "the same on every platform: run on Linux"
-)]
 fn each_fitting_argument_runs() {
     let mut off = Vec::new();
     for k in KINDS {
@@ -397,10 +385,6 @@ fn each_fitting_argument_runs() {
 /// An impl's method bounded differently from its trait's is refused for
 /// that, not for something else in the program.
 #[test]
-#[cfg_attr(
-    not(target_os = "linux"),
-    ignore = "the same on every platform: run on Linux"
-)]
 fn an_impl_method_bounded_otherwise_is_refused_for_it() {
     let mut off = Vec::new();
     for k in KINDS {

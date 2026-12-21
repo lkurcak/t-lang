@@ -930,12 +930,34 @@ mod tests {
     /// they find of the whole graph, of which they go through only the part
     /// the program's uses reach, with the libraries' kept: whose uses are
     /// those of the libraries in it (`check::GRAPHS`).
+    ///
+    /// Of the programs at every other place in the order of their names,
+    /// from the first, as `programs_check_the_same_every_way_odd` is of the
+    /// rest: CI gives each a job, and the two in one took 4.1 to 4.3
+    /// minutes, about as long as Windows's (21 Dec 2026).
     #[test]
     #[cfg_attr(
         not(target_os = "linux"),
         ignore = "checking is the same everywhere, and this takes a while"
     )]
-    fn programs_check_the_same_every_way() {
+    fn programs_check_the_same_every_way_even() {
+        programs_check_the_same_every_way(0);
+    }
+
+    /// `programs_check_the_same_every_way_even`, of the other programs.
+    #[test]
+    #[cfg_attr(
+        not(target_os = "linux"),
+        ignore = "checking is the same everywhere, and this takes a while"
+    )]
+    fn programs_check_the_same_every_way_odd() {
+        programs_check_the_same_every_way(1);
+    }
+
+    /// The programs at every other place in the order of their names,
+    /// from `first`, check the same whichever way their bodies are: each
+    /// checked at once the way its place in the whole order says.
+    fn programs_check_the_same_every_way(first: usize) {
         let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/t");
         let mut paths: Vec<_> = std::fs::read_dir(&dir)
             .unwrap()
@@ -943,6 +965,13 @@ mod tests {
             .filter(|p| p.extension().is_some_and(|e| e == "t"))
             .collect();
         paths.sort();
+        // Each with its place in the whole order.
+        let paths: Vec<(usize, _)> = paths
+            .into_iter()
+            .enumerate()
+            .skip(first)
+            .step_by(2)
+            .collect();
         let (base, _) = checking(Bodies::InOrder, || crate::check_source("fn main() {}"));
         let shown = |c: &crate::Checked| {
             let mut out = crate::error::Warning::render_all_in(&c.warnings, &c.sources);
@@ -987,8 +1016,8 @@ mod tests {
                     s.spawn(|| {
                         let mut failures = Vec::new();
                         loop {
-                            let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                            let Some(path) = paths.get(i) else {
+                            let k = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                            let Some((i, path)) = paths.get(k) else {
                                 return failures;
                             };
                             let name = path.file_name().unwrap().to_string_lossy();
@@ -1064,9 +1093,10 @@ mod tests {
             proved == 0,
             "{proved} of {tried} proofs not tried again were proved"
         );
-        // 37 at 0.139.1, of the bodies checked one at a time: one that
-        // checks them at once does on threads that don't try them.
-        assert!(tried > 20, "only {tried} proofs not tried again");
+        // 37 at 0.139.1, of the bodies checked one at a time, and of each
+        // half 21 and 22 at 0.145.0: one that checks them at once does on
+        // threads that don't try them.
+        assert!(tried > 10, "only {tried} proofs not tried again");
     }
 
     /// A thread that panics checking a body is never given another, which

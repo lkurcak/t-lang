@@ -235,7 +235,6 @@ fn caller(p: Provider, c: Caller) -> String {
 }
 
 #[test]
-#[cfg_attr(not(target_os = "linux"), ignore)]
 fn effects_unless_a_bound() {
     let mut failures = Vec::new();
     let mut count = 0;
@@ -425,7 +424,6 @@ fn overridden(h: &Header, g: Given, lie: bool, says: bool) -> Option<String> {
 }
 
 #[test]
-#[cfg_attr(not(target_os = "linux"), ignore)]
 fn overrides_by_header() {
     let mut failures = Vec::new();
     let mut count = 0;
@@ -590,7 +588,6 @@ fn routed(r: &Route, p: Provider, says: &str, main_says: &str) -> String {
 }
 
 #[test]
-#[cfg_attr(not(target_os = "linux"), ignore)]
 fn sites_through_associated_effects() {
     let mut failures = Vec::new();
     let mut count = 0;

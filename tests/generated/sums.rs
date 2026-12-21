@@ -414,10 +414,6 @@ fn compare(name: &str, got: &str, want: &str) {
 }
 
 #[test]
-#[cfg_attr(
-    not(target_os = "linux"),
-    ignore = "the same on every platform: run on Linux"
-)]
 fn generated_sums() {
     let (src, want) = case(108, false, 0);
     let checked = t_lang::check_source(&src);
@@ -438,10 +434,6 @@ fn generated_sums() {
 }
 
 #[test]
-#[cfg_attr(
-    not(target_os = "linux"),
-    ignore = "the same on every platform: run on Linux"
-)]
 fn generated_sums_native() {
     // More lengths, at random, compiled only: the interpreter takes its
     // time over tens of thousands of values.

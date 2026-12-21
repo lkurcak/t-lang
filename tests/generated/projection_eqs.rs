@@ -354,7 +354,6 @@ fn program(position: &Position, caller: Caller, make: &str) -> String {
 }
 
 #[test]
-#[cfg_attr(not(target_os = "linux"), ignore)]
 fn equalities_between_projections_hold_where_used() {
     let mut failures = Vec::new();
     let mut count = 0;
@@ -415,7 +414,6 @@ fn equalities_between_projections_hold_where_used() {
 /// bounds are made before any impl is known, so they can't name what one
 /// works out to, wherever it's written.
 #[test]
-#[cfg_attr(not(target_os = "linux"), ignore)]
 fn bounds_that_go_round_are_refused() {
     const ITEMS: &str = r#"trait Tr {
     type X;

@@ -268,7 +268,6 @@ fn program(i: Instance, body: &str, effects: &str) -> String {
 /// Every way of making or changing one, at every kind of type, keeping
 /// the refinement or breaking it.
 #[test]
-#[cfg_attr(not(target_os = "linux"), ignore)]
 fn a_refinement_where_a_bound_holds_is_kept() {
     let mut count = 0;
     for i in INSTANCES {
@@ -306,7 +305,6 @@ fn a_refinement_where_a_bound_holds_is_kept() {
 /// accepted only where it knows the bound holds: not of a type parameter
 /// without it, nor of a type that may meet it in some copy.
 #[test]
-#[cfg_attr(not(target_os = "linux"), ignore)]
 fn a_refinement_where_a_bound_holds_is_known_only_there() {
     for i in INSTANCES {
         let body = "    let k = Kept { of, n: 0 };\n    k.n + 100\n";

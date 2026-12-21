@@ -264,10 +264,6 @@ fn all() -> Vec<(String, u32, String)> {
 }
 
 #[test]
-#[cfg_attr(
-    not(target_os = "linux"),
-    ignore = "the same on every platform: run on Linux"
-)]
 fn no_loan_breaks_what_is_known() {
     let mut broke = Vec::new();
     for (label, v, src) in all() {
@@ -282,10 +278,6 @@ fn no_loan_breaks_what_is_known() {
 /// that only made programs refused for some other reason would test
 /// nothing.
 #[test]
-#[cfg_attr(
-    not(target_os = "linux"),
-    ignore = "the same on every platform: run on Linux"
-)]
 fn each_breaking_program_is_refused_for_the_read() {
     let mut off = Vec::new();
     for (label, v, src) in all() {
@@ -304,10 +296,6 @@ fn each_breaking_program_is_refused_for_the_read() {
 /// read of it before, and what's assigned to it after the loan is gone,
 /// are known.
 #[test]
-#[cfg_attr(
-    not(target_os = "linux"),
-    ignore = "the same on every platform: run on Linux"
-)]
 fn before_and_after_the_loan_are_known() {
     let mut off = Vec::new();
     for t in [Target::Field, Target::Variant] {
@@ -338,10 +326,6 @@ fn before_and_after_the_loan_are_known() {
 /// `n()` keeps it, at each site, made once or in a loop, called or given
 /// to a function, nested.
 #[test]
-#[cfg_attr(
-    not(target_os = "linux"),
-    ignore = "the same on every platform: run on Linux"
-)]
 fn a_closure_keeps_what_its_body_keeps() {
     let loans = [
         "let mut t = || c.touch(); t();",

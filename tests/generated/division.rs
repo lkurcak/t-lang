@@ -61,10 +61,6 @@ fn dividends() -> Vec<i128> {
 }
 
 #[test]
-#[cfg_attr(
-    not(target_os = "linux"),
-    ignore = "the same on every platform: run on Linux"
-)]
 fn a_body_divides_as_a_predicate_does() {
     // Every function in one program: each must be proved, and run, its
     // result checked against its refinement by the interpreter.
@@ -99,10 +95,6 @@ fn a_body_divides_as_a_predicate_does() {
 }
 
 #[test]
-#[cfg_attr(
-    not(target_os = "linux"),
-    ignore = "the same on every platform: run on Linux"
-)]
 fn a_quotient_one_off_is_refused() {
     // Fewer dividends than above, each case a program of its own: one
     // below or one above, of the predicate's quotient or the body's, in
@@ -140,10 +132,6 @@ fn a_quotient_one_off_is_refused() {
 }
 
 #[test]
-#[cfg_attr(
-    not(target_os = "linux"),
-    ignore = "the same on every platform: run on Linux"
-)]
 fn a_remainder_assumed_pins_down_what_the_integers_do() {
     // `v % k == r` with `lo <= v <= hi`: if one integer is that, it's
     // proved to be it; if more are, the least isn't proved to be it.

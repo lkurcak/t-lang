@@ -20,8 +20,8 @@ program's checker information. Lowering preserves the analysis for reuse.
 
 `t check` and the language server stop at analysis. Execution and `t mono`
 lower only successful analyses. Renaming reuses the checked AST, but still
-checks the proposed renamed program to reject capture and other changes
-in meaning.
+checks the proposed renamed program, as `t check` does, to reject capture
+and other changes in meaning.
 
 The language server caches analyses by program root and root discovery by
 open document. Each snapshot records the inputs it actually read:

@@ -307,7 +307,6 @@ fn run_all(cases: Vec<(String, Option<String>, bool)>) {
 
 /// The bound on a function's own type parameter.
 #[test]
-#[cfg_attr(not(target_os = "linux"), ignore)]
 fn in_a_function() {
     let mut cases = Vec::new();
     for b in BOUNDS {
@@ -334,7 +333,6 @@ fn in_a_function() {
 
 /// The bound on an impl's type parameter, of its own method.
 #[test]
-#[cfg_attr(not(target_os = "linux"), ignore)]
 fn in_an_impl() {
     let mut cases = Vec::new();
     for b in BOUNDS {
@@ -365,7 +363,6 @@ fn in_an_impl() {
 /// The bound on a trait's method's type parameter, kept by its impl, called
 /// on the impl's type and through a type parameter.
 #[test]
-#[cfg_attr(not(target_os = "linux"), ignore)]
 fn in_a_trait_method() {
     let mut cases = Vec::new();
     for b in BOUNDS {
@@ -406,7 +403,6 @@ fn in_a_trait_method() {
 /// The bound of an opaque result, which no caller's `with` can name if
 /// it's open.
 #[test]
-#[cfg_attr(not(target_os = "linux"), ignore)]
 fn in_an_opaque_result() {
     let mut cases = Vec::new();
     for b in &BOUNDS[..4] {
@@ -435,7 +431,6 @@ fn in_an_opaque_result() {
 /// The bound of another package's exported function, which says its
 /// effects (docs/24-visibility.md, E4).
 #[test]
-#[cfg_attr(not(target_os = "linux"), ignore)]
 fn in_another_package() {
     let mut cases = Vec::new();
     for b in BOUNDS {
@@ -468,7 +463,6 @@ fn in_another_package() {
 /// type parameter. Only an impl whose bound is the trait's is accepted
 /// (lemma O5 of docs/104-open-fn-bounds.md).
 #[test]
-#[cfg_attr(not(target_os = "linux"), ignore)]
 fn inherited_by_an_impl() {
     let mut cases = Vec::new();
     for want in BOUNDS {
@@ -519,7 +513,6 @@ fn inherited_by_an_impl() {
 /// copy of `inner` for each closure must still know it does `X` (lemma O2
 /// of docs/104-open-fn-bounds.md).
 #[test]
-#[cfg_attr(not(target_os = "linux"), ignore)]
 fn decided_where_called() {
     // A function for the pointer, and what it does.
     let ptrs: [(&str, Fx); 3] = [
@@ -567,7 +560,6 @@ fn decided_where_called() {
 /// too (until 0.112.1 it worked a written `F::e` out again at the copy's
 /// closure; retrospective 21).
 #[test]
-#[cfg_attr(not(target_os = "linux"), ignore)]
 fn decided_where_called_said() {
     let ptrs: [(&str, Fx); 3] = [
         ("fn ptr() -> u8 { 3 }\n", Fx::NONE),
@@ -649,7 +641,6 @@ fn decided_where_called_said() {
 /// impl whose bound says `with Y` has `Y`, as everywhere. In the program's
 /// package, and in another's.
 #[test]
-#[cfg_attr(not(target_os = "linux"), ignore)]
 fn impl_decided_where_used() {
     #[derive(Clone, Copy, PartialEq)]
     enum Kind {

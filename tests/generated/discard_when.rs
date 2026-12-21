@@ -202,7 +202,6 @@ fn leaks(n: usize, way: &Way) -> Option<&'static str> {
 }
 
 #[test]
-#[cfg_attr(not(target_os = "linux"), ignore)]
 fn lists_used_up_every_way() {
     let mut count = 0;
     for n in [0, 1, 2, 3] {

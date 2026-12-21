@@ -208,10 +208,6 @@ fn main(os: std::Os) -> Result<(), std::io::Error> with {{alloc, panic}} {{
 }
 
 #[test]
-#[cfg_attr(
-    not(target_os = "linux"),
-    ignore = "the same on every platform: run on Linux"
-)]
 fn every_head_goes_through_its_values() {
     for head in heads() {
         for body in bodies() {
@@ -308,10 +304,6 @@ fn main(os: std::Os) -> Result<(), std::io::Error> with alloc {{
 }
 
 #[test]
-#[cfg_attr(
-    not(target_os = "linux"),
-    ignore = "the same on every platform: run on Linux"
-)]
 fn items_are_what_is_declared_behind_them() {
     for r in refined() {
         // What's read is known: it indexes an array of 5.
@@ -325,10 +317,6 @@ fn items_are_what_is_declared_behind_them() {
 }
 
 #[test]
-#[cfg_attr(
-    not(target_os = "linux"),
-    ignore = "the same on every platform: run on Linux"
-)]
 fn a_list_keeps_its_length_through_mutable_references() {
     let src = "use alloc::list::List;
 

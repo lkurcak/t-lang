@@ -67,10 +67,6 @@ fn lit(n: i128, ty: &str, lo: i128) -> String {
 }
 
 #[test]
-#[cfg_attr(
-    not(target_os = "linux"),
-    ignore = "the same on every platform: run on Linux"
-)]
 fn generated_checked_arithmetic_compiled() {
     let read = |p: &Path| t_lang::no_files(p);
     for (ty, lo, hi) in INTS {

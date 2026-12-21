@@ -176,10 +176,6 @@ fn verdict(src: &str) -> Verdict {
 /// Each form keeping the refinement is accepted and runs; each breaking it
 /// is refused, for the refinement; none breaks it at run time.
 #[test]
-#[cfg_attr(
-    not(target_os = "linux"),
-    ignore = "the same on every platform: run on Linux"
-)]
 fn every_form_gives_the_same() {
     let mut off = Vec::new();
     for n in [0, 1] {

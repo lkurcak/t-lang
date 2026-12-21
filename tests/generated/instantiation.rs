@@ -333,10 +333,6 @@ fn all() -> Vec<(String, u32, String)> {
 /// Each program keeping the refinement is accepted and runs; each breaking
 /// it is refused, for the refinement; none breaks it at run time.
 #[test]
-#[cfg_attr(
-    not(target_os = "linux"),
-    ignore = "the same on every platform: run on Linux"
-)]
 fn what_comes_back_has_what_went_in() {
     let mut off = Vec::new();
     for (label, n, src) in all() {

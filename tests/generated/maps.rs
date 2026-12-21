@@ -512,46 +512,26 @@ fn gcd(a: u64, b: u64) -> u64 {
 }
 
 #[test]
-#[cfg_attr(
-    not(target_os = "linux"),
-    ignore = "the same on every platform: run on Linux"
-)]
 fn generated_maps_random() {
     run(&CASES[0]);
 }
 
 #[test]
-#[cfg_attr(
-    not(target_os = "linux"),
-    ignore = "the same on every platform: run on Linux"
-)]
 fn generated_maps_few_keys() {
     run(&CASES[1]);
 }
 
 #[test]
-#[cfg_attr(
-    not(target_os = "linux"),
-    ignore = "the same on every platform: run on Linux"
-)]
 fn generated_maps_rising() {
     run(&CASES[2]);
 }
 
 #[test]
-#[cfg_attr(
-    not(target_os = "linux"),
-    ignore = "the same on every platform: run on Linux"
-)]
 fn generated_maps_falling() {
     run(&CASES[3]);
 }
 
 #[test]
-#[cfg_attr(
-    not(target_os = "linux"),
-    ignore = "the same on every platform: run on Linux"
-)]
 fn generated_maps_many() {
     run(&CASES[4]);
 }

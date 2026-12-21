@@ -200,10 +200,6 @@ fn verdict(src: &str) -> Verdict {
 /// The index is less than the length however it's got and read: each
 /// program is accepted, and runs.
 #[test]
-#[cfg_attr(
-    not(target_os = "linux"),
-    ignore = "the same on every platform: run on Linux"
-)]
 fn enumerate_index_is_below_the_length() {
     let mut off = Vec::new();
     for base in BASES {
@@ -230,10 +226,6 @@ fn enumerate_index_is_below_the_length() {
 /// And no more: `n - i - 2` would be below 0 at the last index, so each is
 /// refused.
 #[test]
-#[cfg_attr(
-    not(target_os = "linux"),
-    ignore = "the same on every platform: run on Linux"
-)]
 fn enumerate_index_is_no_further() {
     let mut off = Vec::new();
     for base in BASES {

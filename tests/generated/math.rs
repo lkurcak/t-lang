@@ -208,19 +208,11 @@ fn check_one(name: &str, ty: &str, cases: &[Case]) -> Vec<String> {
 }
 
 #[test]
-#[cfg_attr(
-    not(target_os = "linux"),
-    ignore = "the same on every platform: run on Linux"
-)]
 fn math_f64_as_mpfr() {
     check("f64");
 }
 
 #[test]
-#[cfg_attr(
-    not(target_os = "linux"),
-    ignore = "the same on every platform: run on Linux"
-)]
 fn math_f32_as_mpfr() {
     check("f32");
 }

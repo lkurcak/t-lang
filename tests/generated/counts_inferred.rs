@@ -384,28 +384,16 @@ fn counts(n: usize, up: bool) {
 }
 
 #[test]
-#[cfg_attr(
-    not(target_os = "linux"),
-    ignore = "the same on every platform: run on Linux"
-)]
 fn counts_up_fit_in_what_the_iterator_had() {
     counts(255, true);
 }
 
 #[test]
-#[cfg_attr(
-    not(target_os = "linux"),
-    ignore = "the same on every platform: run on Linux"
-)]
 fn counts_up_past_it_are_refused() {
     counts(256, true);
 }
 
 #[test]
-#[cfg_attr(
-    not(target_os = "linux"),
-    ignore = "the same on every platform: run on Linux"
-)]
 fn counts_down_fit_too() {
     counts(255, false);
     counts(256, false);

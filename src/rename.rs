@@ -8,6 +8,14 @@
 //! must refer to what it did before. That catches the new name shadowing
 //! something or being shadowed, a nested `fn` capturing a local it now
 //! names, and two things of the same name in one scope.
+//!
+//! It's checked as `t check` checks, the libraries' bodies only typed
+//! (`check::check_typed`): a rename edits the program's own files alone
+//! (`target`), and no library or dependency sees a name of the program's,
+//! so what their bodies' names refer to can't change. Checked with every
+//! library body in full, a naming warning's fix took `t check` of a
+//! program of three lines from 0.23 s to 1.35 s, and an editor's first
+//! rename as long.
 
 use crate::ast::*;
 use crate::check::{self, Info, Note, NoteKind};
@@ -24,7 +32,7 @@ use std::path::Path;
 pub fn checked(path: &Path, src: &str, read: Read) -> Result<(Sources, Program, Info), String> {
     let (sources, prog) = load::load(path, src, read);
     let mut prog = prog.map_err(|_| "the program has a syntax error; fix it first".to_string())?;
-    let (info, result) = check::check(&mut prog, &mut Vec::new());
+    let (info, result) = check::check_typed(&mut prog, &mut Vec::new());
     match result {
         Ok(()) => Ok((sources, prog, info)),
         Err(_) => Err("the program has a type error; fix it first".to_string()),
@@ -243,7 +251,7 @@ pub fn rename_all(
     let mut prog_after = prog_after.map_err(|e| cant(e.message))?;
     let after = sources_after.text();
     let line = |offset: usize| sources_after.line(offset);
-    let (info_after, result) = check::check(&mut prog_after, &mut Vec::new());
+    let (info_after, result) = check::check_typed(&mut prog_after, &mut Vec::new());
     if let Err(e) = result {
         let line = line(e.span.start);
         return Err(cant(format!(
@@ -277,7 +285,10 @@ pub fn rename_all(
             )
         }
     };
-    for n in info.notes() {
+    // The program's own names: `info` may be of a program checked with
+    // library bodies in full, which `info_after` doesn't have the notes of,
+    // and nothing in them can change (see the top).
+    for n in info.notes().filter(|n| !sources.in_others(n.span.start)) {
         let var = is_var(n);
         let at = moved(&renamed, n.span, var);
         let was = n.def.map(|d| moved(&renamed, d, var));

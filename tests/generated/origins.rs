@@ -334,10 +334,6 @@ fn expected(origin: Origin, way: Way, breaks: bool) -> Option<bool> {
 /// Each program breaking `P`'s refinement is refused, whatever declared
 /// it and however it's changed; none accepted breaks a type at run time.
 #[test]
-#[cfg_attr(
-    not(target_os = "linux"),
-    ignore = "the same on every platform: run on Linux"
-)]
 fn every_origin_every_way() {
     let mut off = Vec::new();
     for origin in ORIGINS {

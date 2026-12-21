@@ -294,10 +294,6 @@ fn all() -> Vec<(String, bool, String)> {
 }
 
 #[test]
-#[cfg_attr(
-    not(target_os = "linux"),
-    ignore = "the same on every platform: run on Linux"
-)]
 fn lent_whole_is_proved_again_after() {
     // To look at them: `T_DUMP_LENT=dir cargo test --test generated_rest
     // lent_whole`.

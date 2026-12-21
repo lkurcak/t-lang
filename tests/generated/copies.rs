@@ -171,10 +171,6 @@ fn verdict(src: &str) -> Verdict {
 /// accepted and runs; each other is refused, for the refinement, whatever
 /// the values are; none breaks a refinement at run time.
 #[test]
-#[cfg_attr(
-    not(target_os = "linux"),
-    ignore = "the same on every platform: run on Linux"
-)]
 fn copies_keep_what_is_declared() {
     let mut off = Vec::new();
     for source in SOURCES {

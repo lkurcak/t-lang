@@ -479,6 +479,10 @@
 
 ## Done
 
+- A rename, an editor's or a naming warning's fix's, checks the renamed program as `t check`
+  does, not with every library body in full: `t check` of a program with one badly cased name
+  0.25 s where it took 1.34, and `lsp`'s tests half as long. And Windows builds none of the
+  test binaries it doesn't run, and `programs_check_the_same_every_way` is two jobs.
 - The library's unit tests in a Linux job of their own, `test (unit)` (forge#67's `unit-tests:
   linux`), so no platform's test job builds the crate again for them, and the generated families
   in three binaries of a job each: Windows's job 6.0 to 6.5 minutes to 4.2, Ubuntu's 6.2 to 2.6.
@@ -515,6 +519,3 @@
 - Step 136, 0.144.0: directories, metadata and an exit status, the first of a grep's four
   parts: `fs.read_dir`, sorted by the names' bytes, a name that isn't UTF-8 an error in its
   place; `metadata` and `symlink_metadata`; and `main` giving back a `std::ExitCode`.
-- A review of t-mnist, its first, with nothing in particular in mind: its code, tests, docs,
-  dependencies and friction log, every model's full run in T, Rust and PyTorch, and its reader on
-  broken IDX files. Three findings, the first three under Later.

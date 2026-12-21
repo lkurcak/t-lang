@@ -293,7 +293,6 @@ fn program(s: Shape, i: Impl, methods: &str, generic: bool) -> String {
 }
 
 #[test]
-#[cfg_attr(not(target_os = "linux"), ignore)]
 fn inheritance() {
     let shapes = [
         Shape::MutResult,

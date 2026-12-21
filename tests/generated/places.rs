@@ -260,10 +260,6 @@ fn verdict(src: &str) -> Verdict {
 /// Each way of writing the place means it: every program is accepted and
 /// prints what its use leaves in the variable the call was given.
 #[test]
-#[cfg_attr(
-    not(target_os = "linux"),
-    ignore = "the same on every platform: run on Linux"
-)]
 fn places_through_calls_mean_the_same() {
     let mut off = Vec::new();
     for base in BASES {
@@ -289,10 +285,6 @@ fn places_through_calls_mean_the_same() {
 /// and lent to a `&mut u8`, which says nothing of what's written, either
 /// is refused, as nothing after the call says what it left.
 #[test]
-#[cfg_attr(
-    not(target_os = "linux"),
-    ignore = "the same on every platform: run on Linux"
-)]
 fn places_through_calls_keep_refinements() {
     let mut off = Vec::new();
     for base in BASES {

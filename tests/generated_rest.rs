@@ -2,6 +2,8 @@
 //! why there are three binaries. Each is a file of `tests/generated/`, as
 //! those are.
 
+#![cfg(target_os = "linux")]
+
 #[path = "generated/assoc_unless.rs"]
 mod assoc_unless;
 #[path = "generated/bounds.rs"]

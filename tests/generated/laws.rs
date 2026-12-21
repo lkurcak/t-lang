@@ -433,7 +433,6 @@ fn honest(s: Shape, i: Impl, c: Caller, said: bool) -> Option<&'static str> {
 }
 
 #[test]
-#[cfg_attr(not(target_os = "linux"), ignore)]
 fn laws() {
     let shapes = [
         Shape::Result,
@@ -629,7 +628,6 @@ fn written_program(ty: &str, value: &str, honest: bool, generic: bool) -> String
 /// that has one; the same law of a written impl's method, for the same
 /// types, is checked against its body (H1 of retrospective 16).
 #[test]
-#[cfg_attr(not(target_os = "linux"), ignore)]
 fn laws_of_glue() {
     const GLUE: &str = "a law can't be of `Eq`'s `eq`";
     let mut failures = Vec::new();
