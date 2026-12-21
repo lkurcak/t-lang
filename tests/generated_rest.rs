@@ -40,6 +40,10 @@ mod inherit;
 mod instantiation;
 #[path = "generated/joins.rs"]
 mod joins;
+#[path = "shared/kept.rs"]
+mod kept;
+#[path = "generated/laws.rs"]
+mod laws;
 #[path = "generated/learned.rs"]
 mod learned;
 #[path = "generated/lent_whole.rs"]
@@ -56,8 +60,12 @@ mod order;
 mod origins;
 #[path = "generated/overflow.rs"]
 mod overflow;
+#[path = "generated/places.rs"]
+mod places;
 #[path = "generated/projection_eqs.rs"]
 mod projection_eqs;
+#[path = "generated/rebound.rs"]
+mod rebound;
 #[path = "generated/reference_results.rs"]
 mod reference_results;
 #[path = "generated/soundness.rs"]

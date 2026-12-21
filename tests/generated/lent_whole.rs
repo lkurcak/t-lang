@@ -299,7 +299,7 @@ fn all() -> Vec<(String, bool, String)> {
     ignore = "the same on every platform: run on Linux"
 )]
 fn lent_whole_is_proved_again_after() {
-    // To look at them: `T_DUMP_LENT=dir cargo test --test generated
+    // To look at them: `T_DUMP_LENT=dir cargo test --test generated_rest
     // lent_whole`.
     if let Ok(dir) = std::env::var("T_DUMP_LENT") {
         for (label, _, src) in all() {

@@ -79,119 +79,131 @@ fn values(a: i128, b: i128, s: i128) -> Vec<i128> {
     ignore = "the same on every platform: run on Linux"
 )]
 fn generated_strides() {
+    // A thread for each type: one after another they were the last of
+    // `generated_more`'s tests to finish, as libtest starts them in the
+    // order of their names, alone for the last 29 s of its 114 on four
+    // cores (21 Dec 2026).
+    std::thread::scope(|s| {
+        for (ty, lo, hi) in INTS {
+            s.spawn(move || strides(ty, lo, hi));
+        }
+    });
+}
+
+/// The strides of type `ty`, whose values are `lo` to `hi`, in one
+/// program, interpreted and compiled.
+fn strides(ty: &str, lo: i128, hi: i128) {
     let read = |p: &Path| t_lang::no_files(p);
-    for (ty, lo, hi) in INTS {
-        let mut src = String::from("use core::num::greatest;\n\nfn main() {}\n");
-        let mut want = Vec::new();
-        let mut k = 0;
-        for (a, b) in ranges(lo, hi) {
-            for s in [1, 2, 3, 9, hi] {
-                k += 1;
-                let all = values(a, b, s);
-                let len = all.len();
-                let (la, lb, ls) = (lit(a, ty, lo, hi), lit(b, ty, lo, hi), lit(s, ty, lo, hi));
-                let it = format!("({la}..{lb}).step_by({ls})");
-                // Two calls more than it has values: those give `None`.
-                let name = format!("next_{k}");
-                writeln!(src, "#[test]\nfn {name}() {{\n    let mut it = {it};").unwrap();
-                let calls = all.iter().map(|&v| Some(v)).chain([None, None]);
-                for (i, got) in calls.enumerate() {
-                    let got = match got {
-                        Some(v) => format!("Some({})", lit(v, ty, lo, hi)),
-                        None => "None".into(),
-                    };
-                    writeln!(
-                        src,
-                        "    if it.next() != {got} {{ panic(\"{name}: call {i}\") }}"
-                    )
-                    .unwrap();
-                }
-                src.push_str("}\n");
-                want.push(name);
-                // A `for`: how many, and the last. The differences are in
-                // a function that says it can't panic, so they're proved,
-                // not checked as it runs.
-                let name = format!("for_{k}");
-                let last = match all.last() {
-                    Some(&v) => format!("Some({})", lit(v, ty, lo, hi)),
+    let mut src = String::from("use core::num::greatest;\n\nfn main() {}\n");
+    let mut want = Vec::new();
+    let mut k = 0;
+    for (a, b) in ranges(lo, hi) {
+        for s in [1, 2, 3, 9, hi] {
+            k += 1;
+            let all = values(a, b, s);
+            let len = all.len();
+            let (la, lb, ls) = (lit(a, ty, lo, hi), lit(b, ty, lo, hi), lit(s, ty, lo, hi));
+            let it = format!("({la}..{lb}).step_by({ls})");
+            // Two calls more than it has values: those give `None`.
+            let name = format!("next_{k}");
+            writeln!(src, "#[test]\nfn {name}() {{\n    let mut it = {it};").unwrap();
+            let calls = all.iter().map(|&v| Some(v)).chain([None, None]);
+            for (i, got) in calls.enumerate() {
+                let got = match got {
+                    Some(v) => format!("Some({})", lit(v, ty, lo, hi)),
                     None => "None".into(),
                 };
                 writeln!(
                     src,
-                    "fn {name}_last() -> Option<{ty}> with {{}} {{\n    \
-                     let mut last: Option<{ty}> = None;\n    \
-                     for x in {it} {{\n        \
-                     let _ = x - {la};\n        \
-                     let _ = {lb} - x;\n        \
-                     last = Some(x);\n    \
+                    "    if it.next() != {got} {{ panic(\"{name}: call {i}\") }}"
+                )
+                .unwrap();
+            }
+            src.push_str("}\n");
+            want.push(name);
+            // A `for`: how many, and the last. The differences are in
+            // a function that says it can't panic, so they're proved,
+            // not checked as it runs.
+            let name = format!("for_{k}");
+            let last = match all.last() {
+                Some(&v) => format!("Some({})", lit(v, ty, lo, hi)),
+                None => "None".into(),
+            };
+            writeln!(
+                src,
+                "fn {name}_last() -> Option<{ty}> with {{}} {{\n    \
+                 let mut last: Option<{ty}> = None;\n    \
+                 for x in {it} {{\n        \
+                 let _ = x - {la};\n        \
+                 let _ = {lb} - x;\n        \
+                 last = Some(x);\n    \
+                 }}\n    \
+                 last\n\
+                 }}\n\
+                 #[test]\nfn {name}() {{\n    \
+                 let mut n: u32 = 0;\n    \
+                 for _ in {it} {{\n        \
+                 n = n + 1;\n    \
+                 }}\n    \
+                 if n != {len} {{ panic(\"{name}: how many\") }}\n    \
+                 if {name}_last() != {last} {{ panic(\"{name}: the last\") }}\n\
+                 }}"
+            )
+            .unwrap();
+            want.push(name);
+            // Of `usize`s, bounded: none of these can panic.
+            if ty == "usize" && a <= b {
+                let name = format!("bounded_{k}");
+                // The last value's index, a thousand times, and how far
+                // it is from the start.
+                let pair = match all.last() {
+                    Some(&v) => (len as i128 - 1) * 1000 + (v - a),
+                    None => 0,
+                };
+                writeln!(
+                    src,
+                    "fn {name}_counted() -> u8 with {{}} {{\n    \
+                     let mut n: u8 = 0;\n    \
+                     for _ in {it} {{\n        \
+                     n += 1;\n    \
+                     }}\n    \
+                     n\n\
+                     }}\n\
+                     fn {name}_indexed() -> usize with {{}} {{\n    \
+                     let mut last = 0;\n    \
+                     for (i, x) in {it}.enumerate() {{\n        \
+                     last = i * 1000 + (x - {la});\n    \
                      }}\n    \
                      last\n\
                      }}\n\
+                     fn {name}_count() -> usize with {{}} {{ {it}.count() }}\n\
                      #[test]\nfn {name}() {{\n    \
-                     let mut n: u32 = 0;\n    \
-                     for _ in {it} {{\n        \
-                     n = n + 1;\n    \
-                     }}\n    \
-                     if n != {len} {{ panic(\"{name}: how many\") }}\n    \
-                     if {name}_last() != {last} {{ panic(\"{name}: the last\") }}\n\
+                     if {name}_counted() != {len} {{ panic(\"{name}: counted\") }}\n    \
+                     if {name}_count() != {len} {{ panic(\"{name}: count\") }}\n    \
+                     if {name}_indexed() != {pair} {{ panic(\"{name}: indexed\") }}\n\
                      }}"
                 )
                 .unwrap();
                 want.push(name);
-                // Of `usize`s, bounded: none of these can panic.
-                if ty == "usize" && a <= b {
-                    let name = format!("bounded_{k}");
-                    // The last value's index, a thousand times, and how far
-                    // it is from the start.
-                    let pair = match all.last() {
-                        Some(&v) => (len as i128 - 1) * 1000 + (v - a),
-                        None => 0,
-                    };
-                    writeln!(
-                        src,
-                        "fn {name}_counted() -> u8 with {{}} {{\n    \
-                         let mut n: u8 = 0;\n    \
-                         for _ in {it} {{\n        \
-                         n += 1;\n    \
-                         }}\n    \
-                         n\n\
-                         }}\n\
-                         fn {name}_indexed() -> usize with {{}} {{\n    \
-                         let mut last = 0;\n    \
-                         for (i, x) in {it}.enumerate() {{\n        \
-                         last = i * 1000 + (x - {la});\n    \
-                         }}\n    \
-                         last\n\
-                         }}\n\
-                         fn {name}_count() -> usize with {{}} {{ {it}.count() }}\n\
-                         #[test]\nfn {name}() {{\n    \
-                         if {name}_counted() != {len} {{ panic(\"{name}: counted\") }}\n    \
-                         if {name}_count() != {len} {{ panic(\"{name}: count\") }}\n    \
-                         if {name}_indexed() != {pair} {{ panic(\"{name}: indexed\") }}\n\
-                         }}"
-                    )
-                    .unwrap();
-                    want.push(name);
-                }
             }
         }
-        let path = Path::new("step_by.t");
-        let interpreted = t_lang::test_files(path, &src, &read, None);
-        let compiled = t_lang::test_native(path, &src, &read, None, false)
-            .unwrap_or_else(|e| panic!("{ty}: {}", String::from(e)));
-        for (how, run) in [("interpreted", interpreted), ("compiled", compiled)] {
-            let tests = match &run.result {
-                Ok(tests) => tests,
-                Err(e) => panic!("{ty}: {}\n{src}", e.render_in(&run.sources)),
-            };
-            assert_eq!(tests.len(), want.len(), "{ty} {how}: how many tests");
-            let failed: Vec<String> = (tests.iter())
-                .filter_map(|t| {
-                    let f = t.failure.as_ref()?;
-                    Some(format!("{}: {}", t.name, f.render_in(&run.sources)))
-                })
-                .collect();
-            assert!(failed.is_empty(), "{ty} {how}:\n{}", failed.join("\n"));
-        }
+    }
+    let path = Path::new("step_by.t");
+    let interpreted = t_lang::test_files(path, &src, &read, None);
+    let compiled = t_lang::test_native(path, &src, &read, None, false)
+        .unwrap_or_else(|e| panic!("{ty}: {}", String::from(e)));
+    for (how, run) in [("interpreted", interpreted), ("compiled", compiled)] {
+        let tests = match &run.result {
+            Ok(tests) => tests,
+            Err(e) => panic!("{ty}: {}\n{src}", e.render_in(&run.sources)),
+        };
+        assert_eq!(tests.len(), want.len(), "{ty} {how}: how many tests");
+        let failed: Vec<String> = (tests.iter())
+            .filter_map(|t| {
+                let f = t.failure.as_ref()?;
+                Some(format!("{}: {}", t.name, f.render_in(&run.sources)))
+            })
+            .collect();
+        assert!(failed.is_empty(), "{ty} {how}:\n{}", failed.join("\n"));
     }
 }

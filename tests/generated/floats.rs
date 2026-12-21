@@ -60,6 +60,7 @@ fn run(name: &str, src: &str, interpret: bool) -> String {
     let dir = std::env::temp_dir().join(format!("t-lang-floats-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let exe = dir.join(name);
+    crate::kept::keep_what_the_compiler_makes();
     t_lang::cgen::compile(&c, &exe, t_lang::Target::Hosted)
         .unwrap_or_else(|e| panic!("{name}: didn't compile: {}", String::from(e)));
     let out = std::process::Command::new(&exe).output().unwrap();
@@ -945,6 +946,7 @@ fn native(name: &str, src: &str, define: &str) -> String {
     let dir = std::env::temp_dir().join(format!("t-lang-floats-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let exe = dir.join(name);
+    crate::kept::keep_what_the_compiler_makes();
     t_lang::cgen::compile(&format!("{define}{c}"), &exe, t_lang::Target::Hosted)
         .unwrap_or_else(|e| panic!("{name}: didn't compile: {}", String::from(e)));
     let out = std::process::Command::new(&exe).output().unwrap();

@@ -1303,7 +1303,7 @@ fn main() {
 fn every_other_source_is_refused() {
     let mut off = Vec::new();
     // To look at them: `T_DUMP_SOURCES=dir cargo test --test
-    // generated_sources`.
+    // generated_rest sources::`.
     if let Ok(dir) = std::env::var("T_DUMP_SOURCES") {
         let all = breaking().into_iter().map(|(l, s)| (format!("bad {l}"), s));
         let good = keeping().into_iter().map(|(l, s)| (format!("ok {l}"), s));

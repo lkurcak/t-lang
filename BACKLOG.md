@@ -2,9 +2,10 @@
 
 ## Now
 
-1. [The test suite's speed](backlog/test-speed.md): a pull request's longest jobs are golden's,
-   3.9 to 4.9 minutes (200 s of its four tests that go through every program), `generated`'s, 3.0
-   to 5.3 (`math`'s `f64` test its tail on a slow runner), and Windows's, 3.3 to 4.6.
+1. [The test suite's speed](backlog/test-speed.md): a pull request's longest jobs were golden's and
+   `generated`'s, 3.9 to 5.3 minutes, now balanced with the other slow binaries (55 to 92 s of
+   tests on four cores here); the longest left are Windows's, 3.3 to 4.6 (its build), and
+   `programs_check_the_same_every_way`'s, 3.4 to 4.1.
 1. T's site on GitHub Pages, `lkurcak.github.io/t-lang`: an mdBook of `docs/reference.md` and
    the design notes, built by a `pages.yml` of t-lang's own (in forge-config's `own_workflows`,
    as auburn's playground is) with its Rust Playground buttons off, and the repo's homepage set

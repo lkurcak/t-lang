@@ -56,15 +56,6 @@ fn run_both(name: &str, src: &str) -> Vec<String> {
     native
 }
 
-/// Keeps what the C compiler makes where CI says, if it says: the C of a
-/// function's cases is the same from one run to the next until the
-/// function, or what's made of it, changes.
-fn keep_what_the_compiler_makes() {
-    if let Some(dir) = std::env::var_os("FORGE_TEST_CACHE") {
-        t_lang::cgen::keep_in(std::path::PathBuf::from(dir).join("math"));
-    }
-}
-
 /// One input and MPFR's answer, as bits.
 struct Case {
     x: u64,
@@ -107,15 +98,37 @@ fn is_nan(b: u64, ty: &str) -> bool {
     }
 }
 
+/// The functions whose programs take the interpreter longest, longest
+/// first, which the threads take first, so that the last to start are
+/// short and the threads finish together. Each `f64` function's took 1 to
+/// 28 seconds on four cores (21 Dec 2026), its 25 programs 334
+/// core-seconds; in the order of their names, `sinh`, `tan` and `tanh`,
+/// 18 to 26 s, started last, and the test took 90 s. `f32`'s take 27
+/// core-seconds in all. A function not named here goes after those that
+/// are: a list out of date costs seconds, and nothing else.
+const LONGEST_FIRST: [&str; 13] = [
+    "atan", "sinh", "exp_m1", "asin", "tanh", "acos", "cosh", "tan", "atanh", "acosh", "pow",
+    "log10", "asinh",
+];
+
 /// Each function of `ty` gives MPFR's answer for each of its cases. The
-/// functions run side by side, as the slow paths take the interpreter a
-/// while: a function's cases are one program.
+/// functions run side by side, longest first (`LONGEST_FIRST`), as the
+/// slow paths take the interpreter a while: a function's cases are one
+/// program.
 fn check(ty: &str) {
-    keep_what_the_compiler_makes();
+    crate::kept::keep_what_the_compiler_makes();
     let all: Vec<((String, String), Vec<Case>)> = vectors()
         .into_iter()
         .filter(|((_, t), _)| t == ty)
         .collect();
+    let mut order: Vec<usize> = (0..all.len()).collect();
+    order.sort_by_key(|&i| {
+        let name = all[i].0.0.as_str();
+        LONGEST_FIRST
+            .iter()
+            .position(|&n| n == name)
+            .unwrap_or(LONGEST_FIRST.len())
+    });
     let next = std::sync::atomic::AtomicUsize::new(0);
     let threads = std::thread::available_parallelism().map_or(4, |n| n.get());
     let mut wrong: Vec<(usize, Vec<String>)> = std::thread::scope(|s| {
@@ -124,10 +137,11 @@ fn check(ty: &str) {
                 s.spawn(|| {
                     let mut done = Vec::new();
                     loop {
-                        let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                        let Some(((name, _), cases)) = all.get(i) else {
+                        let at = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                        let Some(&i) = order.get(at) else {
                             return done;
                         };
+                        let ((name, _), cases) = &all[i];
                         done.push((i, check_one(name, ty, cases)));
                     }
                 })
