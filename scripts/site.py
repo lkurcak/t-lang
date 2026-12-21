@@ -64,7 +64,7 @@ def summary(notes, other):
         text = title(path).replace("[", r"\[").replace("]", r"\]")
         return f"- [{text}]({path})"
 
-    lines = ["# Summary", "", "[T](README.md)", ""]
+    lines = ["# Summary", "", "[Introduction](README.md)", ""]
     lines += [entry("docs/reference.md"), "", "# Design notes", ""]
     lines += [entry(p) for p in notes]
     lines += ["", "# How `t` works", ""]
