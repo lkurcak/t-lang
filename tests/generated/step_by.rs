@@ -74,10 +74,6 @@ fn values(a: i128, b: i128, s: i128) -> Vec<i128> {
 }
 
 #[test]
-#[cfg_attr(
-    not(target_os = "linux"),
-    ignore = "the same on every platform: run on Linux"
-)]
 fn generated_strides() {
     // A thread for each type: one after another they were the last of
     // `generated_more`'s tests to finish, as libtest starts them in the

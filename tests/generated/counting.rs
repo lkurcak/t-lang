@@ -303,10 +303,6 @@ fn main(os: std::Os) -> Result<(), std::io::Error> with alloc {{
 }
 
 #[test]
-#[cfg_attr(
-    not(target_os = "linux"),
-    ignore = "the same on every platform: run on Linux"
-)]
 fn every_iterator_counts_what_it_has_left() {
     let mut ran = 0;
     for head in heads() {
@@ -342,10 +338,6 @@ fn every_iterator_counts_what_it_has_left() {
 
 /// A range's iterator says where it's up to, which a count is at most.
 #[test]
-#[cfg_attr(
-    not(target_os = "linux"),
-    ignore = "the same on every platform: run on Linux"
-)]
 fn ranges_count_up_to_where_they_are() {
     let invariant = "n <= it.start() && it.start() <= it.end() && it.end() == 5";
     let cases: [(&str, Result<u64, &str>); 7] = [

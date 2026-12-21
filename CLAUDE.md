@@ -182,7 +182,10 @@ their 120, and the binary of all five was the longest job. CI's log has when eac
 A test binary that takes minutes on Linux is named in `slow-tests` in
 `.github/workflows/ci.yml`: there each has a job of its own, side by side, and the test job runs
 the rest one after another. A pull request waits for the longest job, so a new long binary
-belongs on that list, and one that outgrows the others is split. A unit test of the library's
+belongs on that list, and one that outgrows the others is split. One whose tests are the same on
+every platform, so run on Linux alone, is `#![cfg(target_os = "linux")]`, empty elsewhere:
+Windows's and macOS's test jobs build every test binary, and those that ran nothing there were 40%
+of what CI's build took after the library, here. A unit test of the library's
 that takes minutes, one that sees what it doesn't export, is named in `slow-unit-tests`, by a
 part of its name: a job of its own runs it (forge#62). The library's other unit tests run on
 Linux alone, in `test (unit)` (`unit-tests: linux`), and no platform's test job builds them, as

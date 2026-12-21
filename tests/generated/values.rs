@@ -380,7 +380,6 @@ fn program(t: &Ty, spec: Spec, body: &Body, shape: &Shape, generic: bool) -> Str
 }
 
 #[test]
-#[cfg_attr(not(target_os = "linux"), ignore)]
 fn values() {
     // A thread for each type: one after another they were the last of
     // `generated_rest`'s tests to finish, as libtest starts them in the

@@ -221,10 +221,6 @@ fn verdict(src: &str) -> Verdict {
 /// What the call said is known however the reference is got and read:
 /// each program is accepted and prints 3.
 #[test]
-#[cfg_attr(
-    not(target_os = "linux"),
-    ignore = "the same on every platform: run on Linux"
-)]
 fn reference_results_are_known() {
     let mut off = Vec::new();
     for base in BASES {
@@ -246,10 +242,6 @@ fn reference_results_are_known() {
 /// call: what it said is of the value before, so each is refused, though
 /// the same program without the write is accepted (above).
 #[test]
-#[cfg_attr(
-    not(target_os = "linux"),
-    ignore = "the same on every platform: run on Linux"
-)]
 fn reference_results_forget_boxes_written() {
     let mut off = Vec::new();
     for base in BASES.into_iter().filter(|b| b.boxed()) {

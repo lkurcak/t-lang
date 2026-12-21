@@ -2,6 +2,8 @@
 //! has `math` and why there are three binaries. Each is a file of
 //! `tests/generated/`, as those are.
 
+#![cfg(target_os = "linux")]
+
 #[path = "generated/captures.rs"]
 mod captures;
 #[path = "generated/enumerate_index.rs"]

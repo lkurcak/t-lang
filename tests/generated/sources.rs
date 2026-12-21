@@ -1296,10 +1296,6 @@ fn main() {
 /// No program given another way to a value breaks a type at run time:
 /// each is refused, or runs with the oracle quiet.
 #[test]
-#[cfg_attr(
-    not(target_os = "linux"),
-    ignore = "the same on every platform: run on Linux"
-)]
 fn every_other_source_is_refused() {
     let mut off = Vec::new();
     // To look at them: `T_DUMP_SOURCES=dir cargo test --test
@@ -1322,10 +1318,6 @@ fn every_other_source_is_refused() {
 
 /// What gives back only what it was given still counts.
 #[test]
-#[cfg_attr(
-    not(target_os = "linux"),
-    ignore = "the same on every platform: run on Linux"
-)]
 fn what_was_given_is_kept() {
     let mut off = Vec::new();
     for (label, src) in keeping() {

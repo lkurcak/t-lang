@@ -134,6 +134,10 @@ in full, 58 times for t-fmt as this step was first written.
   build` did, every library body in full, the first time; the libraries
   themselves, for their notes and going to a definition in them, in full,
   as before.
+- A rename, an editor's or a naming warning's fix's: the renamed program
+  as `t check` checks it. It was every library body in full until 21 Dec
+  2026, which a process works out once: `t check` of a program with a
+  badly cased name took 1.34 s where it took 0.23.
 
 ## Tests
 

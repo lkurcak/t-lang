@@ -295,10 +295,6 @@ fn verdict(src: &str) -> Verdict {
 /// accepted and runs; each other is refused; none breaks a type at run
 /// time.
 #[test]
-#[cfg_attr(
-    not(target_os = "linux"),
-    ignore = "the same on every platform: run on Linux"
-)]
 fn closures_hold_only_what_they_capture() {
     let mut off = Vec::new();
     for root in ROOTS {

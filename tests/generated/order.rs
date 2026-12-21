@@ -275,7 +275,6 @@ fn main() with panic {{
 
 /// Every form, in every context, before every writer.
 #[test]
-#[cfg_attr(not(target_os = "linux"), ignore)]
 fn operands_are_read_in_order() {
     let mut failures = Vec::new();
     let mut count = 0;
@@ -320,7 +319,6 @@ fn operands_are_read_in_order() {
 /// A receiver taken by value is worked out before the arguments, and what's
 /// called before what it's called with.
 #[test]
-#[cfg_attr(not(target_os = "linux"), ignore)]
 fn receivers_and_callees_come_first() {
     let src = "#[derive(Copy, Discard)]
 struct M { m: u8 }

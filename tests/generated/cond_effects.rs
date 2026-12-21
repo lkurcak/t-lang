@@ -228,7 +228,6 @@ const SHAPES: &[Shape] = &[
 ];
 
 #[test]
-#[cfg_attr(not(target_os = "linux"), ignore)]
 fn conditional_effects() {
     let mut failures = Vec::new();
     let mut count = 0;

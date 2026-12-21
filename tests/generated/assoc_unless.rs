@@ -200,7 +200,6 @@ fn positioned(p: &Position, body: &str, low: bool) -> String {
 }
 
 #[test]
-#[cfg_attr(not(target_os = "linux"), ignore)]
 fn within_an_undecided_projection() {
     let mut failures = Vec::new();
     let mut count = 0;
@@ -362,7 +361,6 @@ fn headed(h: &Header, g: Given, spelled: Spelling, add: u8) -> String {
 }
 
 #[test]
-#[cfg_attr(not(target_os = "linux"), ignore)]
 fn guarded_impls_by_header() {
     let mut failures = Vec::new();
     let mut count = 0;
@@ -578,7 +576,6 @@ fn provided_items(p: &Provider, sayer: Sayer, lie: bool, lib: bool) -> String {
 }
 
 #[test]
-#[cfg_attr(not(target_os = "linux"), ignore)]
 fn guards_by_how_the_bound_is_given() {
     let mut failures = Vec::new();
     let mut count = 0;

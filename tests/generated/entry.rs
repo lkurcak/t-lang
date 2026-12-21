@@ -181,7 +181,6 @@ fn program(shape: Shape, depth: usize, use_: Use, lie: bool) -> String {
 }
 
 #[test]
-#[cfg_attr(not(target_os = "linux"), ignore)]
 fn old_at_every_depth() {
     let mut failures = Vec::new();
     let mut count = 0;

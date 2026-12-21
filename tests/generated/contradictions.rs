@@ -285,10 +285,6 @@ const HEADER: &str = "fn absurd(_u: { u: () | false }) -> ! {\n    loop {}\n}\n\
      fn need(_z: { z: u8 | z > 100 }) {}\n\n";
 
 #[test]
-#[cfg_attr(
-    not(target_os = "linux"),
-    ignore = "the same on every platform: run on Linux"
-)]
 fn contradictions_prove_anything_and_only_they_do() {
     let mut rng = Rng(81);
     let mut items = String::from(HEADER);

@@ -334,4 +334,31 @@ mod tests {
         assert_eq!(camel("v_1_2"), "V1_2");
         assert_eq!(camel("myPoint"), "MyPoint");
     }
+
+    /// A warning has its fix whichever way the program was checked: with
+    /// every library body checked in full too, as an editor's look at the
+    /// libraries is, whose names the renamed program, checked as `t check`
+    /// checks it, has no notes of (see `rename.rs`).
+    #[test]
+    fn fixes_whichever_way_the_program_was_checked() {
+        let src = "fn main(os: std::Os) -> Result<(), std::io::Error> {\n    \
+                   let mut out = os.stdout;\n    \
+                   let firstTry: i64 = 2;\n    \
+                   out.line(&firstTry)?;\n    \
+                   Ok(())\n}\n";
+        let path = std::path::Path::new("main.t");
+        let read = &crate::no_files;
+        for (how, checked) in [
+            ("t run", crate::check_files(path, src, read)),
+            ("t check", crate::check_only_files(path, src, read)),
+            ("in full", crate::check_source_in_full(src)),
+        ] {
+            assert!(checked.result.is_ok(), "{how}: {:?}", checked.result.err());
+            let [warning] = checked.warnings.as_slice() else {
+                panic!("{how}: {:?}", checked.warnings);
+            };
+            let titles: Vec<&str> = warning.fixes.iter().map(|f| f.title.as_str()).collect();
+            assert_eq!(titles, ["rename to `first_try`"], "{how}");
+        }
+    }
 }

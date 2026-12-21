@@ -65,10 +65,6 @@ fn calls(a: i128, b: i128, ends: &[bool]) -> Vec<Option<i128>> {
 }
 
 #[test]
-#[cfg_attr(
-    not(target_os = "linux"),
-    ignore = "the same on every platform: run on Linux"
-)]
 fn generated_inclusive_ranges() {
     let read = |p: &Path| t_lang::no_files(p);
     for (ty, lo, hi) in INTS {

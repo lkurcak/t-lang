@@ -147,10 +147,6 @@ fn main() with alloc {{
 }
 
 #[test]
-#[cfg_attr(
-    not(target_os = "linux"),
-    ignore = "the same on every platform: run on Linux"
-)]
 fn a_lend_is_framed_by_the_types_it_writes() {
     let mut off = Vec::new();
     let mut ran = 0;

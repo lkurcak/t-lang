@@ -26,6 +26,13 @@
 //! `cargo test --test generated math::` runs `math`, `cargo test --test
 //! generated_more captures::` one of the others.
 
+//!
+//! What the families find is the same on every platform, so Linux alone
+//! runs them: elsewhere each of the three binaries is empty, as the test
+//! jobs of Windows and macOS build every test binary and run each.
+
+#![cfg(target_os = "linux")]
+
 #[path = "../shared/kept.rs"]
 mod kept;
 mod math;

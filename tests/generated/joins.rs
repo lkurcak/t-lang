@@ -196,7 +196,6 @@ fn main() {{
 }
 
 #[test]
-#[cfg_attr(not(target_os = "linux"), ignore)]
 fn branches_meet_with_what_each_knew() {
     let carriers = [
         Carrier::Array,

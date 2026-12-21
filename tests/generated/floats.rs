@@ -136,19 +136,11 @@ fn array<T: std::fmt::Display>(t: &str, xs: &[T]) -> String {
 }
 
 #[test]
-#[cfg_attr(
-    not(target_os = "linux"),
-    ignore = "the same on every platform: run on Linux"
-)]
 fn generated_float_text() {
     text(101, (8, 409), (6, 64), true);
 }
 
 #[test]
-#[cfg_attr(
-    not(target_os = "linux"),
-    ignore = "the same on every platform: run on Linux"
-)]
 fn generated_float_text_native() {
     text(102, (3000, 1), (2000, 1), false);
 }
@@ -305,19 +297,11 @@ fn exact_decimal(n: u128, e: i32) -> String {
 }
 
 #[test]
-#[cfg_attr(
-    not(target_os = "linux"),
-    ignore = "the same on every platform: run on Linux"
-)]
 fn generated_float_parse() {
     parse(202, 1, true);
 }
 
 #[test]
-#[cfg_attr(
-    not(target_os = "linux"),
-    ignore = "the same on every platform: run on Linux"
-)]
 fn generated_float_parse_native() {
     parse(203, 20, false);
 }
@@ -490,10 +474,6 @@ fn bits32(x: f32) -> String {
 }
 
 #[test]
-#[cfg_attr(
-    not(target_os = "linux"),
-    ignore = "the same on every platform: run on Linux"
-)]
 fn generated_float_arithmetic() {
     let mut rng = Rng(303);
     let mut xs = f64_bits(&mut rng, 40, 37);
@@ -610,10 +590,6 @@ fn representable(n: i128, p: u32) -> bool {
 }
 
 #[test]
-#[cfg_attr(
-    not(target_os = "linux"),
-    ignore = "the same on every platform: run on Linux"
-)]
 fn generated_float_conversions() {
     // Each conversion that panics ends its program, so one of each kind is
     // a program of its own, per pair of types; those that don't share one.
@@ -720,10 +696,6 @@ fn generated_float_conversions() {
 /// shim's own software (`T_FMA_SOFT`), which the machines CI runs on never
 /// use otherwise: all must give the oracle's bits.
 #[test]
-#[cfg_attr(
-    not(target_os = "linux"),
-    ignore = "the same on every platform: run on Linux"
-)]
 fn generated_float_mul_add() {
     let n = 6000;
     let src = format!(
