@@ -1,5 +1,5 @@
 //! The generated families, a module each, in three test binaries: this
-//! one, which has `math` and four others, `tests/generated_more.rs` and
+//! one, which has `math` alone, `tests/generated_more.rs` and
 //! `tests/generated_rest.rs`, each about a third of their time, and each a
 //! job of CI's. Cargo runs test binaries one after another but a binary's
 //! tests side by side, and most families are a test or two, each checking
@@ -11,21 +11,24 @@
 //! took 11 minutes of CI's four cores, so it had a binary to itself
 //! (retrospective 30); since #283 it takes about 100 seconds.
 //!
-//! On 20 Dec 2026, each test alone on CI's runner, one at a time: `math`'s
-//! two 134 seconds, the families here 124, `generated_more`'s 264 and
-//! `generated_rest`'s 243, about half that side by side on its four cores.
-//! A new family goes in the binary whose job `scripts/ci_times.py` says
-//! takes least. CI's log of a job has when each test finished (`gh run view
-//! --job ID --log`).
+//! On 21 Dec 2026, each binary whole on four cores here, with what the C
+//! compiler made kept: this one, `math` alone, 361 core-seconds in 92 s;
+//! `generated_more` 324 in 85; `generated_rest` 342 in 86. With `math`,
+//! `floats`, `laws`, `places` and `rebound` here, this one took 136 s and
+//! the others 92 and 83, and CI's job for it was the longest on two of its
+//! three runs. A family's share is what its tests take of every core side
+//! by side, not one test's time alone: `math`'s took 134 s alone on CI's
+//! runner and the four beside it 124, but on every core, 361 core-seconds
+//! here to their 120. A new family goes in the binary whose job
+//! `scripts/ci_times.py` says takes least; CI's log of a job has when each
+//! test finished (`gh run view --job ID --log`).
 //!
 //! `cargo test --test generated math::` runs `math`, `cargo test --test
 //! generated_more captures::` one of the others.
 
-mod floats;
-mod laws;
+#[path = "../shared/kept.rs"]
+mod kept;
 mod math;
-mod places;
-mod rebound;
 
 /// Each thread here checks programs one after another, allocating all the
 /// while: with the system's allocator they wait for each other.

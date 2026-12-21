@@ -13,7 +13,9 @@ and since #254 checking any program copies and goes through less of the librarie
 `fn main() {}` 27 ms where it was 50, and since forge#66 what the C compiler made of each
 program of `compiled` is kept from one run to the next, and since #283 the interpreter works out
 each call's refinements once, and since forge#67 the library's unit tests are built and run in a
-Linux job of their own and the generated families are three jobs (below, Done). On #252's own run: macOS's `compiled` 6.9,
+Linux job of their own and the generated families are three jobs, and since then the slow
+binaries are balanced by what their tests take of every core, golden's in two (below, Done).
+On #252's own run: macOS's `compiled` 6.9,
 `programs_check_the_same_every_way`'s 6.0, `generated_more`'s and golden's 5.5, macOS's 5.2,
 the rest 2.6 to 4.9. On #254's: Windows's 6.6 (its build 4.7), `generated`'s 6.3, `compiled`'s
 and macOS's `compiled` 6.0, the rest 3.2 to 5.4, once macOS's had a runner, 15 minutes after.
@@ -74,6 +76,23 @@ On `main` at 4f00e9e, and on the pull request's own run:
 
 ## Done
 
+- The slow binaries balanced by what their tests take of four cores here, each test alone and
+  each binary whole (21 Dec 2026): `generated` had `math`, 361 core-seconds on threads of its
+  own, beside `floats`, `laws`, `places` and `rebound`, 120 on a thread a test, and took 136 s, as
+  golden's took 137 (530 core-seconds), where `generated_more` took 92 and `generated_rest` 83;
+  CI's jobs for the two were the longest of #285's run and `main`'s after it. #285 had split the
+  families by each test's time alone on CI's runner, which counts `math`'s 134 s on every core
+  as the others' 124 on one each. Now `generated` has `math` alone, `floats` is in
+  `generated_more` and the other three in `generated_rest`, and golden's `node_ids_are_unique`,
+  218 of its core-seconds, is a binary of its own, `tests/node_ids.rs`, so a job: a pull
+  request's run is 20 jobs, `main`'s 22. And the tails: `math` takes its functions longest first,
+  as `sinh`, `tan` and `tanh`, 18 to 26 s of `f64`'s 1 to 28, started last in the order of their
+  names, 90 s to 85; `step_by`'s test checks its nine types on a thread each and `values`' its
+  five, each its binary's last test to start, as libtest starts them in the order of their
+  names, which ended them alone for 29 s and 15; and `floats`, `maps`, `sums` and `float_places`
+  keep what the C compiler made of their programs, as `math` does (`tests/shared/kept.rs`),
+  `floats` 69 core-seconds to 46. On four cores here, with that kept: `generated` 92 s,
+  `generated_more` 85, `generated_rest` 86, golden 80 and `node_ids` 55, beside `renaming`'s 84.
 - The library's unit tests in a Linux job of their own, `test (unit)`, by forge's new `unit-tests:
   linux` (forge#67): they're the crate compiled again, with `cfg(test)`, beside the crate the
   binaries and integration tests link, so every platform's test job built it twice. Building the
@@ -264,16 +283,16 @@ On `main` at 4f00e9e, and on the pull request's own run:
 
 ## Next
 
-- `generated`, the longest job on #285's run and `main`'s after it, 5.0 and 5.3 minutes, where the
-  branch's run took 3.0: every test in it took about 1.8 times as long, the families the
-  interpreter runs alone as much as `math`, from the same cache, so a slower runner. `math`'s `f64`
-  test is its tail, alone for its last 110 s, on every core, as it was when it had the binary to
-  itself (2.7 to 6.8 minutes over `main`'s six runs to 3991804). If it stays the longest, `floats`
-  (67 s alone) goes to `generated_more` or `generated_rest`, whichever takes less.
-- golden, now the longest job but `generated`: 4.9 minutes on the branch's run of the unit tests' change, 3.8 to
-  5.6 on `main`'s before, its six tests 200 s, of which the four that go through every program,
-  each on every core. `renaming_keeps_meaning` has a binary of its own already (#244); one of
-  `node_ids_are_unique` and `golden` in another would make two jobs of about 100 s.
+- `programs_check_the_same_every_way`, the longest of Linux's jobs once the slow binaries are
+  balanced (above, Done): 139 to 157 s of tests over #285's three runs, its job 3.4 to 4.1
+  minutes, about Windows's, 3.3 to 4.6; on four cores here 128 s, 495 core-seconds, where every
+  slow binary now takes 55 to 92 and `lowering_what_it_reaches` 77. It's one unit test, on every
+  core: two, each the programs at every other place in the order of their names (each still
+  checked at once the way its place in the whole order says, `AT_ONCE`), named apart in
+  `slow-unit-tests` (`_even`, `_odd`, as its filter is a part of a name), would be two jobs of
+  half its time, and a pull request's run 21 jobs of the 20 GitHub runs at once, of which the
+  short ones end within a minute. Its `tried > 20`, of 37, would be said of the two together, or
+  of each a lesser bound. Worth it once Windows's job is shorter.
 - The build of the tests, Windows's most: 2m38s of its job on the unit tests' change, the crate
   once (114 s alone on one runner, 96 on another), then the bin and the 20 test binaries, 33 s.
   On four cores here, without incremental builds as in CI, it was 80 s with the unit tests, the

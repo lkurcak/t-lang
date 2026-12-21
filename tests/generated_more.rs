@@ -6,10 +6,14 @@
 mod captures;
 #[path = "generated/enumerate_index.rs"]
 mod enumerate_index;
+#[path = "generated/floats.rs"]
+mod floats;
 #[path = "generated/inclusive.rs"]
 mod inclusive;
 #[path = "generated/items.rs"]
 mod items;
+#[path = "shared/kept.rs"]
+mod kept;
 #[path = "generated/maps.rs"]
 mod maps;
 #[path = "generated/semantics.rs"]

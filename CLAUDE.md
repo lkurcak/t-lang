@@ -171,11 +171,13 @@ were written to succeed.
 A new generated family is a module of `tests/generated/` (see its `main.rs`), not a test
 binary of its own: cargo runs test binaries one after another, and a family alone in one
 leaves all but a core or two idle while it runs. The families are in three binaries, a job each
-in CI and each about a third of their time: `generated` (`main.rs`), which has `math`,
+in CI and each about a third of their time: `generated` (`main.rs`), which has `math` alone,
 `generated_more` (`tests/generated_more.rs`) and `generated_rest` (`tests/generated_rest.rs`). A
-new one goes in whichever's job `scripts/ci_times.py` says takes least. A family that takes cores
-of its own, as `math` does, is timed by CI's log, which has when each test finished (`gh run view
---job ID --log`), not alone on four cores here, which its C compiler gets past.
+new one goes in whichever's job `scripts/ci_times.py` says takes least. A family's share is the
+CPU time of its tests side by side, not one test's time alone: `math`'s took 134 s alone on CI's
+runner, as the four families beside it then took 124, but on every core, 361 core-seconds here to
+their 120, and the binary of all five was the longest job. CI's log has when each test finished
+(`gh run view --job ID --log`).
 
 A test binary that takes minutes on Linux is named in `slow-tests` in
 `.github/workflows/ci.yml`: there each has a job of its own, side by side, and the test job runs

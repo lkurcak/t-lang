@@ -1,5 +1,5 @@
-//! The programs of `tests/t`, which `golden.rs` and `renaming.rs` go
-//! through, and what each is called.
+//! The programs of `tests/t`, which `golden.rs`, `node_ids.rs` and
+//! `renaming.rs` go through, and what each is called.
 
 use std::fs;
 use std::path::{Path, PathBuf};

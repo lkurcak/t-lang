@@ -382,53 +382,19 @@ fn program(t: &Ty, spec: Spec, body: &Body, shape: &Shape, generic: bool) -> Str
 #[test]
 #[cfg_attr(not(target_os = "linux"), ignore)]
 fn values() {
-    let mut failures = Vec::new();
-    let mut count = 0;
-    for t in tys() {
-        for body in bodies() {
-            if body.copy && !t.copy {
-                continue;
-            }
-            for spec in [Spec::Exchange, Spec::OneWay, Spec::Replace] {
-                let Some(keeps) = (body.keeps)(spec) else {
-                    continue;
-                };
-                for generic in [false, true] {
-                    // Generic code can't change or copy a `T`.
-                    if generic && (body.changes || body.copy) {
-                        continue;
-                    }
-                    for shape in shapes() {
-                        count += 1;
-                        let src = program(&t, spec, &body, &shape, generic);
-                        let what = format!(
-                            "{} {} that {}{}, by {}",
-                            t.name,
-                            match spec {
-                                Spec::Exchange => "exchange",
-                                Spec::OneWay => "one-way",
-                                Spec::Replace => "replace",
-                            },
-                            body.name,
-                            if generic { " (generic)" } else { "" },
-                            shape.name
-                        );
-                        match (keeps, verdict(&src)) {
-                            (true, Ok(())) => {}
-                            (false, Err(m))
-                                if m.contains("of `f`") || m.contains("`f` ensures") => {}
-                            (true, Err(m)) => failures.push(format!("{what}: refused: {m}\n{src}")),
-                            (false, Err(m)) => failures
-                                .push(format!("{what}: refused, but not for `f`: {m}\n{src}")),
-                            (false, Ok(())) => {
-                                failures.push(format!("{what}: accepted a broken promise\n{src}"))
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
+    // A thread for each type: one after another they were the last of
+    // `generated_rest`'s tests to finish, as libtest starts them in the
+    // order of their names, alone for the last 15 s of its 97 on four
+    // cores (21 Dec 2026).
+    let tys = tys();
+    let done: Vec<(usize, Vec<String>)> = std::thread::scope(|s| {
+        let each: Vec<_> = (tys.iter())
+            .map(|t| s.spawn(move || values_of(t)))
+            .collect();
+        each.into_iter().map(|h| h.join().unwrap()).collect()
+    });
+    let count: usize = done.iter().map(|(n, _)| n).sum();
+    let failures: Vec<String> = done.into_iter().flat_map(|(_, f)| f).collect();
     assert!(count > 300, "only {count} programs");
     assert!(
         failures.is_empty(),
@@ -436,4 +402,54 @@ fn values() {
         failures.len(),
         failures.join("\n\n")
     );
+}
+
+/// What `values` checks of type `t`: how many programs, and what failed.
+fn values_of(t: &Ty) -> (usize, Vec<String>) {
+    let mut failures = Vec::new();
+    let mut count = 0;
+    for body in bodies() {
+        if body.copy && !t.copy {
+            continue;
+        }
+        for spec in [Spec::Exchange, Spec::OneWay, Spec::Replace] {
+            let Some(keeps) = (body.keeps)(spec) else {
+                continue;
+            };
+            for generic in [false, true] {
+                // Generic code can't change or copy a `T`.
+                if generic && (body.changes || body.copy) {
+                    continue;
+                }
+                for shape in shapes() {
+                    count += 1;
+                    let src = program(t, spec, &body, &shape, generic);
+                    let what = format!(
+                        "{} {} that {}{}, by {}",
+                        t.name,
+                        match spec {
+                            Spec::Exchange => "exchange",
+                            Spec::OneWay => "one-way",
+                            Spec::Replace => "replace",
+                        },
+                        body.name,
+                        if generic { " (generic)" } else { "" },
+                        shape.name
+                    );
+                    match (keeps, verdict(&src)) {
+                        (true, Ok(())) => {}
+                        (false, Err(m)) if m.contains("of `f`") || m.contains("`f` ensures") => {}
+                        (true, Err(m)) => failures.push(format!("{what}: refused: {m}\n{src}")),
+                        (false, Err(m)) => {
+                            failures.push(format!("{what}: refused, but not for `f`: {m}\n{src}"))
+                        }
+                        (false, Ok(())) => {
+                            failures.push(format!("{what}: accepted a broken promise\n{src}"))
+                        }
+                    }
+                }
+            }
+        }
+    }
+    (count, failures)
 }
