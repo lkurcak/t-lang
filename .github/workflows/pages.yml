@@ -1,0 +1,77 @@
+name: Pages
+
+# Builds T's site, the README, the language reference and the design notes as
+# an mdBook (scripts/site.py, site/book.toml), and publishes it on GitHub
+# Pages, at https://lkurcak.github.io/t-lang/. forge's shared workflows build
+# no web pages, so this one is t-lang's own (forge-config lists it in
+# own_workflows), as auburn's is.
+#
+# Pull requests build it too, without publishing, so that a link to a file or
+# a heading that isn't there fails before it merges. Only changes to what the
+# site is built from run it.
+
+on:
+  pull_request:
+    paths:
+      - "README.md"
+      - "docs/**"
+      - "site/**"
+      - "scripts/site.py"
+      - ".github/workflows/pages.yml"
+  push:
+    branches: [main]
+    paths:
+      - "README.md"
+      - "docs/**"
+      - "site/**"
+      - "scripts/site.py"
+      - ".github/workflows/pages.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One publish at a time, and none canceled halfway.
+concurrency:
+  group: pages-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  MDBOOK_VERSION: v0.5.4
+  MDBOOK_SHA256: 3f28de05dafca9d0f2eab99c662116b0e37b89b1d96a08f8f430b9eeae958cd7
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      # mdBook's release binary, checked against the checksum above: no
+      # action installs it that the repo's allowed actions include.
+      - name: Install mdBook
+        run: |
+          archive=mdbook-$MDBOOK_VERSION-x86_64-unknown-linux-gnu.tar.gz
+          curl -fsSL -o "$RUNNER_TEMP/$archive" \
+            "https://github.com/rust-lang/mdBook/releases/download/$MDBOOK_VERSION/$archive"
+          echo "$MDBOOK_SHA256  $RUNNER_TEMP/$archive" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+      - name: Build
+        run: python3 scripts/site.py
+      - if: github.event_name != 'pull_request'
+        uses: actions/upload-pages-artifact@v5
+        with:
+          path: target/site/book
+
+  deploy:
+    if: github.event_name != 'pull_request'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - id: deploy
+        uses: actions/deploy-pages@v5

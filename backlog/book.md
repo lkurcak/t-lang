@@ -58,7 +58,8 @@ Ours to choose. Three ideas to start from, none decided:
 1. Owner: the approach, as a decision in the form of the owner's `CLAUDE.md` ("Asking me to
    decide"): two or three shapes for the book, each with its outline and a sample section, and
    a pick. It's what most people will see of T. The session puts it on Now and stops.
-2. The first edition, in `book/`, in the site's `SUMMARY.md`, and read by `tests/docs.rs`.
+2. The first edition, in `book/`, on the site (`scripts/site.py` writes its `SUMMARY.md`), and
+   read by `tests/docs.rs`.
 3. Tested on a reader: a session with only the book, and no T in its context, writes three small
    programs. What it trips on is fixed before the edition is done.
 4. "Two speeds" goes in `CLAUDE.md` as a section of its own, and `book/NEXT.md` starts empty.
