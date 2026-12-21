@@ -17,16 +17,21 @@ jobs:
     with:
       # The test binaries that take minutes, almost all of it on Linux alone
       # (their tests are the same on every platform): a job each there,
-      # side by side, rather than one after another in the test job. Not
-      # `generated_short`, the generated families that take least, about two
-      # minutes: the test job, the shortest, runs it.
-      slow-tests: generated generated_more golden renaming compiled
+      # side by side, rather than one after another in the test job. The
+      # generated families are three, each about a third of their time
+      # (tests/generated/main.rs).
+      slow-tests: generated generated_more generated_rest golden renaming compiled
       # And the library's unit tests that go through every program, which
       # see what it doesn't export: on every core, side by side, they took
       # 6 to 8 minutes of Ubuntu's job, the longest of a pull request's. The
       # third, `checking_a_program_leaves_the_libraries_as_they_were`, takes
       # half a minute alone, less than the build a job of its own would.
       slow-unit-tests: programs_check_the_same_every_way lowering_what_it_reaches
+      # And the rest of its unit tests, in a Linux job of their own, `test
+      # (unit)`: they're the library compiled again, with `cfg(test)`, which
+      # took 95 of the 240 seconds Windows's test job spent building, and 44
+      # of Linux's 117; and what they test is the same on every platform.
+      unit-tests: linux
       # And on macOS the one that isn't: `compiled` compiles each program's
       # C with clang there, 5 to 6 minutes of the job on a slow runner.
       macos-slow-tests: compiled

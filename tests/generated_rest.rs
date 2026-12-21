@@ -1,7 +1,6 @@
-//! The generated families that take least: see `generated/main.rs`, and
-//! why there are three binaries. CI runs this one in Ubuntu's test job, with
-//! the binaries that take seconds, not in a job of its own. Each is a file
-//! of `tests/generated/`, as those are.
+//! A third of the generated families' time: see `generated/main.rs`, and
+//! why there are three binaries. Each is a file of `tests/generated/`, as
+//! those are.
 
 #[path = "generated/assoc_unless.rs"]
 mod assoc_unless;
@@ -17,6 +16,8 @@ mod contradictions;
 mod copies;
 #[path = "generated/counting.rs"]
 mod counting;
+#[path = "generated/counts_inferred.rs"]
+mod counts_inferred;
 #[path = "generated/discard_when.rs"]
 mod discard_when;
 #[path = "generated/division.rs"]
@@ -47,6 +48,8 @@ mod lent_whole;
 mod loans;
 #[path = "generated/one_way.rs"]
 mod one_way;
+#[path = "generated/open_bounds.rs"]
+mod open_bounds;
 #[path = "generated/order.rs"]
 mod order;
 #[path = "generated/origins.rs"]

@@ -6,8 +6,6 @@ Found by the review of 18 Dec 2026, each checked against the code or a run of `t
 
 ## README
 
-- "Tests": `cargo test --test generated semantics::` runs no test. `semantics` is in
-  `generated_more` now, and `generated` has `math` alone. Use `--test generated_more`.
 - The lints it lists are 17 of `Lint::ALL`'s 26. It leaves out `non_upper_case_globals`,
   `unused_unsafe`, `missing_safety_comments`, `unwrap_infallible`, `unused_results` and
   `unused_dependencies`. It also leaves out three that are off unless turned on:
