@@ -2,6 +2,8 @@
 
 ## Now
 
+1. Owner: [T's book: which shape?](backlog/book-approach.md): a program, a refusal or a promise
+   a chapter, each with its outline and a sample chapter on the same ground, and a pick.
 1. Deep: [T's book, its first edition](backlog/book.md): a way into T for someone new, of an
    approach of its own, on the site; revised in editions, as the reference is with every step.
 
@@ -16,6 +18,8 @@
 - A goal the checker can't prove is printed without the parentheses of what's divided: `(x + 1) /
   2 == x` has the note `required condition: (x + 1 / 2) == x`, which reads as `x + 0`, and its
   "known here" the same.
+- A condition that's false outright, `letter(30)` of an `i: { i: u8 | i < 26 }`, has the notes
+  `required condition: false` and then that failing to prove it "does not show that it is false".
 - [A drop that uses only what the drops it reaches can reach](backlog/drop-check.md): a
   `#[derive(Discard)] struct Walk<'a> { s: &'a Shared, l: List<u8> }` keeps `shared` borrowed to
   the end of its scope, as if the list's drop could use it, though it holds no reference: Rust's
