@@ -9,6 +9,23 @@
 
 ## Later
 
+- [t-grep holds a file's lines until its search ends](backlog/t-grep-whole-file.md), on any
+  number of threads: `tgrep fox big.txt | head -1` on 220 MB reads the whole file and holds 212
+  MB, where ripgrep and GNU grep stop at once with 10. The file next in the walk's order can be
+  written while it's searched, and the order still holds.
+- [t-grep's binary files, beside ripgrep's](backlog/t-grep-binary.md): one named on the command
+  line prints nothing and ends with 1, where ripgrep and GNU grep say it matches and end with 0.
+  A 0 byte past the first 64 KiB hides the lines before it, which ripgrep prints. The README's
+  "Where it isn't ripgrep" says neither, and no test has the second.
+- t-grep's buffer (`make_room`, `shift`, a line across two reads) never runs in the interpreter,
+  which checks what the checker proved as it goes. Only the transcript's runs on `tests/big`
+  reach it, and `tests/run.sh` interprets only those on `tests/tree`, as `CLAUDE.md` says the
+  others take a minute each. The three take 42 s together on 0.145.0, where all of
+  `tests/run.sh` takes 2.4 minutes: run them there too, and correct `CLAUDE.md`.
+- Light: t-grep's docs. `CLAUDE.md`'s way to compare with ripgrep lacks `--no-require-git`,
+  without which ripgrep reads no `.gitignore` outside a git repository, as in `git archive`'s
+  tree. `bench/run.py` points to `backlog/grep.md`, gone since #277. The README's `-c` example
+  says `search.t:14`, which is 13 now.
 - [The test suite's speed](backlog/test-speed.md), what's left: #289 waited 4.8 minutes from its
   opening to its merge, where #224 to #227 waited 15.5 to 19.7, and the longest job is Windows's,
   4.0 to 4.1, two-thirds of it the build, the crate compiled, which nothing tried made much
@@ -482,6 +499,8 @@
 
 ## Done
 
+- A review of t-grep, with nothing in particular in mind: four findings, at the top of
+  Later.
 - T's site on GitHub Pages, `lkurcak.github.io/t-lang`: the README, the reference and the design
   notes as an mdBook with no Rust Playground buttons, built by `scripts/site.py`, which lists the
   notes in their steps' order and fails on a link that goes nowhere, and published by a
@@ -522,6 +541,3 @@
 - t-grep, the third of a grep's four parts: `tgrep PATTERN [PATH...]`, recursive with
   `.gitignore`s, `-i`, `-v`, `-w`, `-c`, `-l`, line numbers and colors, on threads from a
   shared queue, printing what `rg --no-heading` does on t-lang's tree; nothing in it panics.
-- t-libs' `regex`, the second of a grep's four parts (t-libs#155): regular expressions on bytes,
-  Rust's syntax less captures and Unicode's classes, an NFA and a Pike VM with every index
-  proved, matching where Rust's `regex` does on 163,000 random patterns.
