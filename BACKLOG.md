@@ -2,9 +2,6 @@
 
 ## Now
 
-1. [The test suite's speed](backlog/test-speed.md): a pull request's longest jobs are Windows's, 4.5
-   to 4.7 minutes (its build 2m50s to 2m58s), and `programs_check_the_same_every_way`'s, 4.1 to
-   4.3, since the slow binaries are balanced (2.3 to 3.7 on `main`'s last run).
 1. T's site on GitHub Pages, `lkurcak.github.io/t-lang`: an mdBook of `docs/reference.md` and
    the design notes, built by a `pages.yml` of t-lang's own (in forge-config's `own_workflows`,
    as auburn's playground is) with its Rust Playground buttons off, and the repo's homepage set
@@ -14,6 +11,12 @@
 
 ## Later
 
+- [The test suite's speed](backlog/test-speed.md), what's left: #289 waited 4.8 minutes from its
+  opening to its merge, where #224 to #227 waited 15.5 to 19.7, and the longest job is Windows's,
+  4.0 to 4.1, two-thirds of it the build, the crate compiled, which nothing tried made much
+  shorter (Next, in its details). Testing Windows on the pull requests that release alone, as
+  macOS is, would leave Linux's longest, 3.6 to 4.2 on the last two runs: worth it only if those
+  shrink.
 - A goal the checker can't prove is printed without the parentheses of what's divided: `(x + 1) /
   2 == x` has the note `required condition: (x + 1 / 2) == x`, which reads as `x + 0`, and its
   "known here" the same.
@@ -482,7 +485,9 @@
 - A rename, an editor's or a naming warning's fix's, checks the renamed program as `t check`
   does, not with every library body in full: `t check` of a program with one badly cased name
   0.25 s where it took 1.34, and `lsp`'s tests half as long. And Windows builds none of the
-  test binaries it doesn't run, and `programs_check_the_same_every_way` is two jobs.
+  test binaries it doesn't run, and `programs_check_the_same_every_way` is two jobs: Windows's
+  job 4.0 and 4.1 minutes on CI where it took 4.5 to 4.7, the halves 2.4 to 2.8 where it took 4.1
+  to 4.3, and its own wait from opening to merge 4.8 minutes.
 - The library's unit tests in a Linux job of their own, `test (unit)` (forge#67's `unit-tests:
   linux`), so no platform's test job builds the crate again for them, and the generated families
   in three binaries of a job each: Windows's job 6.0 to 6.5 minutes to 4.2, Ubuntu's 6.2 to 2.6.

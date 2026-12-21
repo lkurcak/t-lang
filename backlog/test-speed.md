@@ -16,7 +16,9 @@ each call's refinements once, and since forge#67 the library's unit tests are bu
 Linux job of their own and the generated families are three jobs, and since #287 the slow
 binaries are balanced by what their tests take of every core, golden's in two, and since then a
 rename checks the renamed program as `t check` does, Windows builds none of the test binaries
-it doesn't run, and `programs_check_the_same_every_way` is two jobs (below, Done).
+it doesn't run, and `programs_check_the_same_every_way` is two jobs (below, Done). What's left is
+under Next: Windows's job, the longest at 4.0 to 4.1 minutes, is two-thirds its build, the crate
+compiled, which nothing tried made much shorter.
 On #252's own run: macOS's `compiled` 6.9,
 `programs_check_the_same_every_way`'s 6.0, `generated_more`'s and golden's 5.5, macOS's 5.2,
 the rest 2.6 to 4.9. On #254's: Windows's 6.6 (its build 4.7), `generated`'s 6.3, `compiled`'s
@@ -90,7 +92,15 @@ On `main` at 4f00e9e, and on the pull request's own run:
   to 48.7, the library 42 of either, and what's after it 12 to 7. And
   `programs_check_the_same_every_way` is two tests, `_even` and `_odd`, each of the programs at
   every other place in the order of their names, so two jobs: 68 s for both on eight cores here,
-  and each half's `tried` 21 and 22.
+  and each half's `tried` 21 and 22. On CI, its own run and `main`'s after it (50728633192,
+  50729206409): Windows's job 4.0 and 4.1 minutes, where it took 4.5 and 4.7 (its build 2m39s and
+  2m44s, its tests 0.8 and 0.9 minutes, `lsp` 16.9 s and 18.0 where it took 37.3); the halves 2.8
+  and 2.6, then 2.4 and 2.4, where the one took 4.1 and 4.3; `renaming` 2.8 and 3.6 where 3.7;
+  macOS's `lsp` 10.7 s where 22.1. The longest of the pull request's: `lowering_what_it_reaches`
+  4.1 (its build 1m41s, 1m31s on `main`'s run before), Windows's 4.0, `generated_rest` 3.8,
+  golden 3.6; of `main`'s: golden 4.2 (its build 1m45s), Windows's 4.1, macOS's `compiled` 4.0.
+  The runs took 4.5 and 4.8 minutes from their first job's start to their last's end, where #287's
+  and `main`'s after it took 4.75 and 4.95.
 - The build of the tests, tried and dropped (21 Dec 2026). rustc's passes on the library at the
   tests' `opt-level` 1, on four cores here (`-Ztime-passes`, by `RUSTC_BOOTSTRAP`): 42 s, of which
   about 20 the frontend and 22 waiting on LLVM, 20 of them its ThinLTO across the crate's 16
