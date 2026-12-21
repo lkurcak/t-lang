@@ -104,7 +104,11 @@ On `main` at 4f00e9e, and on the pull request's own run:
   `compiled` 2.9, macOS's `compiled` 2.6, Ubuntu 2.6 (the build 1m12s), `renaming` 2.4 and `unit`
   2.2 (37.5 s). On `main`'s last run, 3991804: Windows 6.0 (the build 4.3), Ubuntu 6.2 (2.4) and
   macOS 6.7 (4.1). A pull request's run is now 19 jobs, `main`'s 21 with macOS's two, of the 20
-  GitHub runs at once for the account; only the dozen that take minutes count for long.
+  GitHub runs at once for the account; only the dozen that take minutes count for long. On #285's
+  own run: `generated` 5.0, golden 4.9, `programs_check_the_same_every_way` 3.8, `renaming` 3.7,
+  Windows 3.3 (its build 2m09s), the rest 2.0 to 3.0. On `main` after it (8735667): `generated`
+  5.3, Windows 4.6, `programs_check_the_same_every_way` 4.1, golden 3.9, `generated_rest`,
+  `renaming` and macOS's `compiled` 3.6 to 3.7, macOS 3.4, Ubuntu 3.3, the rest 2.6 to 3.1.
 - The interpreter's run-time refinements, worked out once where they were worked out at every
   call: the refinements written in each type, what each predicate reads (the names it names,
   its measures and its sides of an `==` of whole values found at the call), the measure each
@@ -260,7 +264,13 @@ On `main` at 4f00e9e, and on the pull request's own run:
 
 ## Next
 
-- golden, now the longest job: 4.9 minutes on the branch's run of the unit tests' change, 3.8 to
+- `generated`, the longest job on #285's run and `main`'s after it, 5.0 and 5.3 minutes, where the
+  branch's run took 3.0: every test in it took about 1.8 times as long, the families the
+  interpreter runs alone as much as `math`, from the same cache, so a slower runner. `math`'s `f64`
+  test is its tail, alone for its last 110 s, on every core, as it was when it had the binary to
+  itself (2.7 to 6.8 minutes over `main`'s six runs to 3991804). If it stays the longest, `floats`
+  (67 s alone) goes to `generated_more` or `generated_rest`, whichever takes less.
+- golden, now the longest job but `generated`: 4.9 minutes on the branch's run of the unit tests' change, 3.8 to
   5.6 on `main`'s before, its six tests 200 s, of which the four that go through every program,
   each on every core. `renaming_keeps_meaning` has a binary of its own already (#244); one of
   `node_ids_are_unique` and `golden` in another would make two jobs of about 100 s.
