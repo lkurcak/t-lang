@@ -62,6 +62,12 @@ The language's decisions are in each step's doc, `docs/NN-*.md`, under its own
   one voice; the reference changes with every step, in its pull request. Between editions a
   step keeps the book's code passing with the smallest fix, so the book can be out of date but
   never wrong. Both are on GitHub Pages, at `lkurcak.github.io/t-lang` (the owner, 19 Dec 2026).
+- The book is a program a chapter: each builds one small program that runs, and T's features
+  arrive as it needs them (the owner, 22 Dec 2026). Its outline is in `backlog/book.md`.
+- T goes on proving what it can by itself, and a claim beyond its checker, "sorted", is proved in
+  Lean, by whoever wants it: T doesn't become a proof assistant, or get one of its own. Lean is
+  no crutch: that it could prove something is never a reason for T's checker not to try. And
+  code with nothing proved of it stays fine to write (the owner, 22 Dec 2026).
 
 ## The site
 
