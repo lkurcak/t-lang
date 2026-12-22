@@ -1,9 +1,9 @@
-//! The T code in `README.md` and `docs/*.md`: every ```` ```rust ```` block
-//! must parse and be formatted as `t fmt` would, and a whole program (one
-//! with a `fn main`) must check and run, doing what its comments say, as in
-//! `tests/t` (`// expect:`, `// error:`, `// warning:`; see
-//! `shared/expect.rs`). A block of items with no `fn main` must check, with
-//! an empty one added: it's part of a program, so that its items aren't
+//! The T code in `README.md`, `docs/*.md` and the book, `book/*.md`: every
+//! ```` ```rust ```` block must parse and be formatted as `t fmt` would, and
+//! a whole program (one with a `fn main`) must check and run, doing what its
+//! comments say, as in `tests/t` (`// expect:`, `// error:`, `// warning:`;
+//! see `shared/expect.rs`). A block of items with no `fn main` must check,
+//! with an empty one added: it's part of a program, so that its items aren't
 //! used is no warning, but any other must be in a `// warning:` comment.
 //! It isn't run, as there's nothing to run.
 //!
@@ -22,7 +22,29 @@
 //!   modules around it (`super::Point`): not checked, as those aren't
 //!   there.
 //!
-//! Blocks in other languages, such as ```` ```text ````, aren't checked.
+//! Blocks in other languages, such as ```` ```text ````, aren't checked,
+//! but for the book's, where what `t` is shown to say is what it says:
+//!
+//! - `file=powers.t`, on a block of any language: the block is that file, as
+//!   the reader has it from there on. A later block of the same name is its
+//!   next version. A `rust` one is parsed and formatted as any, and what it
+//!   does is for the sessions to show.
+//! - `file=words.t,part=main`: the block is a part of that file, some of
+//!   its items, which a later block of the same part replaces. The file is
+//!   then its parts as last shown, in the order each first was, with `main`
+//!   last and an empty line between them: so a chapter builds a program a
+//!   function at a time, and a first try of one is all that's shown again.
+//!   A whole listing after the parts must have each in it as last shown.
+//! - A `text` block that starts with `$ ` is a session: each line that
+//!   starts so is a command, which `sh` runs in a new directory holding the
+//!   chapter's files, each as last shown before the session, or as its last
+//!   version if it's shown only after. The lines under a command are what it
+//!   prints, to its output and to where errors go, but for empty lines at
+//!   its end, and a line of `...` stands for any lines. `t` is the one built
+//!   with the test.
+//! - Every file is in a session's directory, so no listing goes unchecked,
+//!   and a message of `t`'s shown outside a session is refused, as nothing
+//!   would say when it changed.
 
 #[path = "shared/cores.rs"]
 mod cores;
@@ -31,6 +53,7 @@ mod expect;
 
 use std::fs;
 use std::path::Path;
+use std::process::{Command, Stdio};
 use t_lang::error::{Lint, Warning};
 use t_lang::fmt::format;
 
@@ -42,6 +65,8 @@ struct Block {
     path: String,
     /// The line its opening fence is on, counting from 1.
     line: usize,
+    /// The first word after its fence: `rust`, `text`, `toml`.
+    lang: String,
     markers: Vec<String>,
     /// Without the indentation of the fence, if it's inside a list item.
     code: String,
@@ -51,10 +76,31 @@ impl Block {
     fn is(&self, marker: &str) -> bool {
         self.markers.iter().any(|m| m == marker)
     }
+
+    /// The file of its chapter's directory it's a version of, `powers.t` of
+    /// `file=powers.t`.
+    fn file(&self) -> Option<&str> {
+        self.markers.iter().find_map(|m| m.strip_prefix("file="))
+    }
+
+    /// The part of its file it's a version of, `main` of `part=main`.
+    fn part(&self) -> Option<&str> {
+        self.markers.iter().find_map(|m| m.strip_prefix("part="))
+    }
+
+    /// A session: commands, each with what it prints.
+    fn is_session(&self) -> bool {
+        in_book(&self.path) && self.lang == "text" && self.code.starts_with("$ ")
+    }
 }
 
-/// Every ```` ```rust ```` block in `path`.
-fn blocks(path: &str) -> Vec<Block> {
+/// Is `path` a chapter of the book, whose blocks can be files and sessions?
+fn in_book(path: &str) -> bool {
+    path.starts_with("book/")
+}
+
+/// Every fenced block in `path`, of any language.
+fn fenced(path: &str) -> Vec<Block> {
     let src = fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join(path)).unwrap();
     let mut out = Vec::new();
     let mut lines = src.lines().enumerate();
@@ -64,7 +110,7 @@ fn blocks(path: &str) -> Vec<Block> {
             continue;
         };
         let mut words = info.split(',').map(str::trim);
-        let is_rust = words.next() == Some("rust");
+        let lang = words.next().unwrap_or("").to_string();
         let markers: Vec<String> = words.map(String::from).collect();
         let mut code = String::new();
         for (_, line) in lines.by_ref() {
@@ -74,30 +120,38 @@ fn blocks(path: &str) -> Vec<Block> {
             code.push_str(line.get(indent..).unwrap_or(""));
             code.push('\n');
         }
-        if is_rust {
-            out.push(Block {
-                name: format!("{path}:{}", i + 1),
-                path: path.to_string(),
-                line: i + 1,
-                markers,
-                code,
-            });
-        }
+        out.push(Block {
+            name: format!("{path}:{}", i + 1),
+            path: path.to_string(),
+            line: i + 1,
+            lang,
+            markers,
+            code,
+        });
     }
     out
 }
 
-/// `README.md` and every `docs/*.md`.
+/// Every ```` ```rust ```` block in `path`.
+fn blocks(path: &str) -> Vec<Block> {
+    let mut blocks = fenced(path);
+    blocks.retain(|b| b.lang == "rust");
+    blocks
+}
+
+/// `README.md`, every `docs/*.md`, and the book's pages, every `book/*.md`.
 fn documents() -> Vec<String> {
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("docs");
-    let mut docs: Vec<String> = fs::read_dir(dir)
-        .unwrap()
-        .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
-        .filter(|name| name.ends_with(".md"))
-        .map(|name| format!("docs/{name}"))
-        .collect();
-    docs.sort();
-    docs.insert(0, "README.md".to_string());
+    let mut docs = vec!["README.md".to_string()];
+    for dir in ["docs", "book"] {
+        let mut pages: Vec<String> = fs::read_dir(Path::new(env!("CARGO_MANIFEST_DIR")).join(dir))
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+            .filter(|name| name.ends_with(".md"))
+            .map(|name| format!("{dir}/{name}"))
+            .collect();
+        pages.sort();
+        docs.extend(pages);
+    }
     docs
 }
 
@@ -130,12 +184,20 @@ fn unwrap(program: &str) -> Option<String> {
 }
 
 fn check(block: &Block) -> Result<(), String> {
-    if let Some(m) = block
-        .markers
-        .iter()
-        .find(|m| !MARKERS.contains(&m.as_str()))
+    if block.lang != "rust" {
+        return message_outside_a_session(block);
+    }
+    let of_file =
+        |m: &str| in_book(&block.path) && (m.starts_with("file=") || m.starts_with("part="));
+    if let Some(m) = (block.markers.iter()).find(|m| !MARKERS.contains(&m.as_str()) && !of_file(m))
     {
         return Err(format!("unknown marker `{m}`; known: {MARKERS:?}"));
+    }
+    if block.part().is_some() && block.file().is_none() {
+        return Err("a `part=` is of a file: say which, with `file=`".to_string());
+    }
+    if block.file().is_some() && block.markers.iter().any(|m| !of_file(m)) {
+        return Err("a file is what it is: only `part=` goes with `file=`".to_string());
     }
     let fragment = block.is("fragment");
     let src = match fragment {
@@ -158,6 +220,11 @@ fn check(block: &Block) -> Result<(), String> {
                 t_lang::fmt::diff(&block.name, &block.code, &formatted)
             ),
         });
+    }
+
+    // A file of the book's: what it does, its sessions show.
+    if block.file().is_some() {
+        return Ok(());
     }
 
     // Run with blank lines before it, so errors point at the line in the
@@ -208,6 +275,191 @@ fn items(path: &str, src: &str) -> Result<(), String> {
     }
 }
 
+/// A message of `t`'s in a block of the book that no session prints: it's
+/// refused, as nothing would say when `t` came to say something else.
+fn message_outside_a_session(block: &Block) -> Result<(), String> {
+    const STARTS: [&str; 5] = [
+        "type error:",
+        "syntax error:",
+        "runtime error:",
+        "error:",
+        "warning:",
+    ];
+    let shown = in_book(&block.path) && block.lang == "text" && block.file().is_none();
+    match STARTS.iter().find(|s| shown && block.code.starts_with(**s)) {
+        Some(start) => Err(format!(
+            "starts with `{start}`, a message no session prints: show it under the `$ t ..` \
+             that says it"
+        )),
+        None => Ok(()),
+    }
+}
+
+/// A session of the book's, and the files of its directory.
+struct Session<'a> {
+    block: &'a Block,
+    /// Each file of the chapter, by name, as last shown before the session,
+    /// or as its last version if it's shown only after.
+    files: Vec<(&'a str, String)>,
+}
+
+/// The blocks a file is made of, by where they are in `blocks`, once those
+/// of `shown` have been read in order: a whole listing alone, or each part
+/// as last shown, in the order each first was, but for `main`, which is
+/// last, where a reader keeps it.
+fn made_of(blocks: &[Block], shown: &[usize]) -> Vec<usize> {
+    let mut parts: Vec<usize> = Vec::new();
+    for &i in shown {
+        match blocks[i].part() {
+            None => parts = vec![i],
+            Some(part) => match parts.iter_mut().find(|p| blocks[**p].part() == Some(part)) {
+                Some(p) => *p = i,
+                None => parts.push(i),
+            },
+        }
+    }
+    parts.sort_by_key(|i| blocks[*i].part() == Some("main"));
+    parts
+}
+
+/// The sessions of a chapter, whose blocks are `blocks`, and what's wrong
+/// with its files: a part that the whole listing after it doesn't have,
+/// and a listing that no session has, and no whole listing that one has.
+fn sessions(blocks: &[Block]) -> (Vec<Session<'_>>, Vec<String>) {
+    let mut names: Vec<&str> = blocks.iter().filter_map(|b| b.file()).collect();
+    names.sort();
+    names.dedup();
+    // The blocks of each file, in order.
+    let of = |name: &str| -> Vec<usize> {
+        let is = |i: &usize| blocks[*i].file() == Some(name);
+        (0..blocks.len()).filter(is).collect()
+    };
+    let mut seen = vec![false; blocks.len()];
+    let mut sessions = Vec::new();
+    for (at, block) in blocks.iter().enumerate() {
+        if !block.is_session() {
+            continue;
+        }
+        let mut files = Vec::new();
+        for name in &names {
+            let all = of(name);
+            let before: Vec<usize> = all.iter().copied().filter(|i| *i < at).collect();
+            let parts = made_of(blocks, if before.is_empty() { &all } else { &before });
+            parts.iter().for_each(|i| seen[*i] = true);
+            let text: Vec<&str> = parts.iter().map(|i| blocks[*i].code.as_str()).collect();
+            files.push((*name, text.join("\n")));
+        }
+        sessions.push(Session { block, files });
+    }
+    let mut wrong = Vec::new();
+    for name in &names {
+        let all = of(name);
+        let Some((whole, parts)) = all.split_last() else {
+            continue;
+        };
+        if blocks[*whole].part().is_some() {
+            continue;
+        }
+        for part in made_of(blocks, parts) {
+            if blocks[part].part().is_none() {
+                continue;
+            }
+            match blocks[*whole].code.contains(blocks[part].code.trim_end()) {
+                // The whole listing's sessions are the part's too.
+                true => seen[part] |= seen[*whole],
+                false => wrong.push(format!(
+                    "{}: this part of `{name}` isn't in its whole listing, {}, as it's shown here",
+                    blocks[part].name, blocks[*whole].name
+                )),
+            }
+        }
+    }
+    let unseen = |(i, b): (usize, &Block)| {
+        let name = b.file().filter(|_| !seen[i])?;
+        Some(format!(
+            "{}: a listing of `{name}` that no session has, so nothing checks it",
+            b.name
+        ))
+    };
+    wrong.extend(blocks.iter().enumerate().filter_map(unseen));
+    (sessions, wrong)
+}
+
+/// Do the lines `got` read as `want` says, a line of `...` in it standing
+/// for any lines? Spaces at a line's end aren't compared: an editor takes
+/// them off.
+fn reads_as(want: &[&str], got: &[&str]) -> bool {
+    match want.split_first() {
+        None => got.is_empty(),
+        Some((&"...", rest)) => (0..=got.len()).any(|skip| reads_as(rest, &got[skip..])),
+        Some((line, rest)) => got
+            .split_first()
+            .is_some_and(|(g, got)| g.trim_end() == line.trim_end() && reads_as(rest, got)),
+    }
+}
+
+/// Runs each command of a session, in a new directory of its files, and
+/// checks that it prints what the session says.
+fn run_session(session: &Session) -> Result<(), String> {
+    let block = session.block;
+    let stem = Path::new(&block.path).file_stem().unwrap();
+    let dir = std::env::temp_dir().join(format!(
+        "t-book-{}-{}-{}",
+        std::process::id(),
+        stem.to_string_lossy(),
+        block.line
+    ));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+    for (name, text) in &session.files {
+        let path = dir.join(name);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, text).unwrap();
+    }
+    // The `t` built with this test, before any other.
+    let t = Path::new(env!("CARGO_BIN_EXE_t")).parent().unwrap();
+    let path = std::env::join_paths(
+        std::iter::once(t.to_path_buf()).chain(std::env::split_paths(
+            &std::env::var_os("PATH").unwrap_or_default(),
+        )),
+    )
+    .unwrap();
+
+    let mut commands: Vec<(&str, Vec<&str>)> = Vec::new();
+    for line in block.code.lines() {
+        match (line.strip_prefix("$ "), commands.last_mut()) {
+            (Some(command), _) => commands.push((command, Vec::new())),
+            (None, Some((_, printed))) => printed.push(line),
+            (None, None) => unreachable!("a session starts with `$ `"),
+        }
+    }
+    let mut result = Ok(());
+    for (command, want) in commands {
+        // What it writes to where errors go, among what it prints, as a
+        // terminal shows it.
+        let out = Command::new("sh")
+            .arg("-c")
+            .arg(format!("exec 2>&1\n{command}"))
+            .current_dir(&dir)
+            .env("PATH", &path)
+            .stdin(Stdio::null())
+            .output()
+            .unwrap();
+        // The empty line a warning ends with, as its last, isn't shown.
+        let printed = String::from_utf8_lossy(&out.stdout).into_owned();
+        let got: Vec<&str> = printed.trim_end().lines().collect();
+        if !reads_as(&want, &got) {
+            result = Err(format!(
+                "`$ {command}` printed\n{printed}\nand not\n{}",
+                want.join("\n")
+            ));
+            break;
+        }
+    }
+    let _ = fs::remove_dir_all(&dir);
+    result
+}
+
 /// On every core: one after another, they took a minute and a half on
 /// macOS's runners. On Linux alone, as `golden` is (see `golden.rs`): what
 /// a program does in the interpreter is the same on every platform.
@@ -217,14 +469,43 @@ fn items(path: &str, src: &str) -> Result<(), String> {
     ignore = "the same on every platform: run on Linux"
 )]
 fn code_in_the_docs_parses_is_formatted_and_runs() {
-    let blocks: Vec<Block> = documents().iter().flat_map(|doc| blocks(doc)).collect();
-    assert!(blocks.len() >= 24, "only {} blocks found", blocks.len());
+    let blocks: Vec<Block> = documents().iter().flat_map(|doc| fenced(doc)).collect();
+    let rust = blocks.iter().filter(|b| b.lang == "rust").count();
+    assert!(rust >= 24, "only {rust} blocks found");
     let failures: Vec<String> = cores::on_all_cores(&blocks, |block| {
         check(block).err().map(|e| format!("{}: {e}", block.name))
     })
     .into_iter()
     .flatten()
     .collect();
+    assert!(failures.is_empty(), "{}", failures.join("\n\n"));
+}
+
+/// The book's sessions: each command prints what its chapter shows, of the
+/// files as the chapter has them there. On Linux alone, as they're run by
+/// `sh`, and compiled.
+#[test]
+#[cfg_attr(not(target_os = "linux"), ignore = "run by `sh`: on Linux")]
+fn the_book_shows_what_t_says() {
+    let chapters: Vec<Vec<Block>> = (documents().iter())
+        .filter(|doc| in_book(doc))
+        .map(|doc| fenced(doc))
+        .collect();
+    let mut all = Vec::new();
+    let mut failures = Vec::new();
+    for chapter in &chapters {
+        let (sessions, wrong) = sessions(chapter);
+        all.extend(sessions);
+        failures.extend(wrong);
+    }
+    assert!(!all.is_empty(), "no sessions found");
+    failures.extend(
+        cores::on_all_cores(&all, |session| {
+            (run_session(session).err()).map(|e| format!("{}: {e}", session.block.name))
+        })
+        .into_iter()
+        .flatten(),
+    );
     assert!(failures.is_empty(), "{}", failures.join("\n\n"));
 }
 
@@ -254,6 +535,19 @@ fn finds_blocks_and_their_markers() {
             .lines()
             .all(|l| !l.starts_with("  ") || l.starts_with("    "))
     );
+}
+
+#[test]
+fn a_session_reads_with_lines_left_out() {
+    let got = ["0 1", "1 2", "2 4", "3 8"];
+    assert!(reads_as(&got, &got));
+    assert!(reads_as(&["0 1", "...", "3 8"], &got));
+    assert!(reads_as(&["...", "3 8  "], &got));
+    assert!(reads_as(&["0 1", "1 2", "...", "2 4", "3 8", "..."], &got));
+    assert!(!reads_as(&["0 1", "...", "2 4"], &got));
+    assert!(!reads_as(&["0 1", "1 2", "2 4"], &got));
+    assert!(!reads_as(&[], &got));
+    assert!(reads_as(&[], &[]));
 }
 
 /// Each thread here checks blocks one after another, allocating all the
