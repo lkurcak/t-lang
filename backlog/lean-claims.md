@@ -2,28 +2,29 @@
 
 # Claims T can't prove, proved in Lean
 
-T's checker proves facts about a program's numbers. It can't say "for every", so "the result is in
-order" is out of its reach, and the owner decided on 22 Dec 2026 that such a claim is proved in
-Lean, by whoever wants it (`CLAUDE.md`, Decisions). Why Lean: it's from 2013 and released monthly,
-has 25 other checkers of its proofs and Mathlib, and agents know it. Anthropic's AnTT, which
-Rattle's proofs are in, is made to be embedded, but was three months old, not maintained, and
-audited by nobody outside (its `docs/overview.md`, Dec 2026). A prover of T's own would need the
-tactics and libraries that are most of Lean's 219,000 lines. Aeneas does the same for safe Rust,
-to Lean, F*, Coq and HOL4: what's hard is a program made into mathematics, not which prover.
+For what's still out of T's reach once a claim can call T's functions and say what's in an array
+([claims-in-t.md](claims-in-t.md)): heavy mathematics, a compressor. The owner decided on 22 Dec
+2026 that such a claim is proved in Lean, by whoever wants it (`CLAUDE.md`, Decisions). Why Lean:
+it's from 2013 and released monthly, has 25 other checkers of its proofs and Mathlib, and agents
+know it. Anthropic's AnTT, which Rattle's proofs are in, is made to be embedded, but was three
+months old, not maintained, and audited by nobody outside (its `docs/overview.md`, Dec 2026). A
+prover of T's own would need the tactics and libraries that are most of Lean's 219,000 lines.
+Aeneas does the same for safe Rust, to Lean, F*, Coq and HOL4: what's hard is a program made into
+mathematics, not which prover.
 
 ## Lean isn't a crutch
 
 The danger isn't unsoundness, as with `unsafe`: nothing is assumed. It's that each refusal of the
-checker's gets answered by a Lean proof, and the checker stops learning. Proposed, so it can't:
+checker's gets answered by a Lean proof, and the checker stops learning. So it can't:
 
 - **Nothing of T's asks for it or takes from it.** Lean proves what a program does beyond what T
   checks. It never stands in for a proof T asks for: an index, an operator, a refinement. Those
   are T's checker's, or `get`, or `with panic`. So `t` needs no Lean to check or run anything,
   every refusal still presses on the checker, and a mistake in what writes the Lean can make a
   claim wrong but never a program unsafe.
-- **What Lean does with ease is T's to learn.** Each retrospective reads the Lean proofs there
-  are. A claim T's refinements could say, or a step that's only arithmetic about indexes, is a
-  finding about the checker, as a program's `FRICTION.md` is.
+- **What Lean does with ease is T's to learn.** Each retrospective asks it, as `CLAUDE.md` says:
+  a claim T's refinements could say, or a step that's only arithmetic about indexes, is a finding
+  about the checker, as a program's `FRICTION.md` is.
 
 ## What says the Lean is the program
 

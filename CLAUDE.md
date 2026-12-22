@@ -64,10 +64,11 @@ The language's decisions are in each step's doc, `docs/NN-*.md`, under its own
   never wrong. Both are on GitHub Pages, at `lkurcak.github.io/t-lang` (the owner, 19 Dec 2026).
 - The book is a program a chapter: each builds one small program that runs, and T's features
   arrive as it needs them (the owner, 22 Dec 2026). Its outline is in `backlog/book.md`.
-- T goes on proving what it can by itself, and a claim beyond its checker, "sorted", is proved in
-  Lean, by whoever wants it: T doesn't become a proof assistant, or get one of its own. Lean is
-  no crutch: that it could prove something is never a reason for T's checker not to try. And
-  code with nothing proved of it stays fine to write (the owner, 22 Dec 2026).
+- T learns to say and prove a program's claims itself, "sorted" too, by T functions called in
+  claims and T functions as proofs. Lean is for what's still out of reach after that, for whoever
+  wants it, and is no crutch: that it could prove something is never a reason for T's checker not
+  to try. T doesn't become a full proof assistant, or get a second language for proofs of its own.
+  And code with nothing proved of it stays fine to write (the owner, 22 Dec 2026).
 
 ## The site
 
@@ -314,3 +315,8 @@ Each also runs `scripts/mutants.py`, the `t` of the release before its first ste
 branch's, on some tens of thousands of mutants of the tests' programs, and reads what it keeps:
 retrospective 27's found a stack that ran out and a hole since 0.8.0, neither in its steps,
 where fifty probes written for the steps found neither. `scripts/shrink.py` makes one small.
+
+And each asks whether T's checker was let off (the owner, 22 Dec 2026): of what the programs and
+steps since the last one left to Lean, to a `get` or to `with panic` though it's true, what could
+the checker have learned? What it could is a finding, on the backlog like any other, and a claim
+goes to Lean only with a line that says what in T was tried first.
