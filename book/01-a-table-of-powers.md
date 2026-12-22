@@ -3,7 +3,7 @@
 This chapter's program prints the powers of two, for as long as they fit in the integer that
 holds them:
 
-```text
+```text,finished
 $ t powers.t
  0                    1
  1                    2

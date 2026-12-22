@@ -2,7 +2,7 @@
 
 This chapter's program reads a text and says how often each letter is in it:
 
-```text
+```text,finished
 $ echo "Tea for two, and two for tea." | t letters.t
 a ### 3
 d # 1

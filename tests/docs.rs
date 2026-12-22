@@ -37,11 +37,13 @@
 //!   A whole listing after the parts must have each in it as last shown.
 //! - A `text` block that starts with `$ ` is a session: each line that
 //!   starts so is a command, which `sh` runs in a new directory holding the
-//!   chapter's files, each as last shown before the session, or as its last
-//!   version if it's shown only after. The lines under a command are what it
+//!   chapter's files, each as last shown before the session: what a reader
+//!   who types along has by then. The lines under a command are what it
 //!   prints, to its output and to where errors go, but for empty lines at
 //!   its end, and a line of `...` stands for any lines. `t` is the one built
 //!   with the test.
+//! - `text,finished`: a session with the chapter's files as they are at its
+//!   end, for what the program does, shown before it's built.
 //! - Every file is in a session's directory, so no listing goes unchecked,
 //!   and a message of `t`'s shown outside a session is refused, as nothing
 //!   would say when it changed.
@@ -91,6 +93,11 @@ impl Block {
     /// A session: commands, each with what it prints.
     fn is_session(&self) -> bool {
         in_book(&self.path) && self.lang == "text" && self.code.starts_with("$ ")
+    }
+
+    /// A session of the finished program, with every file as last shown.
+    fn is_finished(&self) -> bool {
+        self.is_session() && self.is("finished")
     }
 }
 
@@ -285,6 +292,13 @@ fn message_outside_a_session(block: &Block) -> Result<(), String> {
         "error:",
         "warning:",
     ];
+    if block.is("finished") && !block.is_session() {
+        return Err(
+            "`finished` is said of a session, a `text` block of the book's that starts \
+                    with `$ `"
+                .to_string(),
+        );
+    }
     let shown = in_book(&block.path) && block.lang == "text" && block.file().is_none();
     match STARTS.iter().find(|s| shown && block.code.starts_with(**s)) {
         Some(start) => Err(format!(
@@ -298,8 +312,8 @@ fn message_outside_a_session(block: &Block) -> Result<(), String> {
 /// A session of the book's, and the files of its directory.
 struct Session<'a> {
     block: &'a Block,
-    /// Each file of the chapter, by name, as last shown before the session,
-    /// or as its last version if it's shown only after.
+    /// Each file of the chapter shown before the session, by name, as last
+    /// shown before it; or each file as last shown, if it's `finished`.
     files: Vec<(&'a str, String)>,
 }
 
@@ -342,9 +356,12 @@ fn sessions(blocks: &[Block]) -> (Vec<Session<'_>>, Vec<String>) {
         }
         let mut files = Vec::new();
         for name in &names {
-            let all = of(name);
-            let before: Vec<usize> = all.iter().copied().filter(|i| *i < at).collect();
-            let parts = made_of(blocks, if before.is_empty() { &all } else { &before });
+            let mut shown = of(name);
+            shown.retain(|i| *i < at || block.is_finished());
+            if shown.is_empty() {
+                continue;
+            }
+            let parts = made_of(blocks, &shown);
             parts.iter().for_each(|i| seen[*i] = true);
             let text: Vec<&str> = parts.iter().map(|i| blocks[*i].code.as_str()).collect();
             files.push((*name, text.join("\n")));

@@ -13,7 +13,7 @@ if a woodchuck could chuck wood.
 
 it prints:
 
-```text
+```text,finished
 $ t words.t < wood.txt
    5 chuck
    4 a

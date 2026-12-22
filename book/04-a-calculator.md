@@ -16,7 +16,7 @@ wrong with it. Given these, in `sums.txt`:
 
 it prints:
 
-```text
+```text,finished
 $ t calc.t < sums.txt
 2 * (3 + 4) = 14
 1 + 2 * 3 - 4 = 3
