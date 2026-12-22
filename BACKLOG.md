@@ -7,8 +7,6 @@
 
 ## Later
 
-- Deep: [Claims T can't prove, proved in Lean](backlog/lean-claims.md): how a function says one,
-  and its MIR written out as Lean. A design note first, tried on an insertion sort proved by hand.
 - A termination check, for a function that asks for it: it says what gets smaller at each call of
   itself and each loop. None is checked today, so `fn f(n: u64) -> { r: u64 | r < n && r > n } {
   f(n) }` checks, and a function is a theorem only if its reader sees that it ends ("What isn't an
@@ -16,6 +14,12 @@
 - A call made for what it proves, and not run: `let _s = gauss(n);` proves that `n * (n + 1) / 2`
   is the sum, and costs `n` calls. After the termination check: `let _r = f(5);`, of the `f` above,
   proves `a[1000]` in range of any `a`, which is sound only as the call never returns.
+- Deep: [Claims that call T's functions](backlog/claims-in-t.md): `sorted(a)`, a recursive T
+  function, in a refinement, which can call only measures. After the termination check.
+- Deep: [What's in an array, known to the checker](backlog/claims-in-t.md): `a[0] <= a[1]` in a
+  refinement, and which values `a.swap(i, j)` or `a[i] = v` moved and which it left.
+- Deep: [Claims T can't prove, proved in Lean](backlog/lean-claims.md): how a function says one,
+  and its MIR written out as Lean. After the four above, for what they leave out of reach.
 - [What t-chess's tests miss](backlog/t-chess-tests.md): its moves match perft's published counts,
   but a `safe` without `apply`, which takes no pawn en passant, passes all 20 tests, as does the
   computer without its promotion and en passant terms. `ai-mate.txt` is a game of two players.
