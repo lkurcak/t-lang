@@ -305,9 +305,9 @@ And the traps in probing itself:
 
 ## The process, at each retrospective
 
-A retrospective is open first: what's going wrong, what are we avoiding, and does the work keep to
-the Decisions above? What's below is only what has earned its place by catching something, and a
-check that stops doing so goes (the owner, 22 Dec 2026).
+A retrospective is open to any idea first (the owner, 22 Dec 2026): what's going wrong, what are we
+avoiding, and does the work keep to the Decisions above? A specific check is below only if it has
+earned its place by catching something, and goes when it stops.
 
 Each retrospective looks at how the work goes as well as at the design: CI's times
 (`scripts/ci_times.py` for the trend of the test jobs, `scripts/ci_times.py RUN_ID` for where
