@@ -1,10 +1,3 @@
-[← T's book: which shape?](../book-approach.md)
-
-*A sample of "A program a chapter": its chapter 2, whole. Chapter 1 printed a table of powers of
-two, so the reader has seen `main` and its `Os`, `let`, `for` over a range, functions, format
-strings, arithmetic that stops the program rather than wrap, and `with`, what a function says it
-may do.*
-
 # 2. Counting letters
 
 This chapter's program reads a text and says how often each letter is in it:
@@ -295,12 +288,12 @@ fn main(os: std::Os) -> Result<(), std::io::Error> {
 ## What this chapter used
 
 - Arrays, `[T; N]`, `[v; n]` and `a[i]`:
-  [programs and types](../../docs/reference.md#programs-and-types), in the reference.
+  [programs and types](../docs/reference.md#programs-and-types), in the reference.
 - An index is proved in range; facts come from conditions and from a `for`'s range:
-  [refinements and indexing](../../docs/reference.md#refinements-and-indexing).
-- `with {}`, and effects a function doesn't write: [effects](../../docs/reference.md#effects).
+  [refinements and indexing](../docs/reference.md#refinements-and-indexing).
+- `with {}`, and effects a function doesn't write: [effects](../docs/reference.md#effects).
 - `String`, `&str`, `chars`, and reading standard input:
-  [errors and libraries](../../docs/reference.md#errors-and-libraries).
+  [errors and libraries](../docs/reference.md#errors-and-libraries).
 
 ## Exercises
 

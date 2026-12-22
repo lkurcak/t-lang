@@ -31,11 +31,70 @@ rather than the Rust book's. How it changes was decided on 19 Dec (`CLAUDE.md`, 
 - Day 3 of t-aoc26 is the case for the list: "write this invariant" kept compiling after 0.131.0
   made it needless, and no test would have said so.
 
-## Its approach
+## Its approach: a program a chapter
 
-Asked of the owner on 21 Dec 2026: [T's book: which shape?](book-approach.md), a program, a
-refusal or a promise a chapter, each with its outline and a sample chapter. The ideas they came
-from:
+The owner's choice, 22 Dec 2026, over a refusal a chapter and a promise a chapter (#293 has their
+outlines and samples).
+
+Kernighan and Ritchie's way, which a language that's "Like C, but a different letter" might as
+well take. Each chapter builds one small program that runs, from a first try to the whole
+listing, and T's features arrive when the program needs them. The checker's refusals come where
+the first try was wrong, as `t` prints them. Each program is there for one of T's ideas, said in
+the chapter's first lines, and each chapter ends with exercises.
+
+Its reader has programmed, in anything. Rust isn't assumed: owning and lending get a chapter,
+not five, and the reference has the rest.
+
+1. **A table of powers.** Powers of two until they stop fitting. There for integers that say
+   how big they are, arithmetic that's right or stops, and `with`. Brings `main` and its `Os`,
+   `let`, `for`, functions, format strings.
+2. **Counting letters.** A bar for each letter of a text. There for an index that's proved, and
+   facts that come from the program. Brings arrays, `char`, `String` and `&str`, standard input.
+3. **Word frequencies.** The commonest words of a text. There for owning and lending. Brings
+   `List`, `Map`, `Option`, `match`, iterators.
+4. **A calculator.** `2 * (3 + 4)`, a line at a time, and what's wrong with a line that's wrong.
+   There for errors as values, with an `eval` that says `with {}`: no input stops it. Brings
+   enums, `Result`, `?`, `Display`.
+5. **Life.** Conway's, on a torus. There for a type that keeps a promise, its cells as many as
+   its width times its height, and signatures that ask and give. Brings structs, methods,
+   measures, modules in files, tests, transcripts.
+6. **Search and sort.** A binary search and an insertion sort. There for loops: what the checker
+   keeps for itself, and when it needs an `invariant`. Brings generics and `Ord`.
+7. **Proofs about numbers.** No program: functions that are theorems. There for what a refinement
+   is at its plainest, and where the checker stops.
+8. **A grep.** The lines of files that match. There for a program that reaches only what `main`
+   hands it. Brings arguments, files, an exit status, traits, closures.
+9. **Many hands.** The same, a thread for each file. There for values that must be used up, as a
+   thread's handle is. Brings threads, `Mutex`, `Send`.
+10. **Under the floor.** A buffer of the program's own over raw memory, and a call into C. There
+    for `unsafe`, what's taken on trust, and `export`, what's promised to strangers. Brings
+    packages.
+
+Appendices: From Rust; "What `t` said", each message in the book with the section that answers
+it; the commands.
+
+About 4,500 lines, and ten programs of 40 to 150 lines: the most to write, two or three
+sessions where the others are one or two, and the most to read through at each edition. It ages
+a program at a time. A program that still runs is still right, and a step that makes one
+shorter adds a line to `book/NEXT.md`.
+
+And whatever the shape:
+
+- It's in `book/`, on the site, and `tests/docs.rs` reads it: a listing runs and prints its
+  `// expect:` lines, and one shown for its refusal is refused with its `// error:`.
+- The refusals it shows are true ones, where the program as written could go wrong: an index
+  that may be out of range, a count that may overflow. No step makes those pass, so the book
+  doesn't break as the checker learns. What the checker can't prove though it's true is kept to
+  one chapter, about its limits.
+- Proofs about numbers are a chapter: Gauss's sum, the odd numbers' sum, a square root, and
+  where it stops.
+- An appendix, "From Rust", says what's the same and what isn't, in a table.
+- It says what it leaves out, and where the reference has it: the floats' math, C, the GPU, bare
+  metal, laws.
+- A reader with only the book writes three programs before the edition is done, as the plan
+  has it.
+
+The ideas it came from:
 
 - Working with the checker. What's T's own is the checker refusing and the programmer saying
   what they know. A section shows the code it refuses, the error as `t` prints it and the fix:
@@ -57,16 +116,12 @@ from:
 
 ## Order
 
-1. Owner: the approach, asked on 21 Dec 2026 in [book-approach.md](book-approach.md). The session
-   that's shown the answer writes it under Decisions in `CLAUDE.md`, and here, in place of "Its
-   approach", the chosen shape's outline and what "Whichever is chosen" says; moves its sample to
-   `book/`, the edition's first chapter written; and deletes `book-approach.md` and the folder
-   beside it.
-2. The first edition, in `book/`, on the site (`scripts/site.py` writes its `SUMMARY.md`), and
-   read by `tests/docs.rs`.
-3. Tested on a reader: a session with only the book, and no T in its context, writes three small
+1. The first edition, in `book/`, on the site (`scripts/site.py` writes its `SUMMARY.md`), and
+   read by `tests/docs.rs`. Its chapter 2 is there, `book/02-counting-letters.md`, the shape's
+   sample: neither reads it yet.
+2. Tested on a reader: a session with only the book, and no T in its context, writes three small
    programs. What it trips on is fixed before the edition is done.
-4. "Two speeds" goes in `CLAUDE.md` as a section of its own, and `book/NEXT.md` starts empty.
+3. "Two speeds" goes in `CLAUDE.md` as a section of its own, and `book/NEXT.md` starts empty.
 
 ## Found, writing the samples
 

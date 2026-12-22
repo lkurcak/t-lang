@@ -2,13 +2,20 @@
 
 ## Now
 
-1. Owner: [T's book: which shape?](backlog/book-approach.md): a program, a refusal or a promise
-   a chapter, each with its outline and a sample chapter on the same ground, and a pick.
-1. Deep: [T's book, its first edition](backlog/book.md): a way into T for someone new, of an
-   approach of its own, on the site; revised in editions, as the reference is with every step.
+1. Deep: [T's book, its first edition](backlog/book.md): a way into T for someone new, a program a
+   chapter, on the site; revised in editions, as the reference is with every step.
 
 ## Later
 
+- Deep: [Claims T can't prove, proved in Lean](backlog/lean-claims.md): how a function says one,
+  and its MIR written out as Lean. A design note first, tried on an insertion sort proved by hand.
+- A termination check, for a function that asks for it: it says what gets smaller at each call of
+  itself and each loop. None is checked today, so `fn f(n: u64) -> { r: u64 | r < n && r > n } {
+  f(n) }` checks, and a function is a theorem only if its reader sees that it ends ("What isn't an
+  effect yet" in `docs/07-effects.md` has what's hard: Landin's knot, a trait's methods).
+- A call made for what it proves, and not run: `let _s = gauss(n);` proves that `n * (n + 1) / 2`
+  is the sum, and costs `n` calls. After the termination check: `let _r = f(5);`, of the `f` above,
+  proves `a[1000]` in range of any `a`, which is sound only as the call never returns.
 - [What t-chess's tests miss](backlog/t-chess-tests.md): its moves match perft's published counts,
   but a `safe` without `apply`, which takes no pawn en passant, passes all 20 tests, as does the
   computer without its promotion and en passant terms. `ai-mate.txt` is a game of two players.
