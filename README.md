@@ -17,6 +17,8 @@ fn main(os: std::Os) -> Result<(), std::io::Error> {
 generics and closures; [examples/list.t](examples/list.t) shows ownership
 and borrowing.
 
+[The book](book/00-preface.md) is the way in, for someone new: a small program a
+chapter, from a table of powers to a call into C.
 The [language reference](docs/reference.md) brings together the current
 rules for types, inference, ownership, effects, visibility, and refinements.
 The [numbered design notes](#roadmap) explain how those rules developed.

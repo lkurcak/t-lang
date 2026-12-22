@@ -1,11 +1,11 @@
-# T's site, lkurcak.github.io/t-lang: the README, the language reference and
-# the design notes. scripts/site.py copies them beside this file, in
+# T's site, lkurcak.github.io/t-lang: the README, the book, the language
+# reference and the design notes. scripts/site.py copies them beside this file, in
 # target/site, writes their SUMMARY.md and builds it; .github/workflows/pages.yml
 # publishes it.
 
 [book]
 title = "T"
-description = "A small systems language with no garbage collector and no runtime: its reference and design notes."
+description = "A small systems language with no garbage collector and no runtime: its book, its reference and its design notes."
 language = "en"
 
 [build]

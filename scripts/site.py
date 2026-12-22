@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
-"""Builds T's site, lkurcak.github.io/t-lang: the README, the language
-reference and the design notes, as an mdBook (`site/book.toml`).
+"""Builds T's site, lkurcak.github.io/t-lang: the README, the book, the
+language reference and the design notes, as an mdBook (`site/book.toml`).
 
     python3 scripts/site.py
 
 It needs `mdbook` on `PATH` (or `$MDBOOK`), the version `pages.yml` pins. The
 pages are copied to `target/site/src` as they sit in the repo (`README.md`,
-`docs/*.md`), with a `SUMMARY.md` that lists the design notes in the order of
-their steps, so a new note is on the site with no line added for it. A link
+`book/*.md`, `docs/*.md`), with a `SUMMARY.md` that lists the book's chapters
+in the order of their files' names and the design notes in the order of
+their steps, so a new one is on the site with no line added for it. A link
 to a file of the repo that isn't a page, `../core/lib.t`, goes to it on
 GitHub. The site is written to `target/site/book`, whose `index.html` a
 browser opens as it is.
@@ -52,19 +53,27 @@ def title(path):
 
 
 def pages():
+    """The book's pages, its preface, chapters and appendices in the order
+    of their names: not `NEXT.md`, the notes for its next edition, or any
+    other in capitals. Then the design notes, and the other pages of `docs`."""
+    book = sorted(p.name for p in (ROOT / "book").glob("*.md"))
+    book = [f"book/{n}" for n in book if not n[0].isupper()]
     docs = sorted((p.name for p in (ROOT / "docs").glob("*.md")), key=step)
     notes = [f"docs/{n}" for n in docs if n[0].isdigit()]
     other = [f"docs/{n}" for n in docs if not n[0].isdigit() and n != "reference.md"]
-    return notes, other
+    return book, notes, other
 
 
-def summary(notes, other):
+def summary(book, notes, other):
     def entry(path):
         # A title's brackets would end the link early.
         text = title(path).replace("[", r"\[").replace("]", r"\]")
         return f"- [{text}]({path})"
 
     lines = ["# Summary", "", "[Introduction](README.md)", ""]
+    lines += ["# The book", ""]
+    lines += [entry(p) for p in book]
+    lines += ["", "# The language", ""]
     lines += [entry("docs/reference.md"), "", "# Design notes", ""]
     lines += [entry(p) for p in notes]
     lines += ["", "# How `t` works", ""]
@@ -82,6 +91,16 @@ def rewrite(path, text, staged, errors):
         if FENCE.match(line):
             info = line.strip()[3:]
             fence = None if fence is not None else info.split(",")[0].strip()
+            # What the book's blocks say after their language is for the
+            # tests (`tests/docs.rs`): which file a listing is, and that a
+            # session has the chapter's files as they end. The file's name
+            # is for the reader too, who types it in: it goes above.
+            if path.startswith("book/") and fence is not None:
+                indent = line[: len(line) - len(line.lstrip())]
+                for said in info.split(",")[1:]:
+                    if said.startswith("file="):
+                        out.append(f"{indent}<small>`{said[5:]}`</small>\n\n")
+                line = line.replace(info, fence)
             out.append(line)
             continue
         if fence is not None:
@@ -115,8 +134,8 @@ def target(path, number, link, staged, errors):
 
 
 def stage():
-    notes, other = pages()
-    staged = ["README.md", "docs/reference.md", *notes, *other]
+    book, notes, other = pages()
+    staged = ["README.md", *book, "docs/reference.md", *notes, *other]
     if (OUT / "src").exists():
         shutil.rmtree(OUT / "src")
     errors = []
@@ -124,7 +143,7 @@ def stage():
         dest = OUT / "src" / path
         dest.parent.mkdir(parents=True, exist_ok=True)
         dest.write_text(rewrite(path, (ROOT / path).read_text(), set(staged), errors))
-    (OUT / "src" / "SUMMARY.md").write_text(summary(notes, other))
+    (OUT / "src" / "SUMMARY.md").write_text(summary(book, notes, other))
     shutil.copy(ROOT / "site" / "book.toml", OUT / "book.toml")
     return staged, errors
 

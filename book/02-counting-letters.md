@@ -2,7 +2,7 @@
 
 This chapter's program reads a text and says how often each letter is in it:
 
-```text
+```text,finished
 $ echo "Tea for two, and two for tea." | t letters.t
 a ### 3
 d # 1
@@ -16,7 +16,8 @@ w ## 2
 ```
 
 It needs a place for twenty-six counts, a way from a letter to its count, and the text. We take
-them in that order, and the second is where T first says no.
+them in that order. The second is where the checker asks for something that chapter 1's
+arithmetic never needed: a proof it won't do without.
 
 ## Twenty-six counts
 
@@ -30,7 +31,7 @@ A `char` is a character, and `c as u32` is its number: 97 for `a`, 98 for `b`, a
 written into the program for now, and a last line that prints what was counted for `t`, letter
 19:
 
-```rust,error
+```rust,file=letters.t
 fn main(os: std::Os) -> Result<(), std::io::Error> {
     let mut out = os.stdout;
     let text = "tea for two";
@@ -41,13 +42,14 @@ fn main(os: std::Os) -> Result<(), std::io::Error> {
     }
     out.line(&counts[19])
 }
-// error: can't prove `i < self.len()` for argument `i` of `index_mut`
 ```
 
 `text.chars()` gives a string's characters one at a time, and the `for` runs its body with each.
-The loop reads as it would in most languages, and in most of them it compiles. T doesn't run it:
+`counts[i] += 1` adds one to a slot, as `counts[i] = counts[i] + 1` would. The loop reads as it
+would in most languages, and in most of them it compiles. T doesn't run it:
 
 ```text
+$ t letters.t
 type error: can't prove `i < self.len()` for argument `i` of `index_mut`
  --> letters.t:7:16
   |
@@ -60,10 +62,11 @@ type error: can't prove `i < self.len()` for argument `i` of `index_mut`
 
 ## What the checker said
 
-The message is worth reading slowly once, as every refusal of this kind has the same parts.
+The message has the parts that `double`'s had in chapter 1, and it's worth reading slowly once
+more, as this time there's more in them than a type.
 
 The first line says what was asked, and by whom. `counts[i] += 1` changes a slot of the array,
-and getting at a slot to change is a call of a function, `index_mut`. That function asks
+and getting at a slot to change it is a call of a function, `index_mut`. That function asks
 something of its argument: `i < self.len()`, an index below the array's length. A function in T
 can ask things of its arguments (chapter 5 writes some), and what it asks is proved where it's
 called, before the program runs.
@@ -75,27 +78,57 @@ is where `i` came from. `0 <= c && c <= 1114111` is all it has about `c`: it's a
 character. (The gap in the middle is a stretch of numbers that aren't characters.) Nothing says
 `c` is a letter, because nothing in the program says so.
 
-And the note between them is the checker being careful about its own claim: it hasn't shown the
-index is out of range, only failed to show it's in. This time the index really can be out of
-range. `{` is character 123, which makes `i` 26, one past the end. In C that line would add one
-to whatever sits in memory after the array. T has nothing to run there: an index is proved, or
-the program doesn't start.
+And the note between them is the checker being careful about its own claim, as before: it hasn't
+shown the index is out of range, only failed to show it's in. This time the index really can be
+out of range. `{` is character 123, which makes `i` 26, one past the end. In C that line would
+add one to whatever sits in memory after the array. T has nothing to run there.
 
-The text here has no `{`, but it has two spaces, and a space is character 32. Then `c - 97` isn't
-a `u32` at all, and the subtraction stops the program, as chapter 1's table stopped at 2 to the
-64th. So the line has two ways to go wrong, and T treats them differently. Arithmetic that can't
-give the right number stops the program, and a function that hasn't promised otherwise is
-allowed to: `main` here says no `with`, so it may. An index out of range has no such way out.
-`index_mut` asks for one in range, and what a function asks is never left for the run to find
-out.
+Notice what the message doesn't offer. `double`'s said "say `with panic`", and went away when
+`double` stopped promising. There's no such line here, and `main` promises nothing. Arithmetic
+that can't give the right number stops the program, and a function is allowed to do that unless
+it says otherwise. An index out of range has no such way out. `index_mut` asks for one in range,
+and what a function asks is never left for the run to find out: it's proved, or the program
+doesn't start.
 
 ## Saying what we know
 
-There is no way to tell the checker "trust me, it's a letter". What it wants is for it to be
-true, and it isn't, yet: the program has to do something about a character that's no letter.
-Skipping it will do:
+There's no way to tell the checker "trust me". It wants `i` to be below 26, and the program has
+to make that true. A test would:
 
-```rust
+```rust,file=letters.t
+fn main(os: std::Os) -> Result<(), std::io::Error> {
+    let mut out = os.stdout;
+    let text = "tea for two";
+    let mut counts = [0u32; 26];
+    for c in text.chars() {
+        let i = (c as u32 - 'a' as u32) as usize;
+        if i < 26 {
+            counts[i] += 1;
+        }
+    }
+    out.line(&counts[19])
+}
+```
+
+```text
+$ t letters.t
+runtime error: integer overflow
+ --> letters.t:6:17
+  |
+6 |         let i = (c as u32 - 'a' as u32) as usize;
+  |                 ^^^^^^^^^^^^^^^^^^^^^^^
+```
+
+The checker is content, and the program is wrong. The text has two spaces in it, and a space is
+character 32. Then `c - 97` isn't a `u32` at all, and the subtraction stops the program, as
+chapter 1's table stopped at 2 to the 64th.
+
+So that line had two ways to go wrong, and the test answered the one the checker asked about. It
+was the wrong thing to say. What we know isn't that the index is small. It's that the counts are
+for letters, and the program has yet to do something about a character that isn't one. Skipping
+it will do:
+
+```rust,file=letters.t
 fn main(os: std::Os) -> Result<(), std::io::Error> {
     let mut out = os.stdout;
     let text = "tea for two";
@@ -106,29 +139,41 @@ fn main(os: std::Os) -> Result<(), std::io::Error> {
             counts[i] += 1;
         }
     }
-    out.line(&counts[19]) // expect: 2
+    out.line(&counts[19])
 }
+```
+
+```text
+$ t letters.t
+2
 ```
 
 Inside the `if`, the checker knows what its condition says: `c` is at least 97 and at most 122.
 So `c - 97` is at least 0, and the subtraction can't stop the program; and it's at most 25, which
-is what `index_mut` asked. The line it refused it now proves, and the subtraction above it too,
-from a test the program needed anyway.
+is what `index_mut` asked. One test, about the character, and both of the line's ways to go
+wrong are gone.
 
 That's most of what working with T's checker is. It asks a question; the answer is a fact; and a
-fact comes from the program. This one came from a condition. Before the chapter is out another
-comes from a loop's range, and later chapters get them from types and from what other functions
-promise.
+fact comes from the program. It's worth making it the fact the program is about. This one came
+from a condition. Before the chapter is out another comes from a loop's range, and later chapters
+get them from types and from what other functions promise.
 
 `counts[19]` in the last line needed no `if`: 19 is below 26, and the checker can count.
 
 ## A function of its own, and what may still go wrong
 
-Counting is one job and printing another, so the count gets a function. While we move it, capital
-letters can count too: `to_ascii_lowercase` gives `t` for `T` and leaves every other character
-as it was.
+Counting is one job and printing another, so the count gets a function, `tally`. While we move
+it, capital letters can count too: `to_ascii_lowercase` gives `t` for `T`, and leaves every
+other character as it was.
 
-```rust
+And there's a question to ask of `tally`: may a call of it stop the program? Chapter 1 asked by
+writing `with {}` and seeing what the checker said. There's a way that refuses nothing. With
+`#![warn(implicit_panics)]` at the top of the file, under the `//!` comment that says what the
+file is if it has one, `t check` warns of each operation in it that wasn't proved safe:
+
+```rust,file=letters.t
+#![warn(implicit_panics)]
+
 fn tally(text: &str) -> [u32; 26] {
     let mut counts = [0u32; 26];
     for c in text.chars() {
@@ -144,53 +189,36 @@ fn tally(text: &str) -> [u32; 26] {
 fn main(os: std::Os) -> Result<(), std::io::Error> {
     let mut out = os.stdout;
     let counts = tally("Tea for two");
-    out.line(&counts[19]) // expect: 2
+    out.line(&counts[19])
 }
-```
-
-`&str` is a string someone else owns, lent to `tally` to read; chapter 3 is about lending. The
-second `let c` makes a new `c` that hides the first, which is fine in T, and common.
-
-Chapter 1 ended with `with {}`, a function's promise that a call of it does nothing but work out
-its result: it can't stop the program. Can `tally` make it? Write it and the checker answers:
-
-```rust,error
-fn tally(text: &str) -> [u32; 26] with {} {
-    let mut counts = [0u32; 26];
-    for c in text.chars() {
-        let c = c.to_ascii_lowercase();
-        if 'a' <= c && c <= 'z' {
-            let i = (c as u32 - 'a' as u32) as usize;
-            counts[i] += 1;
-        }
-    }
-    counts
-}
-// error: `+=` may panic, but `tally` doesn't say `with panic`
 ```
 
 ```text
-type error: `+=` may panic, but `tally` doesn't say `with panic`
- --> letters.t:7:13
+$ t check letters.t
+warning: `+=` may panic: it wasn't proved not to
+ --> letters.t:9:13
   |
-7 |             counts[i] += 1;
+9 |             counts[i] += 1;
   |             ^^^^^^^^^^^^^^
-  = help: say `with panic`
-  = help: or drop the `with`: it isn't exported, so it can have its body's effects
   = note: required condition: the result of `+` must fit in `u32`
   = note: the current proof procedure could not establish this condition from the available facts; this does not show that it is false
+  = note: `#[allow(implicit_panics)]` turns this off
 ```
 
-It's the count itself. A `u32` holds up to 4,294,967,295, and on a 64-bit machine a text can have
-more `e`s than that. The checker is right again, and this time the honest answer isn't a test. No
-letter count needs to go on past four billion; it needs to not print a wrong number if it ever
-gets there. So we take the help's second offer and drop the `with {}`: `tally` may stop the
-program, and its type says so, as T works out what a function may do when it doesn't write it.
+`&str` is a string that someone else owns, lent to `tally` to read; chapter 3 is about lending.
+The second `let c` makes a new `c` that hides the first, which is fine in T, and common. And
+`tally`'s last line, `counts` with no semicolon, is what it gives back.
 
-It's worth knowing exactly what was left unproved, and `t` will list it. With
-`#![warn(implicit_panics)]` as the file's first line, `t check` warns of each operation that may
-stop the program. For this program it names one, the `+=`. The subtraction, the `as` conversions
-and the index aren't on the list: they can't.
+One warning. The subtraction, the `as` conversions and the index aren't on the list: they can't
+go wrong. What's left is the count itself. A `u32` holds up to 4,294,967,295, and on a 64-bit
+machine a text can have more `e`s than that. If `tally` said `with {}`, this warning would be the
+error that refuses it.
+
+The checker is right again, and this time the honest answer isn't a test. No count of letters
+needs to go on past four billion; it needs not to print a wrong number if it ever gets there.
+Stopping is the right thing for it to do. So `tally` says nothing after its result, its type
+says it may panic, as T works that out, and we've seen exactly where. The line that asked has
+done its work, and comes out.
 
 ## The text
 
@@ -237,7 +265,7 @@ use for the number.
 
 ## The whole program
 
-```rust
+```rust,file=letters.t
 use alloc::string::String;
 
 fn tally(text: &str) -> [u32; 26] {
@@ -271,19 +299,11 @@ fn main(os: std::Os) -> Result<(), std::io::Error> {
     }
     Ok(())
 }
-// stdin: Tea for two, and two for tea.
-// expect: a ### 3
-// expect: d # 1
-// expect: e ## 2
-// expect: f ## 2
-// expect: n # 1
-// expect: o #### 4
-// expect: r ## 2
-// expect: t #### 4
-// expect: w ## 2
 ```
 
-`text.as_str()` lends the `String` as the `&str` that `tally` takes.
+`text.as_str()` lends the `String` as the `&str` that `tally` takes. The program reads its
+standard input, so it's run with a text piped in, as at the top of the chapter, or with a file:
+`t letters.t < letters.t` counts the letters of its own source.
 
 ## What this chapter used
 
@@ -291,16 +311,16 @@ fn main(os: std::Os) -> Result<(), std::io::Error> {
   [programs and types](../docs/reference.md#programs-and-types), in the reference.
 - An index is proved in range; facts come from conditions and from a `for`'s range:
   [refinements and indexing](../docs/reference.md#refinements-and-indexing).
-- `with {}`, and effects a function doesn't write: [effects](../docs/reference.md#effects).
-- `String`, `&str`, `chars`, and reading standard input:
+- The lint `implicit_panics`, and turning lints on and off:
   [errors and libraries](../docs/reference.md#errors-and-libraries).
+- `String`, `&str`, `chars`, and reading standard input: the same section.
 
 ## Exercises
 
 1. Count the digits `0` to `9` too, in an array of their own, and print them after the letters.
 2. Print one more line, saying how many characters were no letter at all. Can that count
    overflow? Ask the checker, with `with {}` on a function that does only that, and ask twice:
-   with the count a `u32`, and a `usize`. Its answers differ, and its note says why.
+   with the count a `u32`, and a `usize`. Its answers differ. Why is it right both times?
 3. Make every bar at most 40 `#`s long, the longest exactly 40 and the others in proportion, by
    a function that says `with {}`. The checker will ask what the division divides by, and
    whether the answer fits.
