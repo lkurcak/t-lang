@@ -36,7 +36,7 @@ in one list, and the promise is that the list is `width * height` long. Whoever 
 has to prove that. Whoever has one may rely on it. And the functions around it say in their
 signatures what they need of their arguments and what they give back, so that the checker can
 hold each call to it. With those two, no cell of the board is ever looked for outside the list,
-and nothing looks to see at run time.
+and that's known before the program has run once.
 
 It's also the first program in more than one file, and the first that comes with tests.
 
@@ -192,8 +192,9 @@ know where their coordinates came from.
 
 And now the index is proved. Since `y < height`, `y` is at most `height - 1`, so `y * width` is
 at most `width * height - width`, and adding an `x` below `width` stays below `width * height`,
-which is the length of the list. That's the checker's work, done once, here; nothing of it is
-left in the compiled program but the multiplication and the addition.
+which is the length of the list. That's the checker's work, done once, here. A program built
+with `--release` has nothing of it left but the multiplication and the addition; one built
+without looks again as it runs, in case the checker itself was wrong.
 
 `width()` and `height()` are there so that signatures can talk about a board. A signature is
 read by callers, in other modules too, and can't name fields they can't see. A method marked
