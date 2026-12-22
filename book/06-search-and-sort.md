@@ -126,6 +126,10 @@ it's true every time round, however many times that is, and after the loop as we
 checker uses it in all those places. Here the second check is easy: `at` either stays as it
 was or becomes `i`, which is below `s.len()`. It's the first that fails.
 
+(An invariant is about the variables that live across the rounds. A `for`'s own variable, `i`
+here, isn't one of them, and its invariant can't name it. Where a claim needs the counter
+itself, the loop is a `while` with a counter of its own, as the search below is.)
+
 ```text
 $ t check race.t
 type error: can't prove `at < s.len()` for the loop's invariant, as the loop starts
@@ -203,6 +207,13 @@ that both places are in it: `i` is, by the range, and `at` is because `least` sa
 This loop has no invariant written. It changes no variable of its own; what it changes is
 what's in the slice, and nothing that it needs to know depends on that. A slice is as long
 after a `swap` as before, which `swap` says as chapter 5's `set` did.
+
+That's the commonest reason a loop needs nothing said, and there are two more. What a loop's
+first line says, the checker knows inside it: that a `for`'s variable is in its range, and
+that a `while`'s condition held at the top of the body. And it knows that a `usize` which
+goes up by one each time round a `for` over a slice can't overflow, as nothing has more
+values than a `usize` counts. Count in a `u32` and it's refused, rightly: a slice can be
+longer than that. What it must be told is mostly what ties two changing things together.
 
 Nothing here copies a `T`, or could: `sort` wasn't told that a `T` can be copied. `least`
 compares values where they are, and `swap` exchanges them in place. So the one function sorts

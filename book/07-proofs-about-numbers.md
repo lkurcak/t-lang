@@ -151,8 +151,9 @@ This time nothing is wrong. The function is right for every `n`, and the checker
 Read what it wants: twice the half of `n + n * n` should be `n + n * n` again. Division of
 whole numbers rounds down, so that's true only of even numbers: twice the half of 7 is 6. And
 `n * (n + 1)` *is* always even, as one of two neighbors is. That's the step the checker doesn't
-take. It's sure about sums and comparisons, it knows a fair amount about products, and about
-remainders it knows little. Its second note has been under nearly every refusal since chapter
+take. It's sure about sums and comparisons, and it knows a fair amount about products. Of a
+remainder it knows the bounds, that `x % 8` is below 8, which is all an index round a ring
+needs; what it means for one number to divide another, it mostly doesn't. Its second note has been under nearly every refusal since chapter
 1, and here's the case it was written for: *this does not show that it is false*.
 
 What it needs can be said, and proved, as a function:
@@ -413,7 +414,8 @@ fn main(os: std::Os) -> Result<(), std::io::Error> {
    square_of_sum(a: u32, b: u32) ensures ..`, and find how much body it needs. Then try the
    cube of a sum.
 3. Give `odds` a loop in place of its recursion. The invariant has to say the theorem of the
-   rounds so far, and one thing more about how far that is.
+   rounds so far, and one thing more about how far that is. Count with a `while`, as `root`
+   does: a `for`'s invariant can't name the loop's own variable.
 4. Take the call of `even` out of `gauss`, and give `gauss` the result type `{ s: u64 | s ==
    n * (n + 1) / 2 }`. It checks, with no lemma. Now give `sum_to` that type as well. Which
    of them can `two_triangles` still be proved from, and why not the other?

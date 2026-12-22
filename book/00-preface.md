@@ -55,5 +55,9 @@ The book is a way in, and leaves a good deal out: numbers with a point, most of 
 with C, programs for a graphics card or for a machine with no operating system. Chapter 10
 ends with [a list](10-under-the-floor.md#what-this-book-left-out) of where each is. The
 [reference](../docs/reference.md) has the whole language, tersely; each feature's design
-note, linked from it, says why it's the way it is. And [appendix B](b-what-t-said.md) lists
-every message in the book, for when `t` says one of them to you.
+note, linked from it, says why it's the way it is.
+
+Two appendices are for when you're writing a program of your own.
+[Appendix B](b-what-t-said.md) lists every message in the book, for when `t` says one of them
+to you. And [appendix D](d-the-library.md) is the library in brief, the functions a first
+program wants, as the ten programs here used only what they needed.

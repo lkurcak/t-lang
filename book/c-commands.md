@@ -37,6 +37,19 @@ A program that ran to its end has status 0, or what its `main` gave: an `ExitCod
 an `Err`. One that panicked has 101, after a `runtime error` that says where. One that `t`
 refused never started, and `t` itself has status 1.
 
+And one that couldn't write the last of its output as it ended has 1, whatever `main` gave.
+On Linux, `/dev/full` is a file that's always full:
+
+```text
+$ t hello.t T > /dev/full; echo "status $?"
+runtime error: cannot flush stdout: No space left on device (os error 28)
+ --> hello.t:1:4
+  |
+1 | fn main(os: std::Os) -> Result<(), std::io::Error> {
+  |    ^^^^
+status 1
+```
+
 ## Checking
 
 `t check hello.t` checks and stops there. It prints nothing when there's nothing to say, and
@@ -69,8 +82,9 @@ The C compiler is the one `$CC` names, or else `clang`, or else `cc`.
 `t test hello.t` runs each function marked `#[test]`, each as a program of its own, and then
 the program's transcript if it has one: the file named like it with `.run` for `.t`. In a
 transcript, a line that starts with two spaces and a `$` is a run of the program, the indented
-lines after it are what it should print, and a last line like `[2]` is the status it should
-end with, if that isn't 0. [Chapter 5](05-life-on-a-torus.md#the-program) has one, and
+lines after it are what it should print, to its output and to where errors go alike, and a
+last line like `[2]` is the status it should end with, if that isn't 0. A run starts in the
+transcript's directory. [Chapter 5](05-life-on-a-torus.md#the-program) has one, and
 [chapter 8](08-a-grep.md#tested-as-its-run) another.
 
 - `t test hello.t blink` runs only the tests with `blink` in their names.

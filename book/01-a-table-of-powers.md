@@ -65,6 +65,11 @@ gives back the same, which is what its first line says after the `->`: a
 gives back whatever `line` gave. If that's an `Err`, the error is printed and the program ends
 with a status that says it failed.
 
+(A stream doesn't write each line as it's given it. It keeps them and writes many at once,
+which is faster, so a failure may come later than the `line` that was lost: at the latest as
+the program ends, when `t` writes what's left and says so if it can't. `out.flush()` writes
+what's kept there and then, and gives the `Result` of that.)
+
 ## The table, first try
 
 Each power of two is twice the one before, so the table needs a variable for the power, a loop,

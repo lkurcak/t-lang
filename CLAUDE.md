@@ -63,7 +63,8 @@ The language's decisions are in each step's doc, `docs/NN-*.md`, under its own
   step keeps the book's code passing with the smallest fix, so the book can be out of date but
   never wrong. Both are on GitHub Pages, at `lkurcak.github.io/t-lang` (the owner, 19 Dec 2026).
 - The book is a program a chapter: each builds one small program that runs, and T's features
-  arrive as it needs them (the owner, 22 Dec 2026). Its outline is in `backlog/book.md`.
+  arrive as it needs them (the owner, 22 Dec 2026). Its outline is its preface,
+  `book/00-preface.md`.
 - T learns to say and prove a program's claims itself, "sorted" too, by T functions called in
   claims and T functions as proofs. Lean is for what's still out of reach after that, for whoever
   wants it, and is no crutch: that it could prove something is never a reason for T's checker not
@@ -72,13 +73,53 @@ The language's decisions are in each step's doc, `docs/NN-*.md`, under its own
 
 ## The site
 
-T's site, `lkurcak.github.io/t-lang`, is the README, `docs/reference.md` and the design notes as
-an mdBook (`site/book.toml`), built by `python3 scripts/site.py`, with the mdBook `pages.yml`
-pins on `PATH` or in `$MDBOOK`, into `target/site/book`. `pages.yml` builds it on a pull request
-that changes them and publishes it from `main`. A new design note is on it with nothing added, as
-its `SUMMARY.md` is written from the notes' titles in the order of their steps; a link to a file
+T's site, `lkurcak.github.io/t-lang`, is the README, the book, `docs/reference.md` and the design
+notes as an mdBook (`site/book.toml`), built by `python3 scripts/site.py`, with the mdBook
+`pages.yml` pins on `PATH` or in `$MDBOOK`, into `target/site/book`. `pages.yml` builds it on a
+pull request that changes them and publishes it from `main`. A new design note is on it with
+nothing added, as its `SUMMARY.md` is written from the notes' titles in the order of their steps,
+and a new page of the book's by its file's name, unless that's in capitals; a link to a file
 of the repo that isn't a page goes to GitHub, and one to a file or a heading that isn't there
 fails the build.
+
+## The book
+
+`book/` is T's book: a preface, ten chapters, a program each, and four appendices. It and the
+reference move at two speeds.
+
+- The reference changes with each feature, in its step's pull request.
+- The book changes in editions, each a `Deep:` item that reads it whole and revises it in one
+  voice. Patched by every step, it would become a second reference: each step adds its
+  feature's paragraph, and nobody keeps the path through it or what it leaves out.
+- Between editions its code is checked on every pull request, so it's never wrong, only out of
+  date. A step that breaks a listing, or changes the words of a message it shows, makes the
+  smallest fix that passes. A step that makes a passage out of date (a workaround it makes
+  needless, a better way to write it) adds a line to `book/NEXT.md`, what the next edition takes
+  in. Each retrospective reads that, and puts the next edition on Now when it has grown or
+  something central has moved.
+- Day 3 of t-aoc26 is the case for the list: "write this invariant" kept compiling after 0.131.0
+  made it needless, and no test would have said so.
+
+`tests/docs.rs` runs the book, and its header says how a block is marked. A listing is a file
+(`rust,file=race.t`) or a part of one (`part=least`), which a later block of the same name
+replaces. A `text` block that starts with `$ ` is a session: `sh` runs its commands in a
+directory of the files as shown before it (`text,finished`: as the chapter ends), with the
+test's `t`, and what they print is compared line for line. So the book shows no message that
+`t` doesn't print, a listing that no session has is refused, and so is a message outside a
+session, or one in appendix B's tables that no session shows. The site shows a listing's file
+name above it (`scripts/site.py`).
+
+What an edition keeps to:
+
+- A refusal it shows is a true one, where the program as written could go wrong: an index that
+  may be out of range, a count that may overflow. No step makes those pass, so the book doesn't
+  break as the checker learns. What the checker can't prove though it's true is kept to chapter
+  7, about its limits, where a step that proves more takes a passage's point away.
+- It says what it leaves out, and where the reference has it: "What this book left out", in
+  chapter 10.
+- Before it's done, a reader with only the book writes three small programs: a fresh agent, in
+  a directory that holds `book/*.md` and a copy of `t`, told to read nothing else of T's. What it
+  trips on is fixed in the book, or goes on the backlog if it's `t`'s to fix.
 
 ## What's outside T
 

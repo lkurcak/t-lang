@@ -19,8 +19,14 @@ A refusal that's about a proof has notes under it, and they're where to look fir
 - `facts from before this loop are not assumed for every iteration` says the missing fact is
   one a loop has to keep: an `invariant`. [Chapter 6](06-search-and-sort.md#the-least-of-them).
 
-A check goes on past a proof that failed, and stops at the first error of any other kind. So
-there may be more to come: fix what's said and ask again.
+Two things in the notes look odder than they are. `2 * core::num::greatest::<isize>() + 1` is
+the greatest `usize`, said so that it's right on a machine of any size. And a condition is
+often the arithmetic's own, solved for a variable: `-1 <= n && n <= 254` is what it takes for
+`n + 1` to fit a `u8`.
+
+After a `can't prove`, a check goes on to the next. Any other error is the last one it
+reports, a `may panic` among them. So there may be more to come: fix what's said and ask
+again.
 
 ## What a function may do
 
@@ -57,13 +63,153 @@ there may be more to come: fix what's said and ask again.
 | ``cannot borrow `counts` as mutable while `counts` is borrowed`` | Something is being changed while a reference into it is still in use. | [3](03-word-frequencies.md#the-commonest-first-try) |
 | ``cannot borrow `n` as mutable more than once at a time`` | Two things both want to change it. Between threads, that's a `Mutex`. | [9](09-many-hands.md#a-count-shared) |
 | ``use of moved value `counts` `` | The value was handed to something else, which owns it now. | [3](03-word-frequencies.md#turning-the-map-around) |
-| ``this value is never used up, and its type, `JoinHandle<..>`, isn't `Discard` `` | A value that mustn't be dropped was. Hand it to what takes it: for a thread's handle, `join`. | [9](09-many-hands.md#a-thread-for-each) |
+| ``this value is never used up, and its type, `JoinHandle<Result<String, Error>>`, isn't `Discard` `` | A value that mustn't be dropped was. Hand it to what takes it: for a thread's handle, `join`. | [9](09-many-hands.md#a-thread-for-each) |
 
 ## As the program runs
 
-Each of these ends the program with status 101.
+The first two end the program with status 101, and the third with 1.
 
 | `t` said | It means | Where |
 | --- | --- | --- |
 | `runtime error: integer overflow` | A result didn't fit its type, in a function that was allowed to stop. | [1](01-a-table-of-powers.md#the-table-first-try), [2](02-counting-letters.md#saying-what-we-know), [4](04-a-calculator.md#a-number-first-try) |
 | ``runtime error: panicked: assertion `left == right` failed`` | An `assert_eq` whose two sides differed. Both are printed under it. | [5](05-life-on-a-torus.md#a-generation-and-a-test) |
+| `runtime error: cannot flush stdout` | The last of the output couldn't be written as the program ended: a full disk, a reader gone. | [1](01-a-table-of-powers.md#hello), [C](c-commands.md#running) |
+
+## Five more, from programs of your own
+
+The book's programs didn't meet these, and a first program of your own soon does.
+
+**A `String` asked what a `&str` knows.** What reads text is `str`'s: lend the string first,
+`text.as_str().trim()`. A `String` handed where a `&str` is wanted is told
+``expected `str`, found `String` ``, and wants the same.
+
+```rust,file=shout.t
+use alloc::string::String;
+
+fn main(os: std::Os) -> Result<(), std::io::Error> {
+    let mut stdin = os.stdin;
+    let mut out = os.stdout;
+    let mut text = String::new();
+    stdin.read_to_string(&mut text)?;
+    out.line(&text.trim())
+}
+```
+
+```text
+$ t check shout.t
+type error: `String` has no method `trim`
+ --> shout.t:8:20
+  |
+8 |     out.line(&text.trim())
+  |                    ^^^^
+```
+
+**A type of your own, dropped.** A value can be thrown away only if its type says it may be.
+The message says how, and [chapter 9](09-many-hands.md#why-a-thread-may-borrow) why it's
+asked.
+
+```rust,file=point.t
+struct Point { x: i32, y: i32 }
+
+fn main(os: std::Os) -> Result<(), std::io::Error> {
+    let mut out = os.stdout;
+    let p = Point { x: 3, y: 4 };
+    out.line(&f"{p.x} {p.y}")
+}
+```
+
+```text
+$ t check point.t
+type error: `p` is never used up, and its type, `Point`, isn't `Discard`; to let it be thrown away, add `#[derive(Discard)]` to `Point`
+ --> point.t:5:9
+  |
+5 |     let p = Point { x: 3, y: 4 };
+  |         ^
+note: `p` goes out of scope here
+ --> point.t:7:1
+  |
+7 | }
+  | ^
+```
+
+**Comparing, in a test.** `assert_eq` prints the two when they differ, so it asks that they
+can be shown.
+
+```rust,file=same.t
+#[derive(Eq, Discard)]
+struct Point { x: i32, y: i32 }
+
+#[test]
+fn a_point_is_itself() {
+    assert_eq(&Point { x: 3, y: 4 }, &Point { x: 3, y: 4 });
+}
+
+fn main() {}
+```
+
+```text
+$ t check same.t
+type error: `assert_eq` needs its `T` to implement `core::fmt::Debug`, and `Point` doesn't; add `#[derive(Debug)]` to `Point`
+ --> same.t:6:5
+  |
+6 |     assert_eq(&Point { x: 3, y: 4 }, &Point { x: 3, y: 4 });
+  |     ^^^^^^^^^
+```
+
+**A field's promise, at a write.** The condition is the field's own, in the field's own
+letter. Here an hour after 23 would be 24: the fix is in the arithmetic, as
+`(self.hour + 1) % 24`.
+
+```rust,file=clock.t
+#[derive(Discard)]
+struct Clock { hour: { h: u32 | h < 24 } }
+
+impl Clock {
+    fn tick(&mut self) with {} {
+        self.hour = self.hour + 1;
+    }
+}
+
+fn main() {
+    let mut clock = Clock { hour: 23 };
+    clock.tick();
+}
+```
+
+```text
+$ t check clock.t
+type error: can't prove `h < 24` for what's written through `self.hour`
+ --> clock.t:6:21
+  |
+6 |         self.hour = self.hour + 1;
+  |                     ^^^^^^^^^^^^^
+  = note: required condition: h < 24
+  = note: the current proof procedure could not establish this condition from the available facts; this does not show that it is false
+```
+
+**A `for`'s variable in its invariant.** An invariant is about what lives across the rounds,
+and `i` doesn't. Count with a `while`, as
+[chapter 7's `root`](07-proofs-about-numbers.md#a-square-root) does.
+
+```rust,file=squares.t
+fn square(n: u32) -> { s: u64 | s == n * n } with {} {
+    let mut s: u64 = 0;
+    for i in 0..n invariant s == i * i {
+        s += 2 * i as u64 + 1;
+    }
+    s
+}
+
+fn main() {
+    let _ = square(3);
+}
+```
+
+```text
+$ t check squares.t
+type error: cannot find value `i` in this invariant
+ --> squares.t:3:34
+  |
+3 |     for i in 0..n invariant s == i * i {
+  |                                  ^
+```

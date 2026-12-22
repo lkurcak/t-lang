@@ -47,8 +47,8 @@ bytes = { path = "bytes" }
 
 `bytes` is the name the program will know the library by, at the start of a path, as it knows
 `std` and `core`. `t` looks for a `t.toml` beside a program that starts in a file called
-`main.t`, as chapter 5's had to be for its module. And a program with a `t.toml` says which of T's own libraries it uses besides
-`core`: this one, `std`, for `main`'s `os`.
+`main.t`, as chapter 5's had to be for its module. And a program with a `t.toml` says which of
+T's own libraries it uses besides `core`: this one, `std`, for `main`'s `os`.
 
 ## A call into C
 
@@ -269,9 +269,9 @@ T's interpreter, `t --interp`, runs a program while checking again everything th
 proved, and it's a second opinion worth having on `unsafe` code that's written in T. It can't
 follow a call into C, and stops at one.
 
-The standard library is built the way `Bytes` is. `List`, `String` and `Map` stand on one small
-type of raw memory, [`alloc/raw.t`](../alloc/raw.t), whose every `unsafe` method says what it
-asks; above that the code is checked like yours.
+The standard library is built the way `Bytes` is. `List` and `String` stand on one small type
+of raw memory, [`alloc/raw.t`](../alloc/raw.t), whose every `unsafe` method says what it asks;
+above that the code is checked like yours.
 
 ## What this book left out
 

@@ -172,7 +172,8 @@ is one idea.
 `{ c: List<bool> | c.len() == width * height }` is a type: the `List<bool>`s, call one `c`, of
 which `c.len() == width * height` is true. A type with a condition is a *refined* type, and it
 can go wherever a type goes. As a field's type, it's a promise about every `Board` there will
-ever be, and the checker holds both sides to it.
+ever be, and the checker holds both sides to it. (A number's type can have one as well as a
+list's: a field `head: { h: usize | h < 8 }` is always a place in an array of eight.)
 
 Where a `Board` is made, the promise has to be shown. That's `Board { width, height, cells }`
 in `new`, which makes a board of those three values. `List::filled(n, false)` is a list of `n`
@@ -210,6 +211,10 @@ before. That may seem too obvious to write down. But a caller knows of a functio
 signature, never its body, so that a body can change without any caller being checked again.
 With no `ensures`, a board that's been through `set` would be a board of unknown size, and the
 next `set` on it couldn't be proved.
+
+The two ways of giving split the work. What's true of the result goes in the result's type,
+which may say `old(..)` too. `ensures` is for the rest, what's true afterwards of the things
+that were lent, and it can't name the result.
 
 ## Round the edges
 
@@ -400,9 +405,13 @@ fn a_blinker_blinks() {
 
 A function marked `#[test]` is a test. It's no part of the program when that runs; `t test`
 runs each of them and says which passed. A test passes if it returns, and fails if it panics.
-`assert_eq(a, b)` panics unless `a` and `b` are equal, and `panic("..")` just panics, with a
-message: a function may always stop the program on purpose, and in a test that's the point.
-`String::of(&board)` is the text that `{board}` would write.
+`assert_eq(a, b)` panics unless `a` and `b` are equal, `assert(c)` unless `c` is true, and
+`panic("..")` just panics, with a message: a function may always stop the program on purpose,
+and in a test that's the point. `String::of(&board)` is the text that `{board}` would write.
+
+`assert_eq` is lent the two it compares, so of two numbers it's `assert_eq(&n, &3)`. When they
+differ it prints both, and for that a type of your own has to say how it's compared and how
+it's shown: `#[derive(Eq, Debug)]`.
 
 A blinker is three cells in a row. Its ends each have one neighbor, and die; the two cells
 beside its middle each have three, and are born. So it turns from upright to flat, and back.

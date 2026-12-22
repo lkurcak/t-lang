@@ -83,7 +83,8 @@ fn search_file(fs: &Fs, path: &str, pattern: &str, out: &mut Stdout) -> Result<b
 A `ReadFile` is a file that's open for reading, and `read_line` reads it as `stdin`'s did in
 chapter 4. `fs.open(path)` opens the file of that name, or says why it couldn't. The file is
 closed again where `file` goes out of scope, at the end of `search_file`; nobody has to
-remember to.
+remember to. (A file needn't be read by lines, or be text at all:
+[appendix D](d-the-library.md#reading-and-writing) has the other ways.)
 
 Both functions give back a `Result<bool, Error>`: whether any line was printed, or what went
 wrong, which is whatever reading or writing gave. Each `?` passes it up.
@@ -278,6 +279,12 @@ means its input. For that one, `main` hands `search` the `stdin`, and no name to
 the others get their path. `if` gives a value, as it did in `sum_to`: `result` is whichever
 `Result` the branch that ran came to.
 
+`for path in &files` goes through the list without using it up, lending each value in turn.
+The values are `&str`s, so `path` is a reference to one, a `&&str`. Handed to a function that
+asks for a `&str`, it's looked through, as in the call of `search_file`. A comparison doesn't
+look through, and nor does putting it inside something else, so those say it with a `*`:
+`*path == "-"`, or `Some(*path)`.
+
 ```text
 $ t check grep.t
 type error: expected `ReadFile`, found `Stdin`
@@ -323,6 +330,14 @@ any type that's `Lines`, as `sort` asked for any that's `Ord`.
 `Display`, which chapters 4 and 5 gave their own types, is a trait: `{e}` in a format string
 works for any type with an `impl Display`. So is `Write`, in the first line of those impls: a
 `W: Write` is anything text can be written to. And `Discard`.
+
+That first line can be read now, as chapter 4 promised:
+`fn fmt<W: Write>(&self, w: &mut W) -> Result<(), W::Error> with W::e`. A trait can leave more
+than methods for each type to fill in. `Write` leaves a type, `Error`, which is what writing
+to that `W` gives when it fails, and an effect, `e`, which is what writing to it may do. An
+output's `Error` is `std::io::Error`. A `String`'s is one that never happens, and its `e` is
+`alloc`. So `fmt` says of itself: I fail as `w` fails, and I do what writing to `w` does, and
+nothing more. That's why one `fmt` serves a `String::of` and an `out.line` alike.
 
 A trait's method says its effects, where a function of your own may leave them to be worked
 out. It's a promise made to code that will never see the bodies: `search` won't know which
@@ -442,6 +457,10 @@ and so is no pattern.
   usage: grep [-v] PATTERN [FILE...]
   [2]
 ```
+
+What a run writes to where errors go is among its lines, where it came, as a terminal would
+show it. And each run starts in the directory its transcript is in, so the files it names are
+the ones beside it.
 
 ```text
 $ t test grep.t

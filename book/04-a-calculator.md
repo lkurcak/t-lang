@@ -206,7 +206,9 @@ number is set aside to mean failure, and nobody can take an `Err` for one: the c
 `Result`, and has to take it apart to get at the number.
 
 Then the loud one. `checked_mul(a, b)` multiplies as `*` does, but where `*` would stop the
-program it gives `None`: its result is an `Option<i64>`. `ok_or(Error::TooBig)` makes a `Result`
+program it gives `None`: its result is an `Option<i64>`. (It needs no `use`. Like `Option`
+itself, it's there in every program, and so are `checked_add`, `checked_sub` and
+`checked_div`.) `ok_or(Error::TooBig)` makes a `Result`
 of that, `Ok(v)` from `Some(v)`, and `Err(Error::TooBig)` from `None`.
 
 And then `?`, which has been at the end of every `line` since chapter 1. Here's all of what it

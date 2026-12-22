@@ -629,6 +629,66 @@ fn a_session_has_what_was_shown_before_it() {
     );
 }
 
+/// The messages of a table of the book's appendix "What `t` said": the
+/// first cell of each row but the heading's, which is one code span, without
+/// its backticks.
+fn listed(page: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    for row in page.lines().filter(|l| l.starts_with("| ")) {
+        let cell = row[2..].split(" | ").next().unwrap().trim();
+        let ticks = cell.len() - cell.trim_start_matches('`').len();
+        if ticks == 0 || cell.starts_with("`t`") {
+            continue;
+        }
+        // A span that starts or ends with a backtick has a space there.
+        out.push(cell[ticks..cell.len() - ticks].trim().to_string());
+    }
+    out
+}
+
+/// Appendix B lists each message with what it means. Each is one that a
+/// session shows, so a message that `t` words another way fails here until
+/// the appendix says it too.
+#[test]
+fn the_messages_listed_are_ones_a_session_shows() {
+    let page = "book/b-what-t-said.md";
+    let src = fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join(page)).unwrap();
+    let listed = listed(&src);
+    assert!(listed.len() >= 20, "only {} messages found", listed.len());
+    let shown: Vec<String> = (documents().iter())
+        .filter(|doc| in_book(doc))
+        .flat_map(|doc| fenced(doc))
+        .filter(|b| b.is_session())
+        .map(|b| b.code)
+        .collect();
+    let missing: Vec<&String> = (listed.iter())
+        .filter(|said| !shown.iter().any(|s| s.contains(said.as_str())))
+        .collect();
+    assert!(
+        missing.is_empty(),
+        "{page} lists what no session shows: {missing:#?}"
+    );
+}
+
+#[test]
+fn a_table_of_messages_is_read() {
+    let page = "\
+| `t` said | It means | Where |
+| --- | --- | --- |
+| `` `*` may panic, but `double` doesn't say `with panic` `` | It could. | [1](a.md) |
+| ``warning: `+=` may panic`` | The same. | [2](a.md) |
+| `runtime error: integer overflow` | It did. | [1](a.md) |
+";
+    assert_eq!(
+        listed(page),
+        [
+            "`*` may panic, but `double` doesn't say `with panic`",
+            "warning: `+=` may panic",
+            "runtime error: integer overflow",
+        ]
+    );
+}
+
 /// On Linux alone, as `sh` runs it.
 #[test]
 #[cfg_attr(not(target_os = "linux"), ignore = "run by `sh`: on Linux")]

@@ -168,8 +168,8 @@ other character as it was.
 
 And there's a question to ask of `tally`: may a call of it stop the program? Chapter 1 asked by
 writing `with {}` and seeing what the checker said. There's a way that refuses nothing. With
-`#![warn(implicit_panics)]` as the file's first line, `t check` warns of each operation in it
-that wasn't proved safe:
+`#![warn(implicit_panics)]` at the top of the file, under the `//!` comment that says what the
+file is if it has one, `t check` warns of each operation in it that wasn't proved safe:
 
 ```rust,file=letters.t
 #![warn(implicit_panics)]
