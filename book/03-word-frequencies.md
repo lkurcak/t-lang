@@ -174,7 +174,8 @@ caller can't get at the value without saying what happens when there is none.
 
 `match` is how. It takes a value apart by its shape, an arm for each: `Some(n) =>` runs where the
 word was found, with `n` naming what was in the `Some`, and `None =>` where it wasn't. A `match`
-that left an arm out would be refused.
+that left an arm out would be refused. (A pattern can have a value where this one has a name:
+`Some(0) =>` is the arm for a `Some` with 0 in it and no other, and `_` stands for anything.)
 
 What `get_mut` found is a `&mut usize`, a loan of the count inside the map, to change, and
 `*n += 1` adds one to what `n` refers to. In the other arm the word is new, and `insert` takes

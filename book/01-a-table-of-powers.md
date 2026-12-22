@@ -128,7 +128,8 @@ printed, and anything can be printed. In C it would be an `int`, because C has a
 T has none, and the message says what to do: write the type after one of the numbers, `0u32..64`.
 
 The types don't mix, either. `p * n`, a `u64` times a `u32`, is refused, with "expected `u64`,
-found `u32`", and `p * n as u64` says what's meant: `as` converts a number to another type.
+found `u32`", and `p * n as u64` says what's meant: `as` converts a number to another type. (It
+binds tighter than arithmetic, so that's `p * (n as u64)`.)
 
 With the range's type said, the program runs:
 

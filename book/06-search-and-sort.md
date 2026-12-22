@@ -130,6 +130,11 @@ was or becomes `i`, which is below `s.len()`. It's the first that fails.
 here, isn't one of them, and its invariant can't name it. Where a claim needs the counter
 itself, the loop is a `while` with a counter of its own, as the search below is.)
 
+After a loop, the checker knows two things of what the loop changed: the invariant, and that
+the loop's condition is false. So an invariant often wants a half that says how far the loop
+has come. For a `while i < n`, that's `i <= n`: with the condition's end, `i >= n`, it makes
+`i == n`, and whatever the invariant says of `i` is then true of `n`.
+
 ```text
 $ t check race.t
 type error: can't prove `at < s.len()` for the loop's invariant, as the loop starts
@@ -202,7 +207,8 @@ test sort_puts_in_order ... ok
 ```
 
 `&mut [T]` is a slice lent to be changed. `s.swap(i, at)` exchanges two of its values, and asks
-that both places are in it: `i` is, by the range, and `at` is because `least` said so.
+that both places are in it: `i` is, by the range, and `at` is because `least` said so. (T's
+library has no sort of its own yet, so this one isn't only for show.)
 
 This loop has no invariant written. It changes no variable of its own; what it changes is
 what's in the slice, and nothing that it needs to know depends on that. A slice is as long

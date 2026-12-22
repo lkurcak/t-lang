@@ -1,7 +1,7 @@
 # B. What `t` said
 
-Every message in the book, with what it means and the section that meets it. The names in a
-message are those of the program it was said to: yours will have others.
+Every refusal in the book, by its first line, with what it means and the section that meets
+it. The names in a message are those of the program it was said to: yours will have others.
 
 ## Reading a refusal
 
@@ -19,10 +19,17 @@ A refusal that's about a proof has notes under it, and they're where to look fir
 - `facts from before this loop are not assumed for every iteration` says the missing fact is
   one a loop has to keep: an `invariant`. [Chapter 6](06-search-and-sort.md#the-least-of-them).
 
-Two things in the notes look odder than they are. `2 * core::num::greatest::<isize>() + 1` is
-the greatest `usize`, said so that it's right on a machine of any size. And a condition is
-often the arithmetic's own, solved for a variable: `-1 <= n && n <= 254` is what it takes for
-`n + 1` to fit a `u8`.
+Some things in the notes look odder than they are. `2 * core::num::greatest::<isize>() + 1` is
+the greatest `usize`, said so that it's right on a machine of any size. A condition is often
+the arithmetic's own, solved for a variable: `-1 <= n && n <= 254` is what it takes for
+`n + 1` to fit a `u8`. And a remainder is written as the division it comes from: `6 * (n / 6)
+<= n && n <= 6 * (n / 6) + 5` says that `n % 6` is from 0 to 5, which is false of an `n` below
+zero.
+
+Once in a while the second note is another, that the proof `exceeded the solver's checked
+integer arithmetic range`. The numbers in the proof outgrew what the checker reckons with, as
+products of big unknowns can, and it gave up. What it wants is what the other notes say, as
+ever.
 
 After a `can't prove`, a check goes on to the next. Any other error is the last one it
 reports, a `may panic` among them. So there may be more to come: fix what's said and ask

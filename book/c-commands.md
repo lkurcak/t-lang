@@ -53,9 +53,13 @@ status 1
 ## Checking
 
 `t check hello.t` checks and stops there. It prints nothing when there's nothing to say, and
-its warnings, such as of a function that nothing calls, come only when there are no errors.
-`--deny-warnings` makes a warning a failure. `t check`, with a directory or with nothing, checks
-every program and library under it.
+what it warns of that's unused, a function that nothing calls, waits until there are no
+errors. `--deny-warnings` makes a warning a failure.
+
+It takes one file, or a directory, or nothing, which is the directory it's run in. Of a
+directory it checks every program and library under it, and those are the files called
+`main.t` and `lib.t`, and any that a `t.toml` names as programs: `programs = ["powers.t"]`. A
+lone `powers.t` in a directory isn't one of them, and is checked by its name.
 
 ## Building
 
@@ -89,7 +93,8 @@ transcript's directory. [Chapter 5](05-life-on-a-torus.md#the-program) has one, 
 
 - `t test hello.t blink` runs only the tests with `blink` in their names.
 - `t test --bless hello.t` writes into the transcript what each run prints now.
-- `t test`, with a directory or with nothing, tests every program and library under it.
+- `t test`, with a directory or with nothing, tests every program and library under it, the
+  same ones that `t check` finds there.
 
 ## Formatting
 
@@ -103,11 +108,17 @@ A program in a file called `main.t` can have modules in files beside it, `mod bo
 that says what other packages it uses ([chapter 10](10-under-the-floor.md#two-packages)):
 
 ```toml
-libraries = ["std"]
+libraries = ["alloc", "std"]
+programs = ["sieve.t"]
 
 [dependencies]
 bytes = { path = "bytes" }
 ```
+
+`libraries` is which of T's own it uses besides `core`: `alloc` for `List`, `String` and `Map`,
+`std` for `main`'s `os`. `programs` names the programs in the directory that aren't called
+`main.t`. A file with no `t.toml` beside it, or not named in one, is a program on its own,
+with all of T's libraries.
 
 A library starts in `lib.t`, and `t check` and `t test` take it as they take a program.
 

@@ -119,7 +119,11 @@ What an edition keeps to:
   chapter 10.
 - Before it's done, a reader with only the book writes three small programs: a fresh agent, in
   a directory that holds `book/*.md` and a copy of `t`, told to read nothing else of T's. What it
-  trips on is fixed in the book, or goes on the backlog if it's `t`'s to fix.
+  trips on is fixed in the book, or goes on the backlog if it's `t`'s to fix. Its programs come
+  from across the chapters and aren't the book's own with the nouns changed: the first
+  edition's first reader was handed three that never came near chapters 3, 7, 9 and 10, and its
+  second, four that were each a listing away. Both knew Rust, and crossed on it what the book
+  left unsaid: ask it to say where.
 
 ## What's outside T
 

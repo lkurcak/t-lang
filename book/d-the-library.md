@@ -70,7 +70,9 @@ words, `lines` the lines, and `chars` the characters. `parse` reads a number, of
 is wanted of it, and gives an `Err` for text that isn't one or doesn't fit: `.ok()` makes that
 an `Option`. `{x:?}` in a format string shows a value as a programmer would write it, which
 is how an `Option` is printed. `{x:>5}` and `{x:<3}` set it right or left in a width, and
-`{x:x}` writes it in hexadecimal. In a string, `\n` is a line break, `\t` a tab, `\r` a
+`{x:x}` writes it in hexadecimal. A `char`'s tests are of ASCII alone, `is_ascii_alphabetic`,
+`is_ascii_digit` and their like, but for `is_whitespace`: T has no tables of the world's
+letters. In a string, `\n` is a line break, `\t` a tab, `\r` a
 carriage return, `\"` a quote and `\\` a backslash. A hole can't hold a quoted string of its
 own, so what needs one gets a `let` first.
 
@@ -102,7 +104,7 @@ fn main(os: std::Os) -> Result<(), std::io::Error> {
     let odd = primes.iter().filter(|p| **p % 2 == 1).count();
     let sum = primes.iter().fold(0u32, |sum, p| sum + *p);
     let doubled: List<u32> = primes.iter().map(|p| *p * 2).collect();
-    out.line(&f"{odd} {sum} {doubled.as_slice():?}")?;
+    out.line(&f"{odd} {sum} {doubled:?}")?;
     let (any, all) = (primes.iter().any(|p| *p > 10), primes.iter().all(|p| *p > 10));
     out.line(&f"{any} {all}")?;
     for p in primes.iter().rev() {
@@ -135,6 +137,10 @@ true 1 Err("nothing")
 is what the `if` is for. `get`, `first`, `last` and `pop` ask nothing, and give an `Option`. A
 list lends its values as a slice, `as_slice()`, and most of what reads a list is the slice's.
 
+A hole can't show a list as `{doubled}`, as a list has no one way to be written. `{doubled:?}`
+shows it as a programmer would write it, and anything else is a loop with `put`. There's no
+`sort` in the library yet: [chapter 6](06-search-and-sort.md#a-sort) wrote one.
+
 `iter()` goes through the values, lending each: the closures here are handed a `&u32`, or in
 `filter` a reference to that, which is what the `*`s undo. `enumerate` numbers them, `rev`
 turns them round, `map` and `filter` make an iterator from another, and `count`, `fold`, `any`,
@@ -143,6 +149,9 @@ turns them round, `map` and `filter` make an iterator from another, and `count`,
 Of an `Option`: `is_some` and `is_none`, `unwrap_or` with a value for the `None`, `map` to
 change what's in a `Some`, `copied` to get a value from a reference to one, and `ok_or` to make
 it a `Result`. A `Result` has the same, and `ok()` to go the other way.
+
+`==` and `!=` compare two values of one type, whatever is `Eq`: numbers, characters, texts,
+and `Option`s, tuples and references of those, so `list.last() != Some(&3)` is fine.
 
 ## Maps
 
@@ -288,3 +297,19 @@ end, and `wrapping_add` goes round it, for the few places that's wanted. Divisio
 toward zero, and a remainder has the sign of what was divided. `greatest::<u8>()` and
 `least::<i8>()` are a type's ends. `as` changes a number's type, and stops the program if it
 doesn't fit, so the `if` here is what lets the checker see that it does.
+
+## The rest of `os`
+
+What `main` is handed has nine parts. The book's programs used six:
+
+| Part | Is | Where |
+| --- | --- | --- |
+| `os.stdin`, `os.stdout`, `os.stderr` | the input, the output, and where errors go | above; [1](01-a-table-of-powers.md#hello), [2](02-counting-letters.md#the-text), [8](08-a-grep.md) |
+| `os.args` | the arguments: `iter()`, `get(i)` | [8](08-a-grep.md#files-and-how-it-ended) |
+| `os.fs` | the files | above; [8](08-a-grep.md#files-and-how-it-ended) |
+| `os.threads` | threads: `spawn`, `available()` | [9](09-many-hands.md#a-thread-for-each) |
+| `os.env`, `os.clock`, `os.entropy` | the environment's variables, the time, and random numbers | [`std`](../std) |
+
+Beside them: `std::ExitCode`, the status a `main` may give back
+([chapter 8](08-a-grep.md#files-and-how-it-ended)), and in `core::sync` the `Mutex` and the
+`Atomic` that threads share ([chapter 9](09-many-hands.md#a-count-shared)).

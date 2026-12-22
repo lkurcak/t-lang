@@ -48,7 +48,9 @@ bytes = { path = "bytes" }
 `bytes` is the name the program will know the library by, at the start of a path, as it knows
 `std` and `core`. `t` looks for a `t.toml` beside a program that starts in a file called
 `main.t`, as chapter 5's had to be for its module. And a program with a `t.toml` says which of
-T's own libraries it uses besides `core`: this one, `std`, for `main`'s `os`.
+T's own libraries it uses besides `core`: this one, `std`, for `main`'s `os`. One that used a
+`List` or a `String` would say `libraries = ["alloc", "std"]`, and be refused with a message
+that says so until it did. Without a `t.toml`, a program has all three.
 
 ## A call into C
 
@@ -61,7 +63,7 @@ takes it back. A T program can call them once it has said what they look like:
 
 use core::ffi::Ptr;
 
-extern fn calloc(count: usize, size: usize) -> Ptr<u8>;
+extern fn calloc(count: usize, size: usize) -> Ptr<u8> with alloc;
 extern fn free(memory: Ptr<u8>);
 ```
 
@@ -71,7 +73,7 @@ export struct Bytes { start: Ptr<u8>, len: usize }
 
 impl Bytes {
     /// `len` bytes, all 0, or `None` if there's no memory for them.
-    export fn new(len: { n: usize | n > 0 }) -> Option<Bytes> {
+    export fn new(len: { n: usize | n > 0 }) -> Option<Bytes> with alloc {
         let start = calloc(len, 1);
         if start.is_null() { None } else { Some(Bytes { start, len }) }
     }
@@ -82,6 +84,21 @@ An `extern fn` with no body is a function that's somewhere else, written in C, u
 name. A `Ptr<u8>` is an address where a `u8` may be. It's a number, really, and T will carry it
 about, compare it with null and hand it back to C, and that's all it will do unasked.
 
+The declaration is C's, said in T's types:
+
+| In C | In T |
+| --- | --- |
+| `int`, `unsigned` | `i32`, `u32` |
+| `size_t` | `usize` |
+| `float`, `double` | `f32`, `f64` |
+| `char *`, `void *`, a pointer to a `T` | `Ptr<u8>`, `Ptr<u8>`, `Ptr<T>` |
+| `(void)`, no parameters | `()` |
+| a `void` result | no `->` |
+
+Its effects are said too. `calloc` allocates, so it says `with alloc`, and then so must `new`,
+which is how a function that promised `with {}` is kept from calling it by accident. `free`
+says none, as dropping a value never does.
+
 ```text
 $ t check bytes/lib.t
 type error: `calloc` is unsafe, but it isn't in an `unsafe` block, and `new` doesn't say `with unsafe`
@@ -89,14 +106,16 @@ type error: `calloc` is unsafe, but it isn't in an `unsafe` block, and `new` doe
    |
 14 |         let start = calloc(len, 1);
    |                     ^^^^^^^^^^^^^^
-   = help: say `with unsafe`
+   = help: say `with {alloc, unsafe}`
 ```
 
 The checker has read every function this book has called. It can't read `calloc`. What the
 declaration says, two numbers in and an address out, is all it knows, and it has no way to tell
 whether that's even true of the C function of that name. So calling it is `unsafe`: an effect,
 like `panic` and `alloc`, that means *whoever calls this has something to see to that the
-checker can't check*.
+checker can't check*. Here that begins with the declaration itself. Nothing compares it with
+C's, so a `u32` where C has a `size_t`, or an effect left out, is a mistake that `t` will never
+mention.
 
 There are two answers. `new` could say `with unsafe`, and pass the duty on to its own callers.
 Or it can take the duty on itself, in an `unsafe` block, which says: I have seen to it, here.
@@ -118,7 +137,7 @@ export struct Bytes { start: Ptr<u8>, len: usize }
 
 impl Bytes {
     /// `len` bytes, all 0, or `None` if there's no memory for them.
-    export fn new(len: { n: usize | n > 0 }) -> Option<{ b: Bytes | b.len() == len }> with {} {
+    export fn new(len: { n: usize | n > 0 }) -> Option<{ b: Bytes | b.len() == len }> with alloc {
         // SAFETY: `calloc` takes any two numbers, and gives back the start
         // of that much memory, or null.
         let start = unsafe { calloc(len, 1) };
@@ -164,6 +183,9 @@ impl Discard for Bytes {
 $ t check bytes/lib.t
 ```
 
+(Where a signature is too long for a line, `t fmt` puts its `with` and its `ensures` on lines
+of their own, as in `as_mut_slice`.)
+
 Four `unsafe` blocks, each a line long, and each with its reason. Read the reasons as claims,
 because that's what they are. Nothing but the author stands behind them.
 
@@ -194,7 +216,8 @@ promise, and the checker treats it as one.
 
 An exported function says its effects. Inside a package, a function with no `with` has its
 effects worked out from its body, as every chapter has relied on. An exported one with no
-`with` has *none*, and is held to that; these say `with {}` to be plain about it. A body that
+`with` has *none*, and is held to that: the slices say `with {}` to be plain about it, and
+`new` says `with alloc`. A body that
 began to panic, in the library's next version, would be refused in the library, and not
 discovered by the programs that use it.
 

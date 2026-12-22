@@ -266,12 +266,18 @@ handle's type says it mustn't live longer than what the closure borrowed, which 
 last refusal was about. Put together: whatever a thread borrows is still there until the
 thread is over.
 
+The rule is kept on every way out of a function, which rules out more than forgetting. A `?`
+between a `spawn` and its `join` is refused, as the early return it may take would drop the
+handle. And a thread that panics doesn't leave its `join` waiting: a panic in any thread ends
+the whole program, as a panic does anywhere.
+
 The handle's type in full is `JoinHandle<'a, R>`. `R` is what the thread gives back. `'a` is a
 *lifetime*, a name for how long something is lent, and it's there to say that the handle is
 gone before that time is up. Every reference's type has one. T works them out nearly
 everywhere, and you'll mostly meet them in a message, as "doesn't live long enough"; but a
 struct that holds a reference has to name the lifetime, as `struct Text<'a> { rest: &'a str }`,
-and `t` says so when it's missing.
+and `t` says so when it's missing. One lifetime has a name of its own, `'static`: for as long
+as the program runs, which is how a text written in the program, or an argument, is lent.
 
 Here is the general idea, and it's wider than threads. `#[derive(Discard)]` is a choice. A
 type without it is a promise that can't be walked away from: whoever has a value of it has to
@@ -380,6 +386,38 @@ for is kept by the lock as the program runs, where the checker can't keep it bef
 There's nothing to forget here either. The number can't be touched without the lock, as it's
 inside; and the lock can't be left shut, as it opens when the closure ends. When both threads
 are joined, `into_inner()` uses the mutex up and gives the number back.
+
+A lock is for when the change is more than one step. For one number, changed in one step,
+there's something lighter, an `Atomic`: a number that the machine itself adds to all at once.
+
+```rust,file=atomic.t
+use core::sync::Atomic;
+
+/// Adds 1 to `n`, a thousand times.
+fn count(n: &Atomic<u32>) {
+    for _ in 0u32..1000 {
+        n.fetch_add(1);
+    }
+}
+
+fn main(os: std::Os) -> Result<(), std::io::Error> {
+    let mut out = os.stdout;
+    let n = Atomic::new(0u32);
+    let a = os.threads.spawn(|| count(&n));
+    let b = os.threads.spawn(|| count(&n));
+    a.join();
+    b.join();
+    out.line(&n.load())
+}
+```
+
+```text
+$ t atomic.t
+2000
+```
+
+`fetch_add(1)` adds 1, and gives back what was there before. `load()` reads the number and
+`store(v)` writes it. Like a `Mutex`, an `Atomic` is changed through a plain `&`.
 
 ## The whole program
 

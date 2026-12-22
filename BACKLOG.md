@@ -2,11 +2,51 @@
 
 ## Now
 
-1. Deep: [T's book, its first edition](backlog/book.md): a way into T for someone new, a program a
-   chapter, on the site; revised in editions, as the reference is with every step.
+1. [A closure that calls one which captured a `&str` panics `t`](backlog/closure-region-panic.md):
+   `run(|| keep())` ends `t check` with "region `Erased` wasn't numbered", in the borrow checker's
+   regions. The book's chapter 9 hands its threads the pattern in the closure's place.
 
 ## Later
 
+- A method that a type hasn't is told nothing more: "`Stdin` has no method `read_bytes`", where an
+  unknown function is told its `use`; nor is a module's missing item, "`sync` has no item
+  `AtomicUsize`". The book's readers guessed `read_to_end` and `Atomic` from Rust. And a `String`
+  asked for `str`'s `trim` or `chars`, or handed where a `&str` is wanted ("expected `str`, found
+  `String`"), isn't told `as_str()`: the first refusals of someone new.
+- A note names what nobody wrote, and a file a reader hasn't: "`{for}` is dropped here, which may
+  call a `discard` that uses what it borrows (see docs/20-destructors.md)", of handles kept in a
+  list and joined in a second loop (the book's chapter 9 shows it, and says what it means).
+- `t check a.t b.t` prints the whole of `t --help` and ends with 2, with no line that says
+  `check` takes one file.
+- A write through a refined field that isn't proved, `self.hour = self.hour + 1` of an `hour: {
+  h: u32 | h < 24 }`, has no `known here`, and its `required condition`, `h < 24`, is the first
+  line again, in the field's letter (the book's appendix B shows it).
+- `known here` leaves out the invariant of the loop it's in, and the note under it advises an
+  `invariant` on a loop that has one: of `while n <= 10 invariant ring.len() == n - 1 {
+  sure(ring.push(n)); .. }`, a push too many, the book's first reader was shown `ring.len <= 8`
+  and no more.
+- A `for`'s variable can't be named in its `invariant`, "cannot find value `i` in this
+  invariant", so a claim that needs the count is a `while` with a counter of its own (the book's
+  chapters 6 and 7, and its appendix B, say so).
+- A write that fails is known only as the program ends: `t hello.t > /dev/full` gives `Ok` from
+  every `line`, then "runtime error: cannot flush stdout" and status 1 after `main` gave
+  success, so a program's own answer to the `Err` runs only if it calls `flush` (the book's
+  chapter 1 and appendix C say so).
+- True and not proved, met by the book's chapter 7: `s <= n * n` from `2 * s == n * (n + 1)`;
+  `n * n % 4 <= 1`, by cases or by induction; and a result said as `n * (n + 1) / 2`, which its
+  callers can't use for want of the product's being even.
+- `counts[i] += 1`, a count in an array's slot, is proved at no width, though one in a variable
+  of a `for` over `chars()` is, as a `usize`: at `u32` it's a true refusal on a 64-bit machine,
+  and at `u64` the checker's limit (the book's chapter 2 counts in `u32`s).
+- A compiled program that runs out of stack is killed by SIGSEGV with no message: the book's
+  calculator on 100,000 nested parentheses, without its `DEEPEST`. The interpreter stops at
+  10,000 nested calls and says so.
+- A `for` over a `Zip` of what isn't `Discard` is told "a `for` throws its iterator away when it
+  ends, and `Zip<Iter<&str>, IntoIter<Result<Kept, Error>>>` isn't `Discard`": the type that
+  isn't, `Kept`, is three deep in it (the book's chapter 9, exercise 3).
+- Small gaps in the library the book met: no `Iterator::take`; no `to_ascii_lowercase` of a
+  `str`, which a `char` has; `zip` takes an iterator and not a `List`; and a `let n: Result<u32,
+  _> = s.parse()` can't leave the error's type out.
 - A termination check, for a function that asks for it: it says what gets smaller at each call of
   itself and each loop. None is checked today, so `fn f(n: u64) -> { r: u64 | r < n && r > n } {
   f(n) }` checks, and a function is a theorem only if its reader sees that it ends ("What isn't an
@@ -523,6 +563,10 @@
 
 ## Done
 
+- T's book, its first edition: a preface, ten chapters, a program each, and four appendices, in
+  `book/` and on the site, every listing and session of it run by `tests/docs.rs`. Two readers
+  with only the book wrote seven programs from it, and what they tripped on is fixed in it, or
+  is at the top of Later where it's `t`'s to fix.
 - A review of t-chess, with nothing in particular in mind: three findings, at the top of Later.
 - A review of t-grep, with nothing in particular in mind: four findings, at the top of
   Later.
@@ -559,7 +603,3 @@
   and t-grep searches a buffer at a time, the VM run only on a line `Regex::candidate` points to
   (t-libs#156, t-grep#2): for a pattern with a literal, on one thread, less than ripgrep's time
   on t-lang's tree and 1.1 to 1.8 times it on Linux's, where it took 6 to 115 times.
-- A grep of T's, its last part: tgrep timed beside ripgrep and GNU grep on t-lang's tree and
-  Linux's, on one thread and twelve, printing what they do in every run and taking 6 to 115 times
-  ripgrep's time, as `regex` steps a Pike VM through every byte. With its friction, triaged into
-  two items under Now and eight under Later.
