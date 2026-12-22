@@ -1,7 +1,7 @@
 name: Pages
 
-# Builds T's site, the README, the language reference and the design notes as
-# an mdBook (scripts/site.py, site/book.toml), and publishes it on GitHub
+# Builds T's site, the README, the book, the language reference and the design
+# notes as an mdBook (scripts/site.py, site/book.toml), and publishes it on GitHub
 # Pages, at https://lkurcak.github.io/t-lang/. forge's shared workflows build
 # no web pages, so this one is t-lang's own (forge-config lists it in
 # own_workflows), as auburn's is.
@@ -14,6 +14,7 @@ on:
   pull_request:
     paths:
       - "README.md"
+      - "book/**"
       - "docs/**"
       - "site/**"
       - "scripts/site.py"
@@ -22,6 +23,7 @@ on:
     branches: [main]
     paths:
       - "README.md"
+      - "book/**"
       - "docs/**"
       - "site/**"
       - "scripts/site.py"
