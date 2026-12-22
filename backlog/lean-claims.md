@@ -22,9 +22,8 @@ checker's gets answered by a Lean proof, and the checker stops learning. So it c
   are T's checker's, or `get`, or `with panic`. So `t` needs no Lean to check or run anything,
   every refusal still presses on the checker, and a mistake in what writes the Lean can make a
   claim wrong but never a program unsafe.
-- **What Lean does with ease is T's to learn.** Each retrospective asks it, as `CLAUDE.md` says:
-  a claim T's refinements could say, or a step that's only arithmetic about indexes, is a finding
-  about the checker, as a program's `FRICTION.md` is.
+- **What Lean does with ease is T's to learn.** A claim T's refinements could say, or a step that's
+  only arithmetic about indexes, is a finding about the checker, as a program's `FRICTION.md` is.
 
 ## What says the Lean is the program
 

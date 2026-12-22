@@ -305,6 +305,10 @@ And the traps in probing itself:
 
 ## The process, at each retrospective
 
+A retrospective is open to any idea first (the owner, 22 Dec 2026): what's going wrong, what are we
+avoiding, and does the work keep to the Decisions above? A specific check is below only if it has
+earned its place by catching something, and goes when it stops.
+
 Each retrospective looks at how the work goes as well as at the design: CI's times
 (`scripts/ci_times.py` for the trend of the test jobs, `scripts/ci_times.py RUN_ID` for where
 one run's time went), how long the last few pull requests waited and how many rounds of CI
@@ -315,8 +319,3 @@ Each also runs `scripts/mutants.py`, the `t` of the release before its first ste
 branch's, on some tens of thousands of mutants of the tests' programs, and reads what it keeps:
 retrospective 27's found a stack that ran out and a hole since 0.8.0, neither in its steps,
 where fifty probes written for the steps found neither. `scripts/shrink.py` makes one small.
-
-And each asks whether T's checker was let off (the owner, 22 Dec 2026): of what the programs and
-steps since the last one left to Lean, to a `get` or to `with panic` though it's true, what could
-the checker have learned? What it could is a finding, on the backlog like any other, and a claim
-goes to Lean only with a line that says what in T was tried first.
