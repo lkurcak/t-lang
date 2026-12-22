@@ -507,6 +507,8 @@
 - Writing the compiler in T: not yet. First months without breaking changes to the core,
   checking about 10 times faster (the compiler is about 84,000 lines of Rust), and a seed in
   generated C to bootstrap from; t-fmt was the trial run, and it went well.
+- [Traits with type parameters](backlog/trait-params.md), once a library trait can't be written
+  without them: the rules they'd need, from the design pass of 12 Nov.
 
 ## Done
 
