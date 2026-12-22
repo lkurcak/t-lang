@@ -34,7 +34,9 @@ default branch, so it has to be true there.
 T is a project that spans several repos (t-lang, t-libs, tcalc, t-nonograms, t-maze,
 t-metal, t-life, t-fmt, t-mnist, t-grep, t-aoc26); this is its main repo and holds the one backlog.
 t-aoc26 is Codex's Advent of Code, private and not managed by forge: its pin is in its
-`ci.yml`, and its `FRICTION.md` grows each day.
+`ci.yml`, and its `FRICTION.md` grows each day. Nothing there requires the checks,
+so `gh pr merge --auto` merges at once: bump `T_VERSION` and `T_SHA256` together, wait for the
+`examples` job, then merge.
 
 ## Decisions
 
@@ -51,6 +53,11 @@ The language's decisions are in each step's doc, `docs/NN-*.md`, under its own
   (the owner, 17 Dec 2026). GitHub had been short of macOS runners since 15 Dec, and of #242
   to #255 one released: the rest needn't wait for macOS, and no release goes out to Homebrew
   that no macOS ran. A problem on macOS alone shows on `main`, or holds up the next release.
+- Until 1.0, breaking changes are fine: pick the cleanest design now, not one that stays
+  compatible (the owner, 20 Oct 2026).
+- A change of style alone, in T code or in what the docs advise, is made only if it could be a
+  lint, at least an optional one. What can't be said as a lint is taste, and is left as it is
+  (the owner, 24 Oct 2026).
 - T's book changes in editions, each a `Deep:` item that reads the book whole and revises it in
   one voice; the reference changes with every step, in its pull request. Between editions a
   step keeps the book's code passing with the smallest fix, so the book can be out of date but
@@ -235,6 +242,59 @@ A step isn't done until each program's pin has moved to its release: once the re
 are up, `forge bump` opens a pin bump in every repo forge manages (t-aoc26's is by hand), each
 watched to its merge as above. Step 128's chat ended without one, and the pins sat at 0.135.0
 until retrospective 28 opened them.
+
+## Testing a new rule
+
+A rule of the checker's gets a generated family (above) before its release. The holes that
+retrospectives found were mostly in what a family held fixed, so vary, each with an honest and a
+lying program, run under `--interp`:
+
+- **Where the type is**, for a rule that rests on parametricity: each parameter, the result, the
+  bounds, a closure's parameters and result; by value, `&`, `&mut`, in a `Cell`, an `Option`, a
+  tuple.
+- **What the inheriting item may write differently**, for a rule that copies a contract or a
+  body: `mut` parameters, other names, overridden defaults, extra bounds; own, generic and
+  blanket impls; generic and concrete callers.
+- **Whose body runs**: the method's own, the trait's default, a derived impl, a built-in one
+  (ints, tuples, arrays, refs, closures), another package's. One function decides it, mono's
+  `target`: assert there that nothing it picks escapes the rule.
+- **The impl's header**: concrete, `W<T>`, `&'a T`, a tuple, an array with a const parameter,
+  nested. And how the other trait's impl is given: an instance, a conditional blanket, derived,
+  built in, none, another package's.
+- **How the callee says it**: inferred, a written `with`, a written parameter type.
+- **When it's learned**: under a path's condition, then read on the other branch, after the join,
+  in the next iteration, in a closure's body, on a branch never taken. A new table in `Walk`
+  says in its comment whether it's the path's own, and why it's sound if not.
+- **What names a place**: a temporary or a capture, read after its variable is bound again.
+
+What to ask, and of what:
+
+- "May this bound hold at some instance?" asks `traits::refuted`, which unifies, never `select`,
+  which matches.
+- "Does this set of effects have this one?" asks `missing_effects`, never
+  `effect_items().contains`.
+- A cap on depth or size cuts to *unknown*. See what each does when it's hit.
+- Mono decides everything the checker leaves undecided: try each such answer at a concrete type.
+- An effect in a bound is an upper bound, not an equality: try a claim that "commutes with
+  substitution" at a type parameter whose bound is only that.
+- Oracles catch the checker and a run disagreeing, not a rule that both have wrong. Write the
+  same thing two ways that should be equal (`c` and `c + 0`, moved and copied) and compare.
+- For concurrent code, ask what each thread's death does to the one that waits for it.
+
+And the traps in probing itself:
+
+- `t run` runs natively, with no oracle: probe with `t run --interp`.
+- Write probes as `fn main() with {}`. With no `with` its effects are inferred, so an unproved
+  `/` or `-` makes it `panic` and looks like a hole.
+- Look for `error` anywhere in the output, not `^type error`: a syntax error looks like a program
+  that was accepted.
+- `cargo test` takes its filters after `--`. Check that the output says "test result", or a
+  mutation survives because nothing ran. Use `--no-fail-fast`.
+- A "must stay refused" test is worth keeping once the naive variant has been built and seen to
+  accept it. A mutation that's caught may be caught by something else: read which test, and why.
+- Never `git checkout <file>` to drop instrumentation from a file that holds real changes, or
+  copy files into a worktree while a mutation script runs there. Rebuild after restoring a file,
+  before trusting `target/release/t`.
 
 ## The process, at each retrospective
 
