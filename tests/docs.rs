@@ -109,6 +109,11 @@ fn in_book(path: &str) -> bool {
 /// Every fenced block in `path`, of any language.
 fn fenced(path: &str) -> Vec<Block> {
     let src = fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join(path)).unwrap();
+    fenced_in(path, &src)
+}
+
+/// Every fenced block in `src`, the text of `path`.
+fn fenced_in(path: &str, src: &str) -> Vec<Block> {
     let mut out = Vec::new();
     let mut lines = src.lines().enumerate();
     while let Some((i, line)) = lines.next() {
@@ -565,6 +570,136 @@ fn a_session_reads_with_lines_left_out() {
     assert!(!reads_as(&["0 1", "1 2", "2 4"], &got));
     assert!(!reads_as(&[], &got));
     assert!(reads_as(&[], &[]));
+}
+
+/// A chapter of two files: `a.t`, a part of it tried twice, and `b.txt`,
+/// shown after the first session.
+const CHAPTER: &str = "\
+```text,finished
+$ t a.t < b.txt
+two
+```
+
+```rust,file=a.t,part=use
+use x;
+```
+
+```rust,file=a.t,part=main
+fn main() { one() }
+```
+
+```text
+$ t a.t
+one
+```
+
+```text,file=b.txt
+b
+```
+
+```rust,file=a.t,part=main
+fn main() { two() }
+```
+
+```text
+$ t a.t < b.txt
+two
+```
+";
+
+#[test]
+fn a_session_has_what_was_shown_before_it() {
+    let blocks = fenced_in("book/00-a.md", CHAPTER);
+    let (sessions, wrong) = sessions(&blocks);
+    assert_eq!(wrong, Vec::<String>::new());
+    let files: Vec<Vec<(&str, &str)>> = (sessions.iter())
+        .map(|s| s.files.iter().map(|(n, t)| (*n, t.as_str())).collect())
+        .collect();
+    let first = "use x;\n\nfn main() { one() }\n";
+    let last = "use x;\n\nfn main() { two() }\n";
+    assert_eq!(
+        files,
+        [
+            // `finished`: as the chapter ends.
+            vec![("a.t", last), ("b.txt", "b\n")],
+            // Before `b.txt` was shown, and the second try.
+            vec![("a.t", first)],
+            vec![("a.t", last), ("b.txt", "b\n")],
+        ]
+    );
+}
+
+/// On Linux alone, as `sh` runs it.
+#[test]
+#[cfg_attr(not(target_os = "linux"), ignore = "run by `sh`: on Linux")]
+fn a_session_that_prints_otherwise_fails() {
+    let run = |session: &str| {
+        let page = format!("```text,file=a.txt\none\n```\n\n```text\n{session}```\n");
+        let blocks = fenced_in("book/00-a.md", &page);
+        let (sessions, wrong) = sessions(&blocks);
+        assert_eq!(wrong, Vec::<String>::new());
+        run_session(&sessions[0])
+    };
+    assert_eq!(
+        run("$ cat a.txt\none\n$ cat a.txt nothere 2>&1 | head -1\none\n"),
+        Ok(())
+    );
+    let said = run("$ cat a.txt\none\n$ cat a.txt\ntwo\n").unwrap_err();
+    assert!(
+        said.starts_with("`$ cat a.txt` printed\none\n\nand not\ntwo"),
+        "{said}"
+    );
+    // What it writes to where errors go is printed too, and a line more
+    // than the session has isn't passed over.
+    assert!(run("$ cat a.txt; echo lost >&2\none\n").is_err());
+    assert!(run("$ cat a.txt\n").is_err());
+}
+
+#[test]
+fn a_listing_no_session_has_is_refused() {
+    // With no session after the second try, nothing checks it.
+    let cut = CHAPTER.rfind("```text\n").unwrap();
+    let chapter = CHAPTER[..cut].replacen("text,finished", "text", 1);
+    let blocks = fenced_in("book/00-a.md", &chapter);
+    let (_, wrong) = sessions(&blocks);
+    assert_eq!(wrong.len(), 2, "{wrong:?}");
+    assert!(wrong[0].starts_with("book/00-a.md:19: a listing of `b.txt` that no session has"));
+    assert!(wrong[1].starts_with("book/00-a.md:23: a listing of `a.t` that no session has"));
+    // And a part that the whole listing after it doesn't have.
+    let chapter = format!("{CHAPTER}\n```rust,file=a.t\nfn main() {{ two() }}\n```\n");
+    let blocks = fenced_in("book/00-a.md", &chapter);
+    let (_, wrong) = sessions(&blocks);
+    assert_eq!(wrong.len(), 1, "{wrong:?}");
+    assert!(wrong[0].starts_with("book/00-a.md:6: this part of `a.t` isn't in its whole listing"));
+}
+
+#[test]
+fn a_message_is_shown_in_a_session() {
+    let page = "\
+```text
+type error: expected `u8`, found `u16`
+```
+
+```text
+$ t check a.t
+type error: expected `u8`, found `u16`
+```
+
+```text,finished
+A board, as it ends.
+```
+
+```text,file=notes.txt
+error: a file that starts so
+```
+";
+    let said = |path: &str| -> Vec<bool> {
+        let blocks = fenced_in(path, page);
+        blocks.iter().map(|b| check(b).is_ok()).collect()
+    };
+    assert_eq!(said("book/00-a.md"), [false, true, false, true]);
+    // Outside the book a `text` block is nobody's session.
+    assert_eq!(said("docs/00-a.md"), [true, true, false, true]);
 }
 
 /// Each thread here checks blocks one after another, allocating all the
