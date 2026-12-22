@@ -480,7 +480,8 @@ fn main(os: std::Os) -> ExitCode {
 2. Put `-v` back: hand `search_file` an `invert: bool`. What has to change in `search_all`, and
    why does a `bool` cross to a thread with nothing said?
 3. Have each thread give back a struct of your own, `Kept`, with the lines and how many there
-   were, in place of the `String`. `t` will ask for two things of it. Which, and why each?
+   were, in place of the `String`. `t` will ask for two things of it, the second where
+   `main`'s `for` is done with the results. Which, and why each?
 4. A thread for every file is right for three files and wrong for ten thousand.
    `threads.available()` is how many threads the machine runs at once. Start that many, and
    have each take the next file that nobody has taken: the number of the next one is a

@@ -581,6 +581,8 @@ fn main(os: std::Os) -> ExitCode {
 4. Add `-c`, which prints how many lines of each file were kept and none of the lines. Does
    `search` still need its `out`? What does its signature say now of what it can do?
 5. Give `Lines` a third type: a struct of your own that holds a `&str` and gives its lines one
-   at a time. Then grep for the pattern in the pattern.
+   at a time. Then grep for the pattern in the pattern. A struct that holds a reference says
+   for how long it's lent, with a name for that: `struct Text<'a> { rest: &'a str }`, and
+   `impl<'a> Lines for Text<'a>`. Chapter 9 says what the `'a` is.
 6. Write `count(fs: &Fs, path: &str) -> Result<usize, Error>`, the number of lines in a file,
    and say from its signature alone what a call of it can and can't have done.
