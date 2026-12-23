@@ -184,8 +184,10 @@ fn test_runs_the_transcript() {
         assert!(stdout.ends_with("\n8 passed; 0 failed\n"), "{stdout}");
     }
 
-    // With a filter, those whose names, where and what they run, have it.
-    let out = t_runs(&["test", &main, "panic"]);
+    // With a filter, those whose names, where and what they run, have it:
+    // one of what's run, as a checkout's path may have a word in it (a
+    // worktree named for a panic did).
+    let out = t_runs(&["test", &main, "count panic"]);
     assert_eq!(out.status.code(), Some(0), "{out:?}");
     let stdout = String::from_utf8(out.stdout).unwrap();
     assert!(

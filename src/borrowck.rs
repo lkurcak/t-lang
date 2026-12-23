@@ -646,6 +646,13 @@ fn closure_body(
         unreachable!("a closure of type `{}`", c.ty)
     };
     let def = &cx.traits().closures[symbol];
+    // Each is found by its name, the first of that name: one of its own
+    // named as one of those would be that one (lemma L3 of
+    // docs/06c-closures.md).
+    assert!(
+        def.lifetimes.iter().all(|l| !external.contains(l)),
+        "closure `{symbol}` has a lifetime named as one of where it's written"
+    );
     lifetimes.extend(def.lifetimes.iter().cloned());
     let captures = def
         .fields
