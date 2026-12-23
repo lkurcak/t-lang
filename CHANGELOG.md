@@ -1,5 +1,62 @@
 # Changelog
 
+## 0.145.1 (2026-12-23)
+
+A closure that holds another holds what that one borrows, and one written
+in another has lifetimes of its own.
+
+### Fixed
+
+- A closure's type has the lifetimes of each closure in its fields' types
+  and in its signature among its own. So `outer = move || keep()` borrows
+  what `keep` does, and can't outlive it, and nor can one that holds a
+  tuple or a struct with `keep` in it, one that's given it, `|k| k`, or one
+  that gives it, `move || keep`. The `keep` in them had no lifetimes, since
+  0.8.0: nothing related the closure around to what the one inside
+  borrowed, and safe code read a box that was freed, `let outer; { let s =
+  Box::new(41u64); let keep = || *s + 1; outer = move || keep(); }
+  outer()`. And `run(|| keep())`, of a generic `run` and a `keep` that
+  captured a `&str`, stopped `t check` with "region `Erased` wasn't
+  numbered": the book's chapter 9 met it, lending each thread of a grep
+  the closure that says which lines are wanted (L1 of
+  `docs/06c-closures.md`).
+- A closure that gives a closure of its argument, `|x: &Box<u64>| move ||
+  **x`, gives one that borrows for as long as the argument does, whatever
+  each call picks: the lifetimes of a closure's type in a result are
+  worked out as a reference's are. What it gave borrowed nothing, and
+  outlived the box.
+- A closure written in another closure has what its body needs of its
+  lifetimes asked where it's made. Every closure's lifetimes were named
+  alike, and the borrow checker goes by the names: where both closures had
+  some, it asked the outer one's, and nothing where the inner one is made.
+  So in `let x = || { .. let r; { let n = Box::new(5); let get = |_y: &u8|
+  &*n; r = get(&0); } *r }`, of an `x` that borrows two variables, `r`
+  outlived `n`, since 0.8.0, where the same lines outside `x` were refused
+  (L3 of `docs/06c-closures.md`).
+- A closure that takes in, with `move`, a reference another closure gave,
+  `let r = first(&s); let read = move || **r;`, no longer stops `t` with
+  "region `Result(..)` wasn't numbered".
+
+### Changed
+
+- A closure whose type would have itself in it is refused: "this
+  closure's type would have itself in it: it captures `slot`, of type
+  `Option<{closure}>`". `let f = |g| n; f(f)` is one, which was accepted,
+  and so is a closure that borrows a variable it's later put in, which was
+  refused for the borrow. Its lifetimes would be among its own, with no
+  end; Rust refuses them too (L2 of `docs/06c-closures.md`).
+- A closure's type may have a thousand lifetimes, one for each in the
+  types of what it holds, takes and gives, those of the closures there
+  too: a closure that holds two of another has twice as many, and ten such
+  steps are refused, "this closure's type would have 1024 lifetimes".
+  0.145.0 took such a chain of 16 in 27 seconds, and one of 18 in more
+  than two minutes.
+- A lifetime in a closure's result that's known only once the function's
+  types are, as that of `let f = |_x: &u8| None; let v: Option<&i64> =
+  f(&k);`, is worked out as one written there is: here, as nothing flows
+  into it, it's the parameter's, so `v` borrows `k`. It was fixed where the
+  closure's made, whatever the body gave.
+
 ## 0.145.0 (2026-12-20)
 
 Step 137: what t-grep found. See

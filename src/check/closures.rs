@@ -56,12 +56,26 @@ pub(super) struct Pending {
     /// How many of its result's lifetimes are still to work out
     /// (`result_lifetime`).
     pub(super) later: usize,
+    /// Is its signature what a bound says? Then none of its result's
+    /// lifetimes is worked out from its body.
+    pub(super) decided: bool,
 }
 
 /// The `i`th lifetime of closure `l`'s result, until it's worked out from
 /// its body (`Checker::decide_result`). Each closure's are its own.
 pub(super) fn result_lifetime(l: &Lambda, i: usize) -> Region {
     Region::Result(l.id, i)
+}
+
+/// The name of the `i`th lifetime parameter of closure `l`'s type, which no
+/// program can write. No other closure has one of that name: the borrow
+/// checker checks a closure's body with the lifetimes of the function or
+/// closure it's written in beside its own, by their names
+/// (`borrowck::closure`), so one written in another, each with a `'_k0`,
+/// had what its body needs of its own asked of the other's (lemma L3 of
+/// docs/06c-closures.md).
+fn own_lifetime(l: &Lambda, i: usize) -> String {
+    format!("'_k{}.{i}", l.body.span.start)
 }
 
 /// Is `r` a lifetime of a closure's result still to work out?
@@ -250,7 +264,7 @@ impl Checker {
             bound,
             effects: Box::new(effects),
         };
-        Ok(self.closure_type(l, captured, sig, later))
+        Ok(self.closure_type(l, captured, sig, later, decided))
     }
 
     /// The variables around closure `l` its body uses, by id.
@@ -288,6 +302,7 @@ impl Checker {
         captured: Vec<NodeId>,
         sig: FnType,
         later: usize,
+        decided: bool,
     ) -> Type {
         let symbol = format!("{{closure#{}}}", l.body.span.start);
         let def = crate::traits::ClosureDef {
@@ -323,6 +338,7 @@ impl Checker {
             captured,
             ty: ty.clone(),
             later,
+            decided,
         });
         ty
     }
@@ -365,10 +381,12 @@ impl Checker {
     /// At the end of a function, once its types are known: how each of its
     /// closures captures what it does, and so which `Fn` traits it
     /// implements, and the types of its fields; then how each call of what
-    /// isn't a function type gets at what it calls; then what the lifetimes
-    /// of each closure's result left to work out are, which a closure's body
-    /// needs all of those to say. Innermost first, as an outer closure
-    /// captures what an inner one does, and calls it.
+    /// isn't a function type gets at what it calls; then each closure's
+    /// lifetimes, and what those of its result left to work out are, which
+    /// a closure's body needs all of those to say. Innermost first, as an
+    /// outer closure captures what an inner one does, and calls it; and a
+    /// closure's lifetimes after those of the closures it holds, takes or
+    /// gives, which are among its own (`lifetime_order`).
     ///
     /// Their effects aren't settled yet, as proofs decide those of
     /// operators (see `refine`): until they are, a closure's signature, and
@@ -379,17 +397,213 @@ impl Checker {
     /// result's lifetimes of the borrow checker's regions, which effects
     /// don't have. It returns the closures' symbols.
     pub(super) fn settle_closures(&mut self) -> Result<Vec<String>, Error> {
-        let pending = std::mem::take(&mut self.closures);
+        let mut pending = std::mem::take(&mut self.closures);
         for p in &pending {
             self.settle_closure(&p.symbol, p)?;
         }
         self.settle_calls()?;
-        for p in &pending {
-            if p.later > 0 {
-                self.settle_result(p)?;
+        for i in self.lifetime_order(&pending)? {
+            self.settle_lifetimes(&mut pending[i])?;
+            if pending[i].later > 0 {
+                self.settle_result(&pending[i])?;
             }
         }
+        for p in &pending {
+            self.has_its_closures_lifetimes(&p.symbol);
+        }
         Ok(pending.into_iter().map(|p| p.symbol).collect())
+    }
+
+    /// The order to give the closures `pending` their lifetimes in
+    /// (`settle_lifetimes`, `settle_result`): each after those in its
+    /// fields' types and its signature, whose lifetimes are among its own,
+    /// and after those written in its body, which working out its result's
+    /// lifetimes lowers. Otherwise as they're written, innermost first.
+    ///
+    /// There's no such order for a closure whose type would have itself in
+    /// it: its lifetimes would be among its own, and those among them, with
+    /// no end. `let f = |g| n; f(f)` is one, and so is a closure that
+    /// captures a variable it's later put in. It's refused, as Rust refuses
+    /// it (lemma L2 of docs/06c-closures.md).
+    fn lifetime_order(&self, pending: &[Pending]) -> Result<Vec<usize>, Error> {
+        let index: HashMap<&str, usize> = (pending.iter().enumerate())
+            .map(|(i, p)| (p.symbol.as_str(), i))
+            .collect();
+        let mut after: Vec<Vec<(usize, Via)>> = Vec::new();
+        for (i, p) in pending.iter().enumerate() {
+            let def = &self.traits.closures[&p.symbol];
+            let mut needs = Vec::new();
+            let mut note = |t: &Type, via: Via| {
+                each_closure(t, &mut |name, _| {
+                    if let Some(&j) = index.get(name) {
+                        needs.push((j, via));
+                    }
+                })
+            };
+            for (k, (_, t)) in def.fields.iter().enumerate() {
+                note(t, Via::Capture(k));
+            }
+            for (k, t) in def.sig.params.iter().enumerate() {
+                note(t, Via::Param(k));
+            }
+            note(&def.sig.ret, Via::Result);
+            let body = p.lambda.body.span;
+            for (j, q) in pending.iter().enumerate() {
+                let inner = q.lambda.body.span;
+                if j != i && body.start <= inner.start && inner.end <= body.end {
+                    needs.push((j, Via::Body));
+                }
+            }
+            after.push(needs);
+        }
+        // Depth first: a closure is in the order once all it comes after
+        // are. One that's met again before it's in is one that comes after
+        // itself.
+        fn visit(
+            i: usize,
+            after: &[Vec<(usize, Via)>],
+            state: &mut [Visit],
+            order: &mut Vec<usize>,
+        ) -> Result<(), (usize, usize, Via)> {
+            state[i] = Visit::Started;
+            for &(j, via) in &after[i] {
+                match state[j] {
+                    Visit::No => visit(j, after, state, order)?,
+                    Visit::Started => return Err((i, j, via)),
+                    Visit::Done => {}
+                }
+            }
+            state[i] = Visit::Done;
+            order.push(i);
+            Ok(())
+        }
+        let mut state = vec![Visit::No; pending.len()];
+        let mut order = Vec::new();
+        for i in 0..pending.len() {
+            if state[i] == Visit::No
+                && let Err((i, j, via)) = visit(i, &after, &mut state, &mut order)
+            {
+                let p = &pending[i];
+                let how = match via {
+                    Via::Capture(k) => {
+                        let c = &self.typed.modes[&p.lambda.id][k];
+                        format!("it captures `{}`, of type `{}`", c.name, self.solved(&c.ty))
+                    }
+                    Via::Param(k) => {
+                        let def = &self.traits.closures[&p.symbol];
+                        format!(
+                            "its parameter `{}` is of type `{}`",
+                            p.lambda.params[k].name.name, def.sig.params[k]
+                        )
+                    }
+                    Via::Result => {
+                        let def = &self.traits.closures[&p.symbol];
+                        format!("its result is of type `{}`", def.sig.ret)
+                    }
+                    Via::Body => "a closure in its body holds it".to_string(),
+                };
+                let other = match i == j || via == Via::Body {
+                    true => "",
+                    false => ", and that closure's type has this one in it",
+                };
+                return Err(Error::ty(
+                    p.lambda.body.span,
+                    format!("this closure's type would have itself in it: {how}{other}"),
+                ));
+            }
+        }
+        Ok(order)
+    }
+
+    /// Gives closure `p` its lifetime parameters: one for each region in
+    /// its fields' types and its signature, but for those of its result
+    /// still to work out, which `settle_result` works out next.
+    ///
+    /// A closure's type in them is there with that closure's lifetimes,
+    /// which the checker left out, as it makes the type before it knows
+    /// how many there are. So each of them is one of this closure's too:
+    /// what a closure it holds borrows, it borrows, and what one it takes
+    /// or gives borrows is in its signature, as a reference's lifetime is
+    /// (lemma L1 of docs/06c-closures.md). In its result, where no bound
+    /// says what it gives, they're lifetimes left out, to work out with the
+    /// rest; and so is any that the function's types brought there since
+    /// the closure was checked.
+    ///
+    /// One that holds two of another has twice its lifetimes, so a few
+    /// lines can make more than can be checked: more than
+    /// `MOST_LIFETIMES` is refused.
+    fn settle_lifetimes(&mut self, p: &mut Pending) -> Result<(), Error> {
+        let l = p.lambda.clone();
+        let mut def = self.traits.closures[&p.symbol].clone();
+        let mut sig = def.sig.clone();
+        sig.params = (sig.params.iter())
+            .map(|t| self.closure_regions(t))
+            .collect();
+        let ret = self.closure_regions(&sig.ret);
+        *sig.ret = match p.decided {
+            true => ret,
+            false => ret.map_regions(&mut |r| match r {
+                Region::Result(of, _) if *of == l.id => r.clone(),
+                Region::Erased | Region::Result(..) => {
+                    p.later += 1;
+                    result_lifetime(&l, p.later - 1)
+                }
+                r => r.clone(),
+            }),
+        };
+        // Each region is a lifetime parameter of its own. Another closure's
+        // result's, which a value that closure gave has in its type until
+        // it's worked out, is a region as any other is.
+        let mut lifetimes = Vec::new();
+        let mut own = |r: &Region| {
+            if matches!(r, Region::Result(of, _) if *of == l.id) {
+                return r.clone();
+            }
+            let name = own_lifetime(&l, lifetimes.len());
+            lifetimes.push(name.clone());
+            Region::Named(name)
+        };
+        def.fields = (def.fields.iter())
+            .map(|(n, t)| (n.clone(), self.closure_regions(t).map_regions(&mut own)))
+            .collect();
+        let Type::Fn(sig) = Type::Fn(sig).map_regions(&mut own) else {
+            unreachable!("a signature is a function type")
+        };
+        if lifetimes.len() > MOST_LIFETIMES {
+            return Err(Error::ty(
+                l.body.span,
+                format!(
+                    "this closure's type would have {} lifetimes, one for each in the types of \
+                     what it holds, takes and gives, those of the closures there too: the most \
+                     is {MOST_LIFETIMES}",
+                    lifetimes.len()
+                ),
+            ));
+        }
+        def.sig = sig;
+        def.lifetimes = lifetimes;
+        self.define_closure(&p.symbol, &def);
+        Ok(())
+    }
+
+    /// Checks that each closure type in closure `symbol`'s fields' types
+    /// and its signature has as many regions as that closure has
+    /// lifetimes, which the borrow checker goes by: with fewer, what the
+    /// closure there borrows would be nothing to it.
+    fn has_its_closures_lifetimes(&self, symbol: &str) {
+        let def = &self.traits.closures[symbol];
+        let fields = def.fields.iter().map(|(_, t)| t);
+        for t in fields.chain(&def.sig.params).chain([&*def.sig.ret]) {
+            each_closure(t, &mut |name, regions| {
+                if let Some(c) = self.traits.closures.get(name) {
+                    assert_eq!(
+                        regions.len(),
+                        c.lifetimes.len(),
+                        "a closure in `{t}`, of closure `{symbol}`, without its lifetimes"
+                    );
+                }
+            });
+        }
     }
 
     /// Once the function's effects are settled, the closures `symbols`
@@ -482,30 +696,16 @@ impl Checker {
                 });
             }
         }
-        // Each region in its fields' types and its signature is a lifetime
-        // parameter of its own, but for those of its result still to work
-        // out, which are worked out once the rest is known.
-        let mut lifetimes = Vec::new();
-        let mut fresh = |r: &Region| {
-            if is_result_lifetime(r) {
-                return r.clone();
-            }
-            let name = format!("'_k{}", lifetimes.len());
-            lifetimes.push(name.clone());
-            Region::Named(name)
-        };
-        let fields: Vec<(String, Type)> = fields
-            .into_iter()
-            .map(|(n, t)| (n, t.map_regions(&mut fresh)))
-            .collect();
+        // Its lifetimes, one for each region in these, come once those of
+        // the closures in them are known (`settle_lifetimes`).
         let def = &self.traits.closures[symbol];
         let sig = Type::Fn(def.sig.clone());
-        let Type::Fn(sig) = self.solved(&sig).map_regions(&mut fresh) else {
+        let Type::Fn(sig) = self.solved(&sig) else {
             unreachable!("a signature is a function type")
         };
         let def = crate::traits::ClosureDef {
             params: def.params.clone(),
-            lifetimes: lifetimes.clone(),
+            lifetimes: Vec::new(),
             sig,
             kind: Some(kind),
             fields,
@@ -818,7 +1018,7 @@ impl Checker {
             .into_iter()
             .map(|r| match r {
                 Region::Erased => {
-                    let own = format!("'_k{}", def.lifetimes.len());
+                    let own = own_lifetime(&p.lambda, def.lifetimes.len());
                     def.lifetimes.push(own.clone());
                     Region::Named(own)
                 }
@@ -1096,6 +1296,53 @@ impl Checker {
             ty: t.clone(),
             trait_name: FN_ONCE.into(),
         }
+    }
+}
+
+/// The most lifetimes a closure's type may have (`Checker::settle_lifetimes`).
+/// What the borrow checker does with a closure's grows faster than their
+/// number: a closure of 256 took `t check` 0.7 seconds, one of 1,024 took 7,
+/// and one of 4,096 took 169, each two of the one before.
+const MOST_LIFETIMES: usize = 1000;
+
+/// How a closure's type has another's in it, or its lifetimes wait for
+/// another's (`Checker::lifetime_order`): in the type of the field of its
+/// `.0`th capture, of its `.0`th parameter or of its result, or as the
+/// other is written in its body.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Via {
+    Capture(usize),
+    Param(usize),
+    Result,
+    Body,
+}
+
+/// Where `Checker::lifetime_order` is with a closure: not come to, come to
+/// but not past all it comes after, or in the order.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Visit {
+    No,
+    Started,
+    Done,
+}
+
+/// Calls `f` with the name and regions of every struct and enum in `t`
+/// that a value of it could hold, take or give: at any depth, but not in
+/// effects, which are no values.
+fn each_closure<'t>(t: &'t Type, f: &mut impl FnMut(&'t str, &'t [Region])) {
+    match t {
+        Type::Effects(_) => return,
+        Type::Fn(sig) => {
+            for p in sig.params.iter().chain([&*sig.ret]) {
+                each_closure(p, f);
+            }
+            return;
+        }
+        Type::Adt(name, regions, _) => f(name, regions),
+        _ => {}
+    }
+    for p in t.parts() {
+        each_closure(p, f);
     }
 }
 

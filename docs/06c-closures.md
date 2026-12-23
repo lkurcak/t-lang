@@ -45,7 +45,8 @@ Turning a closure into that is *closure conversion*, and here it's done in
 the types. Each closure has a type of its own: a struct of what
 it captures, generic over the type parameters in scope where it's written,
 with a lifetime for each region in its fields' types and in its signature
-(`traits::ClosureDef`). It can't be named, and messages show it as
+(`traits::ClosureDef`; those of a closure it holds too, see *A closure in a
+closure*, below). It can't be named, and messages show it as
 `{closure}`. Its fields hold a reference to each variable it captures, or
 its value, so the borrow checker sees what it borrows, as it does for any
 struct: the closure can't outlive `k`.
@@ -226,6 +227,133 @@ how each lifetime varies, but its signature uses them too, the other way
 round perhaps: `|| &n` returns what it borrows. A covariant closure type
 could be made to promise its result lives for `'static`
 (`err_soundness_closure_sig_variance.t`).
+
+## A closure in a closure
+
+A closure's type has a lifetime for each region in its fields' types and in
+its signature. A closure's type among those has lifetimes too, and they
+count:
+
+```rust,error
+use alloc::boxed::Box;
+
+fn main(os: std::Os) -> Result<(), std::io::Error> {
+    let mut out = os.stdout;
+    let outer;
+    {
+        let s = Box::new(41u64);
+        let keep = || *s + 1;
+        outer = move || keep();
+    }
+    out.line(&outer())?;
+    Ok(())
+}
+// error: `s` doesn't live long enough
+```
+
+`keep` is a `Keep<'a>`, of a field `&'a Box<u64>`. `outer` holds it, so
+it's an `Outer<'b>` of a field `Keep<'b>`, and making it puts a `Keep<'a>`
+there: `'b` is `'a`, as a closure's type is invariant, and `outer` borrows
+`s` for as long as it's used.
+
+The checker makes a closure's type before it knows what the closure
+captures, with no lifetimes at all, and each gets as many as its closure
+has where types leave the checker for the borrow checker
+(`Checker::solution`). The types kept in a closure's own definition didn't
+go that way: from 0.8.0 to 0.145.0 the `Keep` in `Outer`'s field had none.
+Nothing related `outer` to `s`, and the program above read a box that was
+freed. `|| keep()`, which borrows `keep`, was held by that borrow; handed
+to a generic function, it stopped `t` at the region that was never
+numbered, which is how it was found (the book's chapter 9, where each
+thread of a grep was lent the closure that says which lines are wanted).
+
+- **L1. A closure's lifetimes are among its holder's.** Each region in a
+  closure's fields' types and its signature is a lifetime parameter of its
+  own (`Checker::settle_lifetimes`), and a closure's type there is there
+  with all that closure's lifetimes, so each of them is one. What a closure
+  it holds borrows, it borrows: making it relates each to the one of the
+  closure that goes in, as for any field. What one it takes or gives
+  borrows is in its signature, as a reference's lifetime is: `|k| k` gives
+  the closure it's given, at the lifetimes it has. In its result, where no
+  bound says what it gives, they're lifetimes left out, worked out as the
+  others are (docs/06e.1-higher-ranked-closures.md): `|x: &Box<u64>| move
+  || **x` gives a closure that borrows for as long as its argument does,
+  whatever a call picks. And a region of another closure's result still to
+  work out, in the type of a value that closure gave, is a region as any
+  other is.
+- **L2. No closure's type has itself in it.** By L1 its lifetimes would be
+  among its own, and those among them, with no end. So a closure's
+  lifetimes are worked out after those of every closure in its fields'
+  types and its signature, and after those written in its body, which
+  working out its result's lowers (`Checker::lifetime_order`); where
+  there's no such order, the closure is refused. `let f = |g| n; f(f)` is
+  one, and so is a closure that borrows a variable it's later put in. Rust
+  refuses them too (E0644), by the occurs check: its closure types have
+  their captures' types in them. T's don't, so it looks.
+
+```rust,error
+fn main() with {} {
+    let mut slot = None;
+    let f = || slot.is_none();
+    slot = Some(f);
+}
+// error: this closure's type would have itself in it: it captures `slot`, of type `Option<{closure}>`
+```
+
+- **L3. Each closure's lifetimes have names of their own.** The borrow
+  checker checks a closure's body with the lifetimes of the function or
+  closure it's written in beside its own, and what the body needs of them
+  goes up, to where the closure is made, by their places among them
+  (`borrowck::closure`). It finds each by its name, and every closure's
+  were named `'_k0`, `'_k1` and so on: of a closure written in another,
+  what its body needs of its own was asked of the outer one's of the same
+  names, and nothing was asked where it's made. So its lifetimes are named
+  for it, with where it's written (`closures::own_lifetime`), and one named
+  as a lifetime of where it's written stops `t` (`borrowck::closure_body`).
+
+```rust,error
+use alloc::boxed::Box;
+
+fn main(os: std::Os) -> Result<(), std::io::Error> {
+    let mut out = os.stdout;
+    let (a, b) = (1u8, 2u8);
+    let x = || {
+        let _ = (a, b);
+        let r;
+        {
+            let n = Box::new(5i64);
+            let get = |_y: &u8| &*n;
+            r = get(&0);
+        }
+        *r
+    };
+    out.line(&x())?;
+    Ok(())
+}
+// error: `n` doesn't live long enough
+```
+
+`get`'s result borrows `n` for as long as `get` does, which its body
+needs of its two lifetimes; `x` has two of its own, for `a` and `b`. From
+0.8.0 to 0.145.0 that was asked of `x`'s, and `r` outlived `n`: outside
+`x`, the same lines were refused. It was found by L1's tests: `|k| move ||
+k` gives a closure that holds what it's given, and what that one gives was
+related to nothing.
+
+Effects aren't looked into: they're no values, and hold no references. And
+when it's all worked out, each closure's type kept in a definition is
+checked to have as many regions as its closure has lifetimes
+(`Checker::has_its_closures_lifetimes`), which stops `t` rather than let
+one through without.
+
+A closure that holds two of another has twice its lifetimes, so ten such
+steps make 1,024 of one, and what the borrow checker does with a closure's
+lifetimes grows faster than their number: `t check` took 0.7 seconds for a
+closure of 256, 7 for one of 1,024 and 169 for one of 4,096. So a closure's
+type may have a thousand (`closures::MOST_LIFETIMES`), and one with more is
+refused before anything is checked against it. (0.145.0 took such a chain
+of 16 steps in 27 seconds, with no lifetimes in its closures' types but the
+first's one: something else in it doubles too, which the backlog has.)
 
 ## Values that must be used up
 

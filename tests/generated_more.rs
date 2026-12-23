@@ -10,6 +10,8 @@ mod captures;
 mod enumerate_index;
 #[path = "generated/floats.rs"]
 mod floats;
+#[path = "generated/held_closures.rs"]
+mod held_closures;
 #[path = "generated/inclusive.rs"]
 mod inclusive;
 #[path = "generated/items.rs"]

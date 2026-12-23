@@ -396,6 +396,15 @@ is `FnOnce` and must use that value up. A closure without captures can
 be used as a function pointer. Return a capturing closure with an opaque
 result such as `-> impl Fn() -> i64`.
 
+A closure that holds another closure borrows what that one borrows, and
+so does one that takes or returns one: `move || keep()` can't outlive
+what `keep` captured by reference. A closure's type can't contain itself:
+`f(f)` is refused, and so is a closure that captures a variable it is
+later stored in. Its type has a lifetime for each in the types of what it
+captures, takes and returns, counting those of the closures there, and at
+most 1,000 (see [a closure in a
+closure](06c-closures.md#a-closure-in-a-closure)).
+
 Generic code can use only the operations its bounds permit. `T: Copy`
 permits copying `T`; `T: Discard` permits ignoring it. Associated types
 such as `I::Item` come from trait bounds. Closures' effects are inferred

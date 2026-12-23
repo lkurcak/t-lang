@@ -2,12 +2,20 @@
 
 ## Now
 
-1. [A closure that calls one which captured a `&str` panics `t`](backlog/closure-region-panic.md):
-   `run(|| keep())` ends `t check` with "region `Erased` wasn't numbered", in the borrow checker's
-   regions. The book's chapter 9 hands its threads the pattern in the closure's place.
-
 ## Later
 
+- A closure that takes by value a variable whose type has in it a closure written after it, or
+  the closure itself, stops `t`: "`{closure}: core::mem::Copy` asked before the closure's
+  captures were known", of `let mut slot = None; let f = move || slot.is_none(); slot = Some(||
+  1u8);`, and of a closure given one written after it that it gives back, `let id = |k| k; let
+  keep = || *s + 1; let same = id(keep);`, where swapping the first two lines checks. Captures
+  are worked out in the order closures are written, and lifetimes after those of the closures
+  held since 0.145.1 (`Checker::lifetime_order`), which needs the captures first. With itself in
+  it, it's to be refused as one that borrows it is (L2 of `docs/06c-closures.md`).
+- A chain of closures, each holding a pair of the last (`let p1 = (c0, c0); let c1 = move || {
+  let _ = (p1.0)(); (p1.1)() };` and so on), takes `t check` twice as long a link: 27 seconds
+  for 16 on 0.145.0. Since 0.145.1 it's refused at ten, for its lifetimes, but only once every
+  closure's captures are worked out: 2.5 seconds for 20, and more than five minutes for 30.
 - A method that a type hasn't is told nothing more: "`Stdin` has no method `read_bytes`", where an
   unknown function is told its `use`; nor is a module's missing item, "`sync` has no item
   `AtomicUsize`". The book's readers guessed `read_to_end` and `Atomic` from Rust. And a `String`
@@ -563,6 +571,13 @@
 
 ## Done
 
+- 0.145.1: a closure that holds another holds what that one borrows. Its type has the other's
+  lifetimes among its own, in its fields' types and in its signature, where they had none since
+  0.8.0: `outer = move || keep()` outlived what `keep` borrowed, and safe code read a box that
+  was freed; `run(|| keep())` stopped `t` at "region `Erased` wasn't numbered", as the book's
+  chapter 9 found. And a closure written in another has lifetimes named for it: named alike,
+  what its body needs of them was asked of the outer one's, a second hole as old. A closure whose
+  type would have itself in it is refused, and one of more than a thousand lifetimes.
 - T's book, its first edition: a preface, ten chapters, a program each, and four appendices, in
   `book/` and on the site, every listing and session of it run by `tests/docs.rs`. Two readers
   with only the book wrote seven programs from it, and what they tripped on is fixed in it, or
@@ -599,7 +614,3 @@
 - A lazy DFA in t-libs' `regex`, as `regex-automata`'s `hybrid`, every index into its table proved
   (t-libs#157, t-grep#3): tgrep's pattern of classes over Linux's tree takes 3.5 s on one thread
   where it took 87 and ripgrep takes 3.4, and less than ripgrep's time on t-lang's tree.
-- `regex` looks for literals first, with t-libs' new `memchr`, eight bytes at a time in plain T,
-  and t-grep searches a buffer at a time, the VM run only on a line `Regex::candidate` points to
-  (t-libs#156, t-grep#2): for a pattern with a literal, on one thread, less than ripgrep's time
-  on t-lang's tree and 1.1 to 1.8 times it on Linux's, where it took 6 to 115 times.

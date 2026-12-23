@@ -318,6 +318,10 @@ lying program, run under `--interp`:
   in the next iteration, in a closure's body, on a branch never taken. A new table in `Walk`
   says in its comment whether it's the path's own, and why it's sound if not.
 - **What names a place**: a temporary or a capture, read after its variable is bound again.
+- **Where it's written**: in a function, and in a closure that captures two variables, so it
+  has lifetimes of its own. Every closure's lifetimes were named alike, the borrow checker goes
+  by the names, and no test nested one: from 0.8.0 to 0.145.0 what a closure in a closure needed
+  of its own was asked of the outer one's (0.145.1, L3 of `docs/06c-closures.md`).
 
 What to ask, and of what:
 
