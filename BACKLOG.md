@@ -2,16 +2,15 @@
 
 ## Now
 
+1. Light: move each program's pin to 0.145.1, once its release's builds are up: `forge bump`, and
+   t-aoc26's by hand (`T_VERSION` and `T_SHA256` in its `ci.yml`), each watched to its merge.
+   0.145.1 merged as #302 and its session ran out before the builds were up.
+1. [A closure given one written after it stops `t`](backlog/closure-capture-order.md): `let id =
+   |k| k; let keep = || *s + 1; id(keep)` ends at "`{closure}: core::mem::Copy` asked before the
+   closure's captures were known", where the two lines the other way round check.
+
 ## Later
 
-- A closure that takes by value a variable whose type has in it a closure written after it, or
-  the closure itself, stops `t`: "`{closure}: core::mem::Copy` asked before the closure's
-  captures were known", of `let mut slot = None; let f = move || slot.is_none(); slot = Some(||
-  1u8);`, and of a closure given one written after it that it gives back, `let id = |k| k; let
-  keep = || *s + 1; let same = id(keep);`, where swapping the first two lines checks. Captures
-  are worked out in the order closures are written, and lifetimes after those of the closures
-  held since 0.145.1 (`Checker::lifetime_order`), which needs the captures first. With itself in
-  it, it's to be refused as one that borrows it is (L2 of `docs/06c-closures.md`).
 - A chain of closures, each holding a pair of the last (`let p1 = (c0, c0); let c1 = move || {
   let _ = (p1.0)(); (p1.1)() };` and so on), takes `t check` twice as long a link: 27 seconds
   for 16 on 0.145.0. Since 0.145.1 it's refused at ten, for its lifetimes, but only once every
