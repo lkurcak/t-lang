@@ -2,9 +2,6 @@
 
 ## Now
 
-1. Light: move each program's pin to 0.145.1, once its release's builds are up: `forge bump`, and
-   t-aoc26's by hand (`T_VERSION` and `T_SHA256` in its `ci.yml`), each watched to its merge.
-   0.145.1 merged as #302 and its session ran out before the builds were up.
 1. [A closure given one written after it stops `t`](backlog/closure-capture-order.md): `let id =
    |k| k; let keep = || *s + 1; id(keep)` ends at "`{closure}: core::mem::Copy` asked before the
    closure's captures were known", where the two lines the other way round check.
