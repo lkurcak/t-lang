@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.145.2 (2026-12-24)
+
+A closure may be given one that's written after it.
+
+### Fixed
+
+- How a closure captures what it does is worked out after that of each
+  closure it's worked out from, wherever each is written. Whether a value
+  of a closure's type is copied or moved, whether it may be thrown away and
+  how it's called are what that closure captures, and closures were taken
+  in the order they're written: `let id = |k| k; let keep = || *s + 1; let
+  same = id(keep);` stopped `t` with "`{closure}: core::mem::Copy` asked
+  before the closure's captures were known", where the first two lines the
+  other way round checked. So did a `move` closure of a variable later
+  given another closure, `let f = move || slot.is_none(); slot = Some(||
+  1u8);`, and one that takes such a variable apart or moves it. Each checks
+  now (L4 of `docs/06c-closures.md`).
+- A closure that takes by value a variable it's later put in, `let f =
+  move || slot.is_none(); slot = Some(f);`, or that's given itself and does
+  something with it, is refused as one that borrows it is, "this closure's
+  type would have itself in it", where it stopped `t`.
+
 ## 0.145.1 (2026-12-23)
 
 A closure that holds another holds what that one borrows, and one written

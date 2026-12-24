@@ -9,8 +9,9 @@
 //! `traits::ClosureDef`. How it captures each variable, and so which of the
 //! traits it implements, depends on the types of what the body does with
 //! them, so it's worked out once the function it's in has its types
-//! (`Checker::settle_closures`), innermost closure first. Until then, what
-//! it implements isn't asked (`Checker::oblige` waits).
+//! (`Checker::settle_closures`), after that of each closure those types
+//! have in them (`Checker::settle_captures`). Until then, what it
+//! implements isn't asked (`Checker::oblige` waits).
 //!
 //! A variable is captured the least way that does what the body does with
 //! it: by `&` if it's only read, by `&mut` if it's changed or borrowed
@@ -76,6 +77,11 @@ pub(super) fn result_lifetime(l: &Lambda, i: usize) -> Region {
 /// docs/06c-closures.md).
 fn own_lifetime(l: &Lambda, i: usize) -> String {
     format!("'_k{}.{i}", l.body.span.start)
+}
+
+/// The symbol of closure `l`'s type.
+fn symbol(l: &Lambda) -> String {
+    format!("{{closure#{}}}", l.body.span.start)
 }
 
 /// Is `r` a lifetime of a closure's result still to work out?
@@ -304,7 +310,7 @@ impl Checker {
         later: usize,
         decided: bool,
     ) -> Type {
-        let symbol = format!("{{closure#{}}}", l.body.span.start);
+        let symbol = symbol(l);
         let def = crate::traits::ClosureDef {
             params: self.type_params.clone(),
             lifetimes: Vec::new(),
@@ -383,10 +389,11 @@ impl Checker {
     /// implements, and the types of its fields; then how each call of what
     /// isn't a function type gets at what it calls; then each closure's
     /// lifetimes, and what those of its result left to work out are, which
-    /// a closure's body needs all of those to say. Innermost first, as an
-    /// outer closure captures what an inner one does, and calls it; and a
-    /// closure's lifetimes after those of the closures it holds, takes or
-    /// gives, which are among its own (`lifetime_order`).
+    /// a closure's body needs all of those to say. A closure's captures
+    /// come after those of each closure they're worked out from, the ones
+    /// in its body for a start (`settle_captures`); and its lifetimes after
+    /// those of the closures it holds, takes or gives, which are among its
+    /// own (`lifetime_order`).
     ///
     /// Their effects aren't settled yet, as proofs decide those of
     /// operators (see `refine`): until they are, a closure's signature, and
@@ -398,8 +405,11 @@ impl Checker {
     /// don't have. It returns the closures' symbols.
     pub(super) fn settle_closures(&mut self) -> Result<Vec<String>, Error> {
         let mut pending = std::mem::take(&mut self.closures);
-        for p in &pending {
-            self.settle_closure(&p.symbol, p)?;
+        if let Some(knot) = self.settle_captures(&pending) {
+            // Refused, as a closure whose type would have itself in it if
+            // it is one, which says more.
+            self.lifetime_order(&pending)?;
+            return Err(knot);
         }
         self.settle_calls()?;
         for i in self.lifetime_order(&pending)? {
@@ -623,10 +633,93 @@ impl Checker {
         }
     }
 
-    fn settle_closure(&mut self, symbol: &String, p: &Pending) -> Result<(), Error> {
+    /// Works out how each of the closures `pending` captures what it does
+    /// (`captures`), each after those its own are worked out from. How a
+    /// closure takes a variable depends on whether a type is `Copy`,
+    /// whether it may be thrown away and how it's called, and of a
+    /// closure's type those are what it captures, and how. So one that
+    /// meets a closure without them (`settled`) has that one's worked out
+    /// first, and starts again: `let id = |k| k; let keep = || *s + 1;
+    /// id(keep)` has `keep`'s first, though it's written second. Otherwise
+    /// as they're written, innermost first.
+    ///
+    /// That's asked of the types of what a body does something with, not
+    /// of each variable it names: `|| pair.0` waits for no closure in the
+    /// type of `pair.1`, which may be one that calls it.
+    ///
+    /// Where there's no such order, a closure's captures would be worked
+    /// out from themselves, and it's refused, as each is that waits for it
+    /// (lemma L4 of docs/06c-closures.md). It keeps the fields it would
+    /// have were nothing so of what it asked, and no kind, so that nothing
+    /// is asked of it. Its type mostly has itself in it then, which
+    /// `lifetime_order` says best; if not, it's refused with the error this
+    /// returns.
+    fn settle_captures(&mut self, pending: &[Pending]) -> Option<Error> {
+        let index: HashMap<&str, usize> = (pending.iter().enumerate())
+            .map(|(i, p)| (p.symbol.as_str(), i))
+            .collect();
+        let mut state = vec![Visit::No; pending.len()];
+        let mut knot = None;
+        for i in 0..pending.len() {
+            if state[i] == Visit::No {
+                self.settle_from(i, pending, &index, &mut state, &mut knot);
+            }
+        }
+        knot
+    }
+
+    /// `settle_captures` for closure `i` of `pending`, and those it waits
+    /// for.
+    fn settle_from(
+        &mut self,
+        i: usize,
+        pending: &[Pending],
+        index: &HashMap<&str, usize>,
+        state: &mut [Visit],
+        knot: &mut Option<Error>,
+    ) {
+        let p = &pending[i];
+        state[i] = Visit::Started;
+        loop {
+            let wait = Wait::new();
+            let found = self.captures(p, &wait);
+            let Some((symbol, ty)) = wait.into_inner() else {
+                self.keep_captures(p, found, true);
+                break;
+            };
+            let j = index[symbol.as_str()];
+            if state[j] == Visit::No {
+                self.settle_from(j, pending, index, state, knot);
+                continue;
+            }
+            // That one waits for this one, or for one that's refused.
+            knot.get_or_insert_with(|| {
+                let other = match i == j {
+                    true => "what it captures itself",
+                    false => "what that closure captures, and that on what this one does",
+                };
+                Error::ty(
+                    p.lambda.body.span,
+                    format!(
+                        "this closure's captures can't be worked out: how it takes a value of \
+                         type `{ty}` depends on {other}"
+                    ),
+                )
+            });
+            self.keep_captures(p, found, false);
+            break;
+        }
+        state[i] = Visit::Done;
+    }
+
+    /// How closure `p` captures what it does, which `Fn` traits it
+    /// implements for that, and its fields. If something that takes isn't
+    /// known yet, `wait` says a closure it waits for (`settled`), and
+    /// what's found is what it would be were nothing so of it.
+    fn captures(&self, p: &Pending, wait: &Wait) -> Captures {
         let l = &*p.lambda;
         let mut uses: Uses = HashMap::new();
-        self.uses_in(&l.body, Use::Read, true, &p.captured, &mut uses);
+        self.uses_in(&l.body, Use::Read, true, &p.captured, &mut uses, wait);
         // What a predicate in it names, it reads whole, as checking the
         // predicate, and the interpreter, need the variable's place.
         let mut named = Vec::new();
@@ -651,7 +744,8 @@ impl Checker {
             let used = uses
                 .remove(id)
                 .unwrap_or_else(|| vec![(Vec::new(), Use::Read)]);
-            for (path, used, cut) in self.capture_places(*id, &t, used, l.moves.is_some()) {
+            let moves = l.moves.is_some();
+            for (path, used, cut) in self.capture_places(*id, &t, used, moves, wait) {
                 let (name, t) = self.capture_name(&var, &t, &path);
                 let mode = match (l.moves, used) {
                     (Some(_), _) | (None, Use::Move) => Capture::Value,
@@ -659,12 +753,16 @@ impl Checker {
                     (None, Use::Unique) => Capture::Unique,
                     (None, Use::Read) => Capture::Ref,
                 };
+                // What it holds is asked whenever the closure is, of the
+                // closures in it too: taken whole where a place in it was
+                // named, they weren't waited for yet.
+                let known = mode != Capture::Value || self.settled(&t, wait);
                 // What the body does with it, and what the closure is then.
                 let (k, reason) = match (mode, used) {
                     (Capture::Value, Use::Move) => {
                         (FnKind::FnOnce, format!("it moves `{name}` out"))
                     }
-                    (Capture::Value, _) if !self.is_discard(&t) => (
+                    (Capture::Value, _) if !(known && self.is_discard(&t)) => (
                         FnKind::FnOnce,
                         format!("it owns `{name}`, which must be used up"),
                     ),
@@ -696,6 +794,19 @@ impl Checker {
                 });
             }
         }
+        Captures {
+            fields,
+            captures,
+            kind,
+            why,
+        }
+    }
+
+    /// Keeps what `captures` found of closure `p`: its fields, and its
+    /// kind if it's `settled`. Without one, nothing is asked of it
+    /// (`settle_captures`).
+    fn keep_captures(&mut self, p: &Pending, found: Captures, settled: bool) {
+        let symbol = &p.symbol;
         // Its lifetimes, one for each region in these, come once those of
         // the closures in them are known (`settle_lifetimes`).
         let def = &self.traits.closures[symbol];
@@ -707,20 +818,57 @@ impl Checker {
             params: def.params.clone(),
             lifetimes: Vec::new(),
             sig,
-            kind: Some(kind),
-            fields,
-            lambda: l.id,
+            kind: settled.then_some(found.kind),
+            fields: found.fields,
+            lambda: p.lambda.id,
         };
-        self.closure_why.insert(symbol.clone(), why);
+        self.closure_why.insert(symbol.clone(), found.why);
         self.define_closure(symbol, &def);
         self.info.captures.insert(
-            l.id,
-            (captures.iter())
+            p.lambda.id,
+            (found.captures.iter())
                 .map(|c| (c.name.clone(), c.mode))
                 .collect(),
         );
-        self.typed.modes.insert(p.lambda.id, captures);
-        Ok(())
+        self.typed.modes.insert(p.lambda.id, found.captures);
+    }
+
+    /// Are the captures worked out of every closure in `t`, the type of
+    /// something a closure's captures are being worked out from? If not,
+    /// whether `t` is `Copy`, whether it may be thrown away and how it's
+    /// called have no answer yet, and `wait` is told the first such
+    /// closure, if it's the first it's told.
+    ///
+    /// It looks where `lifetime_order` does, so that a closure waited for
+    /// that's in this one's fields or signature is one its lifetimes come
+    /// after too; and at more than the trait solver would, which stops at a
+    /// reference, as how much that reads of a type is its own to say.
+    fn settled(&self, t: &Type, wait: &Wait) -> bool {
+        let mut first = None;
+        each_closure(t, &mut |name, _| {
+            let closure = self.traits.closures.get(name);
+            if first.is_none() && closure.is_some_and(|c| c.kind.is_none()) {
+                first = Some(name);
+            }
+        });
+        match first {
+            Some(name) => {
+                wait.get_or_init(|| (name.to_string(), t.clone()));
+                false
+            }
+            None => true,
+        }
+    }
+
+    /// `is_copy` of `t`, where a closure's captures are worked out: no, if
+    /// that's not known yet (`settled`).
+    fn settled_copy(&self, t: &Type, wait: &Wait) -> bool {
+        self.settled(t, wait) && self.is_copy(t)
+    }
+
+    /// `is_discard` of `t`, as `settled_copy`.
+    fn settled_discard(&self, t: &Type, wait: &Wait) -> bool {
+        self.settled(t, wait) && self.is_discard(t)
     }
 
     /// The places in variable `id`, of type `var_ty`, a closure captures,
@@ -756,10 +904,11 @@ impl Checker {
         var_ty: &Type,
         uses: Vec<(Vec<Proj>, Use)>,
         moves: bool,
+        wait: &Wait,
     ) -> Vec<(Vec<Proj>, Use, Option<String>)> {
         let refined = self.refined_var(id);
         let cut = |(path, used): (Vec<Proj>, Use)| {
-            let (path, used, _) = self.cut(id, var_ty, path, used, moves, refined);
+            let (path, used, _) = self.cut(id, var_ty, path, used, moves, refined, wait);
             (path, used)
         };
         let mut places: Vec<(Vec<Proj>, Use)> = uses.iter().cloned().map(cut).collect();
@@ -797,7 +946,8 @@ impl Checker {
                 let why = (uses.iter())
                     .filter(|(u, _)| !named && u.starts_with(&q))
                     .find_map(|(u, how)| {
-                        let (p, _, why) = self.cut(id, var_ty, u.clone(), *how, moves, refined);
+                        let (p, _, why) =
+                            self.cut(id, var_ty, u.clone(), *how, moves, refined, wait);
                         (p == q).then_some(why).flatten()
                     });
                 (q, used, why)
@@ -810,6 +960,7 @@ impl Checker {
     /// changing what's through a reference only needs the reference to be
     /// unique, not `mut`. And why it stops short of `path`, if it does, as
     /// a note says it: "the closure captures `r`, not just `r.x`, as ...".
+    #[allow(clippy::too_many_arguments)]
     fn cut(
         &self,
         id: NodeId,
@@ -818,6 +969,7 @@ impl Checker {
         used: Use,
         moves: bool,
         refined: bool,
+        wait: &Wait,
     ) -> (Vec<Proj>, Use, Option<String>) {
         let by_value = moves || used == Use::Move;
         if !by_value && used == Use::Read {
@@ -925,10 +1077,10 @@ impl Checker {
             end = 0;
         }
         // Moved out, it can't take apart what only its module may.
-        if by_value && !self.is_copy(&tys[end]) {
+        if by_value && !self.settled_copy(&tys[end], wait) {
             let whole = tys[..end]
                 .iter()
-                .position(|t| matches!(t, Type::Adt(s, ..) if !self.may_take_apart(s, t)));
+                .position(|t| matches!(t, Type::Adt(s, ..) if !self.may_take_apart(s, t, wait)));
             end = whole.unwrap_or(end);
         }
         match end == path.len() {
@@ -970,9 +1122,9 @@ impl Checker {
 
     /// May the function being checked take a value of struct `s`, of type
     /// `t`, apart, as `moves::abstraction` says?
-    fn may_take_apart(&self, s: &str, t: &Type) -> bool {
+    fn may_take_apart(&self, s: &str, t: &Type, wait: &Wait) -> bool {
         let own_discard = self.traits.own_discard(s) && !self.within_module_of(s);
-        let abstract_ = self.is_abstract(s) && !self.is_discard(t);
+        let abstract_ = self.is_abstract(s) && !self.settled_discard(t, wait);
         !own_discard && !abstract_
     }
 
@@ -1054,16 +1206,25 @@ impl Checker {
     /// used as `how`. `value` says `e`'s value is what's used, rather than
     /// the place it names: a read of one that's `Copy` copies it, which
     /// only needs a `&`.
-    fn uses_in(&self, e: &Expr, how: Use, value: bool, captured: &[NodeId], uses: &mut Uses) {
+    fn uses_in(
+        &self,
+        e: &Expr,
+        how: Use,
+        value: bool,
+        captured: &[NodeId],
+        uses: &mut Uses,
+        wait: &Wait,
+    ) {
         // Using a value of `e`'s type: moving it, unless it's `Copy`.
         let ty = |e: &Expr| self.typed.exprs.get(&e.id).map(|t| self.solved(t));
         // A `&mut` used is reborrowed, as `Builder::use_place` does.
         let read = |e: &Expr| match ty(e) {
             Some(Type::Ref(_, true, _)) => Use::Unique,
-            Some(t) if !self.is_copy(&t) => Use::Move,
+            Some(t) if !self.settled_copy(&t, wait) => Use::Move,
             _ => Use::Read,
         };
-        let mut go = |e: &Expr, how: Use, value: bool| self.uses_in(e, how, value, captured, uses);
+        let mut go =
+            |e: &Expr, how: Use, value: bool| self.uses_in(e, how, value, captured, uses, wait);
         // A reference used as another is reborrowed: `&*r`, or `&mut *r`,
         // which needs `r` unique, not `mut`. One that's at no place, `&mut
         // n` given where a `&` is wanted, or what a call gives, is made as
@@ -1074,7 +1235,7 @@ impl Checker {
                 &e.kind
         {
             let how = if mutable { Use::Unique } else { Use::Read };
-            return self.place_uses(e, how, captured, uses);
+            return self.place_uses(e, how, captured, uses, wait);
         }
         let how = match (how, value) {
             (Use::Read, true) => read(e),
@@ -1082,7 +1243,7 @@ impl Checker {
         };
         match &e.kind {
             ExprKind::Var(..) | ExprKind::Field(..) | ExprKind::Unary(UnOp::Deref, _) => {
-                self.place_uses(e, how, captured, uses)
+                self.place_uses(e, how, captured, uses, wait)
             }
             ExprKind::Unary(UnOp::Ref, x) => go(x, Use::Read, false),
             ExprKind::Unary(UnOp::RefMut, x) => go(x, Use::Mutate, false),
@@ -1114,7 +1275,9 @@ impl Checker {
                 };
                 match kind {
                     // Called through what it points to: `&*f` or `&mut *f`,
-                    // or as it is: by `&`, by `&mut`, or taking it.
+                    // or as it is: by `&`, by `&mut`, or taking it. A
+                    // closure without its captures has no kind yet, and is
+                    // waited for as what's taken is.
                     Some((_, FnKind::Fn)) => go(f, Use::Read, false),
                     Some((0, FnKind::FnMut)) => go(f, Use::Mutate, false),
                     Some((_, FnKind::FnMut)) => go(f, Use::Unique, false),
@@ -1123,13 +1286,13 @@ impl Checker {
                 args.iter().for_each(|a| go(a, Use::Read, true));
             }
             ExprKind::Match(scrutinee, arms) => {
-                let moves = arms.iter().any(|a| self.pattern_moves(&a.pat, scrutinee));
+                let moves = (arms.iter()).any(|a| self.pattern_moves(&a.pat, scrutinee, wait));
                 go(scrutinee, if moves { Use::Move } else { Use::Read }, false);
                 for a in arms {
                     for cond in a.guard.iter().flat_map(|g| &g.conds) {
                         match cond {
                             Cond::Let(l) => {
-                                let moves = self.pattern_moves(&l.pat, &l.expr);
+                                let moves = self.pattern_moves(&l.pat, &l.expr, wait);
                                 go(&l.expr, if moves { Use::Move } else { Use::Read }, false);
                             }
                             Cond::Bool(e) => go(e, Use::Read, true),
@@ -1146,7 +1309,7 @@ impl Checker {
                             init: Some(init),
                             ..
                         } => {
-                            let moves = self.pattern_moves(pat, init);
+                            let moves = self.pattern_moves(pat, init, wait);
                             go(init, if moves { Use::Move } else { Use::Read }, false);
                         }
                         Stmt::Expr(x) | Stmt::BlockLike(x) => go(x, Use::Read, true),
@@ -1157,8 +1320,16 @@ impl Checker {
             }
             // An inner closure captures what it does from here: the same
             // places, the same way, but a copy of a `Copy` value only needs
-            // a `&`.
+            // a `&`. So its captures come first.
             ExprKind::Lambda(l) => {
+                let inner = symbol(l);
+                if let Some(c) = self.traits.closures.get(&inner)
+                    && c.kind.is_none()
+                {
+                    let args = c.params.iter().map(|p| c.params.ty(p)).collect();
+                    wait.get_or_init(|| (inner.clone(), Type::Adt(inner, Vec::new(), args)));
+                    return;
+                }
                 let Some(captures) = self.typed.modes.get(&l.id) else {
                     return;
                 };
@@ -1187,7 +1358,7 @@ impl Checker {
     /// what's at a field of one, or what one points to, which is a use of
     /// that place in it (`Typed::place_path`); or a place in a value that
     /// isn't a variable's, `f().x`, which uses what it's made of.
-    fn place_uses(&self, e: &Expr, how: Use, captured: &[NodeId], uses: &mut Uses) {
+    fn place_uses(&self, e: &Expr, how: Use, captured: &[NodeId], uses: &mut Uses, wait: &Wait) {
         if let Some((id, path)) = self.typed.place_path(e) {
             if captured.contains(&id) {
                 note(uses, id, path, how);
@@ -1198,16 +1369,16 @@ impl Checker {
             // A function, a static or a const: nothing captured.
             ExprKind::Var(..) => {}
             ExprKind::Field(x, _) | ExprKind::Unary(UnOp::Deref, x) => {
-                self.place_uses(x, how, captured, uses)
+                self.place_uses(x, how, captured, uses, wait)
             }
-            _ => self.uses_in(e, how, false, captured, uses),
+            _ => self.uses_in(e, how, false, captured, uses, wait),
         }
     }
 
     /// Does matching `pat` against `scrutinee` move out of it: does it bind
     /// a value that isn't `Copy` by value, or take apart one that isn't
     /// `Discard`, which uses it up?
-    fn pattern_moves(&self, pat: &Pattern, scrutinee: &Expr) -> bool {
+    fn pattern_moves(&self, pat: &Pattern, scrutinee: &Expr, wait: &Wait) -> bool {
         let Some(t) = self.typed.exprs.get(&scrutinee.id) else {
             return true;
         };
@@ -1216,7 +1387,7 @@ impl Checker {
             return false;
         }
         let takes_apart = !matches!(pat.kind, PatternKind::Wild | PatternKind::Bind(..));
-        if takes_apart && !self.is_discard(&t) {
+        if takes_apart && !self.settled_discard(&t, wait) {
             return true;
         }
         let mut moves = false;
@@ -1225,7 +1396,7 @@ impl Checker {
                 return;
             };
             let bind = &self.typed.binds[id];
-            if bind.by_ref.is_none() && !self.is_copy(&self.solved(&bind.ty)) {
+            if bind.by_ref.is_none() && !self.settled_copy(&self.solved(&bind.ty), wait) {
                 moves = true;
             }
         });
@@ -1305,6 +1476,22 @@ impl Checker {
 /// and one of 4,096 took 169, each two of the one before.
 const MOST_LIFETIMES: usize = 1000;
 
+/// How a closure captures what it does (`Checker::captures`).
+struct Captures {
+    /// Its fields, each with its type, but for its lifetimes.
+    fields: Vec<(String, Type)>,
+    /// The places it captures, a field each.
+    captures: Vec<Captured>,
+    /// The most of the `Fn` traits it implements, and why no more.
+    kind: FnKind,
+    why: String,
+}
+
+/// The first closure met without its captures while another's are worked
+/// out, by its symbol, and the type asked about that it's in
+/// (`Checker::settled`).
+type Wait = std::cell::OnceCell<(String, Type)>;
+
 /// How a closure's type has another's in it, or its lifetimes wait for
 /// another's (`Checker::lifetime_order`): in the type of the field of its
 /// `.0`th capture, of its `.0`th parameter or of its result, or as the
@@ -1317,8 +1504,9 @@ enum Via {
     Body,
 }
 
-/// Where `Checker::lifetime_order` is with a closure: not come to, come to
-/// but not past all it comes after, or in the order.
+/// Where `Checker::lifetime_order` is with a closure, or
+/// `Checker::settle_captures`: not come to, come to but not past all it
+/// comes after, or in the order.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Visit {
     No,

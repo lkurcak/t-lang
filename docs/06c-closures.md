@@ -150,7 +150,8 @@ Why it's sound:
 
 A variable is captured the least way that does what the body does with it,
 worked out once the types of the function it's in are known, so that it's
-known what's `Copy` (`Checker::settle_closures`):
+known what's `Copy` (`Checker::settle_closures`), each closure's after
+those of the closures that's asked of (L4, below):
 
 - by `&` if the body only reads it, or copies it,
 - by `&mut` if it changes it or borrows it mutably,
@@ -339,6 +340,71 @@ needs of its two lifetimes; `x` has two of its own, for `a` and `b`. From
 `x`, the same lines were refused. It was found by L1's tests: `|k| move ||
 k` gives a closure that holds what it's given, and what that one gives was
 related to nothing.
+
+- **L4. A closure's captures are worked out after those they're worked out
+  from.** How a closure takes a variable depends on what's asked of types:
+  a value that's read is copied if its type is `Copy`, and moved if not; a
+  pattern that takes one apart moves it unless it may be thrown away, and
+  a closure that owns one that may not is `FnOnce` only; a call gets at
+  what it calls by its kind. Of a closure's type each of those is what
+  that closure captures, and how. So a closure's captures are worked out
+  after those of every closure in a type that's asked one of them, and
+  after those of the closures written in its body, whose captures are its
+  own (`Checker::settle_captures`); otherwise in the order they're
+  written. A closure that takes a struct whole, where a field of it was
+  named, waits for every closure in the struct's type too: what's asked of
+  the closure later is asked of all it holds.
+
+```rust
+use alloc::boxed::Box;
+
+fn main(os: std::Os) -> Result<(), std::io::Error> {
+    let mut out = os.stdout;
+    let s = Box::new(41u64);
+    let id = |k| k;
+    let keep = || *s + 1;
+    let same = id(keep);
+    out.line(&same())?; // expect: 42
+    Ok(())
+}
+```
+
+`id` copies `k` if `keep` is `Copy`, which it is if what it captures is:
+`keep`'s captures come first, though it's written second. To 0.145.1 they
+came in the order closures are written, and this stopped `t`, "`{closure}:
+core::mem::Copy` asked before the closure's captures were known", as did a
+`move` closure of a variable later given a closure, `let f = move ||
+slot.is_none(); slot = Some(|| 1u8);`.
+
+It's asked of what a body does something with, and not of each variable it
+names: `let low = || pair.0;` asks nothing of `pair.1`, which may then be
+given a closure that calls `low`. An order by the types of the variables
+named would refuse that, which has always checked.
+
+Where there's no such order, a closure's captures would be worked out from
+themselves, and it's refused, as is each that waits for it. What's asked
+is asked of the type of something the closure then holds, takes or gives,
+so its type would have itself in it, and it's told as L2 tells it, of the
+fields it would have were the answer no:
+
+```rust,error
+fn main() with {} {
+    let mut slot = None;
+    let f = move || slot.is_none();
+    slot = Some(f);
+}
+// error: this closure's type would have itself in it: it captures `slot`, of type `Option<{closure}>`
+```
+
+Whether `f` takes a copy of `slot` is whether `f` is `Copy`. One case is
+refused that has an answer: a closure that moves a field out of a struct
+with a field it can't see takes the field alone if the struct is
+`Discard`, and that may be whether a closure in the struct's type is,
+which holds this one (`err_closure_captures_wait.t`). Taking the field
+alone is the one answer that fits there, and finding it would be a search
+for a fixed point, for a program nobody has written. And a closure with
+no order whose type had none in it would be told "this closure's captures
+can't be worked out"; no program found is.
 
 Effects aren't looked into: they're no values, and hold no references. And
 when it's all worked out, each closure's type kept in a definition is
