@@ -232,9 +232,35 @@ the hosted target writes over the C library (docs/39-freestanding.md).
   An `unsafe` block's obligations are the programmer's to keep: a
   compiled program that breaks one has undefined behaviour, which is what
   `unsafe` means. `t run` checks them.
-- **C5, the stack.** Recursion that runs out of stack is stopped by the
-  operating system's guard page, where the interpreter stops it at 10 000
-  calls. No effect says a function may run out of stack (B7).
+- **C5, the stack.** A program that runs out of stack stops: it says
+  `runtime error: stack overflow` and ends with 1, as when the memory runs
+  out, where the interpreter stops it at 10 000 calls. No effect says a
+  function may run out of stack (B7). What stops it is the stack's
+  *guard*, the addresses below it, where nothing is ever put. A frame can
+  be bigger than the guard, and needn't be written where it meets it, so
+  two things see that none steps over it into what's below, another
+  thread's stack:
+  - T's code touches each page of a frame as it makes it, from the top
+    down (`-fstack-clash-protection`), so it meets the guard however big
+    the frame is.
+  - A thread's guard is 1 MiB (`T_STACK_GUARD`), as Linux keeps below
+    `main`'s, for what doesn't: the C libraries a program calls, and the
+    program itself if the C compiler ignores the flag, as LLVM's own clang
+    does for macOS (Apple's has a way of its own, `___chkstk_darwin`), and
+    an older one on ARM. Such a frame of over 1 MiB could still step over.
+
+  Meeting the guard is a signal, which `t_on_fault` catches on a stack of
+  its own. It writes out what the program wrote before, then says why the
+  program stops. An address outside the stack and its guard isn't the
+  stack's end but `unsafe` code's mistake, or a C library's, and the
+  signal stops the program as it would have.
+
+  Before 0.145.3 this lemma said the guard page was enough, and it wasn't.
+  A function given an array has room for it that nothing writes till it's
+  made, so a recursion of such frames, 64 KiB each, passed a thread's
+  guard of 4 KiB without a trace, and safe code changed the values in
+  another thread's array. `tests/extern.rs` tries each of the two where
+  the other can't help.
 
 ## Testing it
 

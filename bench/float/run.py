@@ -67,7 +67,13 @@ BENCHMARKS = [
 WITHIN_LANGUAGE = {f"math {f}" for f in "expf lnf sinf cosf tanhf cbrt sin_pi cos_pi".split()}
 
 # T's flags for the C compiler, as `cgen::compile` gives them.
-T_CFLAGS = ["-std=c11", "-O3", "-ffp-contract=off", "-fno-math-errno"]
+T_CFLAGS = [
+    "-std=c11",
+    "-O3",
+    "-ffp-contract=off",
+    "-fno-math-errno",
+    "-fstack-clash-protection",
+]
 
 
 def builds(t):

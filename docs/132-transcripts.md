@@ -70,7 +70,7 @@ after a line break:
 | ended | the last line |
 | --- | --- |
 | with status 1, or 101 for a panic | `[1]`, `[101]` |
-| by a signal, as a compiled program that runs out of stack | `[signal 11]` |
+| by a signal, as `unsafe` code that reads where nothing is may end one | `[signal 11]` |
 | with no line break after what it printed last | `[no newline]` |
 | both | `[1, no newline]` |
 | as it should, its last line printed one of these | `[0]` |

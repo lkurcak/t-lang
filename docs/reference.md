@@ -866,7 +866,8 @@ under it (see [133-several-programs.md](133-several-programs.md)).
 `t main.t` and `t test` compile the program through C and run it;
 `--interp` runs it in the interpreter, which checks as it goes what the
 checker proved. A panic ends a program with status 101; anything else
-that fails, with 1 (see [44-runs-and-holes.md](44-runs-and-holes.md)); a
+that fails, with 1, running out of memory or of stack too (see
+[44-runs-and-holes.md](44-runs-and-holes.md)); a
 `main` that gives back a `std::ExitCode` ends it with that status, 0 to
 255 (see [136-directories.md](136-directories.md)).
 

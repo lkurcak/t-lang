@@ -234,7 +234,9 @@ stops, but for `SIGKILL`, the terminal is put back as it was:
   so the runtime puts the terminal back as it halts;
 - `SIGTERM`, `SIGHUP`, `SIGINT` and `SIGQUIT`, each stopping the program
   when it doesn't say otherwise, are caught while it's raw: the terminal
-  is put back, then the signal stops it as it would have;
+  is put back, then the signal stops it as it would have. So are the
+  signals of an address nothing is at, all the program long, which say too
+  that the stack ran out if it did (C5 of docs/33-c-backend.md);
 - `SIGKILL` can't be caught: then `reset`, in the shell, puts it back.
 
 The tests run programs on a pseudo-terminal, compiled and interpreted,

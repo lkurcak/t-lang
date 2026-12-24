@@ -64,7 +64,8 @@ panicked from one that ran out of memory, which it must not pass:
 | returning `Err`, or output that can't be flushed | 1 |
 | a panic: `panic`, an assertion, overflow, division by zero, a failed `as` | 101 |
 | running out of memory | 1 |
-| running out of stack (compiled) | a signal, which `t` says |
+| running out of stack | 1 |
+| `unsafe` code, or a C library's, using an address nothing is at (compiled) | a signal, which `t` says |
 
 The C program marks a panic as it starts saying why it stops
 (`t_begin_panic`), and the hosted platform's `t_platform_halt` ends with

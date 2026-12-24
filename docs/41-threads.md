@@ -253,8 +253,11 @@ fn main(os: std::Os) -> Result<(), std::io::Error> {
 ## How they're run
 
 Compiled, a thread is a POSIX thread (`pthread_create`, with an 8 MiB
-stack), and `join` is `pthread_join`. The closure, what runs it, and room
-for its result are in a *packet* on the heap, which `join` frees. When a
+stack and 1 MiB below it kept empty, so that one that runs out never goes
+on in the next one's: C5 of docs/33-c-backend.md), and `join` is
+`pthread_join`. The closure, what runs it, and room for its result are in
+a *packet* on the heap, which `join` frees, and so is the little stack on
+which it's said that the thread's own ran out. When a
 thread panics, it alone writes its message: any other thread that gets
 to a panic meanwhile waits for the program to end.
 

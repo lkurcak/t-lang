@@ -1,5 +1,32 @@
 # Changelog
 
+## 0.145.3 (2026-12-24)
+
+A compiled program that runs out of stack stops, and says so.
+
+### Fixed
+
+- A thread that runs out of stack never goes on in the next one's. Below
+  each thread's stack was a page where nothing is, 4 KiB, to stop it, and
+  a function's frame could be bigger and not be written where it met that
+  page: a recursion of functions that are given arrays of 64 KiB passed
+  it, and safe code changed the values in another thread's array, or
+  crashed, since threads came (0.56.0). Now each page of a frame is
+  touched as it's made (`-fstack-clash-protection`, given to the C
+  compiler for either target), and 1 MiB below each thread's stack is kept
+  empty, for C libraries and compilers that don't (C5 of
+  `docs/33-c-backend.md`). gcc as Ubuntu builds it touched them already.
+
+### Changed
+
+- A compiled program that runs out of stack, on any thread, says `runtime
+  error: stack overflow` and ends with 1, as when the memory runs out,
+  with all it wrote before written out and the terminal put back if it was
+  raw. It was killed by a segmentation fault, which said nothing, and what
+  it wrote last was lost. Dropping a long list of boxes was enough. A
+  segmentation fault that isn't the stack's is a signal still, and `t`
+  says what makes one: `unsafe` code, or a C library's.
+
 ## 0.145.2 (2026-12-24)
 
 A closure may be given one that's written after it.
