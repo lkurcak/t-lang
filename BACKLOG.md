@@ -4,11 +4,6 @@
 
 ## Later
 
-- Once GitHub Actions runs again (it's locked over a bill: forge-config's backlog): release
-  0.145.3 (0.145.2 is merged with no tag, and in it) on crates.io and Homebrew, see that macOS and
-  Windows pass on `main`, then move the ten programs' pins, with `forge bump` and t-aoc26's by
-  hand. If `a_stack_that_runs_out_says_so` fails on macOS, Apple's clang doesn't touch each page of
-  a frame as it's said to, and `-Xclang -fstack-clash-protection` makes LLVM's own do it there.
 - A chain of closures, each holding a pair of the last (`let p1 = (c0, c0); let c1 = move || {
   let _ = (p1.0)(); (p1.1)() };` and so on), takes `t check` twice as long a link: 27 seconds
   for 16 on 0.145.0. Since 0.145.1 it's refused at ten, for its lifetimes, but only once every
