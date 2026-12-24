@@ -1100,6 +1100,9 @@ pub struct FnDecl {
     /// mean their values at return and `old(..)` at the call (see
     /// docs/30-postconditions.md).
     pub ensures: Vec<Expr>,
+    /// `ends by n` after its effects, or `ends` alone, if it says that a
+    /// call of it ends (see docs/138-ends.md).
+    pub ends: Option<Ends>,
     /// Its `#[test]`, if it's a test: a function `t test` runs as a
     /// program of its own (see docs/31-tests.md).
     pub test: Option<Test>,
@@ -1128,6 +1131,19 @@ pub struct FnDecl {
     pub ext: Option<Extern>,
 }
 
+/// `ends`, or `ends by m, n`, in a function's signature: that a call of it
+/// ends, and, for one that can come back to itself, what gets smaller with
+/// each call that does (see docs/138-ends.md).
+#[derive(Debug, Clone)]
+pub struct Ends {
+    /// From the `ends` to the end of what it's by.
+    pub span: Span,
+    /// Integers of the refinement logic, of the parameters as they're
+    /// given, compared in order, the first that differs deciding. Empty if
+    /// there's no `by`.
+    pub by: Vec<Expr>,
+}
+
 /// `extern` on a function: where it's written, and which way it goes.
 #[derive(Debug, Clone, Copy)]
 pub struct Extern {
@@ -1137,6 +1153,13 @@ pub struct Extern {
 }
 
 impl FnDecl {
+    /// The predicates and integers of the refinement logic its signature
+    /// has, beside those in its types and its effects: what it `ensures`,
+    /// and what it `ends by`.
+    pub fn claims(&self) -> impl Iterator<Item = &Expr> {
+        (self.ensures.iter()).chain(self.ends.iter().flat_map(|e| &e.by))
+    }
+
     /// Is it an import, `extern fn f(x: u32) -> u32;`: a C function, with
     /// no body in T?
     pub fn is_import(&self) -> bool {
@@ -1640,6 +1663,22 @@ impl Expr {
         }
     }
 
+    /// What this, a loop's invariant, says of the loop's variables, without
+    /// its `ends by`, and what that's by, if it has either: the first is
+    /// proved and assumed as an invariant is, the second goes down
+    /// (docs/138-ends.md).
+    pub fn without_ends(&self) -> (Vec<&Expr>, Option<&[Expr]>) {
+        let mut said = self.clauses();
+        let ends = match said.last().map(|c| &c.kind) {
+            Some(ExprKind::Ends(by)) => {
+                said.pop();
+                Some(&by[..])
+            }
+            _ => None,
+        };
+        (said, ends)
+    }
+
     /// The expressions directly inside this one, in order. Not the bodies
     /// of the functions declared in it, which are separate functions.
     pub fn children(&self) -> Vec<&Expr> {
@@ -1709,6 +1748,7 @@ impl Expr {
             ExprKind::Variant(_, _, _, args, ..)
             | ExprKind::Array(args)
             | ExprKind::Clauses(args)
+            | ExprKind::Ends(args)
             | ExprKind::Tuple(args) => args.iter().for_each(f),
             ExprKind::Repeat(v, n) => {
                 f(v);
@@ -1814,6 +1854,7 @@ impl Expr {
             ExprKind::Variant(_, _, _, args, ..)
             | ExprKind::Array(args)
             | ExprKind::Clauses(args)
+            | ExprKind::Ends(args)
             | ExprKind::Tuple(args) => args.iter_mut().for_each(f),
             ExprKind::Match(scrutinee, arms) => {
                 f(scrutinee);
@@ -2155,6 +2196,11 @@ pub enum ExprKind {
     /// invariant q`, each as written: all of them hold. Only an invariant
     /// is one, and no clause is.
     Clauses(Vec<Expr>),
+    /// `ends by m, n`, the last clause of a loop's invariant, if it says
+    /// one: what gets smaller each time the loop goes round, integers of
+    /// the refinement logic, compared in order (docs/138-ends.md). Only an
+    /// invariant has one, as a whole clause, and it's never run.
+    Ends(Vec<Expr>),
     Binary(BinOp, Box<Expr>, Box<Expr>),
     Call(Box<Expr>, Vec<Expr>),
     /// `x.m(a, b)`, or `x.m::<i64>(a, b)` with type arguments: a call of
@@ -2319,7 +2365,8 @@ pub struct ForLoop {
 /// A loop's `invariant p`, after its condition (`while c invariant p
 /// { .. }`, `loop invariant p { .. }`): a predicate, in the language of
 /// refinements, of the variables in scope at the loop, which holds each
-/// time the loop is about to go round (docs/54-loop-invariants.md). It's
+/// time the loop is about to go round (docs/54-loop-invariants.md), and
+/// maybe `ends by e`, what gets smaller each time round. It's
 /// never run, so it isn't among the loop's `children`: like a type's
 /// predicate, only what checks predicates, and tools, look at it.
 pub type Invariant = Option<Box<Expr>>;
@@ -2493,6 +2540,7 @@ fn free_vars(e: &Expr, bound: &mut Vec<String>, out: &mut Vec<String>) {
         ExprKind::Variant(_, _, _, args, ..)
         | ExprKind::Array(args)
         | ExprKind::Clauses(args)
+        | ExprKind::Ends(args)
         | ExprKind::Tuple(args) => args.iter().for_each(|a| go(a, bound)),
         ExprKind::Repeat(v, n) => {
             go(v, bound);

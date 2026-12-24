@@ -8,12 +8,12 @@ use std::thread::{JoinHandle, Threads};
 #[derive(Send)]
 struct Tally { sum: i64, adds: u32 }
 
-fn add<'a>(threads: &Threads, t: &'a Mutex<Tally>, by: i64) -> JoinHandle<'a, ()> with alloc {
+fn add<'a>(threads: &Threads, t: &'a Mutex<Tally>, step: i64) -> JoinHandle<'a, ()> with alloc {
     threads.spawn(move || {
         let mut i = 0u32;
         while i < 50 {
             t.lock(|t: &mut Tally| {
-                t.sum = wrapping_add(t.sum, by);
+                t.sum = wrapping_add(t.sum, step);
                 t.adds = wrapping_add(t.adds, 1);
             });
             i = i + 1;

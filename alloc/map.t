@@ -62,7 +62,7 @@ export trait Probe: Copy {
 impl<'a, K: Ord> Probe for &'a K {
     type Key = K;
 
-    fn cmp(self, key: &K) -> Ordering { Ord::cmp(self, key) }
+    fn cmp(self, key: &K) -> Ordering ends { Ord::cmp(self, key) }
 }
 
 impl<'a> Probe for &'a str {
@@ -95,7 +95,7 @@ struct Node<K, V> { first: Option<Box<Node<K, V>>>, pairs: List<Pair<K, V>> }
 impl<K, V> Node<K, V> {
     /// A node of no pairs, with room for `CAP`, whose first child is
     /// `first`.
-    fn new(first: Option<Box<Node<K, V>>>) -> Node<K, V> with alloc {
+    fn new(first: Option<Box<Node<K, V>>>) -> Node<K, V> with alloc ends {
         Node { first, pairs: List::with_capacity(CAP) }
     }
 }
@@ -113,7 +113,7 @@ export struct Map<K, V> { root: Option<Box<Node<K, V>>>, len: usize }
 
 impl<K, V> Map<K, V> {
     /// An empty map. It allocates nothing until a key's put in.
-    export fn new() -> { m: Map<K, V> | m.len() == 0 } { Map { root: None, len: 0 } }
+    export fn new() -> { m: Map<K, V> | m.len() == 0 } ends { Map { root: None, len: 0 } }
 
     /// How many keys it has.
     #[measure]
@@ -301,7 +301,7 @@ impl<K: Ord + Discard, V> Map<K, V> {
 
     /// The key `key`, to find its value, or put one in: `*m.entry(k)
     /// .or_insert(0) += 1` counts `k`.
-    export fn entry(&mut self, key: K) -> Entry<K, V> { Entry { map: self, key } }
+    export fn entry(&mut self, key: K) -> Entry<K, V> ends { Entry { map: self, key } }
 }
 
 impl<K: Ord + Discard, V: Discard> Map<K, V> {
@@ -322,7 +322,7 @@ impl<K: Ord + Discard, V: Discard> FromIterator for Map<K, V> {
     type Item = (K, V);
     effect e = alloc;
 
-    fn empty() -> Map<K, V> { Map::new() }
+    fn empty() -> Map<K, V> ends { Map::new() }
 
     fn push(&mut self, x: (K, V)) with alloc {
         let (key, value) = x;
@@ -337,7 +337,7 @@ export struct Entry<'a, K, V> { map: &'a mut Map<K, V>, key: K }
 
 impl<'a, K: Ord + Discard, V> Entry<'a, K, V> {
     /// The key.
-    export fn key(&self) -> &K { &self.key }
+    export fn key(&self) -> &K ends { &self.key }
 
     /// The key's value, to change: the one it has, or else `make()`, put
     /// in with it. `make` is called only if the key has no value.

@@ -269,6 +269,13 @@ impl Checker {
                  proves nothing of what it writes, and an export is lent no `&mut` to promise of",
             ));
         }
+        if let Some(e) = &f.ends {
+            return Err(Error::ty(
+                e.span,
+                "an `extern fn` can't say it `ends`: an import's body is C's, of which nothing is \
+                 proved, and nothing of T's calls an export",
+            ));
+        }
         if ext.import {
             if hook.is_some() {
                 return Err(Error::ty(

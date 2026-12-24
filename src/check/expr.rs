@@ -614,7 +614,7 @@ impl Checker {
             | ExprKind::Index(..) => {
                 unreachable!("rewritten when paths are resolved")
             }
-            ExprKind::Where(..) | ExprKind::Clauses(_) => {
+            ExprKind::Where(..) | ExprKind::Clauses(_) | ExprKind::Ends(_) => {
                 unreachable!("only a loop's invariant is one, which isn't run")
             }
             //   τ an integer type          ------------------- (T-True/False)

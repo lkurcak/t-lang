@@ -34,12 +34,12 @@ export struct Heap<P, V> { items: List<(P, V)> }
 
 impl<P, V> Heap<P, V> {
     /// An empty heap. It allocates nothing until something's pushed.
-    export fn new() -> { h: Heap<P, V> | h.len() == 0 } { Heap { items: List::new() } }
+    export fn new() -> { h: Heap<P, V> | h.len() == 0 } ends { Heap { items: List::new() } }
 
     /// An empty heap with room for `cap` pairs before it grows.
     #[blame_caller]
     export fn with_capacity(cap: usize) -> { h: Heap<P, V> | h.len() == 0 && h.capacity() == cap }
-    with alloc
+    with alloc ends
     { Heap { items: List::with_capacity(cap) } }
 
     /// How many pairs it holds.
@@ -56,7 +56,7 @@ impl<P, V> Heap<P, V> {
 
     /// The pair of least priority, which `pop` would take out, or `None` if
     /// it's empty.
-    export fn peek(&self) -> Option<(&P, &V)> {
+    export fn peek(&self) -> Option<(&P, &V)> ends {
         match self.items.first() {
             Some(pv) => Some((&pv.0, &pv.1)),
             None => None,
@@ -64,10 +64,12 @@ impl<P, V> Heap<P, V> {
     }
 
     /// Its pairs, in no particular order.
-    export fn iter(&self) -> { it: Iter<(P, V)> | it.len() == self.len() } { self.items.iter() }
+    export fn iter(&self) -> { it: Iter<(P, V)> | it.len() == self.len() } ends {
+        self.items.iter()
+    }
 
     /// Its pairs, in no particular order, as a list.
-    export fn into_list(self) -> { l: List<(P, V)> | l.len() == self.len() } {
+    export fn into_list(self) -> { l: List<(P, V)> | l.len() == self.len() } ends {
         let Heap { items } = self;
         items
     }
@@ -188,9 +190,12 @@ impl<P: Ord, V> Heap<P, V> {
 
 impl<P: Discard, V: Discard> Heap<P, V> {
     /// Throws all its pairs away, keeping the buffer for more.
-    export fn clear(&mut self) ensures self.len() == 0, self.capacity() == old(self.capacity()) {
-        self.items.clear()
-    }
+    export fn clear(&mut self)
+    ends
+    ensures
+        self.len() == 0,
+        self.capacity() == old(self.capacity()),
+    { self.items.clear() }
 }
 
 /// One that's empty holds no pairs, whatever they'd be: dropping it only
@@ -208,7 +213,7 @@ impl<P: Ord, V> FromIterator for Heap<P, V> {
     type Item = (P, V);
     effect e = alloc;
 
-    fn empty() -> Heap<P, V> { Heap::new() }
+    fn empty() -> Heap<P, V> ends { Heap::new() }
 
     #[blame_caller]
     fn push(&mut self, x: (P, V)) with alloc {

@@ -35,30 +35,32 @@ impl<T> [T] {
     /// The value at `i`, which is less than `len()`, so there's one: `s[i]`
     /// is `*s.index(i)`.
     #[intrinsic]
-    export fn index(&self, i: { i: usize | i < self.len() }) -> &T;
+    export fn index(&self, i: { i: usize | i < self.len() }) -> &T ends;
 
     /// The value at `i`, which is less than `len()`, to change: `s[i] = v`
     /// is `*s.index_mut(i) = v`.
     #[intrinsic]
-    export fn index_mut(&mut self, i: { i: usize | i < self.len() }) -> &mut T;
+    export fn index_mut(&mut self, i: { i: usize | i < self.len() }) -> &mut T ends;
 
     /// The value at `i`, or `None` if there's none: if `i` isn't less than
     /// `len()`, as its result says.
     #[intrinsic]
-    export fn get(&self, i: usize) -> { r: Option<&T> | r.is_some() == (i < self.len()) };
+    export fn get(&self, i: usize) -> { r: Option<&T> | r.is_some() == (i < self.len()) } ends;
 
     /// The value at `i`, to change, or `None` if there's none.
     #[intrinsic]
     export fn get_mut(
         &mut self,
         i: usize,
-    ) -> { r: Option<&mut T> | r.is_some() == (i < self.len()) };
+    ) -> { r: Option<&mut T> | r.is_some() == (i < self.len()) } ends;
 
     /// The first value, or `None` if it's empty: so a `Some` says it isn't.
-    export fn first(&self) -> { r: Option<&T> | r.is_some() == (self.len() > 0) } { self.get(0) }
+    export fn first(&self) -> { r: Option<&T> | r.is_some() == (self.len() > 0) } ends {
+        self.get(0)
+    }
 
     /// The last value, or `None` if it's empty: so a `Some` says it isn't.
-    export fn last(&self) -> { r: Option<&T> | r.is_some() == (self.len() > 0) } {
+    export fn last(&self) -> { r: Option<&T> | r.is_some() == (self.len() > 0) } ends {
         let n = self.len();
         if n == 0 { None } else { self.get(n - 1) }
     }
@@ -70,7 +72,7 @@ impl<T> [T] {
     pub fn cut<'a>(
         &'a self,
         mid: { m: usize | m <= self.len() },
-    ) -> { s: (&'a [T], &'a [T]) | s.0.len() == mid && s.1.len() + mid == self.len() };
+    ) -> { s: (&'a [T], &'a [T]) | s.0.len() == mid && s.1.len() + mid == self.len() } ends;
 
     /// The values before index `mid`, which is at most `len()`, and those
     /// from it on, each to change. They share no values, so both can be
@@ -79,14 +81,16 @@ impl<T> [T] {
     fn cut_mut<'a>(
         &'a mut self,
         mid: { m: usize | m <= self.len() },
-    ) -> { s: (&'a mut [T], &'a mut [T]) | s.0.len() == mid && s.1.len() + mid == self.len() };
+    ) -> { s: (&'a mut [T], &'a mut [T]) | s.0.len() == mid && s.1.len() + mid == self.len() } ends;
 
     /// The values before index `mid` and those from it on, or `None` if
     /// `mid` is more than `len()`.
     export fn split_at<'a>(
         &'a self,
         mid: usize,
-    ) -> Option<{ s: (&'a [T], &'a [T]) | s.0.len() == mid && s.1.len() + mid == self.len() }> {
+    ) -> Option<{ s: (&'a [T], &'a [T]) | s.0.len() == mid && s.1.len() + mid == self.len() }>
+    ends
+    {
         if mid <= self.len() { Some(self.cut(mid)) } else { None }
     }
 
@@ -98,7 +102,7 @@ impl<T> [T] {
         mid: usize,
     ) -> Option<
         { s: (&'a mut [T], &'a mut [T]) | s.0.len() == mid && s.1.len() + mid == self.len() },
-    > {
+    > ends {
         if mid <= self.len() { Some(self.cut_mut(mid)) } else { None }
     }
 
@@ -108,7 +112,7 @@ impl<T> [T] {
     export fn slice<'a>(
         &'a self,
         r: { r: Range<usize> | r.start() <= r.end() && r.end() <= self.len() },
-    ) -> { t: &'a [T] | t.len() + r.start() == r.end() } {
+    ) -> { t: &'a [T] | t.len() + r.start() == r.end() } ends {
         let head: &'a [T] = self.cut(r.end()).0;
         head.cut(r.start()).1
     }
@@ -118,14 +122,16 @@ impl<T> [T] {
     export fn slice_mut<'a>(
         &'a mut self,
         r: { r: Range<usize> | r.start() <= r.end() && r.end() <= self.len() },
-    ) -> { t: &'a mut [T] | t.len() + r.start() == r.end() } {
+    ) -> { t: &'a mut [T] | t.len() + r.start() == r.end() } ends {
         let head: &'a mut [T] = self.cut_mut(r.end()).0;
         head.cut_mut(r.start()).1
     }
 
     /// Swaps the values at `i` and `j`, which are less than `len()`, as
     /// `s[i]` is. It's `cut_mut` between them, so safe code.
-    export fn swap(&mut self, i: { i: usize | i < self.len() }, j: { j: usize | j < self.len() }) {
+    export fn swap(&mut self, i: { i: usize | i < self.len() }, j: { j: usize | j < self.len() })
+    ends
+    {
         if i == j {
             return;
         }
@@ -136,10 +142,10 @@ impl<T> [T] {
     }
 
     /// Its values, by reference, front to back.
-    export fn iter(&self) -> { it: Iter<T> | it.len() == self.len() } { Iter { rest: self } }
+    export fn iter(&self) -> { it: Iter<T> | it.len() == self.len() } ends { Iter { rest: self } }
 
     /// Its values, to change, front to back.
-    export fn iter_mut(&mut self) -> { it: IterMut<T> | it.len() == old(self.len()) } {
+    export fn iter_mut(&mut self) -> { it: IterMut<T> | it.len() == old(self.len()) } ends {
         IterMut { rest: self }
     }
 }
@@ -150,7 +156,7 @@ impl<T: Copy> [T] {
     /// and what was here is nothing to lose. `src` can't be any of this
     /// slice's values, as they're lent `&mut` while it's read.
     #[intrinsic]
-    export fn copy_from_slice(&mut self, src: { s: &[T] | s.len() == self.len() });
+    export fn copy_from_slice(&mut self, src: { s: &[T] | s.len() == self.len() }) ends;
 }
 
 impl<T: Plain> [T] {
@@ -166,16 +172,18 @@ impl<T: Plain> [T] {
 impl<F: Float> [F] {
     /// The sum of its values, in lanes that a machine adds side by side:
     /// `F::sum`, which says the order. The same bits on every machine.
-    export fn sum(&self) -> F { F::sum(self) }
+    export fn sum(&self) -> F ends { F::sum(self) }
 
     /// The sum of the products of its values and `other`'s, which is as
     /// long, each product rounded: `F::dot`, in `F::sum`'s order.
-    export fn dot(&self, other: { o: &[F] | o.len() == self.len() }) -> F { F::dot(self, other) }
+    export fn dot(&self, other: { o: &[F] | o.len() == self.len() }) -> F ends {
+        F::dot(self, other)
+    }
 }
 
 impl<T: Eq> [T] {
     /// Is one of its values equal to `x`?
-    export fn contains(&self, x: &T) -> bool {
+    export fn contains(&self, x: &T) -> bool ends {
         for y in self.iter() {
             if *y == *x {
                 return true;
@@ -205,19 +213,19 @@ impl<T: Ord> Ord for [T] {
 
 /// A slice with no values, of any lifetime: it points at nothing.
 #[intrinsic]
-export fn empty<'a, T>() -> { s: &'a [T] | s.len() == 0 };
+export fn empty<'a, T>() -> { s: &'a [T] | s.len() == 0 } ends;
 
 /// A slice with no values, to change, of any lifetime: it points at
 /// nothing, so nothing else can see what it does.
 #[intrinsic]
-export fn empty_mut<'a, T>() -> { s: &'a mut [T] | s.len() == 0 };
+export fn empty_mut<'a, T>() -> { s: &'a mut [T] | s.len() == 0 } ends;
 
 /// `for x in s`, for a slice `s`: a reference to each of its values,
 /// front to back, as `s.iter()` gives.
 impl<'a, T> IntoIterator for &'a [T] {
     type IntoIter = Iter<'a, T>;
 
-    fn into_iter(self) -> { it: Iter<'a, T> | it.len() == self.len() } { self.iter() }
+    fn into_iter(self) -> { it: Iter<'a, T> | it.len() == self.len() } ends { self.iter() }
 }
 
 /// `for x in s`, for a slice `s` to change: a reference to change each of
@@ -225,7 +233,9 @@ impl<'a, T> IntoIterator for &'a [T] {
 impl<'a, T> IntoIterator for &'a mut [T] {
     type IntoIter = IterMut<'a, T>;
 
-    fn into_iter(self) -> { it: IterMut<'a, T> | it.len() == old(self.len()) } { self.iter_mut() }
+    fn into_iter(self) -> { it: IterMut<'a, T> | it.len() == old(self.len()) } ends {
+        self.iter_mut()
+    }
 }
 
 /// What `iter` gives: a reference to each value of `rest`, front to back.
@@ -247,7 +257,7 @@ impl<'a, T> Iterator for Iter<'a, T> {
     type Item = &'a T;
     effect e = {};
 
-    fn next(&mut self) -> Option<&'a T> {
+    fn next(&mut self) -> Option<&'a T> ends {
         let rest: &'a [T] = self.rest;
         if rest.len() == 0 {
             return None;
@@ -260,7 +270,7 @@ impl<'a, T> Iterator for Iter<'a, T> {
 
 /// From the back: each value is the tail of what's left.
 impl<'a, T> DoubleEndedIterator for Iter<'a, T> {
-    fn next_back(&mut self) -> Option<&'a T> {
+    fn next_back(&mut self) -> Option<&'a T> ends {
         let rest: &'a [T] = self.rest;
         let n = rest.len();
         if n == 0 {
@@ -294,7 +304,7 @@ impl<'a, T> Iterator for IterMut<'a, T> {
     type Item = &'a mut T;
     effect e = {};
 
-    fn next(&mut self) -> Option<&'a mut T> {
+    fn next(&mut self) -> Option<&'a mut T> ends {
         let mut rest: &'a mut [T] = empty_mut();
         mem::swap(&mut self.rest, &mut rest);
         if rest.len() == 0 {
@@ -310,7 +320,7 @@ impl<'a, T> Iterator for IterMut<'a, T> {
 /// From the back, as `next` from the front: what it gives is in no slice
 /// it keeps.
 impl<'a, T> DoubleEndedIterator for IterMut<'a, T> {
-    fn next_back(&mut self) -> Option<&'a mut T> {
+    fn next_back(&mut self) -> Option<&'a mut T> ends {
         let mut rest: &'a mut [T] = empty_mut();
         mem::swap(&mut self.rest, &mut rest);
         let n = rest.len();
@@ -326,7 +336,9 @@ impl<'a, T> DoubleEndedIterator for IterMut<'a, T> {
 
 impl<'a, T: Copy> Iter<'a, T> {
     /// Its values copied, not references to them: `a.iter().copied()`.
-    export fn copied(self) -> { c: Copied<'a, T> | c.len() == self.len() } { Copied { iter: self } }
+    export fn copied(self) -> { c: Copied<'a, T> | c.len() == self.len() } ends {
+        Copied { iter: self }
+    }
 }
 
 /// What `Iter::copied` gives: a copy of each value of `iter`.
@@ -346,7 +358,7 @@ impl<'a, T: Copy> Iterator for Copied<'a, T> {
     type Item = T;
     effect e = {};
 
-    fn next(&mut self) -> Option<T> {
+    fn next(&mut self) -> Option<T> ends {
         match self.iter.next() {
             Some(x) => Some(*x),
             None => None,
@@ -355,7 +367,7 @@ impl<'a, T: Copy> Iterator for Copied<'a, T> {
 }
 
 impl<'a, T: Copy> DoubleEndedIterator for Copied<'a, T> {
-    fn next_back(&mut self) -> Option<T> {
+    fn next_back(&mut self) -> Option<T> ends {
         match self.iter.next_back() {
             Some(x) => Some(*x),
             None => None,

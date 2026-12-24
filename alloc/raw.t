@@ -6,7 +6,7 @@
 /// memory is part of `alloc`, not `panic`, which is for bugs (see
 /// docs/16-out-of-memory.md).
 #[intrinsic]
-export fn out_of_memory() -> ! with alloc;
+export fn out_of_memory() -> ! with alloc ends;
 
 /// A buffer on the heap of `cap()` slots for values of type `T`, each
 /// *initialised* (holding a value) or not. It's made with every slot
@@ -33,12 +33,12 @@ impl<T> RawBuf<T> {
     /// allocates, it aborts if there isn't the memory for them, as it
     /// does if they'd take more bytes than the greatest `isize`.
     #[intrinsic]
-    export fn new(cap: usize) -> { b: RawBuf<T> | b.cap() == cap } with alloc;
+    export fn new(cap: usize) -> { b: RawBuf<T> | b.cap() == cap } with alloc ends;
 
     /// A buffer of no slots. It allocates nothing, so it can't fail, and
     /// `grow` gives it some.
     #[intrinsic]
-    export fn empty() -> { b: RawBuf<T> | b.cap() == 0 };
+    export fn empty() -> { b: RawBuf<T> | b.cap() == 0 } ends;
 
     /// How many slots it has. It's a measure, so refinements can say it.
     /// It's at most the greatest `isize`, as every slot takes a byte or
@@ -53,7 +53,7 @@ impl<T> RawBuf<T> {
     /// then, as it does when there isn't the memory.
     #[intrinsic]
     export fn grow(&mut self, extra: usize)
-    with alloc
+    with alloc ends
     ensures
         self.cap() == old(self.cap()) + extra;
 
@@ -64,7 +64,7 @@ impl<T> RawBuf<T> {
     /// Slot `i` is uninitialised.
     #[intrinsic]
     export fn write(&mut self, i: { i: usize | i < self.cap() }, v: T)
-    with unsafe
+    with unsafe ends
     ensures
         self.cap() == old(self.cap());
 
@@ -75,7 +75,7 @@ impl<T> RawBuf<T> {
     /// Slot `i` is initialised.
     #[intrinsic]
     export fn read(&mut self, i: { i: usize | i < self.cap() }) -> T
-    with unsafe
+    with unsafe ends
     ensures
         self.cap() == old(self.cap());
 
@@ -90,7 +90,7 @@ impl<T> RawBuf<T> {
         &self,
         lo: usize,
         hi: { h: usize | h >= lo && h <= self.cap() },
-    ) -> { s: &[T] | s.len() == hi - lo } with unsafe;
+    ) -> { s: &[T] | s.len() == hi - lo } with unsafe ends;
 
     /// The values in slots `lo` up to, not including, `hi`, as a slice to
     /// change.
@@ -107,7 +107,10 @@ impl<T> RawBuf<T> {
         &mut self,
         lo: usize,
         hi: { h: usize | h >= lo && h <= self.cap() },
-    ) -> { s: &mut [T] | s.len() == hi - lo } with unsafe ensures self.cap() == old(self.cap());
+    ) -> { s: &mut [T] | s.len() == hi - lo }
+    with unsafe ends
+    ensures
+        self.cap() == old(self.cap());
 
     /// Gives its memory back.
     ///
@@ -115,7 +118,7 @@ impl<T> RawBuf<T> {
     ///
     /// Every slot is uninitialised: what was in them has been read out.
     #[intrinsic]
-    export fn free(self) with unsafe;
+    export fn free(self) with unsafe ends;
 }
 
 impl<T: Copy> RawBuf<T> {
@@ -128,7 +131,7 @@ impl<T: Copy> RawBuf<T> {
     /// Those slots are uninitialised.
     #[intrinsic]
     export fn copy_in(&mut self, at: usize, src: { s: &[T] | at + s.len() <= self.cap() })
-    with unsafe
+    with unsafe ends
     ensures
         self.cap() == old(self.cap());
 }

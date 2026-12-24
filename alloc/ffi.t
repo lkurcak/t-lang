@@ -35,7 +35,7 @@ impl CString {
     }
 
     /// It, lent as a C string, to give C.
-    export fn as_c_str(&self) -> CStr<'_> with {} {
+    export fn as_c_str(&self) -> CStr<'_> with {} ends {
         // SAFETY: its bytes end in its one 0 (its invariant).
         unsafe { CStr::from_bytes_unchecked(self.bytes.as_slice()) }
     }

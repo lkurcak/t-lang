@@ -211,6 +211,12 @@ module.exports = grammar({
       optional(','),
     ),
 
+    // `ends`, of a function that does, and `ends by n - i`, what's less in
+    // each call that leads back to it, or each time round a loop.
+    ends_clause: $ => seq('ends', optional($._ends_by)),
+
+    _ends_by: $ => seq('by', $._expression, repeat(seq(',', $._expression))),
+
     where_predicate: $ => seq(
       field('left', $._type),
       field('bounds', $.trait_bounds),
@@ -226,6 +232,7 @@ module.exports = grammar({
       field('parameters', $.parameters),
       optional(seq('->', field('return_type', $._type))),
       optional(field('effects', $.function_effects)),
+      optional($.ends_clause),
       optional($.where_clause),
       optional($.ensures_clause),
       field('body', $.block),
@@ -243,6 +250,7 @@ module.exports = grammar({
       field('parameters', $.parameters),
       optional(seq('->', field('return_type', $._type))),
       optional(field('effects', $.function_effects)),
+      optional($.ends_clause),
       optional($.where_clause),
       optional($.ensures_clause),
       ';',
@@ -1054,6 +1062,7 @@ module.exports = grammar({
       'while',
       field('condition', $._condition),
       repeat($.invariant_clause),
+      optional(alias($.loop_ends_clause, $.ends_clause)),
       field('body', $.block),
     ),
 
@@ -1070,6 +1079,8 @@ module.exports = grammar({
       optional(','),
     ),
 
+    loop_ends_clause: $ => seq('ends', $._ends_by),
+
     _invariant_predicate: $ => seq(
       field('predicate', $._expression),
       optional(seq('where', field('bound', $.where_predicate))),
@@ -1085,6 +1096,7 @@ module.exports = grammar({
       optional(seq(field('iterator', $._name), ':')),
       field('value', $._expression),
       repeat($.invariant_clause),
+      optional(alias($.loop_ends_clause, $.ends_clause)),
       field('body', $.block),
     ),
 
@@ -1100,6 +1112,7 @@ module.exports = grammar({
       optional(seq(field('label', $.lifetime), ':')),
       'loop',
       repeat($.invariant_clause),
+      optional(alias($.loop_ends_clause, $.ends_clause)),
       field('body', $.block),
     ),
 
@@ -1244,7 +1257,7 @@ module.exports = grammar({
     // is that token too.
     _name: $ => choice(
       $.identifier,
-      ...['with', 'ensures', 'invariant', 'law', 'effect', 'sealed', 'unsized', 'export', 'unless']
+      ...['with', 'ensures', 'invariant', 'ends', 'by', 'law', 'effect', 'sealed', 'unsized', 'export', 'unless']
         .map(word => alias(word, $.identifier)),
     ),
 

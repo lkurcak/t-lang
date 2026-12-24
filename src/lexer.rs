@@ -10,7 +10,9 @@ use crate::types::{FloatTy, IntTy};
 /// keyword only where it looks for that word, where no name can be, or the
 /// token after it says which it is (docs/125-keywords-as-names.md). Rust's
 /// keywords, `type` or `match`, are reserved, as a Rust programmer expects.
-pub const WORDS: [&str; 9] = [
+pub const WORDS: [&str; 11] = [
+    "by",
+    "ends",
     "ensures",
     "invariant",
     "law",

@@ -36,14 +36,14 @@ export struct Deque<T> {
 
 impl<T> Deque<T> {
     /// An empty deque. It allocates nothing until something's pushed.
-    export fn new() -> { d: Deque<T> | d.len() == 0 } {
+    export fn new() -> { d: Deque<T> | d.len() == 0 } ends {
         Deque { buf: RawBuf::empty(), head: 0, len: 0 }
     }
 
     /// An empty deque with room for `cap` values before it grows.
     #[blame_caller]
     export fn with_capacity(cap: usize) -> { d: Deque<T> | d.len() == 0 && d.capacity() == cap }
-    with alloc
+    with alloc ends
     { Deque { buf: RawBuf::new(cap), head: 0, len: 0 } }
 
     /// How many values it holds. It's a measure, so refinements can say
@@ -62,7 +62,7 @@ impl<T> Deque<T> {
     /// The slot of the value `i` places from the front: `head + i`, or, past
     /// the buffer's end, as far on from slot 0.
     fn at(&self, i: { i: usize | i < self.buf.cap() }) -> { p: usize | p < self.buf.cap() }
-    with {}
+    with {} ends
     {
         let room = self.buf.cap() - self.head;
         if i < room { self.head + i } else { i - room }
@@ -138,6 +138,7 @@ impl<T> Deque<T> {
 
     /// Takes the front value out, or `None` if it's empty.
     export fn pop_front(&mut self) -> { r: Option<T> | r.is_some() == (old(self.len()) > 0) }
+    ends
     ensures
         self.len() + 1 == old(self.len()) || (self.len() == 0 && old(self.len()) == 0),
         self.capacity() == old(self.capacity()),
@@ -156,6 +157,7 @@ impl<T> Deque<T> {
 
     /// Takes the back value out, or `None` if it's empty.
     export fn pop_back(&mut self) -> { r: Option<T> | r.is_some() == (old(self.len()) > 0) }
+    ends
     ensures
         self.len() + 1 == old(self.len()) || (self.len() == 0 && old(self.len()) == 0),
         self.capacity() == old(self.capacity()),
@@ -172,7 +174,7 @@ impl<T> Deque<T> {
 
     /// The value `i` places from the front, which is less than `len()`, so
     /// there's one: `d[i]` is `*d.index(i)`.
-    export fn index(&self, i: { i: usize | i < self.len() }) -> &T {
+    export fn index(&self, i: { i: usize | i < self.len() }) -> &T ends {
         let p = self.at(i);
         // SAFETY: slot `at(i)` holds a value, as `i < len`.
         let s = unsafe { self.buf.slice(p, p + 1) };
@@ -182,6 +184,7 @@ impl<T> Deque<T> {
     /// The value `i` places from the front, to change: `d[i] = v` is
     /// `*d.index_mut(i) = v`.
     export fn index_mut(&mut self, i: { i: usize | i < self.len() }) -> &mut T
+    ends
     ensures
         self.len() == old(self.len()),
         self.capacity() == old(self.capacity()),
@@ -195,13 +198,14 @@ impl<T> Deque<T> {
 
     /// The value `i` places from the front, or `None` if there's none: if
     /// `i` isn't less than `len()`.
-    export fn get(&self, i: usize) -> Option<&T> {
+    export fn get(&self, i: usize) -> Option<&T> ends {
         if i < self.len { Some(self.index(i)) } else { None }
     }
 
     /// The value `i` places from the front, to change, or `None` if there's
     /// none.
     export fn get_mut(&mut self, i: usize) -> Option<&mut T>
+    ends
     ensures
         self.len() == old(self.len()),
         self.capacity() == old(self.capacity()),
@@ -210,17 +214,17 @@ impl<T> Deque<T> {
     }
 
     /// The front value, or `None` if it's empty.
-    export fn front(&self) -> Option<&T> { self.get(0) }
+    export fn front(&self) -> Option<&T> ends { self.get(0) }
 
     /// The back value, or `None` if it's empty.
-    export fn back(&self) -> Option<&T> {
+    export fn back(&self) -> Option<&T> ends {
         if self.len == 0 { None } else { self.get(self.len - 1) }
     }
 
     /// Its values, front to back, as two slices, one after the other: those
     /// from the front up to the buffer's end, and those that went round to
     /// its start, which is empty if none did.
-    export fn as_slices(&self) -> { s: (&[T], &[T]) | s.0.len() + s.1.len() == self.len() } {
+    export fn as_slices(&self) -> { s: (&[T], &[T]) | s.0.len() + s.1.len() == self.len() } ends {
         let room = self.buf.cap() - self.head;
         if self.len <= room {
             // SAFETY: the `len` slots from `head` hold values, and none went
@@ -236,7 +240,7 @@ impl<T> Deque<T> {
     }
 
     /// Its values, by reference, front to back.
-    export fn iter(&self) -> { it: Iter<T> | it.len() == self.len() } {
+    export fn iter(&self) -> { it: Iter<T> | it.len() == self.len() } ends {
         let (a, b) = self.as_slices();
         Iter { a, b }
     }
@@ -274,7 +278,7 @@ impl<T: Discard> Deque<T> {
 
 impl<T: Eq> Deque<T> {
     /// Is one of its values equal to `x`?
-    export fn contains(&self, x: &T) -> bool {
+    export fn contains(&self, x: &T) -> bool ends {
         let (a, b) = self.as_slices();
         a.contains(x) || b.contains(x)
     }
@@ -302,7 +306,7 @@ impl<'a, T> Iterator for Iter<'a, T> {
     type Item = &'a T;
     effect e = {};
 
-    fn next(&mut self) -> Option<&'a T> {
+    fn next(&mut self) -> Option<&'a T> ends {
         let a: &'a [T] = self.a;
         let n = a.len();
         if n > 0 {
@@ -321,7 +325,7 @@ impl<'a, T> Iterator for Iter<'a, T> {
 
 /// From the back: `b`'s values back to front, then `a`'s.
 impl<'a, T> DoubleEndedIterator for Iter<'a, T> {
-    fn next_back(&mut self) -> Option<&'a T> {
+    fn next_back(&mut self) -> Option<&'a T> ends {
         let b: &'a [T] = self.b;
         let m = b.len();
         if m > 0 {
@@ -343,7 +347,7 @@ impl<'a, T> DoubleEndedIterator for Iter<'a, T> {
 impl<'a, T> IntoIterator for &'a Deque<T> {
     type IntoIter = Iter<'a, T>;
 
-    fn into_iter(self) -> { it: Iter<'a, T> | it.len() == self.len() } { self.iter() }
+    fn into_iter(self) -> { it: Iter<'a, T> | it.len() == self.len() } ends { self.iter() }
 }
 
 /// `for x in d`: its values, front to back, taken out of it. What the loop
@@ -351,7 +355,7 @@ impl<'a, T> IntoIterator for &'a Deque<T> {
 impl<T> IntoIterator for Deque<T> {
     type IntoIter = IntoIter<T>;
 
-    fn into_iter(self) -> { it: IntoIter<T> | it.len() == self.len() } { IntoIter { d: self } }
+    fn into_iter(self) -> { it: IntoIter<T> | it.len() == self.len() } ends { IntoIter { d: self } }
 }
 
 /// What `for x in d` goes through: the values of a deque it took, each
@@ -373,11 +377,11 @@ impl<T> Iterator for IntoIter<T> {
     type Item = T;
     effect e = {};
 
-    fn next(&mut self) -> Option<T> { self.d.pop_front() }
+    fn next(&mut self) -> Option<T> ends { self.d.pop_front() }
 }
 
 impl<T> DoubleEndedIterator for IntoIter<T> {
-    fn next_back(&mut self) -> Option<T> { self.d.pop_back() }
+    fn next_back(&mut self) -> Option<T> ends { self.d.pop_back() }
 }
 
 /// One that's given all its values holds none, whatever they are: so a
@@ -395,7 +399,7 @@ impl<T> FromIterator for Deque<T> {
     type Item = T;
     effect e = alloc;
 
-    fn empty() -> Deque<T> { Deque::new() }
+    fn empty() -> Deque<T> ends { Deque::new() }
 
     #[blame_caller]
     fn push(&mut self, x: T) with alloc { self.push_back(x) }
@@ -410,7 +414,7 @@ impl<T: Discard> Discard for Deque<T> {
 /// buffer back. So a deque of values that aren't `Discard` may be dropped
 /// where it's known to be empty (docs/80-discard-when.md).
 impl<T> Discard for { d: Deque<T> | d.len() == 0 } {
-    fn discard(self) {
+    fn discard(self) ends {
         let Deque { buf, head: _, len: _ } = self;
         // SAFETY: `len == 0`, so no slot holds a value.
         unsafe { buf.free() };
@@ -419,7 +423,7 @@ impl<T> Discard for { d: Deque<T> | d.len() == 0 } {
 
 /// Deques are equal when their values are, one by one, front to back.
 impl<T: Eq> Eq for Deque<T> {
-    fn eq(&self, other: &Deque<T>) -> bool {
+    fn eq(&self, other: &Deque<T>) -> bool ends {
         if self.len != other.len {
             return false;
         }

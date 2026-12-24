@@ -553,7 +553,7 @@ fn main(os: std::Os) -> core::result::Result::<(), core::io::Error> with panic {
 export fn <core::ops::Range::<usize>>::new(
     start: usize,
     end: usize,
-) -> { r: core::ops::Range::<usize> | r.start() == start && r.end() == end } {
+) -> { r: core::ops::Range::<usize> | r.start() == start && r.end() == end } ends {
     let _0: Range<usize>;
     let _1: usize; // start
     let _2: usize; // end
@@ -567,7 +567,7 @@ export fn <core::ops::Range::<usize>>::new(
 
 /// The value at `i`, which is less than `len()`, so there's one: `a[i]`
 /// is `*a.index(i)`.
-export fn <[u32; 2]>::index(&self, i: { i: usize | i < self.len() }) -> &u32 {
+export fn <[u32; 2]>::index(&self, i: { i: usize | i < self.len() }) -> &u32 ends {
     let _0: &u32;
     let _1: &[u32; 2]; // self
     let _2: usize; // i
@@ -597,6 +597,7 @@ export fn <[u32; 2]>::index(&self, i: { i: usize | i < self.len() }) -> &u32 {
 fn <core::ops::Range::<usize> as core::iter::Iterator>::next(
     &mut self,
 ) -> { r: { v: core::option::Option::<usize> | v >= old(self.start()) && v < self.end() } | r.is_some() == (old(self.start()) < self.end()) }
+ends
 ensures
     self.end() == old(self.end()),
     self.start() >= old(self.start()),
@@ -642,7 +643,7 @@ ensures
 
 /// The value at `i`, which is less than `len()`, so there's one: `a[i]`
 /// is `*a.index(i)`.
-export fn <[(u32, u32); 4]>::index(&self, i: { i: usize | i < self.len() }) -> &(u32, u32) {
+export fn <[(u32, u32); 4]>::index(&self, i: { i: usize | i < self.len() }) -> &(u32, u32) ends {
     let _0: &(u32, u32);
     let _1: &[(u32, u32); 4]; // self
     let _2: usize; // i
@@ -674,7 +675,7 @@ export fn <[(u32, u32); 4]>::index(&self, i: { i: usize | i < self.len() }) -> &
 export fn <[(u32, u32); 4]>::index_mut(
     &mut self,
     i: { i: usize | i < self.len() },
-) -> &mut (u32, u32) {
+) -> &mut (u32, u32) ends {
     let _0: &mut (u32, u32);
     let _1: &mut [(u32, u32); 4]; // self
     let _2: usize; // i
@@ -703,7 +704,7 @@ export fn <[(u32, u32); 4]>::index_mut(
 
 fn <core::result::Result::<(), core::io::Error> as core::ops::Try>::branch(
     self,
-) -> core::ops::ControlFlow::<core::result::Result<!, core::io::Error>, ()> {
+) -> core::ops::ControlFlow::<core::result::Result<!, core::io::Error>, ()> ends {
     let _0: ControlFlow<Result<!, Error>, ()>;
     let _1: Result<(), Error>; // self
     let _2: (); // v
@@ -744,7 +745,7 @@ fn <core::result::Result::<(), core::io::Error> as core::ops::Try>::branch(
 
 fn <core::result::Result::<(), core::io::Error> as core::ops::Try>::from_residual(
     r: core::result::Result::<!, core::io::Error>,
-) -> core::result::Result::<(), core::io::Error> {
+) -> core::result::Result::<(), core::io::Error> ends {
     let _0: Result<(), Error>;
     let _1: Result<!, Error>; // r
     let _2: Error; // e
@@ -772,27 +773,28 @@ fn <core::result::Result::<(), core::io::Error> as core::ops::Try>::from_residua
 #[intrinsic]
 export fn <[(u32, u32); 4]>::as_mut_slice(
     &mut self,
-) -> { s: &mut [(u32, u32)] | s.len() == old(self.len()) };
+) -> { s: &mut [(u32, u32)] | s.len() == old(self.len()) } ends;
 
 /// The value at `i`, which is less than `len()`, to change: `s[i] = v`
 /// is `*s.index_mut(i) = v`.
 #[intrinsic]
-export fn <[(u32, u32)]>::index_mut(&mut self, i: { i: usize | i < self.len() }) -> &mut (u32, u32);
+export fn <[(u32, u32)]>::index_mut(&mut self, i: { i: usize | i < self.len() }) -> &mut (u32, u32)
+ends;
 
 /// All its values, as a slice.
 #[intrinsic]
-export fn <[(u32, u32); 4]>::as_slice(&self) -> { s: &[(u32, u32)] | s.len() == self.len() };
+export fn <[(u32, u32); 4]>::as_slice(&self) -> { s: &[(u32, u32)] | s.len() == self.len() } ends;
 
 /// The value at `i`, which is less than `len()`, so there's one: `s[i]`
 /// is `*s.index(i)`.
 #[intrinsic]
-export fn <[(u32, u32)]>::index(&self, i: { i: usize | i < self.len() }) -> &(u32, u32);
+export fn <[(u32, u32)]>::index(&self, i: { i: usize | i < self.len() }) -> &(u32, u32) ends;
 
 /// All its values, as a slice.
 #[intrinsic]
-export fn <[u32; 2]>::as_slice(&self) -> { s: &[u32] | s.len() == self.len() };
+export fn <[u32; 2]>::as_slice(&self) -> { s: &[u32] | s.len() == self.len() } ends;
 
 /// The value at `i`, which is less than `len()`, so there's one: `s[i]`
 /// is `*s.index(i)`.
 #[intrinsic]
-export fn <[u32]>::index(&self, i: { i: usize | i < self.len() }) -> &u32;
+export fn <[u32]>::index(&self, i: { i: usize | i < self.len() }) -> &u32 ends;

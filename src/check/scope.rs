@@ -53,6 +53,11 @@ pub(super) struct FnDef {
     pub(super) konst: bool,
     /// Is it a static item (see docs/38-statics.md)?
     pub(super) is_static: bool,
+    /// Its `ends`, if it says that a call of it ends: where, and whether it
+    /// says by what (docs/138-ends.md).
+    pub(super) ends: Option<(Span, bool)>,
+    /// Where its effects end, or would, for a fix that says it `ends`.
+    pub(super) ends_at: Span,
 }
 
 /// The functions a block declares, which are in scope in all of it. Locals

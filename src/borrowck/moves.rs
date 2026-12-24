@@ -710,6 +710,8 @@ fn step<S: MayMoved>(b: &Builder, state: &mut S, s: &Statement, point: Point) ->
         | StmtKind::Holds(_)
         | StmtKind::Starts(_)
         | StmtKind::Guessed(_)
+        | StmtKind::Enters(_)
+        | StmtKind::Down(_)
         | StmtKind::Kept(_)
         | StmtKind::Drop(..)
         | StmtKind::Free(_) => {}
@@ -1255,6 +1257,8 @@ fn gone(
         | StmtKind::Holds(_)
         | StmtKind::Starts(_)
         | StmtKind::Guessed(_)
+        | StmtKind::Enters(_)
+        | StmtKind::Down(_)
         | StmtKind::Kept(_)
         | StmtKind::Drop(..)
         | StmtKind::Free(_) => {}

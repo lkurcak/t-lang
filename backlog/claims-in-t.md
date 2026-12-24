@@ -9,8 +9,9 @@ functions, those that change nothing and end, and a proof is such a function too
 *Refinement Reflection (or, how to turn your favorite language into a proof assistant using SMT)*
 (arXiv 1610.04641; POPL 2018, 1711.03842), is the one to read first.
 
-It takes four things. Two are items of their own under Later: a termination check, and a call made
-for what it proves and not run. These are the others.
+It takes four things. The first is there: a function that says it `ends` is checked to
+(`docs/138-ends.md`). The second is an item of its own under Later, a call made for what it proves
+and not run. These are the others.
 
 ## What there is, on 0.145.0
 
@@ -27,7 +28,7 @@ for what it proves and not run. These are the others.
 
 ## Claims that call T's functions
 
-A function that has no effects and ends, called in a refinement:
+A function that has no effects and says it `ends`, called in a refinement:
 
 ```text
 fn sorted(a: &[i64], n: usize) -> bool { n < 2 || a[n - 2] <= a[n - 1] && sorted(a, n - 1) }

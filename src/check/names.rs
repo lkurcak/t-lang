@@ -304,7 +304,7 @@ impl Walk<'_> {
             self.ty(&p.ty);
         }
         self.ty(&f.ret);
-        f.ensures.iter().for_each(|e| self.pred(e));
+        f.claims().for_each(|e| self.pred(e));
         self.effects(f.effects.as_ref());
         self.expr(&f.body);
         self.leave();

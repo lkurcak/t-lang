@@ -29,14 +29,14 @@ export struct Unsafe<T> { value: T }
 
 impl<T> Unsafe<T> {
     /// An `Unsafe` holding `value`.
-    export fn new(value: T) -> Unsafe<T> { Unsafe { value } }
+    export fn new(value: T) -> Unsafe<T> ends { Unsafe { value } }
 
     /// What's in it, which is used up.
-    export fn into_inner(self) -> T { self.value }
+    export fn into_inner(self) -> T ends { self.value }
 
     /// A reference to what's in it, which is lent as `&mut`, so nothing
     /// else can reach it while the reference lives.
-    export fn get_mut(&mut self) -> &mut T { &mut self.value }
+    export fn get_mut(&mut self) -> &mut T ends { &mut self.value }
 
     /// A reference to what's in it, lent as `&mut` though it's only
     /// borrowed by `&`.
@@ -46,7 +46,7 @@ impl<T> Unsafe<T> {
     /// While the reference lives, nothing else reaches what's in it: no
     /// other `as_mut` or `as_ref` reference to it lives, nor is one made.
     #[intrinsic]
-    export fn as_mut(&self) -> &mut T with unsafe;
+    export fn as_mut(&self) -> &mut T with unsafe ends;
 
     /// A reference to what's in it, lent as `&`.
     ///
@@ -55,7 +55,7 @@ impl<T> Unsafe<T> {
     /// While the reference lives, nothing changes what's in it: no `as_mut`
     /// reference to it lives, nor is one made.
     #[intrinsic]
-    export fn as_ref(&self) -> &T with unsafe;
+    export fn as_ref(&self) -> &T with unsafe ends;
 }
 
 /// A value that can be changed through a shared reference, `&Cell<T>`, as
@@ -85,10 +85,10 @@ export struct Cell<T> { value: Unsafe<T> }
 
 impl<T> Cell<T> {
     /// A cell holding `value`.
-    export fn new(value: T) -> Cell<T> { Cell { value: Unsafe::new(value) } }
+    export fn new(value: T) -> Cell<T> ends { Cell { value: Unsafe::new(value) } }
 
     /// A copy of what's in the cell.
-    export fn get(&self) -> T where T: Copy {
+    export fn get(&self) -> T ends where T: Copy {
         // SAFETY: the `&` lives only for the copy, which runs no code of the
         // program's, so nothing lends what's in the cell meanwhile.
         unsafe { *self.value.as_ref() }
@@ -96,14 +96,14 @@ impl<T> Cell<T> {
 
     /// Puts `value` in the cell, and drops what was there, after: so a
     /// `discard` that drop runs sees `value` in it.
-    export fn set(&self, value: T) where T: Discard {
+    export fn set(&self, value: T) ends where T: Discard {
         let old = self.replace(value);
         old.discard();
     }
 
     /// Puts `value` in the cell, and gives back what was there: how to
     /// change a cell whose type isn't `Discard`.
-    export fn replace(&self, value: T) -> T {
+    export fn replace(&self, value: T) -> T ends {
         // SAFETY: the `&mut` lives only for the swap, which runs no code of
         // the program's (no `discard`: the old value is moved out), so
         // nothing lends what's in the cell meanwhile.
@@ -111,9 +111,9 @@ impl<T> Cell<T> {
     }
 
     /// What's in the cell, which is used up.
-    export fn into_inner(self) -> T { self.value.into_inner() }
+    export fn into_inner(self) -> T ends { self.value.into_inner() }
 
     /// A reference to what's in the cell, which is lent as `&mut`, so
     /// nothing else can reach it while the reference lives.
-    export fn get_mut(&mut self) -> &mut T { self.value.get_mut() }
+    export fn get_mut(&mut self) -> &mut T ends { self.value.get_mut() }
 }

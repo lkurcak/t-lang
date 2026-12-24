@@ -60,7 +60,7 @@ pub(super) struct Slot {
 type Bodies = [(Key, Body, Notes)];
 
 /// A body being walked.
-struct Frame<'b> {
+pub(super) struct Frame<'b> {
     /// Whose body it is.
     key: &'b Key,
     body: &'b Body,
@@ -191,6 +191,19 @@ impl<'b> Frame<'b> {
                 _ => Some(c.clone()),
             })
             .collect()
+    }
+
+    /// What the loop whose head is `b` ends by, if it says
+    /// (docs/138-ends.md).
+    pub(super) fn ends(&self, b: Bb) -> Option<Vec<&'b Expr>> {
+        (self.body.blocks[b.0].stmts.iter()).find_map(|s| match s.kind {
+            StmtKind::Down(r) => Some(
+                (self.body.refinements[r].parts.iter())
+                    .map(|(_, e)| e)
+                    .collect(),
+            ),
+            _ => None,
+        })
     }
 
     /// The call at `at`: what's called and its operands.
@@ -381,7 +394,17 @@ impl Checker {
         let mut failed = Vec::new();
         let mut known = None;
         let mut guessed = (Vec::new(), Vec::new(), Vec::new(), None);
-        let found = self.mir_walk(f, sig, refuted, at, &mut failed, &mut known, &mut guessed);
+        let mut going = super::going::Going::default();
+        let found = self.mir_walk(
+            f,
+            sig,
+            refuted,
+            at,
+            &mut failed,
+            &mut known,
+            &mut guessed,
+            &mut going,
+        );
         let (result, (proved, failures, cut)) = match found {
             Ok(found) => (Ok(()), found),
             Err(e) => (Err(e), Default::default()),
@@ -397,6 +420,8 @@ impl Checker {
             about: guessed.1,
             guessed: guessed.2,
             ahead: guessed.3,
+            endless: going.endless,
+            descents: going.descents,
         }
     }
 
@@ -405,7 +430,8 @@ impl Checker {
     /// whose value it worked out, and in `guessed` the guesses it found
     /// don't hold, whether it wanted them, and those it assumed, as the MIR
     /// says them (with guesses if `refuted` is given, but not those in
-    /// it); giving the operators proved not to panic, and why each other
+    /// it), and in `going` what it found of whether the function ends;
+    /// giving the operators proved not to panic, and why each other
     /// one wasn't. Of the body `at` has, if it's given, rather than `f`'s.
     #[allow(clippy::too_many_arguments)]
     fn mir_walk(
@@ -417,6 +443,7 @@ impl Checker {
         failed: &mut Vec<Error>,
         known_value: &mut Option<Known>,
         guessed: &mut Guessed,
+        going: &mut super::going::Going,
     ) -> Result<Found, Error> {
         let id = self.current.expect("in a function");
         let symbol = self.fns[id.0].symbol.clone();
@@ -485,6 +512,7 @@ impl Checker {
                     .push((c.atom.clone(), p.unwrap_or(Formula::False)));
             }
         }
+        w.starts_down(&symbol, sig.as_ref());
         if let Some(sig) = &sig
             && let Some(r) = &sig.ret
         {
@@ -503,6 +531,7 @@ impl Checker {
         }
         let done = w.walk_cfg(&fr, bodies, f.is_const());
         failed.append(&mut w.errors);
+        *going = std::mem::take(&mut w.going);
         let kept = w.kept_guesses();
         // Of a first walk that got to its end, as one that stopped didn't
         // get to every edge back.
@@ -820,6 +849,7 @@ impl Walk<'_> {
         let before = self.terms_before(&changed);
         self.loop_start(&changed, &frames, fr.invariant(self.cx, lp.head), lp.span)?;
         self.assume_guesses(starts);
+        self.loop_starts_down(fr, lp, it.as_ref());
         let site = |w: &Self, q: &Place| {
             // Where the place is, if that's the place the walk reads there.
             let mut place = fr.var_place(q.root)?;
@@ -1043,6 +1073,7 @@ impl Walk<'_> {
             let r = Refinement::whole(inv);
             self.need(&r, &Val::Other, Env::Here, span, what.to_string())?;
         }
+        self.loop_goes_down(lp, span);
         match self.guesses.on {
             true => self.check_guesses(lp.span, span),
             false => self.ahead_edge(lp.span, span),
@@ -1083,6 +1114,8 @@ impl Walk<'_> {
             | StmtKind::Holds(_)
             | StmtKind::Starts(_)
             | StmtKind::Guessed(_)
+            | StmtKind::Enters(_)
+            | StmtKind::Down(_)
             | StmtKind::Kept(_)
             | StmtKind::Drop(..)
             | StmtKind::Free(_) => Ok(()),

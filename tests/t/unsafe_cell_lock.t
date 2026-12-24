@@ -24,11 +24,11 @@ impl<T> Lock<T> {
     fn into_inner(self) -> T { self.value.into_inner() }
 }
 
-fn add<'a>(threads: &Threads, l: &'a Lock<i64>, by: i64) -> JoinHandle<'a, ()> with alloc {
+fn add<'a>(threads: &Threads, l: &'a Lock<i64>, step: i64) -> JoinHandle<'a, ()> with alloc {
     threads.spawn(move || {
         let mut i = 0u32;
         while i < 40 {
-            l.lock(|n: &mut i64| *n = wrapping_add(*n, by));
+            l.lock(|n: &mut i64| *n = wrapping_add(*n, step));
             i = i + 1;
         }
     })

@@ -21,7 +21,7 @@ impl<T, E> Result<T, E> {
     export fn is_err(&self) -> bool { !self.is_ok() }
 
     /// References to what's in it.
-    export fn as_ref(&self) -> Result<&T, &E> {
+    export fn as_ref(&self) -> Result<&T, &E> ends {
         match self {
             Ok(x) => Ok(x),
             Err(e) => Err(e),
@@ -78,7 +78,7 @@ impl<T, E> Result<T, E> {
 
 impl<T, E: Discard> Result<T, E> {
     /// What's in an `Ok`, throwing away an `Err`.
-    export fn ok(self) -> Option<T> {
+    export fn ok(self) -> Option<T> ends {
         match self {
             Ok(x) => Some(x),
             Err(_e) => None,
@@ -88,7 +88,7 @@ impl<T, E: Discard> Result<T, E> {
 
 impl<T: Discard, E> Result<T, E> {
     /// What's in an `Err`, throwing away an `Ok`.
-    export fn err(self) -> Option<E> {
+    export fn err(self) -> Option<E> ends {
         match self {
             Ok(_x) => None,
             Err(e) => Some(e),
@@ -98,7 +98,7 @@ impl<T: Discard, E> Result<T, E> {
 
 impl<T: Discard, E: Discard> Result<T, E> {
     /// What's in an `Ok`, or else `default`.
-    export fn unwrap_or(self, default: T) -> T {
+    export fn unwrap_or(self, default: T) -> T ends {
         match self {
             Ok(x) => x,
             Err(_e) => default,
@@ -112,12 +112,14 @@ impl<T, E: Discard> Result<T, E> {
     /// `!`, such as what a sink that can't fail gives, a `String` (see
     /// `core::fmt`), is.
     #[blame_caller]
-    export fn unwrap(self) -> T with panic if self.is_err() { self.expect("`unwrap` of `Err`") }
+    export fn unwrap(self) -> T with panic if self.is_err() ends {
+        self.expect("`unwrap` of `Err`")
+    }
 
     /// What's in an `Ok`, or else a panic, saying `why`. The error is
     /// thrown away. Where it's known to be an `Ok`, it can't panic.
     #[blame_caller]
-    export fn expect(self, why: &str) -> T with panic if self.is_err() {
+    export fn expect(self, why: &str) -> T with panic if self.is_err() ends {
         match self {
             Ok(x) => x,
             Err(_) => crate::panic::panic(why),

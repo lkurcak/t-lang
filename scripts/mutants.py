@@ -44,7 +44,7 @@ from multiprocessing import Pool
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 KEYWORDS = set(
     """fn let mut if else for in while loop match return break continue struct enum impl trait
-with ensures invariant law effect where use mod pub export const static true false self Self as type
+with ensures invariant ends by law effect where use mod pub export const static true false self Self as type
 unsafe move ref dyn sealed old panic alloc global derive measure""".split()
 )
 TYPES = ["u8", "u16", "u32", "u64", "usize", "i8", "i16", "i32", "i64", "isize"]

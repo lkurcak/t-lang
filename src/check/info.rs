@@ -743,7 +743,7 @@ impl Checker {
                 self.type_expr_notes(&p.ty, params);
             }
             self.type_expr_notes(&f.ret, params);
-            for e in &f.ensures {
+            for e in f.claims() {
                 pred_types(e, &mut |t| self.type_expr_notes(t, params));
             }
             self.effect_notes(f.effects.as_ref(), params);
@@ -1069,7 +1069,9 @@ fn each_annotation<'e>(e: &'e Expr, f: &mut impl FnMut(&TypeExpr), heads: &mut V
             each_annotation(x, f, heads);
             f(&g.subject);
         }
-        ExprKind::Clauses(items) => items.iter().for_each(|x| each_annotation(x, f, heads)),
+        ExprKind::Clauses(items) | ExprKind::Ends(items) => {
+            items.iter().for_each(|x| each_annotation(x, f, heads))
+        }
         ExprKind::Unary(_, x) | ExprKind::Field(x, _) | ExprKind::Unsafe(x) => {
             each_annotation(x, f, heads)
         }

@@ -98,6 +98,8 @@ pub(super) fn promote(body: &mut Body, is_const: &dyn Fn(&str) -> bool) {
                 | StmtKind::Holds(_)
                 | StmtKind::Starts(_)
                 | StmtKind::Guessed(_)
+                | StmtKind::Enters(_)
+                | StmtKind::Down(_)
                 | StmtKind::Kept(_) => {}
             }
         }
@@ -231,7 +233,9 @@ pub(super) fn promote(body: &mut Body, is_const: &dyn Fn(&str) -> bool) {
                 | StmtKind::Refine(..)
                 | StmtKind::Holds(_)
                 | StmtKind::Starts(_)
-                | StmtKind::Guessed(_) => {}
+                | StmtKind::Guessed(_)
+                | StmtKind::Enters(_)
+                | StmtKind::Down(_) => {}
             }
         }
         if let Some(term) = &mut block.term {

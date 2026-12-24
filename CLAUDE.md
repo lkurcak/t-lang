@@ -321,6 +321,14 @@ lying program, run under `--interp`:
   in the next iteration, in a closure's body, on a branch never taken. A new table in `Walk`
   says in its comment whether it's the path's own, and why it's sound if not.
 - **What names a place**: a temporary or a capture, read after its variable is bound again.
+- **What a generic type does with its parameter**: owns it, or holds it through a reference, a
+  `Cell`, a slice, a `Ptr`, or a type of its own that does. A rule that goes by the types it meets
+  misses a reference in the fields of one whose impl is written: step 138's families had each own
+  what it held, and an `==` that went round a ring of references for ever said it `ends`, in safe
+  code, until its lemma was read again before the merge.
+- **How it's called**: by name, by an operator (`==`, but `<` too), a drop, a `?`, a `for`; in a
+  generic function, and of a type it knows. Step 138's check of what a body calls had `==` and
+  not `<`, and its families called everything through a `T`.
 - **Where it's written**: in a function, and in a closure that captures two variables, so it
   has lifetimes of its own. Every closure's lifetimes were named alike, the borrow checker goes
   by the names, and no test nested one: from 0.8.0 to 0.145.0 what a closure in a closure needed

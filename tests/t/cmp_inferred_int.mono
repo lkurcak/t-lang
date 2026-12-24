@@ -234,7 +234,7 @@ closure main::{closure#1} {
 
 fn <core::result::Result::<(), core::io::Error> as core::ops::Try>::branch(
     self,
-) -> core::ops::ControlFlow::<core::result::Result<!, core::io::Error>, ()> {
+) -> core::ops::ControlFlow::<core::result::Result<!, core::io::Error>, ()> ends {
     let _0: ControlFlow<Result<!, Error>, ()>;
     let _1: Result<(), Error>; // self
     let _2: (); // v
@@ -275,7 +275,7 @@ fn <core::result::Result::<(), core::io::Error> as core::ops::Try>::branch(
 
 fn <core::result::Result::<(), core::io::Error> as core::ops::Try>::from_residual(
     r: core::result::Result::<!, core::io::Error>,
-) -> core::result::Result::<(), core::io::Error> {
+) -> core::result::Result::<(), core::io::Error> ends {
     let _0: Result<(), Error>;
     let _1: Result<!, Error>; // r
     let _2: Error; // e

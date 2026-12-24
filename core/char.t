@@ -10,12 +10,12 @@ use crate::str;
 /// proved there is.
 impl char {
     /// The character numbered `n`, or `None` if there's none.
-    export fn from_u32(n: u32) -> Option<char> {
+    export fn from_u32(n: u32) -> Option<char> ends {
         if n <= 0x10FFFF && (n < 0xD800 || n > 0xDFFF) { Some(n as char) } else { None }
     }
 
     /// How many bytes it takes in UTF-8: 1 to 4.
-    export fn len_utf8(self) -> usize {
+    export fn len_utf8(self) -> usize ends {
         let n = self as u32;
         if n < 0x80 { 1 } else if n < 0x800 { 2 } else if n < 0x10000 { 3 } else { 4 }
     }
@@ -47,15 +47,15 @@ impl char {
     }
 
     /// Is it ASCII: is its number below 128?
-    export fn is_ascii(self) -> bool { self as u32 < 0x80 }
+    export fn is_ascii(self) -> bool ends { self as u32 < 0x80 }
 
     /// Is it `A` to `Z` or `a` to `z`?
-    export fn is_ascii_alphabetic(self) -> bool {
+    export fn is_ascii_alphabetic(self) -> bool ends {
         self.is_ascii_uppercase() || self.is_ascii_lowercase()
     }
 
     /// Is it `A` to `Z`?
-    export fn is_ascii_uppercase(self) -> bool {
+    export fn is_ascii_uppercase(self) -> bool ends {
         match self {
             'A'..='Z' => true,
             _ => false,
@@ -63,7 +63,7 @@ impl char {
     }
 
     /// Is it `a` to `z`?
-    export fn is_ascii_lowercase(self) -> bool {
+    export fn is_ascii_lowercase(self) -> bool ends {
         match self {
             'a'..='z' => true,
             _ => false,
@@ -71,7 +71,7 @@ impl char {
     }
 
     /// `a` to `z` as `A` to `Z`; anything else as it is.
-    export fn to_ascii_uppercase(self) -> char {
+    export fn to_ascii_uppercase(self) -> char ends {
         match self {
             'a'..='z' => (self as u32 - 32) as char,
             _ => self,
@@ -79,7 +79,7 @@ impl char {
     }
 
     /// `A` to `Z` as `a` to `z`; anything else as it is.
-    export fn to_ascii_lowercase(self) -> char {
+    export fn to_ascii_lowercase(self) -> char ends {
         match self {
             'A'..='Z' => (self as u32 + 32) as char,
             _ => self,
@@ -87,7 +87,7 @@ impl char {
     }
 
     /// Is it `0` to `9`?
-    export fn is_ascii_digit(self) -> bool {
+    export fn is_ascii_digit(self) -> bool ends {
         match self {
             '0'..='9' => true,
             _ => false,
@@ -95,7 +95,7 @@ impl char {
     }
 
     /// Is it a space, a tab, a line feed, a form feed or a carriage return?
-    export fn is_ascii_whitespace(self) -> bool {
+    export fn is_ascii_whitespace(self) -> bool ends {
         match self {
             ' ' | '\t' | '\n' | '\u{C}' | '\r' => true,
             _ => false,
@@ -106,7 +106,7 @@ impl char {
     /// ASCII ones, the line tabulation `\u{B}`, and the spaces, line and
     /// paragraph separators beyond ASCII. Not the zero-width space,
     /// `\u{200B}`, which isn't.
-    export fn is_whitespace(self) -> bool {
+    export fn is_whitespace(self) -> bool ends {
         match self {
             '\t'..='\r' | ' ' | '\u{85}' | '\u{A0}' | '\u{1680}' => true,
             '\u{2000}'..='\u{200A}' | '\u{2028}' | '\u{2029}' | '\u{202F}' | '\u{205F}' => true,
@@ -122,7 +122,7 @@ impl char {
     export fn to_digit(
         self,
         radix: { r: u32 | r >= 2 && r <= 36 },
-    ) -> Option<{ d: u32 | d < radix }> {
+    ) -> Option<{ d: u32 | d < radix }> ends {
         let d = match self {
             '0'..='9' => self as u32 - 0x30,
             'a'..='z' => self as u32 - 0x61 + 10,

@@ -8,7 +8,7 @@ use crate::result::Result;
 /// cleaned up, and no value is left behind to use up (see
 /// docs/07-effects.md). Its type is `!`, as it never returns.
 #[intrinsic]
-export fn panic(why: &str) -> ! with panic;
+export fn panic(why: &str) -> ! with panic ends;
 
 /// Aborts the program as `panic` does, saying `why` as its `Display`
 /// writes it. Writing it can't fail, panic or allocate: the sink it's
@@ -23,7 +23,7 @@ export fn panic_with<unsized D: Display>(why: &D) -> ! with panic {
 /// Panics, saying `assertion failed`, unless `ok`. So once it returns,
 /// `ok` holds, and the checker knows it.
 #[blame_caller]
-export fn assert(ok: bool) with panic ensures ok {
+export fn assert(ok: bool) with panic ends ensures ok {
     if !ok { panic("assertion failed") }
 }
 
@@ -64,19 +64,19 @@ struct Message {}
 impl Message {
     /// An empty message.
     #[intrinsic]
-    fn new() -> Message;
+    fn new() -> Message ends;
 
     /// Adds `s` to the message.
     #[intrinsic]
-    fn push_str(&mut self, s: &str);
+    fn push_str(&mut self, s: &str) ends;
 
     /// Adds `c` to the message.
     #[intrinsic]
-    fn push_char(&mut self, c: char);
+    fn push_char(&mut self, c: char) ends;
 
     /// Aborts the program, saying the message.
     #[intrinsic]
-    fn abort(self) -> ! with panic;
+    fn abort(self) -> ! with panic ends;
 }
 
 /// Text written into the message.
@@ -84,12 +84,12 @@ impl Write for Message {
     type Error = !;
     effect e = {};
 
-    fn write_str(&mut self, s: &str) -> Result<(), !> {
+    fn write_str(&mut self, s: &str) -> Result<(), !> ends {
         self.push_str(s);
         Ok(())
     }
 
-    fn write_char(&mut self, c: char) -> Result<(), !> {
+    fn write_char(&mut self, c: char) -> Result<(), !> ends {
         self.push_char(c);
         Ok(())
     }

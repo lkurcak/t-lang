@@ -122,6 +122,7 @@
 mod diagnostics;
 mod facts;
 mod free;
+mod going;
 mod guesses;
 mod items;
 mod laws;
@@ -368,6 +369,9 @@ pub(super) struct RefinedSig {
     /// The effects it says when it has: `with panic if P` (lemma C2 of
     /// docs/90-conditional-effects.md).
     pub(super) conds: Vec<Cond>,
+    /// What it `ends by`, each an integer of its parameters as they're
+    /// given (docs/138-ends.md).
+    ends: Vec<Expr>,
 }
 
 /// An effect a function has only where a bound doesn't hold: `panic
@@ -765,6 +769,7 @@ impl Checker {
         if written.iter().all(|t| t.refinements().is_empty())
             && f.ensures.is_empty()
             && !conditional
+            && f.ends.as_ref().is_none_or(|e| e.by.is_empty())
         {
             return Ok(());
         }
@@ -1263,6 +1268,7 @@ impl Checker {
             framed,
             asked: None,
             conds: Vec::new(),
+            ends: Vec::new(),
         }
     }
 
@@ -1405,7 +1411,7 @@ impl Checker {
         if !guards.is_empty() {
             self.unless.insert(self.sig_owner.0.clone(), guards);
         }
-        if param.is_none() && result.is_none() && f.ensures.is_empty() && conds.is_empty() {
+        if param.is_none() && result.is_none() && f.claims().next().is_none() && conds.is_empty() {
             return Ok(());
         }
         let scheme = self.scheme_of(&self.sig_owner.0).cloned();
@@ -1428,6 +1434,7 @@ impl Checker {
             framed: Vec::new(),
             asked: None,
             conds: Vec::new(),
+            ends: Vec::new(),
         };
         // An intrinsic's postconditions are trusted, and may say what's
         // behind a `&mut` whose borrow outlives the call: what it is when
@@ -1606,6 +1613,7 @@ impl Checker {
     /// predicates of its parameters as they're given, so a `mut` one's
     /// name is its value at the call (lemma C6 of
     /// docs/90-conditional-effects.md), and no `old(..)`, which is the same.
+    /// And what `f` ends by, integers of the same.
     fn cond_refinements(
         &mut self,
         f: &FnDecl,
@@ -1633,6 +1641,16 @@ impl Checker {
                 pred: Refinement::whole(e.clone()),
                 text: crate::pretty::expr_text(e),
             });
+        }
+        for e in f.ends.iter().flat_map(|e| &e.by) {
+            let got = self.pred_type(e, &scope)?;
+            if got != Sort::Int {
+                return Err(Error::ty(
+                    e.span,
+                    format!("expected {}, found {got}", Sort::Int),
+                ));
+            }
+            sig.ends.push(e.clone());
         }
         Ok(())
     }
@@ -2594,6 +2612,13 @@ impl Checker {
             ExprKind::Clauses(clauses) => {
                 for c in clauses {
                     want(self, c, Sort::Bool)?;
+                }
+                Ok(Sort::Bool)
+            }
+            // What a loop ends by, each an integer.
+            ExprKind::Ends(by) => {
+                for e in by {
+                    want(self, e, Sort::Int)?;
                 }
                 Ok(Sort::Bool)
             }
@@ -4175,9 +4200,13 @@ impl Checker {
             proved,
             failures,
             cut,
+            mut endless,
+            mut descents,
             ..
         } = done;
         self.proof_errors.append(&mut failed);
+        self.proof_errors.append(&mut endless);
+        self.descents.append(&mut descents);
         result?;
         if let Some(k) = known {
             self.const_values.insert(symbol.to_string(), k);
@@ -4244,6 +4273,54 @@ impl Checker {
             }
         }
         self.withins = withins;
+    }
+
+    /// The function a call of `symbol` at type arguments `targs` calls:
+    /// an impl's method, if it's a trait's and the impl is known
+    /// (`select`), with that impl's type arguments, then the method's.
+    pub(super) fn callee_at(&self, symbol: &str, targs: Vec<Type>) -> (String, Vec<Type>) {
+        let fallback = || (symbol.to_string(), targs.clone());
+        let Some((tr, m)) = (self.traits.traits.iter())
+            .find_map(|(tr, d)| Some((tr, d.methods.iter().find(|m| m.symbol == symbol)?)))
+        else {
+            return fallback();
+        };
+        let Some(self_ty) = targs.first() else {
+            return fallback();
+        };
+        // Its type parameters, and projections and `impl` types, are rigid
+        // to `select`, so the impl it finds for a type that's one of those
+        // inside one that isn't is the one for every type they can be: any
+        // other would overlap it, which the overlap check, and the orphan
+        // rule across packages, rule out (lemma A7 of
+        // docs/60-refined-type-arguments.md). A type not yet worked out
+        // could be anything; effects still to come are any set, and the
+        // impl is one that's the type's whatever they are (lemma E1 of
+        // docs/82-item-invariants.md).
+        fn unknown(t: &Type) -> bool {
+            matches!(t, Type::Var(_)) || t.parts().any(unknown)
+        }
+        let head_open = matches!(
+            self_ty,
+            Type::Param(_, _) | Type::Proj(..) | Type::Opaque(..)
+        );
+        if head_open || unknown(self_ty) {
+            return fallback();
+        }
+        let Ok(Some((i, args))) = self.traits.select_ahead(self_ty, tr, &[]) else {
+            return fallback();
+        };
+        let Some((_, method)) = self.traits.impls[i]
+            .methods
+            .iter()
+            .find(|(n, _)| *n == m.name)
+        else {
+            // The trait's default body, which says what the trait says.
+            return fallback();
+        };
+        let mut all = args;
+        all.extend(targs.iter().skip(1).cloned());
+        (method.clone(), all)
     }
 
     /// A walk of the body of `f`, the function being checked, at its start.
@@ -4322,6 +4399,7 @@ impl Checker {
             dead: HashSet::new(),
             contradictions: Default::default(),
             variants: HashMap::new(),
+            going: Default::default(),
         }
     }
 
@@ -4379,6 +4457,11 @@ struct Walked {
     /// first time round, and whether a walk with guesses would guess
     /// anything else (`guesses::Walk::ahead`).
     ahead: Option<guesses::Found>,
+    /// The loops it couldn't prove end, and what it found of the calls of
+    /// functions that say what they end by (`going.rs`). Only of the walk of
+    /// a function's body under its own signature, which every call has.
+    endless: Vec<Error>,
+    descents: Vec<super::ends::Descent>,
 }
 
 /// The operators a walk proved can't panic, and why each other one
@@ -5200,6 +5283,9 @@ struct Walk<'c> {
     /// The variables gone out of scope on this path: what's known of them
     /// is forgotten where paths meet.
     dead: HashSet<NodeId>,
+    /// What's kept to see that the function ends, if it says so, and each
+    /// loop that says it does (`going.rs`).
+    going: going::Going,
 }
 
 /// A call, as `Walk::call_at` needs it: its result's type, the function
@@ -7851,53 +7937,10 @@ impl Walk<'_> {
         sig
     }
 
-    /// The function a call of `symbol` at type arguments `targs` calls:
-    /// an impl's method, if it's a trait's and the impl is known
-    /// (`select`), with that impl's type arguments, then the method's.
+    /// The function a call of `symbol` at type arguments `targs` calls
+    /// (`Checker::callee_at`).
     fn callee_at(&self, symbol: &str, targs: Vec<Type>) -> (String, Vec<Type>) {
-        let fallback = || (symbol.to_string(), targs.clone());
-        let cx = self.cx;
-        let Some((tr, m)) = (cx.traits.traits.iter())
-            .find_map(|(tr, d)| Some((tr, d.methods.iter().find(|m| m.symbol == symbol)?)))
-        else {
-            return fallback();
-        };
-        let Some(self_ty) = targs.first() else {
-            return fallback();
-        };
-        // Its type parameters, and projections and `impl` types, are rigid
-        // to `select`, so the impl it finds for a type that's one of those
-        // inside one that isn't is the one for every type they can be: any
-        // other would overlap it, which the overlap check, and the orphan
-        // rule across packages, rule out (lemma A7 of
-        // docs/60-refined-type-arguments.md). A type not yet worked out
-        // could be anything; effects still to come are any set, and the
-        // impl is one that's the type's whatever they are (lemma E1 of
-        // docs/82-item-invariants.md).
-        fn unknown(t: &Type) -> bool {
-            matches!(t, Type::Var(_)) || t.parts().any(unknown)
-        }
-        let head_open = matches!(
-            self_ty,
-            Type::Param(_, _) | Type::Proj(..) | Type::Opaque(..)
-        );
-        if head_open || unknown(self_ty) {
-            return fallback();
-        }
-        let Ok(Some((i, args))) = cx.traits.select_ahead(self_ty, tr, &[]) else {
-            return fallback();
-        };
-        let Some((_, method)) = cx.traits.impls[i]
-            .methods
-            .iter()
-            .find(|(n, _)| *n == m.name)
-        else {
-            // The trait's default body, which says what the trait says.
-            return fallback();
-        };
-        let mut all = args;
-        all.extend(targs.iter().skip(1).cloned());
-        (method.clone(), all)
+        self.cx.callee_at(symbol, targs)
     }
 
     /// The value of length `n`: a `Nat`'s number, or a const parameter's
@@ -8032,6 +8075,9 @@ impl Walk<'_> {
         }
         if let Some(n) = site.at {
             self.cut_effects(n, sig.as_ref(), &vals, &targs);
+        }
+        if let (Some(s), Some(sig)) = (symbol, &sig) {
+            self.goes_down_to(s, sig, &vals, &targs, site.span);
         }
         // A call through a value: nothing keeps what's at an invariant
         // position of what it's given, so nothing may be declared there.

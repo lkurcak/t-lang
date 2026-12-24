@@ -75,16 +75,16 @@ export struct Error {
 
 impl Error {
     /// An error of kind `kind`.
-    export fn new(kind: ErrorKind) -> Error { Error { kind, code: 0 } }
+    export fn new(kind: ErrorKind) -> Error ends { Error { kind, code: 0 } }
 
     /// An error of kind `kind` that the operating system gave as `code`.
-    export fn os(kind: ErrorKind, code: i32) -> Error { Error { kind, code } }
+    export fn os(kind: ErrorKind, code: i32) -> Error ends { Error { kind, code } }
 
     /// What kind it is.
-    export fn kind(&self) -> ErrorKind { self.kind }
+    export fn kind(&self) -> ErrorKind ends { self.kind }
 
     /// The operating system's number for it, if it came from there.
-    export fn os_code(&self) -> Option<i32> {
+    export fn os_code(&self) -> Option<i32> ends {
         if self.code == 0 { Option::None } else { Option::Some(self.code) }
     }
 }
@@ -166,7 +166,7 @@ impl<'a, R: Read> Read for &'a mut R {
     effect e = R::e;
 
     #[blame_caller]
-    fn read(&mut self, buf: &mut [u8]) -> Result<usize, Error> with R::e { (**self).read(buf) }
+    fn read(&mut self, buf: &mut [u8]) -> Result<usize, Error> with R::e ends { (**self).read(buf) }
 }
 
 /// Bytes in memory to read: reading takes them from the front, so what's
@@ -176,10 +176,10 @@ export struct Bytes<'a> { rest: &'a [u8] }
 
 impl<'a> Bytes<'a> {
     /// Reads `b`, from its start.
-    export fn new(b: &'a [u8]) -> Bytes<'a> { Bytes { rest: b } }
+    export fn new(b: &'a [u8]) -> Bytes<'a> ends { Bytes { rest: b } }
 
     /// What's not been read yet.
-    export fn rest(&self) -> &'a [u8] { self.rest }
+    export fn rest(&self) -> &'a [u8] ends { self.rest }
 }
 
 impl<'a> Read for Bytes<'a> {
@@ -234,10 +234,12 @@ impl<'a, W: Write> Write for &'a mut W {
     effect e = W::e;
 
     #[blame_caller]
-    fn write_all(&mut self, buf: &[u8]) -> Result<(), Error> with W::e { (**self).write_all(buf) }
+    fn write_all(&mut self, buf: &[u8]) -> Result<(), Error> with W::e ends {
+        (**self).write_all(buf)
+    }
 
     #[blame_caller]
-    fn flush(&mut self) -> Result<(), Error> with W::e { (**self).flush() }
+    fn flush(&mut self) -> Result<(), Error> with W::e ends { (**self).flush() }
 }
 
 /// A `Write` of bytes as a `core::fmt::Write` of text: what `put` and
@@ -252,7 +254,7 @@ impl<'a, W: Write> fmt::Write for Text<'a, W> {
     effect e = W::e;
 
     #[blame_caller]
-    fn write_str(&mut self, s: &str) -> Result<(), Error> with W::e {
+    fn write_str(&mut self, s: &str) -> Result<(), Error> with W::e ends {
         self.sink.write_all(s.as_bytes())
     }
 

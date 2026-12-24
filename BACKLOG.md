@@ -49,19 +49,20 @@
 - Small gaps in the library the book met: no `Iterator::take`; no `to_ascii_lowercase` of a
   `str`, which a `char` has; `zip` takes an iterator and not a `List`; and a `let n: Result<u32,
   _> = s.parse()` can't leave the error's type out.
-- A termination check, for a function that asks for it: it says what gets smaller at each call of
-  itself and each loop. None is checked today, so `fn f(n: u64) -> { r: u64 | r < n && r > n } {
-  f(n) }` checks, and a function is a theorem only if its reader sees that it ends ("What isn't an
-  effect yet" in `docs/07-effects.md` has what's hard: Landin's knot, a trait's methods).
 - A call made for what it proves, and not run: `let _s = gauss(n);` proves that `n * (n + 1) / 2`
-  is the sum, and costs `n` calls. After the termination check: `let _r = f(5);`, of the `f` above,
-  proves `a[1000]` in range of any `a`, which is sound only as the call never returns.
+  is the sum, and costs `n` calls. Only of a function with `with {}` that says it `ends` (0.146.0):
+  `let _r = f(5);`, of a `fn f(n: u64) -> { r: u64 | r < n && r > n } { f(n) }`, proves `a[1000]`
+  in range of any `a`, which is sound only as the call never returns.
 - Deep: [Claims that call T's functions](backlog/claims-in-t.md): `sorted(a)`, a recursive T
-  function, in a refinement, which can call only measures. After the termination check.
+  function, in a refinement, which can call only measures. Of functions that say they `end`.
 - Deep: [What's in an array, known to the checker](backlog/claims-in-t.md): `a[0] <= a[1]` in a
   refinement, and which values `a.swap(i, j)` or `a[i] = v` moved and which it left.
 - Deep: [Claims T can't prove, proved in Lean](backlog/lean-claims.md): how a function says one,
   and its MIR written out as Lean. After the four above, for what they leave out of reach.
+- What `ends` leaves out (`docs/138-ends.md`), each once a proof or a program wants it: `Fn` bounds
+  and closures that end, so `map`, `fold` and `for_each`; a measure that's how deep a value is, so
+  `fn sum(t: &Tree)` with no `#[measure]`; a written `eq` or `discard` that leads back to itself by a
+  type in it; and `ends` said of what formats, of floats' math, and of `Map`, `Set` and `Heap`.
 - [What t-chess's tests miss](backlog/t-chess-tests.md): its moves match perft's published counts,
   but a `safe` without `apply`, which takes no pawn en passant, passes all 20 tests, as does the
   computer without its promotion and en passant terms. `ai-mate.txt` is a game of two players.
@@ -565,6 +566,10 @@
 
 ## Done
 
+- 0.146.0: a function that says it `ends` is checked to: `ends by n`, what's less in each call that
+  leads back to it, and a loop's `ends by hi - lo`, each time round. It calls only what ends, and
+  whoever gives it an impl is asked that of the impl; core and alloc say it of 392 functions.
+  A function whose type is a theorem no longer takes its reader to see that it ends.
 - 0.145.3: a compiled program that runs out of stack stops and says so, `runtime error: stack
   overflow`, where a segmentation fault killed it and its last output was lost. And one thread's
   stack never goes on in the next one's: a recursion of functions given arrays stepped over the
@@ -606,6 +611,3 @@
   measures' hashed with `Fx`, and `math` checking each program once and keeping the C compiler's
   work: `generated`'s job 2.7 to 3.6 minutes on CI, where `main`'s last five took 4.1 to 6.8.
   And what `compiled`'s cache keeps, copied by `cp`: a copy the test wrote was "Text file busy".
-- What the C compiler made of each program of `compiled`, kept between CI's runs (forge#66's
-  `test-cache`, and the sanitizers' own): its job 4.2 minutes to 2.4, macOS's 5.4 to 3.5, the
-  sanitizers' 4.5 and 5.5 to 2.9 and 3.3.

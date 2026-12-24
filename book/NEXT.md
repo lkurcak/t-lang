@@ -11,3 +11,7 @@ The next edition takes them in and empties this (`CLAUDE.md`, The book).
   "the system would end the program, whatever its types say". Since 0.145.3 a program that runs
   out of stack says so, `runtime error: stack overflow`, and ends with 1, so a session can show
   it, with `DEEPEST` out.
+- Chapter 7, "What isn't checked": "T checks neither, yet", of a recursion that goes down and a
+  loop that ends. Since 0.146.0 a function that says it `ends by n` is refused unless it does, so
+  `absurd` can be shown refused, and the chapter's proofs should say it. Chapter 4's "What `with
+  {}` promises, and what it doesn't" can say what does promise that a function gives its value.
