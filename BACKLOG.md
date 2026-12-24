@@ -2,16 +2,20 @@
 
 ## Now
 
-1. [A closure given one written after it stops `t`](backlog/closure-capture-order.md): `let id =
-   |k| k; let keep = || *s + 1; id(keep)` ends at "`{closure}: core::mem::Copy` asked before the
-   closure's captures were known", where the two lines the other way round check.
-
 ## Later
 
+- Once GitHub Actions runs again (it's locked over a bill: forge-config's backlog): release
+  0.145.2, which is merged with no tag, on crates.io and Homebrew, see that macOS and Windows pass
+  on `main`, then move the ten programs' pins, with `forge bump` and t-aoc26's by hand.
 - A chain of closures, each holding a pair of the last (`let p1 = (c0, c0); let c1 = move || {
   let _ = (p1.0)(); (p1.1)() };` and so on), takes `t check` twice as long a link: 27 seconds
   for 16 on 0.145.0. Since 0.145.1 it's refused at ten, for its lifetimes, but only once every
-  closure's captures are worked out: 2.5 seconds for 20, and more than five minutes for 30.
+  closure's captures are worked out: 2.5 seconds for 20, and more than five minutes for 30. One
+  whose first closure captures nothing has no lifetimes to be refused for: 13 seconds for 16.
+- A closure that changes what it captured, called through a `&`, is told it can be called once:
+  "this can't be called through a reference: `&{closure}` can be only once", of `let set = &|| { n
+  = 2; }; set();`. It's `FnMut`, and wants a `&mut`; what it's told is an `FnOnce`'s (found by a
+  mutant of 0.145.2's tests, and older).
 - A method that a type hasn't is told nothing more: "`Stdin` has no method `read_bytes`", where an
   unknown function is told its `use`; nor is a module's missing item, "`sync` has no item
   `AtomicUsize`". The book's readers guessed `read_to_end` and `Atomic` from Rust. And a `String`
@@ -567,6 +571,11 @@
 
 ## Done
 
+- 0.145.2: a closure may be given one that's written after it. How each captures what it does is
+  worked out after that of the closures it depends on, not in the order they're written: `let id =
+  |k| k; let keep = || *s + 1; id(keep)` stopped `t` at "`{closure}: core::mem::Copy` asked before
+  the closure's captures were known", on every release tried. Where there's no such order the closure is
+  refused, as its type would have itself in it.
 - 0.145.1: a closure that holds another holds what that one borrows. Its type has the other's
   lifetimes among its own, in its fields' types and in its signature, where they had none since
   0.8.0: `outer = move || keep()` outlived what `keep` borrowed, and safe code read a box that
@@ -607,6 +616,3 @@
   `to_digit`'s bound; `Chars::as_str`; `invariant a, b`; an `Error`'s kinds, Rust's; a list
   known empty has every refinement, so t-libs' `regex` keeps its lists of threads; and the note
   of a drop names the value that holds the reference.
-- A lazy DFA in t-libs' `regex`, as `regex-automata`'s `hybrid`, every index into its table proved
-  (t-libs#157, t-grep#3): tgrep's pattern of classes over Linux's tree takes 3.5 s on one thread
-  where it took 87 and ripgrep takes 3.4, and less than ripgrep's time on t-lang's tree.

@@ -7,7 +7,10 @@
 //! behind an `impl Fn`, or made by a closure or a function from the
 //! reference; and that value is called
 //! while the box is there, or after it's gone. All of it is in `main`, or
-//! in a closure that has lifetimes of its own.
+//! in a closure that has lifetimes of its own. A closure that's given
+//! `keep` is written after it, or before: then its captures, and its
+//! lifetimes, are still worked out after `keep`'s, which they're worked out
+//! from (L4 and L2).
 //!
 //! The oracle is the interpreter's: each program that calls it while the
 //! box is there is accepted and prints what's in the box; each that calls
@@ -15,7 +18,10 @@
 //! freed memory, "type soundness violated". From 0.8.0 to 0.145.0 a
 //! closure's type in another's fields or signature had no lifetimes, and
 //! what a closure written in another needs of its lifetimes was asked of
-//! the other's: 52 of the 68 that call it after were accepted.
+//! the other's: 52 of the 68 that call it after were accepted. And to
+//! 0.145.1 a closure's captures were worked out in the order closures are
+//! written: each of the 24 with the closure that's given `keep` first
+//! stopped `t`.
 //!
 //! They're about what programs mean, the same on every platform, so they
 //! run on Linux alone.
@@ -127,22 +133,25 @@ fn make(s: &mut Box<u64>) -> impl FnMut() -> u64 + Discard {
 ";
 
 /// Is there such a program? A way that makes its own closure of the
-/// reference has no `keep` to own one.
-fn exists(inner: Inner, way: Way) -> bool {
+/// reference has no `keep` to own one; and only a closure that's given
+/// `keep` can be written before it, `early`.
+fn exists(inner: Inner, way: Way, early: bool) -> bool {
     !(inner == Inner::Moved && matches!(way, Way::Curried | Way::Returned))
+        && (!early || matches!(way, Way::Taken | Way::Passed))
 }
 
 /// A program whose `outer` gets at a closure that borrows `s` as `inner`
 /// says, the way `way` says, and is called while `s` is there, or, if it
-/// `lies`, after; all of it in `place`.
-fn program(inner: Inner, way: Way, place: Place, lies: bool) -> String {
+/// `lies`, after; all of it in `place`. If it's `early`, the closure that's
+/// given `keep` is written before it.
+fn program(inner: Inner, way: Way, place: Place, early: bool, lies: bool) -> String {
     let keep = match inner {
         Inner::Shared => "let mut keep = || *s + 1;",
         Inner::Unique => "let mut keep = || { *s = *s + 1; *s };",
         Inner::Moved => "let r = &s;\n            let mut keep = move || **r + 1;",
     };
     let unique = inner == Inner::Unique;
-    let (items, keep, outer) = match way {
+    let (items, keep, mut outer) = match way {
         Way::Held => ("", keep, "outer = move || keep();"),
         Way::Borrowed => ("", keep, "outer = || keep();"),
         Way::Tuple => (
@@ -187,6 +196,11 @@ fn program(inner: Inner, way: Way, place: Place, lies: bool) -> String {
         Way::Returned if unique => (MAKE_MUT, "", "outer = make(&mut s);"),
         Way::Returned => (MAKE, "", "outer = make(&s);"),
     };
+    // What's given `keep` is the first line of `outer`.
+    let mut first = "";
+    if early {
+        (first, outer) = outer.split_once("\n            ").expect("two lines");
+    }
     let (within, last) = if lies {
         ("0u64", "outer() + within")
     } else {
@@ -208,6 +222,7 @@ fn program(inner: Inner, way: Way, place: Place, lies: bool) -> String {
          let within;\n        \
          {{\n            \
          let mut s = Box::new(41u64);\n            \
+         {first}\n            \
          {keep}\n            \
          {outer}\n            \
          within = {within};\n        \
@@ -258,21 +273,22 @@ fn closures_borrow_what_their_closures_do() {
     let mut off = Vec::new();
     for inner in INNERS {
         for way in WAYS {
-            if !exists(inner, way) {
-                continue;
-            }
-            for place in [Place::Main, Place::Closure] {
-                for lies in [false, true] {
-                    let src = program(inner, way, place, lies);
-                    let label = format!("{inner:?} × {way:?} × {place:?}, lies: {lies}");
-                    match (lies, verdict(&src)) {
-                        (_, Verdict::Broke(why)) => {
-                            off.push(format!("{label}: broke: {why}\n{src}"))
-                        }
-                        (false, Verdict::Ran(out)) if out == "42\n" => {}
-                        (true, Verdict::Refused(e)) if e.contains("doesn't live long enough") => {}
-                        (_, got) => off.push(format!("{label}: {got:?}\n{src}")),
-                    }
+            for (place, early, lies) in [Place::Main, Place::Closure]
+                .into_iter()
+                .flat_map(|p| [false, true].map(|e| (p, e)))
+                .flat_map(|(p, e)| [false, true].map(|l| (p, e, l)))
+            {
+                if !exists(inner, way, early) {
+                    continue;
+                }
+                let src = program(inner, way, place, early, lies);
+                let label =
+                    format!("{inner:?} × {way:?} × {place:?}, early: {early}, lies: {lies}");
+                match (lies, verdict(&src)) {
+                    (_, Verdict::Broke(why)) => off.push(format!("{label}: broke: {why}\n{src}")),
+                    (false, Verdict::Ran(out)) if out == "42\n" => {}
+                    (true, Verdict::Refused(e)) if e.contains("doesn't live long enough") => {}
+                    (_, got) => off.push(format!("{label}: {got:?}\n{src}")),
                 }
             }
         }
