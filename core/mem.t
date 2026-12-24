@@ -59,18 +59,18 @@ export sealed trait Plain: Copy {}
 /// How many bytes a value of `T` takes, as C lays it out: an array's are
 /// its values', one after another.
 #[intrinsic]
-export fn size_of<T: Plain>() -> usize;
+export fn size_of<T: Plain>() -> usize ends;
 
 /// Exchanges the values `a` and `b` point to. Nothing is made, and nothing
 /// thrown away, so it works for any type, `Discard` or not. What was
 /// known of each is known of the other after.
 #[intrinsic]
-export fn swap<T>(a: &mut T, b: &mut T) ensures *a == old(*b), *b == old(*a);
+export fn swap<T>(a: &mut T, b: &mut T) ends ensures *a == old(*b), *b == old(*a);
 
 /// Puts `src` where `dest` points and gives back what was there: how to
 /// change what's behind a `&mut` whose type isn't `Discard`. What was known
 /// of each is known of where it is after.
-export fn replace<T>(dest: &mut T, src: T) -> { r: T | r == old(*dest) } ensures *dest == src {
+export fn replace<T>(dest: &mut T, src: T) -> { r: T | r == old(*dest) } ends ensures *dest == src {
     let mut s = src;
     swap(dest, &mut s);
     s

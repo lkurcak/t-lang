@@ -19,7 +19,7 @@ impl<T> Option<T> {
     export fn is_none(&self) -> bool { !self.is_some() }
 
     /// A reference to what's in it, if anything.
-    export fn as_ref(&self) -> Option<&T> {
+    export fn as_ref(&self) -> Option<&T> ends {
         match self {
             Some(x) => Some(x),
             None => None,
@@ -27,7 +27,7 @@ impl<T> Option<T> {
     }
 
     /// A mutable reference to what's in it, if anything.
-    export fn as_mut(&mut self) -> Option<&mut T> {
+    export fn as_mut(&mut self) -> Option<&mut T> ends {
         match self {
             Some(x) => Some(x),
             None => None,
@@ -37,12 +37,14 @@ impl<T> Option<T> {
     /// What's in it, or else a panic. Where it's known to be a `Some`, it
     /// can't panic.
     #[blame_caller]
-    export fn unwrap(self) -> T with panic if self.is_none() { self.expect("`unwrap` of `None`") }
+    export fn unwrap(self) -> T with panic if self.is_none() ends {
+        self.expect("`unwrap` of `None`")
+    }
 
     /// What's in it, or else a panic, saying `why`. Where it's known to be
     /// a `Some`, it can't panic.
     #[blame_caller]
-    export fn expect(self, why: &str) -> T with panic if self.is_none() {
+    export fn expect(self, why: &str) -> T with panic if self.is_none() ends {
         match self {
             Some(x) => x,
             None => crate::panic::panic(why),
@@ -50,13 +52,13 @@ impl<T> Option<T> {
     }
 
     /// Takes what's in it out, leaving `None`.
-    export fn take(&mut self) -> { r: Option<T> | r == old(*self) } ensures self.is_none() {
+    export fn take(&mut self) -> { r: Option<T> | r == old(*self) } ends ensures self.is_none() {
         crate::mem::replace(self, None)
     }
 
     /// What's in the `Some`, as an `Ok`, or else `err`, as the `Err`: so
     /// `?` can give an error where there's nothing.
-    export fn ok_or<E: Discard>(self, err: E) -> Result<T, E> {
+    export fn ok_or<E: Discard>(self, err: E) -> Result<T, E> ends {
         match self {
             Some(x) => Ok(x),
             None => Err(err),
@@ -140,7 +142,7 @@ impl<T> Option<T> {
 
 impl<T: Discard> Option<T> {
     /// What's in it, or else `default`. One of the two is thrown away.
-    export fn unwrap_or(self, default: T) -> T {
+    export fn unwrap_or(self, default: T) -> T ends {
         match self {
             Some(x) => x,
             None => default,
@@ -160,7 +162,7 @@ impl<T: Discard> Option<T> {
 impl<'a, T: Copy> Option<&'a T> {
     /// What it points to, copied, if anything: `Option<&T>` to
     /// `Option<T>`.
-    export fn copied(self) -> Option<T> {
+    export fn copied(self) -> Option<T> ends {
         match self {
             Some(x) => Some(*x),
             None => None,

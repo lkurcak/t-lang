@@ -25,17 +25,17 @@ export struct String { bytes: List<u8> }
 
 impl String {
     /// An empty string. It allocates nothing until something's pushed.
-    export fn new() -> String { String { bytes: List::new() } }
+    export fn new() -> String ends { String { bytes: List::new() } }
 
     /// An empty string with room for `cap` bytes before it grows.
     #[blame_caller]
-    export fn with_capacity(cap: usize) -> String with alloc {
+    export fn with_capacity(cap: usize) -> String with alloc ends {
         String { bytes: List::with_capacity(cap) }
     }
 
     /// A string of the characters of `s`.
     #[blame_caller]
-    export fn from(s: &str) -> String with alloc {
+    export fn from(s: &str) -> String with alloc ends {
         let mut out = String::with_capacity(s.len());
         out.push_str(s);
         out
@@ -55,19 +55,19 @@ impl String {
     }
 
     /// Its bytes, as a list, which uses it up.
-    export fn into_bytes(self) -> List<u8> {
+    export fn into_bytes(self) -> List<u8> ends {
         let String { bytes } = self;
         bytes
     }
 
     /// Its characters, as a `str`, of as many bytes as it has.
-    export fn as_str(&self) -> { s: &str | s.len() == self.len() } {
+    export fn as_str(&self) -> { s: &str | s.len() == self.len() } ends {
         // SAFETY: its bytes are UTF-8, by the invariant.
         unsafe { str::from_utf8_unchecked(self.bytes.as_slice()) }
     }
 
     /// Its bytes, its UTF-8.
-    export fn as_bytes(&self) -> { b: &[u8] | b.len() == self.len() } { self.bytes.as_slice() }
+    export fn as_bytes(&self) -> { b: &[u8] | b.len() == self.len() } ends { self.bytes.as_slice() }
 
     /// How many bytes it has: not how many characters. It's a measure, at
     /// most the greatest `isize`.
@@ -79,7 +79,7 @@ impl String {
     export fn is_empty(&self) -> bool { self.len() == 0 }
 
     /// How many bytes it has room for before it grows.
-    export fn capacity(&self) -> usize { self.bytes.capacity() }
+    export fn capacity(&self) -> usize ends { self.bytes.capacity() }
 
     /// Puts `c` at the end.
     ///
@@ -105,7 +105,7 @@ impl String {
     /// Puts the characters of `s` at the end. Its bytes are UTF-8, so
     /// they're UTF-8 after the string's.
     #[blame_caller]
-    export fn push_str(&mut self, s: &str) with alloc {
+    export fn push_str(&mut self, s: &str) with alloc ends {
         for b in s.as_bytes().iter() {
             self.bytes.push(*b);
         }
@@ -133,7 +133,7 @@ impl String {
     /// Throws away the bytes from index `n` on, if there are any, so it
     /// holds at most `n`, and says `true`; or, if no character starts at
     /// `n`, leaves it as it is, and says `false`.
-    export fn truncate(&mut self, n: usize) -> bool {
+    export fn truncate(&mut self, n: usize) -> bool ends {
         if n >= self.bytes.len() {
             return true;
         }
@@ -146,12 +146,12 @@ impl String {
     }
 
     /// Throws its characters away, keeping the buffer for more.
-    export fn clear(&mut self) { self.bytes.clear() }
+    export fn clear(&mut self) ends { self.bytes.clear() }
 }
 
 /// The same characters.
 impl Eq for String {
-    fn eq(&self, other: &String) -> bool { self.as_str() == other.as_str() }
+    fn eq(&self, other: &String) -> bool ends { self.as_str() == other.as_str() }
 }
 
 /// As their `str`s order.
@@ -162,7 +162,7 @@ impl Ord for String {
 /// Its characters, as they are.
 impl Display for String {
     #[blame_caller]
-    fn fmt<W: Write>(&self, w: &mut W) -> Result<(), W::Error> with W::e {
+    fn fmt<W: Write>(&self, w: &mut W) -> Result<(), W::Error> with W::e ends {
         w.write_str(self.as_str())
     }
 }
@@ -182,7 +182,7 @@ impl Write for String {
     effect e = alloc;
 
     #[blame_caller]
-    fn write_str(&mut self, s: &str) -> Result<(), !> with alloc {
+    fn write_str(&mut self, s: &str) -> Result<(), !> with alloc ends {
         self.push_str(s);
         Ok(())
     }
@@ -200,7 +200,7 @@ impl FromIterator for String {
     type Item = char;
     effect e = alloc;
 
-    fn empty() -> String { String::new() }
+    fn empty() -> String ends { String::new() }
 
     #[blame_caller]
     fn push(&mut self, c: char) with alloc { self.push(c) }

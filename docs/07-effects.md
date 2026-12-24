@@ -263,7 +263,9 @@ i64 { (r.f)(r) }`, the call `app(&R { f: app })` never ends, and nothing
 in it calls itself: that's *Landin's knot*. And a trait's method can call
 a generic function that calls the trait's method again, which only
 monomorphising shows. Tracking it soundly takes a termination checker,
-which is what a function being *total* needs too.
+which is what a function being *total* needs too. Since step 138 there is
+one, for a function that asks for it by saying it `ends`: a claim, still not
+an effect (docs/138-ends.md).
 
 **Running out of stack**, which aborts, untracked. A program with no
 recursion has a bound on how deep its calls go, which a compiler can
@@ -292,7 +294,7 @@ work out; that's for when there's a backend.
 
 | Missing | Why it's missing | Step |
 |---|---|---|
-| divergence as an effect, total functions | needs a termination checker | — |
+| total functions | needs a termination checker | 138 ✅ |
 | `expect`, a message for `panic` | needs strings | 13 ✅ |
 | `Box::try_new` | fallible allocation belongs with `alloc` | — |
 | bounds on associated effects, `I: Iterator<e = {}>` | upper bounds, in functions' and opaque results' bounds; not in impls' | 68.1 ✅ |

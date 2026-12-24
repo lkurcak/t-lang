@@ -25,7 +25,7 @@ export struct Set<K> { map: Map<K, ()> }
 
 impl<K> Set<K> {
     /// An empty set. It allocates nothing until a value's put in.
-    export fn new() -> { s: Set<K> | s.len() == 0 } { Set { map: Map::new() } }
+    export fn new() -> { s: Set<K> | s.len() == 0 } ends { Set { map: Map::new() } }
 
     /// How many values it has.
     #[measure]
@@ -114,7 +114,7 @@ impl<K: Ord + Discard> FromIterator for Set<K> {
     type Item = K;
     effect e = alloc;
 
-    fn empty() -> Set<K> { Set::new() }
+    fn empty() -> Set<K> ends { Set::new() }
 
     fn push(&mut self, k: K) with alloc {
         let _ = self.insert(k);

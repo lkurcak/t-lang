@@ -36,7 +36,14 @@ pub(crate) fn fn_head(f: &FnDecl) -> String {
             render(&p.ty(&f.ret)).trim_end()
         );
     }
-    let head = p.signature(f) + p.wheres(f.effects.as_ref(), &f.generics, &f.ensures, false);
+    let head = p.signature(f)
+        + p.wheres(
+            f.effects.as_ref(),
+            f.ends.as_ref(),
+            &f.generics,
+            &f.ensures,
+            false,
+        );
     format!("{} ", render(&head).trim_end())
 }
 
@@ -700,7 +707,7 @@ impl Printer<'_> {
         let ty = self.ty(&d.self_ty);
         let short = |f: &Doc| flat_width(f).is_some_and(|w| w <= WIDTH / 2);
         let ty = flat(&ty).filter(short).unwrap_or(ty);
-        let wheres = self.wheres(None, &d.generics, &[], true);
+        let wheres = self.wheres(None, None, &d.generics, &[], true);
         doc + unsafe_ + "impl" + generics + header + ty + wheres + body
     }
 
@@ -736,7 +743,13 @@ impl Printer<'_> {
                 BodyItem::Fn(f, true) => self.fn_decl(f),
                 BodyItem::Fn(f, false) => {
                     self.signature(f)
-                        + self.wheres(f.effects.as_ref(), &f.generics, &f.ensures, false)
+                        + self.wheres(
+                            f.effects.as_ref(),
+                            f.ends.as_ref(),
+                            &f.generics,
+                            &f.ensures,
+                            false,
+                        )
                         + ";"
                 }
                 BodyItem::Law(l) => {
@@ -749,7 +762,13 @@ impl Printer<'_> {
                     };
                     lead + "law "
                         + self.signature(&bare)
-                        + self.wheres(f.effects.as_ref(), &f.generics, &f.ensures, false)
+                        + self.wheres(
+                            f.effects.as_ref(),
+                            f.ends.as_ref(),
+                            &f.generics,
+                            &f.ensures,
+                            false,
+                        )
                         + ";"
                 }
                 BodyItem::Decl(a) => {
@@ -990,13 +1009,25 @@ impl Printer<'_> {
         match f.bodiless() {
             true => {
                 self.signature(f)
-                    + self.wheres(f.effects.as_ref(), &f.generics, &f.ensures, false)
+                    + self.wheres(
+                        f.effects.as_ref(),
+                        f.ends.as_ref(),
+                        &f.generics,
+                        &f.ensures,
+                        false,
+                    )
                     + ";"
             }
             // In order: comments are printed as what's after them is.
             false => {
                 let head = self.signature(f)
-                    + self.wheres(f.effects.as_ref(), &f.generics, &f.ensures, true);
+                    + self.wheres(
+                        f.effects.as_ref(),
+                        f.ends.as_ref(),
+                        &f.generics,
+                        &f.ensures,
+                        true,
+                    );
                 head + self.expr(&f.body, 0, Ctx::default())
             }
         }
@@ -1008,20 +1039,24 @@ impl Printer<'_> {
     /// a line of its own too. With a space before the body after it, if
     /// there's a `body`.
     ///
-    /// A function's `effects`, `with ..`, come first, and go on a line of
-    /// their own with it; its `ensures` last, laid out as `where` is.
+    /// A function's `effects`, `with ..`, and its `ends by ..` come first,
+    /// and go on a line of their own with it; its `ensures` last, laid out
+    /// as `where` is.
     fn wheres(
         &mut self,
         effects: Option<&EffectSet>,
+        ends: Option<&Ends>,
         g: &Generics,
         ensures: &[Expr],
         body: bool,
     ) -> Doc {
         let after = if body { text(" ") } else { Doc::nil() };
-        let with = effects.is_some();
-        let effects = match effects {
-            Some(e) => Doc::Line + self.effects(e),
-            None => Doc::nil(),
+        let with = effects.is_some() || ends.is_some();
+        let effects = match (effects, ends) {
+            (Some(e), Some(n)) => Doc::Line + self.effects(e) + " " + self.ends(&n.by),
+            (Some(e), None) => Doc::Line + self.effects(e),
+            (None, Some(n)) => Doc::Line + self.ends(&n.by),
+            (None, None) => Doc::nil(),
         };
         let end = match body {
             true => Doc::Line,
@@ -1068,6 +1103,15 @@ impl Printer<'_> {
             false => Doc::nil(),
         };
         group(effects + Doc::Line + "where" + nest(Doc::Line + preds + comma) + ensures + end)
+    }
+
+    /// `ends by m, n`, or `ends` alone, of a function or a loop.
+    fn ends(&mut self, by: &[Expr]) -> Doc {
+        let mut doc = text("ends");
+        for (i, e) in by.iter().enumerate() {
+            doc = doc + if i == 0 { " by " } else { ", " } + self.bare_head(e);
+        }
+        doc
     }
 
     /// A function, up to its body.
@@ -1230,13 +1274,15 @@ impl Printer<'_> {
             ExprKind::Clauses(clauses) => {
                 let mut doc = text("");
                 for (i, c) in clauses.iter().enumerate() {
+                    let ends = matches!(c.kind, ExprKind::Ends(_));
                     if i > 0 {
-                        doc = doc + " invariant ";
+                        doc = doc + if ends { " " } else { " invariant " };
                     }
                     doc = doc + self.expr(c, 0, ctx);
                 }
                 doc
             }
+            ExprKind::Ends(by) => self.ends(by),
             ExprKind::Binary(..) => self.binary(e, ctx),
             ExprKind::Call(f, args) => {
                 // Something more than a name or a call needs parentheses to
@@ -1635,17 +1681,20 @@ impl Printer<'_> {
     }
 
     /// The clauses of invariant `inv`, which has several or one with a
-    /// `where`, after a loop's head and before its body: all on the
-    /// head's line, or else each on a line of its own, and the body's `{`
-    /// on the next.
+    /// `where`, or an `ends by`, after a loop's head and before its body:
+    /// all on the head's line, or else each on a line of its own, and the
+    /// body's `{` on the next.
     fn clauses(&mut self, inv: &Expr) -> Doc {
         let mut doc = Doc::nil();
         for c in inv.clauses() {
-            let pred = match &c.kind {
-                ExprKind::Where(p, g) => self.bare_head(p) + " where " + self.guard(g),
-                _ => self.bare_head(c),
+            let clause = match &c.kind {
+                ExprKind::Where(p, g) => {
+                    text("invariant ") + self.bare_head(p) + " where " + self.guard(g)
+                }
+                ExprKind::Ends(by) => self.ends(by),
+                _ => text("invariant ") + self.bare_head(c),
             };
-            doc = doc + Doc::Line + "invariant " + pred;
+            doc = doc + Doc::Line + clause;
         }
         group(nest(doc) + Doc::Line)
     }
@@ -2168,8 +2217,11 @@ fn where_clause(w: &Where) -> String {
     format!("where {}", bounds.join(", "))
 }
 
-/// Does invariant `inv` have several clauses, or one with a `where`? Then
-/// it's printed clause by clause (`Printer::clauses`).
+/// Does invariant `inv` have several clauses, or one with a `where`, or an
+/// `ends by`? Then it's printed clause by clause (`Printer::clauses`).
 fn clauses(inv: &Expr) -> bool {
-    matches!(inv.kind, ExprKind::Clauses(_) | ExprKind::Where(..))
+    matches!(
+        inv.kind,
+        ExprKind::Clauses(_) | ExprKind::Where(..) | ExprKind::Ends(_)
+    )
 }

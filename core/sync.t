@@ -66,7 +66,7 @@ unsafe impl<T: Atom + Send> Sync for Atomic<T> {}
 
 impl<T: Atom> Atomic<T> {
     /// An atomic holding `value`.
-    export fn new(value: T) -> Atomic<T> { Atomic { value: Unsafe::new(value) } }
+    export fn new(value: T) -> Atomic<T> ends { Atomic { value: Unsafe::new(value) } }
 
     /// What's in it.
     #[intrinsic]
@@ -110,11 +110,11 @@ impl<T: Atom> Atomic<T> {
     export fn fetch_xor(&self, value: T) -> T;
 
     /// What's in it, which is used up.
-    export fn into_inner(self) -> T { self.value.into_inner() }
+    export fn into_inner(self) -> T ends { self.value.into_inner() }
 
     /// A reference to what's in it, which is lent as `&mut`, so no other
     /// thread can reach it while the reference lives.
-    export fn get_mut(&mut self) -> &mut T { self.value.get_mut() }
+    export fn get_mut(&mut self) -> &mut T ends { self.value.get_mut() }
 }
 
 impl<T: Atom + Int> Atomic<T> {
@@ -152,7 +152,7 @@ unsafe impl<T: Send> Sync for Mutex<T> {}
 
 impl<T> Mutex<T> {
     /// A mutex holding `value`, not locked.
-    export fn new(value: T) -> Mutex<T> {
+    export fn new(value: T) -> Mutex<T> ends {
         Mutex { locked: Atomic::new(false), value: Unsafe::new(value) }
     }
 
@@ -172,12 +172,12 @@ impl<T> Mutex<T> {
     }
 
     /// What's in it, which is used up.
-    export fn into_inner(self) -> T { self.value.into_inner() }
+    export fn into_inner(self) -> T ends { self.value.into_inner() }
 
     /// A reference to what's in it, which is lent as `&mut`, so no other
     /// thread can reach it while the reference lives, and no lock is
     /// needed.
-    export fn get_mut(&mut self) -> &mut T { self.value.get_mut() }
+    export fn get_mut(&mut self) -> &mut T ends { self.value.get_mut() }
 }
 
 /// Where `count` threads wait for each other: each calls `wait`, and none
@@ -203,7 +203,7 @@ export struct Barrier {
 
 impl Barrier {
     /// A barrier for `count` threads.
-    export fn new(count: { n: usize | n >= 1 }) -> Barrier {
+    export fn new(count: { n: usize | n >= 1 }) -> Barrier ends {
         Barrier { count, here: Atomic::new(0), round: Atomic::new(0) }
     }
 

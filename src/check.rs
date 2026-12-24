@@ -53,6 +53,7 @@ mod adts;
 mod closures;
 mod consts;
 mod effects;
+mod ends;
 mod expr;
 mod externs;
 mod generics;
@@ -1172,6 +1173,9 @@ pub(crate) struct Checker {
     /// they're known at the end of their bodies, for `format_hole_effects`
     /// once every function's effects are (`hole_effects`).
     hole_sites: Vec<effects::Site>,
+    /// What the walks found of the calls of functions that say what they
+    /// end by, of the package's, in those that do (`ends::Descent`).
+    descents: Vec<ends::Descent>,
     /// The functions of groups whose effects wait for another's.
     waiting: Vec<FnId>,
     /// What waits for effects being inferred to be known.
@@ -1594,6 +1598,7 @@ impl Checker {
             kernels: Vec::new(),
             infer_sites: HashMap::new(),
             hole_sites: Vec::new(),
+            descents: Vec::new(),
             waiting: Vec::new(),
             deferred: Vec::new(),
             inferred: HashMap::new(),
@@ -1774,6 +1779,7 @@ impl Checker {
         self.bodies(prog)?;
         self.unused_dependencies(root);
         self.measure_loops()?;
+        self.endings();
         // What comes after is about the whole program, which doesn't check
         // if a proof failed: so it isn't done, as after any other error.
         if !self.proof_errors.is_empty() {
@@ -1982,6 +1988,8 @@ impl Checker {
                 level: f.vis.level(),
                 konst: f.is_const(),
                 is_static: f.is_static(),
+                ends: f.ends.as_ref().map(|e| (e.span, !e.by.is_empty())),
+                ends_at: effects::after_effects(f),
             }));
         }
         self.uses.resize_with(fns.len(), Uses::default);

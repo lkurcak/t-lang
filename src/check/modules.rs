@@ -1924,7 +1924,11 @@ impl Rewrite<'_> {
             self.ty(&mut p.ty)?;
         }
         self.ty(&mut f.ret)?;
-        for e in &mut f.ensures {
+        for e in f
+            .ensures
+            .iter_mut()
+            .chain(f.ends.iter_mut().flat_map(|e| &mut e.by))
+        {
             self.pred(e)?;
         }
         // The types in its effects: `<Enumerate<I> as Iterator>::e` names
@@ -3874,6 +3878,7 @@ pub(crate) fn children_mut(e: &mut Expr) -> Vec<&mut Expr> {
         ExprKind::Variant(_, _, _, args, ..)
         | ExprKind::Array(args)
         | ExprKind::Clauses(args)
+        | ExprKind::Ends(args)
         | ExprKind::Tuple(args) => args.iter_mut().collect(),
         ExprKind::Repeat(v, n) => vec![&mut **v, &mut **n],
         ExprKind::Match(scrutinee, arms) => std::iter::once(&mut **scrutinee)

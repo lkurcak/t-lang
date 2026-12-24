@@ -114,6 +114,7 @@ struct Done {
     deferred: Vec<super::effects::Deferred>,
     infer_sites: Vec<(usize, Vec<super::effects::Site>)>,
     hole_sites: Vec<super::effects::Site>,
+    descents: Vec<super::ends::Descent>,
     typed_only: Vec<usize>,
     untyped: Vec<usize>,
 }
@@ -490,6 +491,7 @@ impl Checker {
             deferred: self.deferred.split_off(marks.deferred),
             infer_sites,
             hole_sites: self.hole_sites.split_off(marks.hole_sites),
+            descents: self.descents.split_off(marks.descents),
             typed_only: self.typed_only.split_off(marks.typed_only),
             untyped: self.untyped.split_off(marks.untyped),
         }
@@ -513,6 +515,7 @@ impl Checker {
         self.deferred.extend(d.deferred);
         self.infer_sites.extend(d.infer_sites);
         self.hole_sites.extend(d.hole_sites);
+        self.descents.extend(d.descents);
         self.typed_only.extend(d.typed_only);
         self.untyped.extend(d.untyped);
     }
@@ -595,6 +598,7 @@ impl Checker {
                     self.unless_failed.truncate(marks.unless_failed);
                     self.deferred.truncate(marks.deferred);
                     self.hole_sites.truncate(marks.hole_sites);
+                    self.descents.truncate(marks.descents);
                     self.typed_only.truncate(marks.typed_only);
                     self.untyped.truncate(marks.untyped);
                 }
@@ -732,6 +736,7 @@ struct Marks {
     unless_failed: usize,
     deferred: usize,
     hole_sites: usize,
+    descents: usize,
     typed_only: usize,
     untyped: usize,
     next_id: u32,
@@ -746,6 +751,7 @@ impl Marks {
             unless_failed: cx.unless_failed.len(),
             deferred: cx.deferred.len(),
             hole_sites: cx.hole_sites.len(),
+            descents: cx.descents.len(),
             typed_only: cx.typed_only.len(),
             untyped: cx.untyped.len(),
             next_id: cx.next_id,

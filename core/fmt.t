@@ -63,10 +63,14 @@ impl<'a, W: Write> Write for &'a mut W {
     effect e = W::e;
 
     #[blame_caller]
-    fn write_str(&mut self, s: &str) -> Result<(), W::Error> with W::e { (**self).write_str(s) }
+    fn write_str(&mut self, s: &str) -> Result<(), W::Error> with W::e ends {
+        (**self).write_str(s)
+    }
 
     #[blame_caller]
-    fn write_char(&mut self, c: char) -> Result<(), W::Error> with W::e { (**self).write_char(c) }
+    fn write_char(&mut self, c: char) -> Result<(), W::Error> with W::e ends {
+        (**self).write_char(c)
+    }
 }
 
 /// What can be written as text, for people to read: an integer in
@@ -80,7 +84,7 @@ export trait Display {
 /// `true` or `false`.
 impl Display for bool {
     #[blame_caller]
-    fn fmt<W: Write>(&self, w: &mut W) -> Result<(), W::Error> with W::e {
+    fn fmt<W: Write>(&self, w: &mut W) -> Result<(), W::Error> with W::e ends {
         if *self { w.write_str("true") } else { w.write_str("false") }
     }
 }
@@ -88,13 +92,15 @@ impl Display for bool {
 /// The character itself.
 impl Display for char {
     #[blame_caller]
-    fn fmt<W: Write>(&self, w: &mut W) -> Result<(), W::Error> with W::e { w.write_char(*self) }
+    fn fmt<W: Write>(&self, w: &mut W) -> Result<(), W::Error> with W::e ends {
+        w.write_char(*self)
+    }
 }
 
 /// Its characters, as they are.
 impl Display for str {
     #[blame_caller]
-    fn fmt<W: Write>(&self, w: &mut W) -> Result<(), W::Error> with W::e { w.write_str(self) }
+    fn fmt<W: Write>(&self, w: &mut W) -> Result<(), W::Error> with W::e ends { w.write_str(self) }
 }
 
 /// What it points to: a `&str` its characters, as `str`'s.
@@ -162,7 +168,9 @@ export trait Debug {
 /// `true` or `false`.
 impl Debug for bool {
     #[blame_caller]
-    fn fmt<W: Write>(&self, w: &mut W) -> Result<(), W::Error> with W::e { Display::fmt(self, w) }
+    fn fmt<W: Write>(&self, w: &mut W) -> Result<(), W::Error> with W::e ends {
+        Display::fmt(self, w)
+    }
 }
 
 /// In decimal, as its `Display`.
@@ -191,7 +199,7 @@ impl Debug for str {
 /// `()`.
 impl Debug for () {
     #[blame_caller]
-    fn fmt<W: Write>(&self, w: &mut W) -> Result<(), W::Error> with W::e { w.write_str("()") }
+    fn fmt<W: Write>(&self, w: &mut W) -> Result<(), W::Error> with W::e ends { w.write_str("()") }
 }
 
 /// What it points to: a `&str` in double quotes, as `str`'s, and a `&[T]`
@@ -277,7 +285,7 @@ fn escaped<W: Write>(c: char, quote: char, w: &mut W) -> Result<(), W::Error> wi
 export struct Cat<A, B> { a: A, b: B }
 
 /// `a`, then `b`: a piece of an `f".."`, then the rest of it.
-export fn cat<A: Display, B: Display>(a: A, b: B) -> Cat<A, B> { Cat { a, b } }
+export fn cat<A: Display, B: Display>(a: A, b: B) -> Cat<A, B> ends { Cat { a, b } }
 
 /// `a`'s text, then `b`'s.
 impl<A: Display, B: Display> Display for Cat<A, B> {
@@ -289,7 +297,7 @@ impl<A: Display, B: Display> Display for Cat<A, B> {
 }
 
 /// `x` as itself: a `{x}` of an `f".."`, which must be `Display`.
-export fn display<'a, unsized T: Display>(x: &'a T) -> &'a T { x }
+export fn display<'a, unsized T: Display>(x: &'a T) -> &'a T ends { x }
 
 /// An integer written in hexadecimal, with lowercase digits, at least
 /// `width` of them, with 0s in front: a `{x:x}` of an `f".."`, or
@@ -299,7 +307,7 @@ export fn display<'a, unsized T: Display>(x: &'a T) -> &'a T { x }
 export struct Hex<T> { x: T, width: usize }
 
 /// `x`, to be written in hexadecimal, at least `width` digits.
-export fn hex<'a, T: Int>(x: &'a T, width: usize) -> Hex<T> { Hex { x: *x, width } }
+export fn hex<'a, T: Int>(x: &'a T, width: usize) -> Hex<T> ends { Hex { x: *x, width } }
 
 /// Its bits, as many as `T` has, in hexadecimal.
 impl<T: Int> Display for Hex<T> {
@@ -336,7 +344,9 @@ fn hex_digits<W: Write>(m: u64, width: usize, w: &mut W) -> Result<(), W::Error>
 export struct Fixed { x: f64, places: usize }
 
 /// `x`, to be written with `places` digits after its point.
-export fn fixed<'a, F: Float>(x: &'a F, places: usize) -> Fixed { Fixed { x: *x as f64, places } }
+export fn fixed<'a, F: Float>(x: &'a F, places: usize) -> Fixed ends {
+    Fixed { x: *x as f64, places }
+}
 
 /// Its digits, rounded at `places` after the point.
 impl Display for Fixed {
@@ -353,7 +363,7 @@ impl Display for Fixed {
 export struct Dec<T> { x: T, width: usize }
 
 /// `x`, to be written in decimal, in at least `width` characters.
-export fn dec<'a, T: Int>(x: &'a T, width: usize) -> Dec<T> { Dec { x: *x, width } }
+export fn dec<'a, T: Int>(x: &'a T, width: usize) -> Dec<T> ends { Dec { x: *x, width } }
 
 /// Its sign, if it's negative, then as many 0s as make it `width`
 /// characters, then its digits.
@@ -401,7 +411,7 @@ export struct Pad<A> { a: A, width: usize, fill: char, align: Align }
 /// `a`, to be written in at least `width` characters, with as many
 /// `fill`s as that needs on the side `align` says: `{x:*>8}` of an
 /// `f".."` is `pad(display(&x), 8, '*', Align::Right)`.
-export fn pad<A: Display>(a: A, width: usize, fill: char, align: Align) -> Pad<A> {
+export fn pad<A: Display>(a: A, width: usize, fill: char, align: Align) -> Pad<A> ends {
     Pad { a, width, fill, align }
 }
 
@@ -452,14 +462,14 @@ impl Write for Count {
     type Error = ();
     effect e = {};
 
-    fn write_str(&mut self, s: &str) -> Result<(), ()> {
+    fn write_str(&mut self, s: &str) -> Result<(), ()> ends {
         for c in s.chars() {
             self.write_char(c)?;
         }
         Ok(())
     }
 
-    fn write_char(&mut self, _: char) -> Result<(), ()> {
+    fn write_char(&mut self, _: char) -> Result<(), ()> ends {
         if self.n < self.most {
             self.n = self.n + 1;
             Ok(())
@@ -475,7 +485,7 @@ impl Write for Count {
 export struct Dbg<'a, unsized T> { x: &'a T }
 
 /// `x`, to be written by its `Debug`.
-export fn debug<'a, unsized T: Debug>(x: &'a T) -> Dbg<'a, T> { Dbg { x } }
+export fn debug<'a, unsized T: Debug>(x: &'a T) -> Dbg<'a, T> ends { Dbg { x } }
 
 /// `x`'s `Debug`.
 impl<'a, unsized T: Debug> Display for Dbg<'a, T> {

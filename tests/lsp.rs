@@ -72,6 +72,19 @@ impl Client {
     }
 }
 
+/// Copies the program at `from` to `to`, to be run. On Unix `cp` does: were
+/// `to` open for writing here, a process another test starts meanwhile
+/// would hold it open till it's started, and to run it would fail, "Text
+/// file busy" (as in `src/cgen/cache.rs`).
+fn copy_to_run(from: &std::path::Path, to: &std::path::Path) {
+    #[cfg(unix)]
+    let copied = Command::new("cp").args([from, to]).status().unwrap();
+    #[cfg(unix)]
+    assert!(copied.success(), "{copied}");
+    #[cfg(not(unix))]
+    std::fs::copy(from, to).unwrap();
+}
+
 /// Starts `t lsp` and initializes it.
 fn start() -> (std::process::Child, Client) {
     start_command(Command::new(env!("CARGO_BIN_EXE_t")))
@@ -3061,7 +3074,7 @@ fn installed_binary_navigates_its_embedded_sources_outside_the_checkout() {
     std::fs::create_dir_all(dir.join("core")).unwrap();
     std::fs::write(dir.join("core/option.t"), "wrong library version\r\n").unwrap();
     let binary = dir.join(format!("installed t{}", std::env::consts::EXE_SUFFIX));
-    std::fs::copy(env!("CARGO_BIN_EXE_t"), &binary).unwrap();
+    copy_to_run(env!("CARGO_BIN_EXE_t").as_ref(), &binary);
     let mut command = Command::new(binary);
     command.current_dir(&dir);
     for key in ["TMPDIR", "TMP", "TEMP"] {

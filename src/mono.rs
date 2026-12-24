@@ -94,6 +94,9 @@ pub struct Executable {
     intrinsic_targs: HashMap<String, Vec<Type>>,
     /// Which intrinsic each copy of one is, by name.
     intrinsics: HashMap<String, crate::intrinsic::Intrinsic>,
+    /// The functions that say they `end` and have no type parameters: they
+    /// do whoever calls them, as they're given no impls.
+    ends_alone: HashSet<String>,
     /// For each copy of an impl's method of a trait whose method says what
     /// it asks and gives, by name: that method's declaration, at the
     /// copy's types, whose contract the copy has too
@@ -197,6 +200,12 @@ impl Executable {
     /// type keeps (docs/88-iterator-laws.md).
     pub(crate) fn laws(&self, name: &str) -> &[FnDecl] {
         self.laws.get(name).map_or(&[], Vec::as_slice)
+    }
+
+    /// Does `name` say that it ends, and have no type parameters, so that it
+    /// does whoever calls it (lemma E3 of docs/138-ends.md)?
+    pub(crate) fn ends_alone(&self, name: &str) -> bool {
+        self.ends_alone.contains(name)
     }
 
     /// Which intrinsic copy `name` is a copy of, if it's one.
@@ -429,6 +438,7 @@ fn executable_of(mut mono: Mono<'_, '_>, program: Program) -> Result<Executable,
         intrinsic_sigs: mono.intrinsic_sigs,
         intrinsic_targs: mono.intrinsic_targs,
         intrinsics: mono.intrinsics,
+        ends_alone: mono.ends_alone,
         inherited: mono.inherited,
         laws: mono.laws,
     })
@@ -460,6 +470,7 @@ pub(crate) fn rooted(prog: &Program, info: &Info, root: &str) -> (Executable, Ro
         intrinsic_sigs: mono.intrinsic_sigs,
         intrinsic_targs: mono.intrinsic_targs,
         intrinsics: mono.intrinsics,
+        ends_alone: mono.ends_alone,
         inherited: mono.inherited,
         laws: mono.laws,
     };
@@ -574,6 +585,8 @@ struct Mono<'p, 'i> {
     intrinsic_sigs: HashMap<String, (Vec<Type>, Type)>,
     /// `Executable::intrinsic_targs`.
     intrinsic_targs: HashMap<String, Vec<Type>>,
+    /// `Executable::ends_alone`.
+    ends_alone: HashSet<String>,
     /// `Executable::intrinsics`.
     intrinsics: HashMap<String, crate::intrinsic::Intrinsic>,
     /// The measure calls the copies' predicates make whose measures depend
@@ -741,6 +754,7 @@ impl<'p, 'i> Mono<'p, 'i> {
             intrinsic_sigs: HashMap::new(),
             intrinsic_targs: HashMap::new(),
             intrinsics: HashMap::new(),
+            ends_alone: HashSet::new(),
             roots: None,
             missing: Default::default(),
             unchecked: Default::default(),
@@ -785,6 +799,7 @@ impl<'p, 'i> Mono<'p, 'i> {
             intrinsic_sigs: self.intrinsic_sigs,
             intrinsic_targs: self.intrinsic_targs,
             intrinsics: self.intrinsics,
+            ends_alone: self.ends_alone,
             measure_calls: self.measure_calls,
             measure_bodies: self.measure_bodies,
             measure_behind_mut: self.measure_behind_mut,
@@ -844,7 +859,7 @@ impl<'p, 'i> Mono<'p, 'i> {
                 named(pred, self, &unknown, &mut out.borrow_mut());
             }
         }
-        for e in &f.ensures {
+        for e in f.claims() {
             named(e, self, &unknown, &mut out.borrow_mut());
         }
         fn lengths(t: &Type, unknown: &dyn Fn(&str) -> bool, out: &mut BTreeSet<String>) {
@@ -1299,6 +1314,8 @@ impl<'p, 'i> Mono<'p, 'i> {
                 span: f.body.span,
                 id: f.body.id,
             }),
+            // Only a body says that it ends.
+            ends: None,
             ..f.clone()
         })
     }
@@ -1424,6 +1441,9 @@ impl<'p, 'i> Mono<'p, 'i> {
                 cx.m.entry_drops.insert(copy.clone(), g);
             }
         }
+        if f.ends.is_some() && name.is_none() {
+            cx.m.ends_alone.insert(copy.clone());
+        }
         if !f.bodiless() {
             match cx.m.info.mir.get(&crate::mir::Key::Fn(f.name.name.clone())) {
                 Some(b) => {
@@ -1534,6 +1554,10 @@ impl<'p, 'i> Mono<'p, 'i> {
             is_static: f.is_static,
             ext: f.ext,
             ensures: f.ensures.iter().map(|e| *cx.pred(e)).collect(),
+            ends: f.ends.as_ref().map(|e| Ends {
+                span: e.span,
+                by: e.by.iter().map(|e| *cx.pred(e)).collect(),
+            }),
         }
     }
 

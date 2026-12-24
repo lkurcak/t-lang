@@ -27,8 +27,9 @@
 //!          | "#" "[" "kernel" "]"                  -- on a module's `fn`: one the GPU runs,
 //!                                                     a thread for each index (docs/114-kernels.md)
 //! derived  = IDENT ("where" IDENT ":" bound ("+" bound)* ("," IDENT ":" bound ("+" bound)*)*)?
-//! fn_decl  = "fn" IDENT generics? "(" (param ("," param)* ","?)? ")" ("->" type)? where?
-//!            (block | ";")                          -- `;` only for an intrinsic or import
+//! fn_decl  = "fn" IDENT generics? "(" (param ("," param)* ","?)? ")" ("->" type)? ends?
+//!            where? (block | ";")                   -- `;` only for an intrinsic or import
+//! ends     = "ends" ("by" expr ("," expr)*)?          -- docs/138-ends.md
 //! where    = "where" type ":" bound ("+" bound)* ("," type ":" bound ("+" bound)*)* ","?
 //! generics = "<" (gparam ("," gparam)* ","?)? ">"     -- lifetimes before types
 //! gparam   = LIFETIME (":" LIFETIME ("+" LIFETIME)*)? | IDENT (":" bound ("+" bound)*)?
@@ -40,7 +41,7 @@
 //!                                                   -- `law`: no body (docs/88-iterator-laws.md)
 //! impl     = "impl" generics? (path "for")? type "{" (head vis? method)* "}"
 //! method   = "fn" IDENT generics? "(" ((receiver | param) ("," param)* ","?)? ")"
-//!            ("->" type)? where? (block | ";")       -- `;` only in a trait
+//!            ("->" type)? ends? where? (block | ";") -- `;` only in a trait
 //! receiver = "mut"? "self" | "&" LIFETIME? "mut"? "self"
 //! struct   = "struct" IDENT generics? "{" (head vis? param ("," head vis? param)* ","?)? "}"
 //! enum     = "enum" IDENT generics? "{" (head variant ("," head variant)* ","?)? "}"
@@ -73,11 +74,12 @@
 //! lambda   = "move"? ("||" | "|" (lparam ("," lparam)* ","?)? "|") ("->" type block | expr)
 //! lparam   = "mut"? IDENT (":" type)?
 //! if       = "if" expr block ("else" (block | if))?
-//! while    = "while" ("let" pattern "=")? expr invariant? block
-//! loop     = "loop" invariant? block
-//! for      = "for" pattern "in" (IDENT ":")? expr invariant? block  -- the name is the iterator's
+//! while    = "while" ("let" pattern "=")? expr invariant? down? block
+//! loop     = "loop" invariant? down? block
+//! for      = "for" pattern "in" (IDENT ":")? expr invariant? down? block  -- the name is the iterator's
 //! invariant = ("invariant" clause ("," clause)* ","?)+      -- predicates, never run
 //! clause   = expr ("where" type ":" bound)?
+//! down     = "ends" "by" expr ("," expr)*                    -- what's less each time round
 //! match    = "match" expr "{" (pattern "=>" expr ","?)* "}"  -- `,` optional after a block/if/match
 //! field_init = IDENT (":" expr)?                             -- `x` is short for `x: x`
 //!
@@ -1270,6 +1272,19 @@ impl Parser {
             }
         };
         let effects = self.with_effects(Said::Fn)?;
+        let ends = match self.eat_word("ends") {
+            Some(at) => {
+                let ends = self.ends_by(at, true)?;
+                if self.at_word("with") {
+                    return Err(Error::syntax(
+                        self.span(),
+                        "a function's effects, `with ..`, come before its `ends`",
+                    ));
+                }
+                Some(ends)
+            }
+            None => None,
+        };
         let mut generics = generics;
         if *self.peek() == Tok::Where {
             self.where_clause(&mut generics)?;
@@ -1283,9 +1298,23 @@ impl Parser {
                 }
             }
         }
+        if self.at_word("ends") {
+            return Err(Error::syntax(
+                self.span(),
+                "a function says once that it `ends`, right after its effects, before its `where` \
+                 and `ensures`",
+            ));
+        }
         let intrinsic = head.intrinsic;
         let (body, provided) = match self.peek() {
             Tok::Semi if in_trait || intrinsic.is_some() || ext.is_some() => {
+                if in_trait && let Some(e) = &ends {
+                    return Err(Error::syntax(
+                        e.span,
+                        "a trait's method can't say that every impl's `ends`: only a body is \
+                         checked to, so an impl's method says it, or a default's here",
+                    ));
+                }
                 let span = self.bump().span;
                 let body = Expr {
                     kind: ExprKind::Block(Vec::new(), None),
@@ -1339,6 +1368,7 @@ impl Parser {
             intrinsic,
             measure: head.measure,
             ensures,
+            ends,
             test: head.test,
             blame_caller: head.blame_caller,
             kernel: head.kernel,
@@ -1392,6 +1422,7 @@ impl Parser {
             intrinsic: None,
             measure: None,
             ensures: Vec::new(),
+            ends: None,
             test: None,
             blame_caller: None,
             kernel: None,
@@ -3315,6 +3346,20 @@ impl Parser {
                 }
             }
         }
+        if let Some(at) = self.eat_word("ends") {
+            let ends = self.ends_by(at, false)?;
+            clauses.push(Expr {
+                kind: ExprKind::Ends(ends.by),
+                span: ends.span,
+                id: self.id(),
+            });
+            if self.at_word("invariant") {
+                return Err(Error::syntax(
+                    self.span(),
+                    "a loop's `ends by` comes after its `invariant`s",
+                ));
+            }
+        }
         if clauses.len() < 2 {
             return Ok(clauses.pop().map(Box::new));
         }
@@ -3324,6 +3369,32 @@ impl Parser {
             span,
             id: self.id(),
         })))
+    }
+
+    /// `by m, n` after an `ends` at `at`: what gets smaller, integers of
+    /// the refinement logic, with no struct literal, as in a condition. A
+    /// function (`function`) can say `ends` alone (docs/138-ends.md).
+    fn ends_by(&mut self, at: Span, function: bool) -> Result<Ends, Error> {
+        let mut by = Vec::new();
+        // No name can be here, so `by` is no name either.
+        if self.eat_word("by").is_none() {
+            if function {
+                return Ok(Ends { span: at, by });
+            }
+            return Err(self.unexpected("`by`, and what gets smaller each time round the loop"));
+        }
+        // An empty body, not a block that's an integer.
+        if *self.peek() == Tok::LBrace {
+            return Err(self.unexpected("what gets smaller, an integer, after `ends by`"));
+        }
+        loop {
+            by.push(self.structs(false, Self::expr)?);
+            if !self.eat(&Tok::Comma) {
+                break;
+            }
+        }
+        let span = at.to(by[by.len() - 1].span);
+        Ok(Ends { span, by })
     }
 
     /// `T: Trait`, after a `where` in an invariant or an `unless` in an

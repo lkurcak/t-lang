@@ -539,7 +539,8 @@ bound](96-associated-effects-unless.md).
 `panic` covers invalid arithmetic, explicit panics, and operations such as
 `unwrap` that may panic. `alloc` covers allocation and aborting on out of
 memory; it does not require `panic` as well. `with {}` also excludes
-allocation, but does not promise termination.
+allocation, but does not promise termination: a function that says it
+[`ends`](#ending) does.
 
 `global` is using a `static`: state no argument reaches. A function
 without it (and without `unsafe`) touches only what its arguments reach.
@@ -807,6 +808,55 @@ any predicate. See [loop frames](52-loop-frames.md),
 [where a bound holds](92-where-a-bound-holds.md),
 [loop invariants](54-loop-invariants.md) and [counting](84-counting.md). Diagnostics explain the required condition, relevant known
 facts, and mutations that caused facts to be forgotten.
+
+### Ending
+
+A function that says it `ends`, after its effects and before its `where`
+and `ensures`, is checked to: whatever it's given, it returns, panics or
+aborts, on a machine with stack enough. With `with {}` it always gives its
+value back.
+
+```rust
+fn gcd(a: u64, b: u64) -> u64 with {} ends by b {
+    if b == 0 { a } else { gcd(b, a % b) }
+}
+
+fn log(n: u64) -> u64 with {} ends {
+    let mut n = n;
+    let mut k: u64 = 0;
+    while n > 1 && k < 64 ends by 64 - k {
+        n = n / 2;
+        k += 1;
+    }
+    k
+}
+
+fn main(os: std::Os) -> Result<(), std::io::Error> {
+    let mut out = os.stdout;
+    out.line(&gcd(12, 18))?; // expect: 6
+    out.line(&log(1000))?;   // expect: 9
+    Ok(())
+}
+```
+
+- `ends by m` says what's less in each call that leads back to the
+  function, of what its parameters were when it was called: an integer of
+  the refinement logic, which was 0 or more. Of several, `ends by m, n`,
+  the first that changes is less. Functions that call each other in turn
+  each say one. `ends` alone is of a function that nothing it calls leads
+  back to.
+- A loop's comes last before its body, after its `invariant`s, and is less
+  each time round. It's checked in any function. In one that ends every loop
+  has it, but a `for` over a range or a `BoundedIterator`.
+- It calls only functions that say they end, measures and consts, and no
+  `fn` value or closure. Core's and most of alloc's say it; std's don't.
+- A generic function that ends calls the methods its own bounds name, but
+  those that have bounds of their own. Whoever calls it is asked that the
+  methods of the impls it gives say that they end, as it is of what's
+  dropped and compared.
+- A trait's method without a body, and an `extern fn`, can't say it.
+
+See [what ends](138-ends.md).
 
 `<` of two `char`s compares their numbers, so a guard such as `c < 'a'`
 is a fact about `c as u32`. A tuple or struct pattern says which variants

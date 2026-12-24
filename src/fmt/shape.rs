@@ -122,7 +122,8 @@ structs! {
     AliasDecl { doc, allows, span, module, vis, name, generics, ty };
     Variant { doc, allows, span, name, fields };
     FnDecl { doc, allows, span, module, vis, name, generics, params, parens, ret,
-        effects, body, intrinsic, measure, ensures, test, blame_caller, kernel, konst, is_static, ext };
+        effects, body, intrinsic, measure, ensures, ends, test, blame_caller, kernel, konst, is_static, ext };
+    Ends { span, by };
     Extern { span, import };
     Test { span, panics };
     TraitDecl { doc, allows, intrinsic, sealed, span, module, vis, name, supers, assoc, effects, methods, laws };
@@ -181,7 +182,7 @@ enums! {
     };
     ExprKind {
         Int(n, ty), Float(x, ty), Bool(b), Char(c), Str(s), ByteStr(bytes), CStr(s), Format(pieces), Unit, Var(name, args),
-        Unary(op, expr), As(expr, ty), Where(pred, guard), Clauses(clauses), Binary(op, left, right), Call(callee, args),
+        Unary(op, expr), As(expr, ty), Where(pred, guard), Clauses(clauses), Ends(by), Binary(op, left, right), Call(callee, args),
         MethodCall(receiver, name, types, args), If(cond, then, otherwise),
         IfLet(cond, then, otherwise), Array(elems), Tuple(elems),
         Repeat(value, len), Block(stmts, tail), Unsafe(block), StructLit(name, types, fields),

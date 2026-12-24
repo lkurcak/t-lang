@@ -34,7 +34,7 @@ export struct Range<T> { start: T, end: T }
 
 impl<T: Int> Range<T> {
     /// `start..end`.
-    export fn new(start: T, end: T) -> { r: Range<T> | r.start() == start && r.end() == end } {
+    export fn new(start: T, end: T) -> { r: Range<T> | r.start() == start && r.end() == end } ends {
         Range { start, end }
     }
 
@@ -60,6 +60,7 @@ impl<T: Int> Iterator for Range<T> {
     fn next(
         &mut self,
     ) -> { r: Option<{ v: T | v >= old(self.start()) && v < self.end() }> | r.is_some() == (old(self.start()) < self.end()) }
+    ends
     ensures
         self.end() == old(self.end()),
         self.start() >= old(self.start()),
@@ -84,6 +85,7 @@ impl<T: Int> DoubleEndedIterator for Range<T> {
     fn next_back(
         &mut self,
     ) -> { r: Option<{ v: T | v >= self.start() && v < old(self.end()) }> | r.is_some() == (self.start() < old(self.end())) }
+    ends
     ensures
         self.start() == old(self.start()),
         self.end() <= old(self.end()),
@@ -122,9 +124,9 @@ impl<T: Int> Range<T> {
     export fn step_by(
         self,
         step: { s: T | s > 0 },
-    ) -> { r: StepBy<T> | r.start() == self.start() && r.end() == self.end() && r.step() == step } {
-        StepBy { start: self.start, end: self.end, step }
-    }
+    ) -> { r: StepBy<T> | r.start() == self.start() && r.end() == self.end() && r.step() == step }
+    ends
+    { StepBy { start: self.start, end: self.end, step } }
 }
 
 /// What `Range::step_by` gives: from `start` up to, not including, `end`,
@@ -164,6 +166,7 @@ impl<T: Int> Iterator for StepBy<T> {
     fn next(
         &mut self,
     ) -> { r: Option<{ v: T | v >= old(self.start()) && v < self.end() }> | r.is_some() == (old(self.start()) < self.end()) }
+    ends
     ensures
         self.end() == old(self.end()),
         self.step() == old(self.step()),
@@ -215,7 +218,7 @@ impl<T: Int> RangeInclusive<T> {
     export fn new(
         start: T,
         end: T,
-    ) -> { r: RangeInclusive<T> | r.start() == start && r.end() == end } {
+    ) -> { r: RangeInclusive<T> | r.start() == start && r.end() == end } ends {
         RangeInclusive { start, end }
     }
 
@@ -240,6 +243,7 @@ impl<T: Int> Iterator for RangeInclusive<T> {
     effect e = {};
 
     fn next(&mut self) -> Option<{ v: T | v >= old(self.start()) && v <= old(self.end()) }>
+    ends
     ensures
         self.start() >= old(self.start()),
         self.end() <= old(self.end()),
@@ -268,6 +272,7 @@ impl<T: Int> Iterator for RangeInclusive<T> {
 /// takes its start up instead.
 impl<T: Int> DoubleEndedIterator for RangeInclusive<T> {
     fn next_back(&mut self) -> Option<{ v: T | v >= old(self.start()) && v <= old(self.end()) }>
+    ends
     ensures
         self.start() >= old(self.start()),
         self.end() <= old(self.end()),
@@ -333,14 +338,14 @@ impl<T> Try for Option<T> {
     type Output = T;
     type Residual = Option<!>;
 
-    fn branch(self) -> ControlFlow<Option<!>, T> {
+    fn branch(self) -> ControlFlow<Option<!>, T> ends {
         match self {
             Some(v) => ControlFlow::Continue(v),
             None => ControlFlow::Break(None),
         }
     }
 
-    fn from_residual(r: Option<!>) -> Option<T> {
+    fn from_residual(r: Option<!>) -> Option<T> ends {
         match r {
             None => None,
         }
@@ -355,14 +360,14 @@ impl<T, E> Try for Result<T, E> {
     type Output = T;
     type Residual = Result<!, E>;
 
-    fn branch(self) -> ControlFlow<Result<!, E>, T> {
+    fn branch(self) -> ControlFlow<Result<!, E>, T> ends {
         match self {
             Ok(v) => ControlFlow::Continue(v),
             Err(e) => ControlFlow::Break(Err(e)),
         }
     }
 
-    fn from_residual(r: Result<!, E>) -> Result<T, E> {
+    fn from_residual(r: Result<!, E>) -> Result<T, E> ends {
         match r {
             Err(e) => Err(e),
         }

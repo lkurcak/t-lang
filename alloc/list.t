@@ -30,12 +30,12 @@ export struct List<T> { buf: RawBuf<T>, len: { n: usize | n <= buf.cap() } }
 
 impl<T> List<T> {
     /// An empty list. It allocates nothing until something's pushed.
-    export fn new() -> { l: List<T> | l.len() == 0 } { List { buf: RawBuf::empty(), len: 0 } }
+    export fn new() -> { l: List<T> | l.len() == 0 } ends { List { buf: RawBuf::empty(), len: 0 } }
 
     /// An empty list with room for `cap` values before it grows.
     #[blame_caller]
     export fn with_capacity(cap: usize) -> { l: List<T> | l.len() == 0 && l.capacity() == cap }
-    with alloc
+    with alloc ends
     { List { buf: RawBuf::new(cap), len: 0 } }
 
     /// How many values it holds. It's a measure, so refinements can say
@@ -59,7 +59,7 @@ impl<T> List<T> {
     /// buffer can't double, which aborts, as running out of memory does.
     #[blame_caller]
     export fn push(&mut self, v: T)
-    with alloc if self.len() == self.capacity()
+    with alloc if self.len() == self.capacity() ends
     ensures
         self.len() == old(self.len()) + 1,
         self.capacity() >= old(self.capacity()),
@@ -76,6 +76,7 @@ impl<T> List<T> {
 
     /// Takes the last value out, or `None` if it's empty.
     export fn pop(&mut self) -> { r: Option<T> | r.is_some() == (old(self.len()) > 0) }
+    ends
     ensures
         self.len() + 1 == old(self.len()) || (self.len() == 0 && old(self.len()) == 0),
         self.capacity() == old(self.capacity()),
@@ -95,7 +96,7 @@ impl<T> List<T> {
     /// moves, and allocates only when `push` does.
     #[blame_caller]
     export fn insert(&mut self, i: { i: usize | i <= self.len() }, v: T)
-    with alloc if self.len() == self.capacity()
+    with alloc if self.len() == self.capacity() ends
     ensures
         self.len() == old(self.len()) + 1,
         self.capacity() >= old(self.capacity()),
@@ -103,7 +104,7 @@ impl<T> List<T> {
         self.push(v);
         let s = self.as_mut_slice();
         let mut j = s.len() - 1;
-        while j > i invariant j < s.len() {
+        while j > i invariant j < s.len() ends by j {
             s.swap(j - 1, j);
             j = j - 1;
         }
@@ -113,6 +114,7 @@ impl<T> List<T> {
     /// values after it one place forward. It's swaps, and then `pop`, so it
     /// takes time in how many values it moves.
     export fn remove(&mut self, i: { i: usize | i < self.len() }) -> T
+    ends
     ensures
         self.len() + 1 == old(self.len()),
         self.len() < self.capacity(),
@@ -120,7 +122,7 @@ impl<T> List<T> {
     {
         let s = self.as_mut_slice();
         let mut j = i;
-        while j + 1 < s.len() invariant j < s.len() {
+        while j + 1 < s.len() invariant j < s.len() ends by s.len() - j {
             s.swap(j, j + 1);
             j = j + 1;
         }
@@ -128,7 +130,7 @@ impl<T> List<T> {
     }
 
     /// Its values, as a slice, as many as it holds.
-    export fn as_slice(&self) -> { s: &[T] | s.len() == self.len() } {
+    export fn as_slice(&self) -> { s: &[T] | s.len() == self.len() } ends {
         // SAFETY: slots `0..len` hold values.
         unsafe { self.buf.slice(0, self.len) }
     }
@@ -136,6 +138,7 @@ impl<T> List<T> {
     /// Its values, as a slice to change, as many as it holds. What's
     /// written through it is `T`s, so the list is as long after (docs/59).
     export fn as_mut_slice(&mut self) -> { s: &mut [T] | s.len() == old(self.len()) }
+    ends
     ensures
         self.len() == old(self.len()),
         self.capacity() == old(self.capacity()),
@@ -146,12 +149,13 @@ impl<T> List<T> {
 
     /// The value at `i`, which is less than `len()`, so there's one: `l[i]`
     /// is `*l.index(i)`.
-    export fn index(&self, i: { i: usize | i < self.len() }) -> &T { &self.as_slice()[i] }
+    export fn index(&self, i: { i: usize | i < self.len() }) -> &T ends { &self.as_slice()[i] }
 
     /// The value at `i`, which is less than `len()`, to change: `l[i] = v`
     /// is `*l.index_mut(i) = v`. The list is as long after, whatever's
     /// written there.
     export fn index_mut(&mut self, i: { i: usize | i < self.len() }) -> &mut T
+    ends
     ensures
         self.len() == old(self.len()),
         self.capacity() == old(self.capacity()),
@@ -162,6 +166,7 @@ impl<T> List<T> {
     /// works on a list that's a refined field, whose refinements the
     /// checker then knows still hold: the length is the same.
     export fn replace(&mut self, i: { i: usize | i < self.len() }, v: T) -> T
+    ends
     ensures
         self.len() == old(self.len()),
         self.capacity() == old(self.capacity()),
@@ -177,7 +182,7 @@ impl<T> List<T> {
     export fn slice<'a>(
         &'a self,
         r: { r: Range<usize> | r.start() <= r.end() && r.end() <= self.len() },
-    ) -> { t: &'a [T] | t.len() + r.start() == r.end() } { self.as_slice().slice(r) }
+    ) -> { t: &'a [T] | t.len() + r.start() == r.end() } ends { self.as_slice().slice(r) }
 
     /// Its values from index `r.start()` up to, not including, `r.end()`,
     /// as a slice to change them through.
@@ -185,6 +190,7 @@ impl<T> List<T> {
         &'a mut self,
         r: { r: Range<usize> | r.start() <= r.end() && r.end() <= self.len() },
     ) -> { t: &'a mut [T] | t.len() + r.start() == r.end() }
+    ends
     ensures
         self.len() == old(self.len()),
         self.capacity() == old(self.capacity()),
@@ -192,32 +198,36 @@ impl<T> List<T> {
 
     /// The value at `i`, or `None` if there's none: if `i` isn't less than
     /// `len()`, as its result says.
-    export fn get(&self, i: usize) -> { r: Option<&T> | r.is_some() == (i < self.len()) } {
+    export fn get(&self, i: usize) -> { r: Option<&T> | r.is_some() == (i < self.len()) } ends {
         self.as_slice().get(i)
     }
 
     /// The value at `i`, to change, or `None` if there's none.
     export fn get_mut(&mut self, i: usize) -> Option<&mut T>
+    ends
     ensures
         self.len() == old(self.len()),
         self.capacity() == old(self.capacity()),
     { self.as_mut_slice().get_mut(i) }
 
     /// The first value, or `None` if it's empty: so a `Some` says it isn't.
-    export fn first(&self) -> { r: Option<&T> | r.is_some() == (self.len() > 0) } {
+    export fn first(&self) -> { r: Option<&T> | r.is_some() == (self.len() > 0) } ends {
         self.as_slice().first()
     }
 
     /// The last value, or `None` if it's empty: so a `Some` says it isn't.
-    export fn last(&self) -> { r: Option<&T> | r.is_some() == (self.len() > 0) } {
+    export fn last(&self) -> { r: Option<&T> | r.is_some() == (self.len() > 0) } ends {
         self.as_slice().last()
     }
 
     /// Its values, by reference, front to back.
-    export fn iter(&self) -> { it: Iter<T> | it.len() == self.len() } { self.as_slice().iter() }
+    export fn iter(&self) -> { it: Iter<T> | it.len() == self.len() } ends {
+        self.as_slice().iter()
+    }
 
     /// Its values, to change, front to back.
     export fn iter_mut(&mut self) -> { it: IterMut<T> | it.len() == old(self.len()) }
+    ends
     ensures
         self.len() == old(self.len()),
         self.capacity() == old(self.capacity()),
@@ -226,6 +236,7 @@ impl<T> List<T> {
     /// Swaps the values at `i` and `j`, which are less than `len()`, as
     /// `l[i]` is.
     export fn swap(&mut self, i: { i: usize | i < self.len() }, j: { j: usize | j < self.len() })
+    ends
     ensures
         self.len() == old(self.len()),
         self.capacity() == old(self.capacity()),
@@ -251,7 +262,7 @@ impl<T> List<T> {
 impl<'a, T> IntoIterator for &'a List<T> {
     type IntoIter = Iter<'a, T>;
 
-    fn into_iter(self) -> { it: Iter<'a, T> | it.len() == self.len() } { self.iter() }
+    fn into_iter(self) -> { it: Iter<'a, T> | it.len() == self.len() } ends { self.iter() }
 }
 
 /// `for x in &mut l`: a reference to change each of its values through,
@@ -261,6 +272,7 @@ impl<'a, T> IntoIterator for &'a mut List<T> {
     type IntoIter = IterMut<'a, T>;
 
     fn into_iter(self) -> { it: IterMut<'a, T> | it.len() == old(self.len()) }
+    ends
     ensures
         self.len() == old(self.len()),
     { self.iter_mut() }
@@ -271,7 +283,7 @@ impl<'a, T> IntoIterator for &'a mut List<T> {
 impl<T> IntoIterator for List<T> {
     type IntoIter = IntoIter<T>;
 
-    fn into_iter(self) -> { it: IntoIter<T> | it.len() == self.len() } {
+    fn into_iter(self) -> { it: IntoIter<T> | it.len() == self.len() } ends {
         let List { buf, len } = self;
         IntoIter { buf, len, next: 0 }
     }
@@ -283,10 +295,10 @@ impl<T> FromIterator for List<T> {
     type Item = T;
     effect e = alloc;
 
-    fn empty() -> List<T> { List::new() }
+    fn empty() -> List<T> ends { List::new() }
 
     #[blame_caller]
-    fn push(&mut self, x: T) with alloc { self.push(x) }
+    fn push(&mut self, x: T) with alloc ends { self.push(x) }
 }
 
 /// What `for x in l` goes through: the values of a list it took, front to
@@ -318,7 +330,7 @@ impl<T> Iterator for IntoIter<T> {
     type Item = T;
     effect e = {};
 
-    fn next(&mut self) -> Option<T> {
+    fn next(&mut self) -> Option<T> ends {
         let i = self.next;
         if i < self.len {
             self.next = i + 1;
@@ -334,8 +346,8 @@ impl<T> Iterator for IntoIter<T> {
 /// Drops the values it hasn't given, front to back, and gives the buffer
 /// back.
 impl<T: Discard> Discard for IntoIter<T> {
-    fn discard(mut self) {
-        while let Some(_x) = self.next() {}
+    fn discard(mut self) ends {
+        while let Some(_x) = self.next() ends by self.len() {}
         let IntoIter { buf, len: _, next: _ } = self;
         // SAFETY: every value in slots `0..len` has been read out, and the
         // slots after them never held any, so every slot is empty.
@@ -348,7 +360,7 @@ impl<T: Discard> Discard for IntoIter<T> {
 /// aren't `Discard` uses its iterator up when it runs to its end
 /// (docs/80-discard-when.md).
 impl<T> Discard for { it: IntoIter<T> | it.len() == 0 } {
-    fn discard(self) {
+    fn discard(self) ends {
         let IntoIter { buf, len: _, next: _ } = self;
         // SAFETY: `next == len`, so every value in slots `0..len` has been
         // read out, and the slots after them never held any.
@@ -358,14 +370,25 @@ impl<T> Discard for { it: IntoIter<T> | it.len() == 0 } {
 
 /// Drops its values, front to back, and gives the buffer back.
 impl<T: Discard> Discard for List<T> {
-    fn discard(self) { self.free_with(|_x| {}) }
+    fn discard(mut self) ends {
+        let mut i: usize = 0;
+        while i < self.len ends by self.len - i {
+            // SAFETY: slots `i..len` still hold values, and slot `i` is
+            // read only this once.
+            let _x = unsafe { self.buf.read(i) };
+            i = i + 1;
+        }
+        // SAFETY: the values in slots `0..len` have been read out, and the
+        // slots after them never held any, so every slot is empty.
+        unsafe { self.buf.free() };
+    }
 }
 
 /// An empty one holds no values, whatever they'd be: it only gives the
 /// buffer back. So a list of values that aren't `Discard` may be dropped
 /// where it's known to be empty (docs/80-discard-when.md).
 impl<T> Discard for { l: List<T> | l.len() == 0 } {
-    fn discard(self) {
+    fn discard(self) ends {
         let List { buf, len: _ } = self;
         // SAFETY: `len == 0`, so no slot holds a value.
         unsafe { buf.free() };
@@ -375,13 +398,13 @@ impl<T> Discard for { l: List<T> | l.len() == 0 } {
 impl<T: Copy> List<T> {
     /// A list of `n` copies of `v`.
     #[blame_caller]
-    export fn filled(n: usize, v: T) -> { l: List<T> | l.len() == n } with alloc {
+    export fn filled(n: usize, v: T) -> { l: List<T> | l.len() == n } with alloc ends {
         // Written straight into the buffer, not pushed: a loop of stores,
         // which a C compiler makes a fill, where a push each checks the
         // capacity and keeps the length in memory.
         let mut buf = RawBuf::new(n);
         let mut i: usize = 0;
-        while i < n invariant buf.cap() == n {
+        while i < n invariant buf.cap() == n ends by n - i {
             // SAFETY: slots below `i` hold values and the rest don't, so
             // slot `i` is uninitialised.
             unsafe { buf.write(i, v) };
@@ -392,7 +415,7 @@ impl<T: Copy> List<T> {
 
     /// A list of copies of the values of `s`.
     #[blame_caller]
-    export fn from_slice(s: &[T]) -> { l: List<T> | l.len() == s.len() } with alloc {
+    export fn from_slice(s: &[T]) -> { l: List<T> | l.len() == s.len() } with alloc ends {
         let mut list = List::with_capacity(s.len());
         list.extend_from_slice(s);
         list
@@ -405,7 +428,7 @@ impl<T: Copy> List<T> {
     /// lent `&mut` while it's read.
     #[blame_caller]
     export fn extend_from_slice(&mut self, s: &[T])
-    with alloc
+    with alloc ends
     ensures
         self.len() == old(self.len()) + s.len(),
     {
@@ -427,6 +450,7 @@ impl<T: Discard> List<T> {
     /// Puts `v` at `i`, which is less than `len()`, dropping what was there:
     /// `replace`, for values that can be dropped.
     export fn set(&mut self, i: { i: usize | i < self.len() }, v: T)
+    ends
     ensures
         self.len() == old(self.len()),
         self.capacity() == old(self.capacity()),
@@ -437,19 +461,23 @@ impl<T: Discard> List<T> {
     /// Throws away the values from index `n` on, if there are any, so it
     /// holds at most `n`. It's `pop` until then, so safe code.
     export fn truncate(&mut self, n: usize)
+    ends
     ensures
         self.len() <= n,
         self.capacity() == old(self.capacity()),
     {
-        while self.len > n invariant self.capacity() == old(self.capacity()) {
+        while self.len > n invariant self.capacity() == old(self.capacity()) ends by self.len {
             self.pop();
         }
     }
 
     /// Throws all its values away, keeping the buffer for more.
-    export fn clear(&mut self) ensures self.len() == 0, self.capacity() == old(self.capacity()) {
-        self.truncate(0)
-    }
+    export fn clear(&mut self)
+    ends
+    ensures
+        self.len() == 0,
+        self.capacity() == old(self.capacity()),
+    { self.truncate(0) }
 }
 
 impl<D: Display> List<D> {
@@ -461,12 +489,12 @@ impl<D: Display> List<D> {
 
 impl<T: Eq> List<T> {
     /// Is one of its values equal to `x`?
-    export fn contains(&self, x: &T) -> bool { self.as_slice().contains(x) }
+    export fn contains(&self, x: &T) -> bool ends { self.as_slice().contains(x) }
 }
 
 /// Lists are equal when their values are, one by one, as their slices.
 impl<T: Eq> Eq for List<T> {
-    fn eq(&self, other: &List<T>) -> bool { self.as_slice() == other.as_slice() }
+    fn eq(&self, other: &List<T>) -> bool ends { self.as_slice() == other.as_slice() }
 }
 
 /// Lists in the order of their slices: value by value, the first that
@@ -488,7 +516,7 @@ impl<T: Debug> Debug for List<T> {
 impl io::Write for List<u8> {
     effect e = alloc;
 
-    fn write_all(&mut self, buf: &[u8]) -> Result<(), io::Error> with alloc {
+    fn write_all(&mut self, buf: &[u8]) -> Result<(), io::Error> with alloc ends {
         for b in buf.iter() {
             self.push(*b);
         }
@@ -496,5 +524,5 @@ impl io::Write for List<u8> {
     }
 
     /// Nothing waits: it's all in the list already.
-    fn flush(&mut self) -> Result<(), io::Error> { Ok(()) }
+    fn flush(&mut self) -> Result<(), io::Error> ends { Ok(()) }
 }

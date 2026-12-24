@@ -19,7 +19,7 @@ use crate::slice;
 impl str {
     /// Its bytes, its UTF-8: as many as it has.
     #[intrinsic]
-    export fn as_bytes(&self) -> { b: &[u8] | b.len() == self.len() };
+    export fn as_bytes(&self) -> { b: &[u8] | b.len() == self.len() } ends;
 
     /// How many bytes it has: not how many characters. It's a measure, of
     /// the reference, as a slice's is, and at most the greatest `isize`.
@@ -33,7 +33,7 @@ impl str {
 
     /// Does a character start at byte `i`, or is `i` its end? Then it can
     /// be cut there.
-    export fn is_char_boundary(&self, i: usize) -> bool {
+    export fn is_char_boundary(&self, i: usize) -> bool ends {
         match self.as_bytes().get(i) {
             Some(b) => !is_continuation(*b),
             None => i == self.len(),
@@ -45,7 +45,9 @@ impl str {
     export fn split_at<'a>(
         &'a self,
         mid: usize,
-    ) -> Option<{ s: (&'a str, &'a str) | s.0.len() == mid && s.1.len() + mid == self.len() }> {
+    ) -> Option<{ s: (&'a str, &'a str) | s.0.len() == mid && s.1.len() + mid == self.len() }>
+    ends
+    {
         if !self.is_char_boundary(mid) {
             return None;
         }
@@ -62,11 +64,9 @@ impl str {
 
     /// Bytes `lo` up to, not including, `hi`, or `None` if they aren't
     /// where characters start, or the end, or `lo` is past `hi`.
-    export fn get<'a>(
-        &'a self,
-        lo: usize,
-        hi: usize,
-    ) -> Option<{ s: &'a str | s.len() + lo == hi }> {
+    export fn get<'a>(&'a self, lo: usize, hi: usize) -> Option<{ s: &'a str | s.len() + lo == hi }>
+    ends
+    {
         if lo > hi {
             return None;
         }
@@ -81,27 +81,27 @@ impl str {
     }
 
     /// Its characters, front to back: no more than it has bytes.
-    export fn chars(&self) -> { c: Chars | c.most() == self.len() } {
+    export fn chars(&self) -> { c: Chars | c.most() == self.len() } ends {
         Chars { bytes: self.as_bytes(), at: 0 }
     }
 
     /// The pieces between the places `pat` is found, front to back: a
     /// `,` gives `"a"`, `""` and `"b"` of `"a,,b"`, and `""` and `""` of
     /// `","`. An empty string is found before and after each character.
-    export fn split<'a, P: Pattern>(&'a self, pat: P) -> Split<'a, P> {
+    export fn split<'a, P: Pattern>(&'a self, pat: P) -> Split<'a, P> ends {
         Split { rest: self, pat, empty: false, done: false }
     }
 
     /// The words between whitespace, front to back, none of them empty:
     /// `"a"` and `"b"` of `" a\t b\n"`: no more than it has bytes.
-    export fn split_whitespace<'a>(
-        &'a self,
-    ) -> { w: SplitWhitespace<'a> | w.most() == self.len() } { SplitWhitespace { rest: self } }
+    export fn split_whitespace<'a>(&'a self) -> { w: SplitWhitespace<'a> | w.most() == self.len() }
+    ends
+    { SplitWhitespace { rest: self } }
 
     /// Its lines, front to back, without the `\n` that ends each, or the
     /// `\r\n`. A last line needn't end in one, and an empty string has no
     /// lines: no more than it has bytes.
-    export fn lines<'a>(&'a self) -> { l: Lines<'a> | l.most() == self.len() } {
+    export fn lines<'a>(&'a self) -> { l: Lines<'a> | l.most() == self.len() } ends {
         Lines { rest: self }
     }
 
@@ -145,16 +145,16 @@ impl str {
     }
 
     /// Does it start with `pat`?
-    export fn starts_with<P: Pattern>(&self, pat: P) -> bool { pat.prefix_of(self).is_some() }
+    export fn starts_with<P: Pattern>(&self, pat: P) -> bool ends { pat.prefix_of(self).is_some() }
 
     /// Does it end with `pat`?
-    export fn ends_with<P: Pattern>(&self, pat: P) -> bool { pat.suffix_of(self).is_some() }
+    export fn ends_with<P: Pattern>(&self, pat: P) -> bool ends { pat.suffix_of(self).is_some() }
 
     /// What follows `pat`, if it starts with it, or `None`.
     export fn strip_prefix<'a, P: Pattern>(
         &'a self,
         pat: P,
-    ) -> Option<{ t: &'a str | t.len() <= self.len() }> {
+    ) -> Option<{ t: &'a str | t.len() <= self.len() }> ends {
         match pat.prefix_of(self) {
             Some(n) => Some(after(self, n)),
             None => None,
@@ -165,7 +165,7 @@ impl str {
     export fn strip_suffix<'a, P: Pattern>(
         &'a self,
         pat: P,
-    ) -> Option<{ t: &'a str | t.len() <= self.len() }> {
+    ) -> Option<{ t: &'a str | t.len() <= self.len() }> ends {
         let Some(n) = pat.suffix_of(self) else { return None };
         if n > self.len() {
             return None;
@@ -174,7 +174,7 @@ impl str {
     }
 
     /// The byte where `pat` is first found, or `None` if it isn't.
-    export fn find<P: Pattern>(&self, pat: P) -> Option<usize> {
+    export fn find<P: Pattern>(&self, pat: P) -> Option<usize> ends {
         match pat.find_in(self, 0) {
             Some(f) => Some(f.start),
             None => None,
@@ -187,7 +187,7 @@ impl str {
     export fn split_once<'a, P: Pattern>(
         &'a self,
         pat: P,
-    ) -> Option<{ s: (&'a str, &'a str) | s.0.len() + s.1.len() <= self.len() }> {
+    ) -> Option<{ s: (&'a str, &'a str) | s.0.len() + s.1.len() <= self.len() }> ends {
         // A pattern is found where characters start, `start` before `end`,
         // so none of the `None`s below is given.
         let Some(f) = pat.find_in(self, 0) else { return None };
@@ -200,16 +200,16 @@ impl str {
     }
 
     /// Is `pat` in it anywhere?
-    export fn contains<P: Pattern>(&self, pat: P) -> bool { pat.find_in(self, 0).is_some() }
+    export fn contains<P: Pattern>(&self, pat: P) -> bool ends { pat.find_in(self, 0).is_some() }
 
     /// It, read as a `T`, or what's wrong with it as one: `"42".parse()`
     /// is `Ok(42)` of any integer type that holds 42.
-    export fn parse<T: Parse>(&self) -> Result<T, T::Error> { T::parse(self) }
+    export fn parse<T: Parse>(&self) -> Result<T, T::Error> ends { T::parse(self) }
 }
 
 /// The bytes of `s` from `at` on. `at` is where a character starts, or the
 /// end, wherever it's used; were it not, it would be the empty string.
-fn after<'a>(s: &'a str, at: usize) -> { t: &'a str | t.len() <= s.len() } with {} {
+fn after<'a>(s: &'a str, at: usize) -> { t: &'a str | t.len() <= s.len() } with {} ends {
     match s.split_at(at) {
         Some((_, tail)) => tail,
         None => "",
@@ -218,7 +218,7 @@ fn after<'a>(s: &'a str, at: usize) -> { t: &'a str | t.len() <= s.len() } with 
 
 /// The bytes of `s` before `at`, which is where a character starts or the
 /// end, as for `after`.
-fn before<'a>(s: &'a str, at: usize) -> { t: &'a str | t.len() <= s.len() } with {} {
+fn before<'a>(s: &'a str, at: usize) -> { t: &'a str | t.len() <= s.len() } with {} ends {
     match s.split_at(at) {
         Some((head, _)) => head,
         None => "",
@@ -328,7 +328,7 @@ impl<'a, P: Pattern> Iterator for Split<'a, P> {
     type Item = &'a str;
     effect e = {};
 
-    fn next(&mut self) -> Option<&'a str> {
+    fn next(&mut self) -> Option<&'a str> ends {
         if self.done {
             return None;
         }
@@ -483,7 +483,7 @@ export trait Parse {
 impl Parse for bool {
     type Error = ParseBoolError;
 
-    fn parse(s: &str) -> Result<bool, ParseBoolError> {
+    fn parse(s: &str) -> Result<bool, ParseBoolError> ends {
         match s {
             "true" => Ok(true),
             "false" => Ok(false),
@@ -498,7 +498,7 @@ impl Parse for bool {
 export struct ParseBoolError {}
 
 impl Display for ParseBoolError {
-    fn fmt<W: Write>(&self, w: &mut W) -> Result<(), W::Error> with W::e {
+    fn fmt<W: Write>(&self, w: &mut W) -> Result<(), W::Error> with W::e ends {
         w.write_str("provided string was not `true` or `false`")
     }
 }
@@ -507,7 +507,7 @@ impl Display for ParseBoolError {
 impl Parse for char {
     type Error = ParseCharError;
 
-    fn parse(s: &str) -> Result<char, ParseCharError> {
+    fn parse(s: &str) -> Result<char, ParseCharError> ends {
         let mut cs = s.chars();
         match cs.next() {
             Some(c) => match cs.next() {
@@ -529,7 +529,7 @@ export enum ParseCharError {
 }
 
 impl Display for ParseCharError {
-    fn fmt<W: Write>(&self, w: &mut W) -> Result<(), W::Error> with W::e {
+    fn fmt<W: Write>(&self, w: &mut W) -> Result<(), W::Error> with W::e ends {
         match self {
             ParseCharError::Empty => w.write_str("cannot parse char from empty string"),
             ParseCharError::TooMany => w.write_str("too many characters in string"),
@@ -557,7 +557,7 @@ export fn from_utf8(b: &[u8]) -> Option<&str> {
 ///
 /// They're UTF-8.
 #[intrinsic]
-export fn from_utf8_unchecked(b: &[u8]) -> { s: &str | s.len() == b.len() } with unsafe;
+export fn from_utf8_unchecked(b: &[u8]) -> { s: &str | s.len() == b.len() } with unsafe ends;
 
 /// What `chars` gives: each character of `bytes` from `at` on.
 ///
@@ -572,7 +572,7 @@ export struct Chars<'a> { bytes: &'a [u8], at: { a: usize | a <= bytes.len() } }
 impl<'a> Chars<'a> {
     /// What's left of the string: the characters it has yet to give, as a
     /// `str`, as Rust's. Of `"ab".chars()` once it's given `a`, `"b"`.
-    export fn as_str(&self) -> { s: &'a str | s.len() == self.most() } {
+    export fn as_str(&self) -> { s: &'a str | s.len() == self.most() } ends {
         let rest: &'a [u8] = self.bytes.cut(self.at).1;
         // SAFETY: they're the bytes of a `str` from where a character
         // starts, or none, by the invariant: so they're UTF-8.
@@ -593,7 +593,7 @@ impl<'a> Iterator for Chars<'a> {
     type Item = char;
     effect e = {};
 
-    fn next(&mut self) -> Option<char> {
+    fn next(&mut self) -> Option<char> ends {
         match decode(self.bytes, self.at) {
             Some(d) => {
                 self.at = d.next;
@@ -624,7 +624,7 @@ impl Ord for str {
 }
 
 /// Is `b` one of the bytes after a character's first in UTF-8, `10xxxxxx`?
-fn is_continuation(b: u8) -> bool with {} { b >= 0x80 && b <= 0xBF }
+fn is_continuation(b: u8) -> bool with {} ends { b >= 0x80 && b <= 0xBF }
 
 /// What `decode` finds: a character, and where the next one starts.
 #[derive(Copy, Discard)]
@@ -643,7 +643,7 @@ struct Decoded { c: char, next: usize }
 /// together with `+`, as they don't overlap: arithmetic the checker proves
 /// can't overflow without splitting into cases, as `&` and `|` would.
 fn decode(b: &[u8], at: usize) -> Option<{ d: Decoded | at < d.next && d.next <= b.len() }>
-with {}
+with {} ends
 {
     let n = b.len();
     if at >= n {
@@ -702,7 +702,7 @@ with {}
 struct Six { bits: { c: u32 | c <= 0x3F } }
 
 /// The six bits of byte `i` of `b`, if it's a continuation byte.
-fn continuation(b: &[u8], i: { i: usize | i < b.len() }) -> Option<Six> with {} {
+fn continuation(b: &[u8], i: { i: usize | i < b.len() }) -> Option<Six> with {} ends {
     let y = b[i];
     if y < 0x80 || y > 0xBF {
         return None;

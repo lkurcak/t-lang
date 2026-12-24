@@ -202,7 +202,15 @@ struct Frame<'p> {
     /// What each guess the checker kept of its `for`s' loops was of as its
     /// loop last started, by the guess (`Interp::starts`).
     starts: HashMap<usize, i128, FxBuild>,
+    /// What each loop that says what it ends by did the last time round, by
+    /// its refinement (`Interp::down`).
+    downs: HashMap<usize, Vec<i128>, FxBuild>,
 }
+
+/// Each function that says it `ends` being run, by its declaration: for
+/// each call of it, how many calls of glue there were then
+/// (`Interp::glue_calls`), and what it ends by (`Interp::goes_down`).
+type Going = HashMap<*const FnDecl, Vec<(usize, Vec<i128>)>, FxBuild>;
 
 /// Where a function or closure being run is: the `unsafe` blocks of its
 /// body, the statement it's at, and the function's name, if it's one.
@@ -367,6 +375,9 @@ impl<'p, 'o> Interp<'p, 'o> {
             message: String::new(),
             panicked: false,
             calls: Vec::new(),
+            going: Going::default(),
+            ending: Vec::new(),
+            glue_calls: 0,
             memory,
             depth: 0,
             frames: Vec::new(),
@@ -624,6 +635,21 @@ fn unsound(what: &str) -> ! {
     unreachable!("type soundness violated: {what}. This is a bug in the type checker.")
 }
 
+/// Is `now`, what something ends by, less than `was`, in order: does the
+/// first that differs go down, from what isn't negative (lemma E1 of
+/// docs/138-ends.md)?
+fn less(now: &[i128], was: &[i128]) -> bool {
+    (now.iter().zip(was))
+        .find(|(now, was)| now != was)
+        .is_some_and(|(now, was)| now < was && *was >= 0)
+}
+
+/// `es`, as written, `a, b`.
+fn texts<'e>(es: impl Iterator<Item = &'e Expr>) -> String {
+    let es: Vec<String> = es.map(crate::pretty::expr_text).collect();
+    es.join(", ")
+}
+
 fn int(v: Value) -> i128 {
     match v {
         Value::Int(n, _) => n,
@@ -805,6 +831,15 @@ struct Interp<'p, 'o> {
     /// what it called blames its caller: where a panic is shown (see
     /// `Interp::blamed`).
     calls: Vec<(Span, Blame)>,
+    /// The functions being run that say they end, and how many calls of
+    /// glue are being.
+    going: Going,
+    /// The functions being run that say they `end`, innermost last, from
+    /// the first that's given no impls by a caller that doesn't say so, and
+    /// but for those that a const being worked out is in: whatever is called
+    /// in one says so too (`Interp::may_end`).
+    ending: Vec<&'p FnDecl>,
+    glue_calls: usize,
     memory: Memory,
     depth: usize,
     /// The functions being run, outermost first, by name: whose effects
@@ -2175,9 +2210,7 @@ impl<'p> Interp<'p, '_> {
         let name = glue_name("{drop}", ty);
         let exe = self.exe;
         match exe.body(&name) {
-            Some(body) => self
-                .run(body, None, false, vec![v], Vec::new(), span)
-                .map(|_| ()),
+            Some(body) => self.glue(body, vec![v], span).map(|_| ()),
             None if self.needs_drop(&v) => unsound(&format!("no drop glue for `{v}`, as `{name}`")),
             None => Ok(()),
         }
@@ -2310,7 +2343,7 @@ impl<'p> Interp<'p, '_> {
                 let exe = self.exe;
                 let body = (exe.body(&name))
                     .unwrap_or_else(|| unsound(&format!("glue `{name}` has no body")));
-                self.run(body, None, false, args, Vec::new(), span)
+                self.glue(body, args, span)
             }
             Value::Fn(name, Some(at)) => {
                 // Called through a value made at `at`: what aborts in it
@@ -2403,6 +2436,9 @@ impl<'p> Interp<'p, '_> {
                 // refinement too.
                 // What a C function does is the machine's: there's none here
                 // (docs/40-extern.md, I).
+                if decl.ends.is_none() && decl.konst.is_none() && decl.measure.is_none() {
+                    self.may_end(&decl.name.name);
+                }
                 let result = if decl.is_import() {
                     let message = format!(
                         "`{}` is a C function, which the interpreter can't call: build the \
@@ -2423,7 +2459,25 @@ impl<'p> Interp<'p, '_> {
                     let allowed = self.allowed_effects(decl, &env);
                     self.frames.push((name.to_string(), allowed));
                     let blames = decl.blame_caller.is_some();
+                    let ends = decl.ends.as_ref().map(|e| self.goes_down(decl, e, &env));
+                    // A const's value is worked out before the program runs,
+                    // by functions that needn't say that they end.
+                    let outer = decl.konst.map(|_| std::mem::take(&mut self.ending));
+                    // One that's given impls by what doesn't say that it ends
+                    // does only if they do.
+                    let binds = ends.is_some() && (!self.ending.is_empty() || exe.ends_alone(name));
+                    self.ending.extend(binds.then_some(decl));
                     let result = self.run(body, Some(name), blames, args, refined, span);
+                    if binds {
+                        self.ending.pop();
+                    }
+                    if ends.is_some() {
+                        self.going
+                            .get_mut(&std::ptr::from_ref(decl))
+                            .expect("pushed")
+                            .pop();
+                    }
+                    self.ending = outer.unwrap_or(std::mem::take(&mut self.ending));
                     self.frames.pop();
                     result
                 };
@@ -2464,6 +2518,7 @@ impl<'p> Interp<'p, '_> {
             // by reference is called through one, by the shim
             // monomorphisation wrote instead (`Cx::by_ref_body`).
             Value::Closure(c) => {
+                self.may_end("a closure");
                 let exe = self.exe;
                 let body = (exe.body(&c.code))
                     .unwrap_or_else(|| unsound(&format!("closure `{}` has no body", c.code)));
@@ -2493,6 +2548,7 @@ impl<'p> Interp<'p, '_> {
         let Value::Closure(c) = self.memory.get(at).clone() else {
             unreachable!("a closure")
         };
+        self.may_end("a closure");
         let exe = self.exe;
         let body = (exe.body(&c.code))
             .unwrap_or_else(|| unsound(&format!("closure `{}` has no body", c.code)));
@@ -2503,6 +2559,19 @@ impl<'p> Interp<'p, '_> {
             .chain(args)
             .collect();
         self.run(body, None, false, all, Vec::new(), span)
+    }
+
+    /// Runs `body`, glue monomorphisation wrote.
+    fn glue(
+        &mut self,
+        body: &'p crate::mir::Body,
+        args: Vec<Value>,
+        span: Span,
+    ) -> Result<Value, Error> {
+        self.glue_calls += 1;
+        let result = self.run(body, None, false, args, Vec::new(), span);
+        self.glue_calls -= 1;
+        result
     }
 
     /// Runs MIR `body`, of function `f` or else of a closure or glue, with
@@ -2555,6 +2624,7 @@ impl<'p> Interp<'p, '_> {
             slots: vec![None; body.locals.len()],
             olds: HashMap::default(),
             starts: HashMap::default(),
+            downs: HashMap::default(),
         };
         // A function's parameters come after its closure, if it's a
         // closure's.
@@ -2624,6 +2694,14 @@ impl<'p> Interp<'p, '_> {
                     }
                     StmtKind::Guessed(g) => {
                         self.guessed(&fr, *g);
+                        Ok(())
+                    }
+                    StmtKind::Enters(r) => {
+                        fr.downs.remove(r);
+                        Ok(())
+                    }
+                    StmtKind::Down(r) => {
+                        self.down(&mut fr, *r);
                         Ok(())
                     }
                     // The checker leaves only what it knew to be `Discard`,
@@ -3105,8 +3183,8 @@ impl<'p> Interp<'p, '_> {
             .collect()
     }
 
-    /// Each `old(..)` in the invariants of the loops of `body`, and what
-    /// it's of, found the first time it's asked (`body_olds`).
+    /// Each `old(..)` in the invariants of the loops of `body`, or in what
+    /// they end by, and what it's of, found the first time it's asked (`body_olds`).
     fn olds_in(&self, body: &'p crate::mir::Body) -> Olds<'p> {
         fn olds<'e>(e: &'e Expr, out: &mut Vec<(&'e Expr, &'e Expr)>) {
             match &e.kind {
@@ -3125,7 +3203,7 @@ impl<'p> Interp<'p, '_> {
         }
         let mut found = Vec::new();
         for s in body.blocks.iter().flat_map(|b| &b.stmts) {
-            if let crate::mir::StmtKind::Holds(r) = s.kind {
+            if let crate::mir::StmtKind::Holds(r) | crate::mir::StmtKind::Down(r) = s.kind {
                 for (_, pred) in &body.refinements[r].parts {
                     olds(pred, &mut found);
                 }
@@ -3138,15 +3216,8 @@ impl<'p> Interp<'p, '_> {
 
     /// Stops the program, as the checker is wrong, unless loop invariant
     /// `r` holds of the variables it names, now, at the loop's head.
-    fn holds(&mut self, fr: &Frame, r: &'p crate::mir::Refinement) {
-        let env: Vec<(&str, &Value)> = (r.env.iter())
-            .map(|(n, place)| (n.as_str(), self.memory.get(&self.ptr(fr, place))))
-            .collect();
-        let parts: Vec<(&'p str, &'p Expr)> = (r.parts.iter())
-            .map(|(binder, pred)| (binder.as_str(), pred))
-            .collect();
-        let mut refined = self.refined_at(&parts, &env, false);
-        (refined.measured).extend(fr.olds.iter().map(|(id, v)| (*id, v.clone())));
+    fn holds(&mut self, fr: &Frame<'p>, r: &'p crate::mir::Refinement) {
+        let refined = self.at_head(fr, r);
         for part in &refined.parts {
             if let PredValue::Bool(false) = refined.eval(self, part.pred, part.binder, &Value::Unit)
             {
@@ -3156,6 +3227,85 @@ impl<'p> Interp<'p, '_> {
                 ));
             }
         }
+    }
+
+    /// Stops the program, as the checker is wrong, unless what the loop at
+    /// whose head frame `fr` is ends by, refinement `r` of its body, is less
+    /// than it was the last time round, if it's been round
+    /// (docs/138-ends.md).
+    fn down(&self, fr: &mut Frame<'p>, r: usize) {
+        let refined = self.at_head(fr, &fr.body.refinements[r]);
+        let now: Vec<i128> = (refined.parts.iter())
+            .map(|p| refined.eval(self, p.pred, p.binder, &Value::Unit).int())
+            .collect();
+        if let Some(was) = fr.downs.get(&r)
+            && !less(&now, was)
+        {
+            unsound(&format!(
+                "what a loop ends by, `{}`, was {was:?} at its head, and then {now:?}",
+                texts(refined.parts.iter().map(|p| p.pred))
+            ));
+        }
+        fr.downs.insert(r, now);
+    }
+
+    /// As `what`, of which nothing says that it ends, is called: stops the
+    /// program, as the checker is wrong, if a function that says it does is
+    /// being run. What it runs, by whatever way, a drop's or a comparison's
+    /// glue too, says so as well (lemma E3 of docs/138-ends.md).
+    fn may_end(&self, what: &str) {
+        if let Some(f) = self.ending.last() {
+            unsound(&format!(
+                "`{}` says it ends, but calls `{what}`, of which nothing says so",
+                f.name.name
+            ));
+        }
+    }
+
+    /// As function `decl`, which says it ends, by `ends`, is called with
+    /// `env`: stops the program, as the checker is wrong, unless what it
+    /// ends by is less than in the call of it that this one is in, if it's
+    /// in one; and one that ends by nothing is in none. One it's in only by
+    /// glue is a value's part's, as the `discard` of a list in a list's
+    /// is, which says nothing (lemma E5 of docs/138-ends.md).
+    fn goes_down(&mut self, decl: &'p FnDecl, ends: &'p crate::ast::Ends, env: &[(&str, &Value)]) {
+        let parts: Vec<(&str, &Expr)> = ends.by.iter().map(|e| ("", e)).collect();
+        let now: Vec<i128> = match parts.is_empty() {
+            true => Vec::new(),
+            false => {
+                let refined = self.refined_at(&parts, env, false);
+                (refined.parts.iter())
+                    .map(|p| refined.eval(self, p.pred, p.binder, &Value::Unit).int())
+                    .collect()
+            }
+        };
+        let glue = self.glue_calls;
+        let calls = self.going.entry(std::ptr::from_ref(decl)).or_default();
+        if let Some((at, was)) = calls.last()
+            && *at == glue
+            && !less(&now, was)
+        {
+            unsound(&format!(
+                "`{}` says it ends, but calls itself, and what it ends by was {was:?}, and then \
+                 {now:?}",
+                decl.name.name
+            ));
+        }
+        calls.push((glue, now));
+    }
+
+    /// Refinement `r` of the body frame `fr` is of, a loop's invariant or
+    /// what it ends by, of the variables it names, now, at the loop's head.
+    fn at_head(&self, fr: &Frame<'p>, r: &'p crate::mir::Refinement) -> Refined<'p> {
+        let env: Vec<(&str, &Value)> = (r.env.iter())
+            .map(|(n, place)| (n.as_str(), self.memory.get(&self.ptr(fr, place))))
+            .collect();
+        let parts: Vec<(&'p str, &'p Expr)> = (r.parts.iter())
+            .map(|(binder, pred)| (binder.as_str(), pred))
+            .collect();
+        let mut refined = self.refined_at(&parts, &env, false);
+        (refined.measured).extend(fr.olds.iter().map(|(id, v)| (*id, v.clone())));
+        refined
     }
 
     /// What guess `g` of `fr`'s body is of, now: of a count

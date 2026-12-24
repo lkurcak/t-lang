@@ -81,7 +81,7 @@ impl Key {
 }
 
 /// A measure at a type: the impl's symbol, with its type arguments.
-type Resolved = (String, Option<Rc<Subst>>);
+pub(super) type Resolved = (String, Option<Rc<Subst>>);
 
 /// A guess assumed in this walk: of a count, the loop's iterator and its
 /// `most` (the impl's, with its type arguments); `v₀ + m₀`, or `v₀ - m₀`,
@@ -851,7 +851,7 @@ impl Walk<'_> {
     }
 
     /// What iterator `iter` has left at most here, by `most`, the impl's.
-    fn most_of(&mut self, iter: &Place, most: &Resolved) -> Option<Lin> {
+    pub(super) fn most_of(&mut self, iter: &Place, most: &Resolved) -> Option<Lin> {
         let recv = Val::Ref(self.new_obj(), Pointee::Place(iter.clone()));
         match self.measure_with(&most.0, recv, most.1.clone()) {
             Val::Int(l) => Some(l),
@@ -876,6 +876,8 @@ impl Walked {
         };
         self.result.is_ok()
             && self.failed.len() <= first.failed.len()
+            && self.endless.len() <= first.endless.len()
+            && self.not_down() <= first.not_down()
             && first.proved.is_subset(&self.proved)
             && covers(&self.cut.excused, &first.cut.excused)
             && covers(&self.cut.covered, &first.cut.covered)

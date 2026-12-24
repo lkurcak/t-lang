@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.146.0 (2026-12-24)
+
+A function that says it `ends` is checked to.
+
+### Added
+
+- `ends`, after a function's effects: whatever it's given, it returns,
+  panics or aborts. `ends by b` says what's less in each call that leads
+  back to it, an integer of its parameters, and `ends by m, n` of several
+  that the first that changes is. So `fn gcd(a: u64, b: u64) -> u64 with {}
+  ends by b { if b == 0 { a } else { gcd(b, a % b) } }` always gives its
+  value back, and `fn f(n: u64) -> { r: u64 | r < n && r > n } with {} ends
+  by n { f(n) }`, which "proves" what isn't so by never returning, is
+  refused (`docs/138-ends.md`).
+- A loop's `ends by hi - lo`, last before its body: what's less each time
+  round, checked in any function. In one that ends, a `for` over a range, a
+  slice, a list or any other `BoundedIterator` needs none, and every other
+  loop has one.
+- 392 functions of core and alloc say that they end.
+
 ## 0.145.3 (2026-12-24)
 
 A compiled program that runs out of stack stops, and says so.

@@ -22,49 +22,49 @@ export const MAX_MICROS: u64 = 18_446_744_073_709_551;
 
 impl Duration {
     /// No time at all.
-    export fn zero() -> Duration { Duration { nanos: 0 } }
+    export fn zero() -> Duration ends { Duration { nanos: 0 } }
 
     /// The longest `Duration` there is.
-    export fn max() -> Duration { Duration { nanos: 18_446_744_073_709_551_615 } }
+    export fn max() -> Duration ends { Duration { nanos: 18_446_744_073_709_551_615 } }
 
     /// `n` nanoseconds.
-    export fn from_nanos(n: u64) -> Duration { Duration { nanos: n } }
+    export fn from_nanos(n: u64) -> Duration ends { Duration { nanos: n } }
 
     /// `n` microseconds, of which there are at most `MAX_MICROS`.
-    export fn from_micros(n: { n: u64 | n <= MAX_MICROS }) -> Duration {
+    export fn from_micros(n: { n: u64 | n <= MAX_MICROS }) -> Duration ends {
         Duration { nanos: n * 1_000 }
     }
 
     /// `n` milliseconds, of which there are at most `MAX_MILLIS`.
-    export fn from_millis(n: { n: u64 | n <= MAX_MILLIS }) -> Duration {
+    export fn from_millis(n: { n: u64 | n <= MAX_MILLIS }) -> Duration ends {
         Duration { nanos: n * 1_000_000 }
     }
 
     /// `n` seconds, of which there are at most `MAX_SECS`.
-    export fn from_secs(n: { n: u64 | n <= MAX_SECS }) -> Duration {
+    export fn from_secs(n: { n: u64 | n <= MAX_SECS }) -> Duration ends {
         Duration { nanos: n * 1_000_000_000 }
     }
 
     /// How many whole nanoseconds it is: all of it.
-    export fn as_nanos(&self) -> u64 { self.nanos }
+    export fn as_nanos(&self) -> u64 ends { self.nanos }
 
     /// How many whole microseconds it is, leaving out what's less.
-    export fn as_micros(&self) -> u64 { self.nanos / 1_000 }
+    export fn as_micros(&self) -> u64 ends { self.nanos / 1_000 }
 
     /// How many whole milliseconds it is, leaving out what's less.
-    export fn as_millis(&self) -> u64 { self.nanos / 1_000_000 }
+    export fn as_millis(&self) -> u64 ends { self.nanos / 1_000_000 }
 
     /// How many whole seconds it is, leaving out what's less.
-    export fn as_secs(&self) -> u64 { self.nanos / 1_000_000_000 }
+    export fn as_secs(&self) -> u64 ends { self.nanos / 1_000_000_000 }
 
     /// The nanoseconds past its whole seconds: less than a billion.
-    export fn subsec_nanos(&self) -> u32 { core::num::wrap(self.nanos % 1_000_000_000) }
+    export fn subsec_nanos(&self) -> u32 ends { core::num::wrap(self.nanos % 1_000_000_000) }
 
     /// Is it no time at all?
-    export fn is_zero(&self) -> bool { self.nanos == 0 }
+    export fn is_zero(&self) -> bool ends { self.nanos == 0 }
 
     /// The two together, or `None` if that's longer than any `Duration`.
-    export fn checked_add(&self, other: Duration) -> Option<Duration> {
+    export fn checked_add(&self, other: Duration) -> Option<Duration> ends {
         match checked_add(self.nanos, other.nanos) {
             Some(n) => Some(Duration { nanos: n }),
             None => None,
@@ -73,7 +73,7 @@ impl Duration {
 
     /// `other` taken from this, or `None` if it's longer: a `Duration`
     /// isn't negative.
-    export fn checked_sub(&self, other: Duration) -> Option<Duration> {
+    export fn checked_sub(&self, other: Duration) -> Option<Duration> ends {
         match checked_sub(self.nanos, other.nanos) {
             Some(n) => Some(Duration { nanos: n }),
             None => None,
@@ -81,7 +81,7 @@ impl Duration {
     }
 
     /// The two together, or the longest `Duration` if that's longer.
-    export fn saturating_add(&self, other: Duration) -> Duration {
+    export fn saturating_add(&self, other: Duration) -> Duration ends {
         match self.checked_add(other) {
             Some(d) => d,
             None => Duration::max(),
@@ -89,7 +89,7 @@ impl Duration {
     }
 
     /// `other` taken from this, or no time if it's longer.
-    export fn saturating_sub(&self, other: Duration) -> Duration {
+    export fn saturating_sub(&self, other: Duration) -> Duration ends {
         match self.checked_sub(other) {
             Some(d) => d,
             None => Duration::zero(),
@@ -99,10 +99,10 @@ impl Duration {
 
 /// Two spans are equal when they're as long.
 impl Eq for Duration {
-    fn eq(&self, other: &Duration) -> bool { self.nanos == other.nanos }
+    fn eq(&self, other: &Duration) -> bool ends { self.nanos == other.nanos }
 }
 
 /// The shorter span is the lesser.
 impl Ord for Duration {
-    fn cmp(&self, other: &Duration) -> Ordering { self.nanos.cmp(&other.nanos) }
+    fn cmp(&self, other: &Duration) -> Ordering ends { self.nanos.cmp(&other.nanos) }
 }

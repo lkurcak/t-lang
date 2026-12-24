@@ -65,6 +65,8 @@ the word where it's a keyword:
 | `with` | it follows a function's signature, a function type's or an `Fn` bound's |
 | `ensures` | it follows a function's signature; or a `,` in its `where`, unless `:`, `<` or `::` follows |
 | `invariant` | it follows a loop's head |
+| `ends` | it follows a function's signature and effects, or a loop's head and `invariant`s (step 138) |
+| `by` | it follows an `ends` |
 | `export` | it's where a visibility can be, followed by a name or an item's keyword (`fn`, `struct`, ..) |
 | `unless` | it follows an effect |
 

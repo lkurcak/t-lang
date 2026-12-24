@@ -343,6 +343,16 @@ pub(crate) enum StmtKind {
     /// the refinement checker assumed there and proved wherever the loop
     /// goes round again (lemma G1 of docs/123-counts-inferred.md).
     Guessed(usize),
+    /// A loop that says what it `ends by`, refinement `.0` of
+    /// `Body::refinements`, is entered, from outside it: it hasn't gone
+    /// round yet. Only the interpreter looks.
+    Enters(usize),
+    /// What the loop ends by, refinement `.0` of `Body::refinements`, an
+    /// integer a part, is less here, at its head, than the last time round
+    /// (docs/138-ends.md). The `Inspect`s just before it read what it names,
+    /// for the borrow checker; only the interpreter looks at this, at what
+    /// the refinement checker proved.
+    Down(usize),
     /// A pattern has taken apart the value at the place, by value, and
     /// left it there, not used up, as the borrow checker knew its type to
     /// be `Discard`. Only the interpreter looks: it checks that it is, at
@@ -753,6 +763,8 @@ impl fmt::Display for Body {
                     StmtKind::Holds(r) => writeln!(f, "    holds {r}")?,
                     StmtKind::Starts(g) => writeln!(f, "    starts {g}")?,
                     StmtKind::Guessed(g) => writeln!(f, "    guessed {g}")?,
+                    StmtKind::Enters(r) => writeln!(f, "    enters {r}")?,
+                    StmtKind::Down(r) => writeln!(f, "    down {r}")?,
                     StmtKind::Kept(p) => writeln!(f, "    kept {p:?}")?,
                     StmtKind::Drop(p, t) => writeln!(f, "    drop {p:?}: {t}")?,
                     StmtKind::Free(p) => writeln!(f, "    free {p:?}")?,
@@ -840,6 +852,16 @@ impl Body {
                         let g = &self.guesses[*g];
                         let (sum, op) = (g.sum(), g.op());
                         format!("guessed {sum} {op} what it started as")
+                    }
+                    StmtKind::Enters(r) | StmtKind::Down(r) => {
+                        let by: Vec<String> = (self.refinements[*r].parts.iter())
+                            .map(|(_, e)| crate::pretty::expr_text(e))
+                            .collect();
+                        let what = match &s.kind {
+                            StmtKind::Enters(_) => "enters, ends by",
+                            _ => "down",
+                        };
+                        format!("{what} {}", by.join(", "))
                     }
                     StmtKind::Refine(l, r) => {
                         let r = &self.refinements[*r];

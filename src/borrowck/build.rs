@@ -486,7 +486,7 @@ impl<'a> Builder<'a> {
             | ExprKind::Index(..) => {
                 unreachable!("rewritten when paths are resolved")
             }
-            ExprKind::Where(..) | ExprKind::Clauses(_) => {
+            ExprKind::Where(..) | ExprKind::Clauses(_) | ExprKind::Ends(_) => {
                 unreachable!("only a loop's invariant is one, which isn't run")
             }
             // A string literal's region is a new variable, constrained by
@@ -1188,10 +1188,44 @@ impl<'a> Builder<'a> {
             end: body_end(body),
             continues: Default::default(),
         });
+        let (inv, ends) = match inv {
+            Some(p) => p.without_ends(),
+            None => (Vec::new(), None),
+        };
+        let ends = ends.map(|by| {
+            let span = by[0].span.to(by[by.len() - 1].span);
+            self.body.refinements.push(Refinement {
+                parts: by.iter().map(|e| (String::new(), e.clone())).collect(),
+                env: Vec::new(),
+            });
+            let r = self.body.refinements.len() - 1;
+            self.push(StmtKind::Enters(r), span);
+            (r, span)
+        });
         self.goto(head);
         self.block = head;
-        if let Some(p) = inv {
-            self.holds(p);
+        if let (Some(first), Some(last)) = (inv.first(), inv.last()) {
+            let span = first.span.to(last.span);
+            let whole = match &inv[..] {
+                [p] => (*p).clone(),
+                _ => Expr {
+                    kind: ExprKind::Clauses(inv.iter().map(|p| (*p).clone()).collect()),
+                    span,
+                    id: first.id,
+                },
+            };
+            let env = self.read_named(&[&whole], span);
+            self.body.refinements.push(Refinement {
+                parts: vec![(String::new(), whole)],
+                env,
+            });
+            self.push(StmtKind::Holds(self.body.refinements.len() - 1), span);
+        }
+        if let Some((r, span)) = ends {
+            let by = self.body.refinements[r].parts.clone();
+            let by: Vec<&Expr> = by.iter().map(|(_, e)| e).collect();
+            self.body.refinements[r].env = self.read_named(&by, span);
+            self.push(StmtKind::Down(r), span);
         }
         if let Some(c) = c {
             let test = self.condition(c);
@@ -1220,26 +1254,24 @@ impl<'a> Builder<'a> {
         self.block = after;
     }
 
-    /// Loop invariant `p`, at the head of its loop: each variable it names
-    /// is read there (`Inspect`), so the borrow checker sees that it's
-    /// there, and not lent `&mut` across the head (decision D4 of
-    /// docs/54-loop-invariants.md); then only the interpreter checks that
-    /// it holds (`Holds`).
-    fn holds(&mut self, p: &Expr) {
+    /// The variables `preds`, a loop's invariant or what it ends by, at
+    /// `span`, name, and where each is, at the head of its loop: each is
+    /// read there (`Inspect`), so the borrow checker sees that it's there,
+    /// and not lent `&mut` across the head (decision D4 of
+    /// docs/54-loop-invariants.md). Then only the interpreter checks what
+    /// they say (`Holds`, `Down`).
+    fn read_named(&mut self, preds: &[&Expr], span: Span) -> Vec<(String, Place)> {
         let mut names = Vec::new();
-        pred_names(p, "", &mut names);
+        for p in preds {
+            pred_names(p, "", &mut names);
+        }
         let env: Vec<(String, Place)> = (names.into_iter())
             .filter_map(|n| Some((n.to_string(), self.named(n)?)))
             .collect();
         for (_, place) in &env {
-            self.push(StmtKind::Inspect(place.clone()), p.span);
+            self.push(StmtKind::Inspect(place.clone()), span);
         }
-        self.body.refinements.push(Refinement {
-            parts: vec![(String::new(), p.clone())],
-            env,
-        });
-        let r = self.body.refinements.len() - 1;
-        self.push(StmtKind::Holds(r), p.span);
+        env
     }
 
     /// The loop a `break` or `continue` with `label` goes to: the innermost,

@@ -6,6 +6,8 @@
 
 #[path = "generated/captures.rs"]
 mod captures;
+#[path = "generated/ends.rs"]
+mod ends;
 #[path = "generated/enumerate_index.rs"]
 mod enumerate_index;
 #[path = "generated/floats.rs"]

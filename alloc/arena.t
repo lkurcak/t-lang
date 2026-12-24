@@ -25,11 +25,11 @@ export struct Arena<T> { slots: Unsafe<Slots<T>> }
 
 impl<T> Arena<T> {
     /// An empty arena. It allocates nothing until something's put in.
-    export fn new() -> Arena<T> { Arena { slots: Unsafe::new(Slots::new()) } }
+    export fn new() -> Arena<T> ends { Arena { slots: Unsafe::new(Slots::new()) } }
 
     /// Moves `v` into the arena, and gives a reference to it there. Like
     /// everything that allocates, it aborts if there isn't the memory.
-    export fn alloc(&self, v: T) -> &mut T with alloc {
+    export fn alloc(&self, v: T) -> &mut T with alloc ends {
         // SAFETY: no other reference to the slots lives: `alloc` and `len`
         // lend them only while they run, and putting `v` in runs no code of
         // the program's. What's lent out is a value no other reference has
@@ -39,7 +39,7 @@ impl<T> Arena<T> {
     }
 
     /// How many values have been put in.
-    export fn len(&self) -> usize {
+    export fn len(&self) -> usize ends {
         // SAFETY: the `&` to the slots lives only for `len`, which no
         // `alloc` runs during.
         let slots = unsafe { self.slots.as_ref() };
@@ -57,13 +57,13 @@ struct Slots<T> {}
 impl<T> Slots<T> {
     /// No values. It allocates nothing until something's put in.
     #[intrinsic]
-    fn new() -> Slots<T>;
+    fn new() -> Slots<T> ends;
 
     /// Moves `v` into a box of its own, and gives a reference to it there.
     #[intrinsic]
-    fn alloc(&mut self, v: T) -> &mut T with alloc;
+    fn alloc(&mut self, v: T) -> &mut T with alloc ends;
 
     /// How many values have been put in.
     #[intrinsic]
-    fn len(&self) -> usize;
+    fn len(&self) -> usize ends;
 }

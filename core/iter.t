@@ -15,11 +15,12 @@ export trait Iterator {
     fn next(&mut self) -> Option<Self::Item> with Self::e;
 
     /// Gives `f` of each value. Nothing is called until it's iterated.
-    fn map<U, F: FnMut(Self::Item) -> U>(self, f: F) -> Map<Self, F> { Map { iter: self, f } }
+    fn map<U, F: FnMut(Self::Item) -> U>(self, f: F) -> Map<Self, F> ends { Map { iter: self, f } }
 
     /// The values `p` says `true` of, throwing the rest away. `p` takes each
     /// by `&`, for as long as the call, so `|x: &i64| *x > 0` will do.
     fn filter<P: FnMut(&Self::Item) -> bool>(self, p: P) -> Filter<Self, P>
+    ends
     where
         Self::Item: Discard,
     { Filter { iter: self, p } }
@@ -44,14 +45,14 @@ export trait Iterator {
     /// Each value with its index, counting from 0: `(0, a)`, `(1, b)`, ..
     /// Counting past the greatest `usize` panics, which one that says how
     /// many it has at most, a `BoundedIterator`, can't.
-    fn enumerate(self) -> { e: Enumerate<Self> | e.index() == 0 } {
+    fn enumerate(self) -> { e: Enumerate<Self> | e.index() == 0 } ends {
         Enumerate { iter: self, next: 0 }
     }
 
     /// A value of each, in pairs, `(a, x)`, `(b, y)`, .., until either runs
     /// out. A value of `self`'s with none of `other`'s to go with it is
     /// thrown away, so those must be `Discard`.
-    fn zip<J: Iterator>(self, other: J) -> Zip<Self, J> where Self::Item: Discard {
+    fn zip<J: Iterator>(self, other: J) -> Zip<Self, J> ends where Self::Item: Discard {
         Zip { a: self, b: other }
     }
 
@@ -60,13 +61,13 @@ export trait Iterator {
     /// `None` it's asked for no more, nor `other` once it has, from the
     /// back. It's no `BoundedIterator`, as the two together may have more
     /// values than a `usize` can count.
-    fn chain<J: Iterator<Item = Self::Item>>(self, other: J) -> Chain<Self, J> {
+    fn chain<J: Iterator<Item = Self::Item>>(self, other: J) -> Chain<Self, J> ends {
         Chain { a: self, b: other, a_done: false, b_done: false }
     }
 
     /// The values after the first `n`, which are thrown away, so they must
     /// be `Discard`.
-    fn skip(self, n: usize) -> Skip<Self> where Self::Item: Discard { Skip { iter: self, n } }
+    fn skip(self, n: usize) -> Skip<Self> ends where Self::Item: Discard { Skip { iter: self, n } }
 
     /// How many values there are, throwing each away. Counting past the
     /// greatest `usize` panics, which one that says how many it has at
@@ -125,7 +126,7 @@ export trait Iterator {
 
     /// Its values back to front, of an iterator that can give them from
     /// the back (`DoubleEndedIterator`).
-    fn rev(self) -> Rev<Self> where Self: DoubleEndedIterator { Rev { iter: self } }
+    fn rev(self) -> Rev<Self> ends where Self: DoubleEndedIterator { Rev { iter: self } }
 
     /// Its values, put in a collection `C` that's made of them, in order:
     /// `it.collect::<List<u8>>()`, or with the type said where it goes,
@@ -267,7 +268,7 @@ export trait FromIterator {
 impl<I: Iterator> IntoIterator for I {
     type IntoIter = I;
 
-    fn into_iter(self) -> I { self }
+    fn into_iter(self) -> I ends { self }
 }
 
 /// Iterating through a mutable reference iterates what it points to, which
@@ -277,7 +278,7 @@ impl<'a, I: Iterator> Iterator for &'a mut I {
     effect e = I::e;
 
     #[blame_caller]
-    fn next(&mut self) -> Option<I::Item> with I::e { (**self).next() }
+    fn next(&mut self) -> Option<I::Item> with I::e ends { (**self).next() }
 }
 
 /// What `Iterator::map` gives: `f` of what `iter` does.
@@ -389,7 +390,7 @@ impl<I: Iterator> Iterator for Enumerate<I> {
     fn next(
         &mut self,
     ) -> { r: Option<{ p: Self::Item | p.0 == old(self.index()) }> | r.is_some() == (self.index() > old(self.index())) }
-    with {I::e, panic unless I: BoundedIterator}
+    with {I::e, panic unless I: BoundedIterator} ends
     ensures
         self.index() <= old(self.index()) + 1,
     {
@@ -428,7 +429,7 @@ impl<A: Iterator, B: Iterator> Iterator for Zip<A, B> where A::Item: Discard {
     effect e = {A::e, B::e};
 
     #[blame_caller]
-    fn next(&mut self) -> Option<(A::Item, B::Item)> with {A::e, B::e} {
+    fn next(&mut self) -> Option<(A::Item, B::Item)> with {A::e, B::e} ends {
         match self.a.next() {
             Some(x) => match self.b.next() {
                 Some(y) => Some((x, y)),
@@ -469,7 +470,7 @@ impl<A: Iterator, B: Iterator<Item = A::Item>> Iterator for Chain<A, B> {
     effect e = {A::e, B::e};
 
     #[blame_caller]
-    fn next(&mut self) -> Option<A::Item> with {A::e, B::e} {
+    fn next(&mut self) -> Option<A::Item> with {A::e, B::e} ends {
         if !self.a_done {
             match self.a.next() {
                 Some(x) => return Some(x),
@@ -486,7 +487,7 @@ impl<
     B: DoubleEndedIterator<Item = A::Item>,
 > DoubleEndedIterator for Chain<A, B> {
     #[blame_caller]
-    fn next_back(&mut self) -> Option<A::Item> with {A::e, B::e} {
+    fn next_back(&mut self) -> Option<A::Item> with {A::e, B::e} ends {
         if !self.b_done {
             match self.b.next_back() {
                 Some(x) => return Some(x),
@@ -503,18 +504,18 @@ export struct Once<T> { v: Option<T> }
 
 /// An iterator that gives `v`, and then no more: `it.chain(once(x))` is
 /// `it` with `x` after it.
-export fn once<T>(v: T) -> { o: Once<T> | o.len() == 1 } { Once { v: Some(v) } }
+export fn once<T>(v: T) -> { o: Once<T> | o.len() == 1 } ends { Once { v: Some(v) } }
 
 impl<T> Iterator for Once<T> {
     type Item = T;
     effect e = {};
 
-    fn next(&mut self) -> Option<T> { self.v.take() }
+    fn next(&mut self) -> Option<T> ends { self.v.take() }
 }
 
 /// From the back, the same one value.
 impl<T> DoubleEndedIterator for Once<T> {
-    fn next_back(&mut self) -> Option<T> { self.v.take() }
+    fn next_back(&mut self) -> Option<T> ends { self.v.take() }
 }
 
 /// One value, until it's given, and then none.
@@ -573,12 +574,12 @@ impl<I: DoubleEndedIterator> Iterator for Rev<I> {
     effect e = I::e;
 
     #[blame_caller]
-    fn next(&mut self) -> Option<I::Item> with I::e { self.iter.next_back() }
+    fn next(&mut self) -> Option<I::Item> with I::e ends { self.iter.next_back() }
 }
 
 impl<I: DoubleEndedIterator> DoubleEndedIterator for Rev<I> {
     #[blame_caller]
-    fn next_back(&mut self) -> Option<I::Item> with I::e { self.iter.next() }
+    fn next_back(&mut self) -> Option<I::Item> with I::e ends { self.iter.next() }
 }
 
 /// As many as `iter` has yet to give, at most, from the other end: which

@@ -1295,6 +1295,13 @@ fn effects_span(f: &FnDecl) -> Span {
     Span::new(start, end)
 }
 
+/// Where `f`'s effects end, or would if it said them: where it says it
+/// `ends`.
+pub(super) fn after_effects(f: &FnDecl) -> Span {
+    let end = effects_span(f).end;
+    Span::new(end, end)
+}
+
 /// The fix that writes `effects`, inferred, as `f`'s: `with {}` if there
 /// are none, which then says so.
 pub(super) fn inferred_fix(f: &FnDecl, effects: &Type) -> Fix {

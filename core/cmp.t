@@ -31,7 +31,7 @@ export trait Ord: Eq {
     fn cmp(&self, other: &Self) -> Ordering;
 
     /// Is `self` less than `other`?
-    fn lt(&self, other: &Self) -> bool {
+    fn lt(&self, other: &Self) -> bool ends {
         match self.cmp(other) {
             Ordering::Less => true,
             _ => false,
@@ -39,7 +39,7 @@ export trait Ord: Eq {
     }
 
     /// Is `self` less than or equal to `other`?
-    fn le(&self, other: &Self) -> bool {
+    fn le(&self, other: &Self) -> bool ends {
         match self.cmp(other) {
             Ordering::Greater => false,
             _ => true,
@@ -47,7 +47,7 @@ export trait Ord: Eq {
     }
 
     /// Is `self` greater than `other`?
-    fn gt(&self, other: &Self) -> bool {
+    fn gt(&self, other: &Self) -> bool ends {
         match self.cmp(other) {
             Ordering::Greater => true,
             _ => false,
@@ -55,7 +55,7 @@ export trait Ord: Eq {
     }
 
     /// Is `self` greater than or equal to `other`?
-    fn ge(&self, other: &Self) -> bool {
+    fn ge(&self, other: &Self) -> bool ends {
         match self.cmp(other) {
             Ordering::Less => false,
             _ => true,
@@ -70,18 +70,18 @@ export trait Ord: Eq {
 /// method of its own, and `Ord`'s methods only take values and give back
 /// none, so a type parameter `Ord` bounds can be a refined type (see
 /// docs/60-refined-type-arguments.md). What it gives is `a` or `b`.
-export fn max<T: Ord + Discard>(a: T, b: T) -> T {
+export fn max<T: Ord + Discard>(a: T, b: T) -> T ends {
     if b.lt(&a) { a } else { b }
 }
 
 /// The lesser of `a` and `b`, `a` if they're equal. The other one is
 /// thrown away.
-export fn min<T: Ord + Discard>(a: T, b: T) -> T {
+export fn min<T: Ord + Discard>(a: T, b: T) -> T ends {
     if b.lt(&a) { b } else { a }
 }
 
 /// Integers in their order, which `<` says.
-fn compare<T: Int>(a: T, b: T) -> Ordering with {} {
+fn compare<T: Int>(a: T, b: T) -> Ordering with {} ends {
     if a < b { Ordering::Less } else if a == b { Ordering::Equal } else { Ordering::Greater }
 }
 
@@ -89,24 +89,24 @@ fn compare<T: Int>(a: T, b: T) -> Ordering with {} {
 /// which overlaps none of the others, as `Int` is sealed (see
 /// docs/29-closed-and-sealed-traits.md).
 impl<T: Int> Ord for T {
-    fn cmp(&self, other: &T) -> Ordering { compare(*self, *other) }
+    fn cmp(&self, other: &T) -> Ordering ends { compare(*self, *other) }
 }
 
 /// Characters by their numbers, the Unicode scalar values: `'a'` before
 /// `'b'`, and `'z'` before `'é'`.
 impl Ord for char {
-    fn cmp(&self, other: &char) -> Ordering { compare(*self as u32, *other as u32) }
+    fn cmp(&self, other: &char) -> Ordering ends { compare(*self as u32, *other as u32) }
 }
 
 /// References by what they point to, as `==` compares them: so `a < b` of
 /// two `&str`s compares the strings, and of two `&[T]`s the slices.
 impl<'a, unsized T: Ord> Ord for &'a T {
-    fn cmp(&self, other: &&'a T) -> Ordering { (**self).cmp(*other) }
+    fn cmp(&self, other: &&'a T) -> Ordering ends { (**self).cmp(*other) }
 }
 
 /// `false` before `true`: the order in which `a <= b` means `a` implies `b`.
 impl Ord for bool {
-    fn cmp(&self, other: &bool) -> Ordering {
+    fn cmp(&self, other: &bool) -> Ordering ends {
         if *self == *other {
             Ordering::Equal
         } else if *other {

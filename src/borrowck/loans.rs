@@ -86,6 +86,8 @@ fn accesses(s: &Statement) -> Vec<(Place, Access)> {
         | StmtKind::Holds(_)
         | StmtKind::Starts(_)
         | StmtKind::Guessed(_)
+        | StmtKind::Enters(_)
+        | StmtKind::Down(_)
         | StmtKind::Kept(_)
         | StmtKind::Drop(..)
         | StmtKind::Free(_) => {}
@@ -323,6 +325,8 @@ fn effect(b: &Builder, at: &Where, live: &mut Set, s: &Statement, point: Point) 
         | StmtKind::Holds(_)
         | StmtKind::Starts(_)
         | StmtKind::Guessed(_)
+        | StmtKind::Enters(_)
+        | StmtKind::Down(_)
         | StmtKind::Kept(_)
         | StmtKind::Drop(..)
         | StmtKind::Free(_) => None,

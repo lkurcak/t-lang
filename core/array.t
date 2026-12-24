@@ -27,22 +27,22 @@ impl<T, const N: usize> [T; N] {
 
     /// All its values, as a slice.
     #[intrinsic]
-    export fn as_slice(&self) -> { s: &[T] | s.len() == self.len() };
+    export fn as_slice(&self) -> { s: &[T] | s.len() == self.len() } ends;
 
     /// All its values, as a slice to change them through.
     #[intrinsic]
-    export fn as_mut_slice(&mut self) -> { s: &mut [T] | s.len() == old(self.len()) };
+    export fn as_mut_slice(&mut self) -> { s: &mut [T] | s.len() == old(self.len()) } ends;
 
     /// The value at `i`, which is less than `len()`, so there's one: `a[i]`
     /// is `*a.index(i)`.
-    export fn index(&self, i: { i: usize | i < self.len() }) -> &T {
+    export fn index(&self, i: { i: usize | i < self.len() }) -> &T ends {
         let s = self.as_slice();
         &s[i]
     }
 
     /// The value at `i`, which is less than `len()`, to change: `a[i] = v`
     /// is `*a.index_mut(i) = v`.
-    export fn index_mut(&mut self, i: { i: usize | i < self.len() }) -> &mut T {
+    export fn index_mut(&mut self, i: { i: usize | i < self.len() }) -> &mut T ends {
         let s = self.as_mut_slice();
         &mut s[i]
     }
@@ -52,29 +52,31 @@ impl<T, const N: usize> [T; N] {
     export fn slice<'a>(
         &'a self,
         r: { r: Range<usize> | r.start() <= r.end() && r.end() <= self.len() },
-    ) -> { t: &'a [T] | t.len() + r.start() == r.end() } { self.as_slice().slice(r) }
+    ) -> { t: &'a [T] | t.len() + r.start() == r.end() } ends { self.as_slice().slice(r) }
 
     /// Its values from index `r.start()` up to, not including, `r.end()`,
     /// as a slice to change them through.
     export fn slice_mut<'a>(
         &'a mut self,
         r: { r: Range<usize> | r.start() <= r.end() && r.end() <= self.len() },
-    ) -> { t: &'a mut [T] | t.len() + r.start() == r.end() } { self.as_mut_slice().slice_mut(r) }
+    ) -> { t: &'a mut [T] | t.len() + r.start() == r.end() } ends {
+        self.as_mut_slice().slice_mut(r)
+    }
 
     /// The value at `i`, or `None` if there's none: if `i` isn't less than
     /// `len()`, as its result says.
-    export fn get(&self, i: usize) -> { r: Option<&T> | r.is_some() == (i < self.len()) } {
+    export fn get(&self, i: usize) -> { r: Option<&T> | r.is_some() == (i < self.len()) } ends {
         self.as_slice().get(i)
     }
 
     /// The value at `i`, to change, or `None` if there's none.
-    export fn get_mut(&mut self, i: usize) -> Option<&mut T> { self.as_mut_slice().get_mut(i) }
+    export fn get_mut(&mut self, i: usize) -> Option<&mut T> ends { self.as_mut_slice().get_mut(i) }
 
     /// Its values, by reference, front to back.
-    export fn iter(&self) -> { it: Iter<T> | it.len() == N } { self.as_slice().iter() }
+    export fn iter(&self) -> { it: Iter<T> | it.len() == N } ends { self.as_slice().iter() }
 
     /// Its values, to change, front to back.
-    export fn iter_mut(&mut self) -> { it: IterMut<T> | it.len() == N } {
+    export fn iter_mut(&mut self) -> { it: IterMut<T> | it.len() == N } ends {
         self.as_mut_slice().iter_mut()
     }
 }
@@ -83,7 +85,7 @@ impl<T, const N: usize> [T; N] {
 impl<'a, T, const N: usize> IntoIterator for &'a [T; N] {
     type IntoIter = Iter<'a, T>;
 
-    fn into_iter(self) -> { it: Iter<'a, T> | it.len() == N } { self.iter() }
+    fn into_iter(self) -> { it: Iter<'a, T> | it.len() == N } ends { self.iter() }
 }
 
 /// `for x in &mut a`: a reference to change each of its values through,
@@ -91,7 +93,7 @@ impl<'a, T, const N: usize> IntoIterator for &'a [T; N] {
 impl<'a, T, const N: usize> IntoIterator for &'a mut [T; N] {
     type IntoIter = IterMut<'a, T>;
 
-    fn into_iter(self) -> { it: IterMut<'a, T> | it.len() == N } { self.iter_mut() }
+    fn into_iter(self) -> { it: IterMut<'a, T> | it.len() == N } ends { self.iter_mut() }
 }
 
 /// `for x in a`, for an array of copies: a copy of each of its values,
@@ -101,7 +103,7 @@ impl<'a, T, const N: usize> IntoIterator for &'a mut [T; N] {
 impl<T: Copy, const N: usize> IntoIterator for [T; N] {
     type IntoIter = IntoIter<T, N>;
 
-    fn into_iter(self) -> { it: IntoIter<T, N> | it.len() == N } {
+    fn into_iter(self) -> { it: IntoIter<T, N> | it.len() == N } ends {
         IntoIter { values: self, next: 0 }
     }
 }
@@ -115,7 +117,7 @@ impl<T: Copy, const N: usize> Iterator for IntoIter<T, N> {
     type Item = T;
     effect e = {};
 
-    fn next(&mut self) -> Option<T> {
+    fn next(&mut self) -> Option<T> ends {
         let i = self.next;
         if i < self.values.len() {
             self.next = i + 1;

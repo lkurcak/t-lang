@@ -27,27 +27,27 @@ export struct Ptr<T> {}
 impl<T> Ptr<T> {
     /// The address of nothing: C's `NULL`.
     #[intrinsic]
-    export fn null() -> Ptr<T>;
+    export fn null() -> Ptr<T> ends;
 
     /// Is it `null()`? C gives back one where it has nothing to give.
     #[intrinsic]
-    export fn is_null(self) -> bool;
+    export fn is_null(self) -> bool ends;
 
     /// The address of what `r` points to, for C to read, as long as it's
     /// there. Nothing may write through it: what T knows of a value
     /// changes only through a `&mut` (lemma F2 of docs/112-ffi.md).
     #[intrinsic]
-    export fn to(r: &T) -> Ptr<T>;
+    export fn to(r: &T) -> Ptr<T> ends;
 
     /// The address of `s`'s first value, and so of all of them, in a row,
     /// for C to read: as `to`, but for an empty slice too.
     #[intrinsic]
-    export fn to_first(s: &[T]) -> Ptr<T>;
+    export fn to_first(s: &[T]) -> Ptr<T> ends;
 
     /// The same address, of a `U`: a `void *` of C's, or what it points to
     /// as C says it is.
     #[intrinsic]
-    export fn cast<U>(self) -> Ptr<U>;
+    export fn cast<U>(self) -> Ptr<U> ends;
 
     /// The `n` values at the address, in a row, as a slice.
     ///
@@ -59,7 +59,7 @@ impl<T> Ptr<T> {
     /// greatest `isize` of bytes, as anything in memory does, so a slice's
     /// length is at most that (docs/137-t-grep-found.md).
     #[intrinsic]
-    export fn slice<'a>(self, n: usize) -> { s: &'a [T] | s.len() == n } with unsafe;
+    export fn slice<'a>(self, n: usize) -> { s: &'a [T] | s.len() == n } with unsafe ends;
 
     /// The `n` values at the address, in a row, as a slice to change.
     ///
@@ -68,7 +68,7 @@ impl<T> Ptr<T> {
     /// As `slice`'s, and they're no value of T's but those: memory C owns,
     /// which nothing else reads or writes while the slice lives.
     #[intrinsic]
-    export fn slice_mut<'a>(self, n: usize) -> { s: &'a mut [T] | s.len() == n } with unsafe;
+    export fn slice_mut<'a>(self, n: usize) -> { s: &'a mut [T] | s.len() == n } with unsafe ends;
 }
 
 impl<T: Copy> Ptr<T> {
@@ -79,7 +79,7 @@ impl<T: Copy> Ptr<T> {
     /// The address isn't null, and is aligned for a `T`, and a `T` is
     /// there.
     #[intrinsic]
-    export fn read(self) -> T with unsafe;
+    export fn read(self) -> T with unsafe ends;
 
     /// Writes `value` at the address.
     ///
@@ -89,7 +89,7 @@ impl<T: Copy> Ptr<T> {
     /// for one that's no value of T's: C's, as C gave it, or said it may
     /// be written. Not one `to` gave.
     #[intrinsic]
-    export fn write(self, value: T) with unsafe;
+    export fn write(self, value: T) with unsafe ends;
 }
 
 /// A C string, borrowed: bytes that end in a 0, which C reads up to, and
@@ -124,7 +124,7 @@ impl<'a> CStr<'a> {
     /// # Safety
     ///
     /// `b`'s last byte is a 0, and it has no other.
-    export fn from_bytes_unchecked(b: { b: &'a [u8] | b.len() > 0 }) -> CStr<'a> with unsafe {
+    export fn from_bytes_unchecked(b: { b: &'a [u8] | b.len() > 0 }) -> CStr<'a> with unsafe ends {
         CStr { bytes: b }
     }
 
@@ -135,21 +135,21 @@ impl<'a> CStr<'a> {
     /// `p` isn't null, and the bytes from it on, up to and with a 0, are
     /// there, and nothing writes them while it lives, T or C.
     #[intrinsic]
-    export fn from_ptr(p: Ptr<u8>) -> CStr<'a> with unsafe;
+    export fn from_ptr(p: Ptr<u8>) -> CStr<'a> with unsafe ends;
 
     /// Its bytes, without the 0.
-    export fn to_bytes(self) -> &'a [u8] with {} {
+    export fn to_bytes(self) -> &'a [u8] with {} ends {
         let b = self.bytes;
         b.slice(0..b.len() - 1)
     }
 
     /// Its bytes and the 0.
-    export fn to_bytes_with_nul(self) -> { b: &'a [u8] | b.len() > 0 } with {} { self.bytes }
+    export fn to_bytes_with_nul(self) -> { b: &'a [u8] | b.len() > 0 } with {} ends { self.bytes }
 
     /// Its text, without the 0, or `None` if its bytes aren't UTF-8.
     export fn to_str(self) -> Option<&'a str> with {} { crate::str::from_utf8(self.to_bytes()) }
 
     /// Where its first byte is, to give C, as an `extern fn` that takes it
     /// does.
-    export fn as_ptr(self) -> Ptr<u8> with {} { Ptr::to_first(self.bytes) }
+    export fn as_ptr(self) -> Ptr<u8> with {} ends { Ptr::to_first(self.bytes) }
 }

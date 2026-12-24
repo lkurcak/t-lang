@@ -209,6 +209,7 @@ impl<'p> Cx<'p> {
             is_static: f.is_static,
             ext: f.ext,
             ensures: f.ensures.clone(),
+            ends: f.ends.clone(),
         };
         (decl, nested)
     }

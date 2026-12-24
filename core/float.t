@@ -23,11 +23,11 @@ export use self::dec::ParseFloatError;
 
 /// The square root of `x`, rounded once.
 #[intrinsic]
-fn sqrt<F: Float>(x: F) -> F;
+fn sqrt<F: Float>(x: F) -> F ends;
 
 /// `x · a + b`, rounded once.
 #[intrinsic]
-fn mul_add<F: Float>(x: F, a: F, b: F) -> F;
+fn mul_add<F: Float>(x: F, a: F, b: F) -> F ends;
 
 /// Whether `mul_add` is the machine's own instruction where the program
 /// runs, rather than worked out in software, many times slower: for
@@ -39,11 +39,11 @@ pub fn fused() -> bool;
 
 /// The `F` nearest integer `n`, ties to even.
 #[intrinsic]
-fn nearest<F: Float, T: Int>(n: T) -> F;
+fn nearest<F: Float, T: Int>(n: T) -> F ends;
 
 /// The `F` nearest `x`, ties to even.
 #[intrinsic]
-fn nearest_f64<F: Float>(x: f64) -> F;
+fn nearest_f64<F: Float>(x: f64) -> F ends;
 
 /// `x` toward zero, to an integer, if it's less than `big` either way, the
 /// least power of two whose neighbours are all integers: adding `big` to
@@ -65,12 +65,12 @@ fn trunc_below<F: Float>(x: F, big: F) -> F with {} {
 /// bit is `sign`: unsigned, ascending in IEEE 754's total order. A negative
 /// one's bits, every one flipped, are less the less it is, and below every
 /// positive one's, which get the top bit set.
-fn order_key(b: u64, sign: u64) -> u64 with {} {
+fn order_key(b: u64, sign: u64) -> u64 with {} ends {
     if b >= sign { !b } else { b | 0x8000_0000_0000_0000 }
 }
 
 /// `a` against `b`, as unsigned keys.
-fn by_keys(a: u64, b: u64) -> Ordering with {} {
+fn by_keys(a: u64, b: u64) -> Ordering with {} ends {
     if a < b { Ordering::Less } else if a == b { Ordering::Equal } else { Ordering::Greater }
 }
 
@@ -78,46 +78,46 @@ impl f64 {
     /// Its bits: the sign, then 11 of the exponent, then 52 of the
     /// significand, as IEEE 754 lays them out.
     #[intrinsic]
-    export fn to_bits(self) -> u64;
+    export fn to_bits(self) -> u64 ends;
 
     /// The `f64` of bits `b`: a NaN keeps every one of them.
     #[intrinsic]
-    export fn from_bits(b: u64) -> f64;
+    export fn from_bits(b: u64) -> f64 ends;
 }
 
 impl f32 {
     /// Its bits: the sign, then 8 of the exponent, then 23 of the
     /// significand.
     #[intrinsic]
-    export fn to_bits(self) -> u32;
+    export fn to_bits(self) -> u32 ends;
 
     /// The `f32` of bits `b`.
     #[intrinsic]
-    export fn from_bits(b: u32) -> f32;
+    export fn from_bits(b: u32) -> f32 ends;
 }
 
 impl Float for f64 {
-    fn nearest<T: Int>(n: T) -> f64 { nearest(n) }
+    fn nearest<T: Int>(n: T) -> f64 ends { nearest(n) }
 
-    fn nearest_f64(x: f64) -> f64 { x }
+    fn nearest_f64(x: f64) -> f64 ends { x }
 
-    fn infinity() -> f64 { f64::from_bits(0x7FF0_0000_0000_0000) }
+    fn infinity() -> f64 ends { f64::from_bits(0x7FF0_0000_0000_0000) }
 
-    fn nan() -> f64 { f64::from_bits(0x7FF8_0000_0000_0000) }
+    fn nan() -> f64 ends { f64::from_bits(0x7FF8_0000_0000_0000) }
 
-    fn greatest() -> f64 { 1.7976931348623157e308 }
+    fn greatest() -> f64 ends { 1.7976931348623157e308 }
 
-    fn least_positive() -> f64 { 2.2250738585072014e-308 }
+    fn least_positive() -> f64 ends { 2.2250738585072014e-308 }
 
-    fn epsilon() -> f64 { 2.220446049250313e-16 }
+    fn epsilon() -> f64 ends { 2.220446049250313e-16 }
 
-    fn is_sign_negative(self) -> bool { self.to_bits() >= 0x8000_0000_0000_0000 }
+    fn is_sign_negative(self) -> bool ends { self.to_bits() >= 0x8000_0000_0000_0000 }
 
     fn trunc(self) -> f64 { trunc_below(self, 4503599627370496.0) }
 
-    fn sqrt(self) -> f64 { sqrt(self) }
+    fn sqrt(self) -> f64 ends { sqrt(self) }
 
-    fn mul_add(self, a: f64, b: f64) -> f64 { mul_add(self, a, b) }
+    fn mul_add(self, a: f64, b: f64) -> f64 ends { mul_add(self, a, b) }
 
     fn exp(self) -> f64 { math::exp_f64(self) }
 
@@ -175,34 +175,34 @@ impl Float for f64 {
         sum::dot::<f64, 8>(a, b, 8 * sum::ROWS)
     }
 
-    fn total_cmp(&self, other: &f64) -> Ordering {
+    fn total_cmp(&self, other: &f64) -> Ordering ends {
         let sign = 0x8000_0000_0000_0000;
         by_keys(order_key(self.to_bits(), sign), order_key(other.to_bits(), sign))
     }
 }
 
 impl Float for f32 {
-    fn nearest<T: Int>(n: T) -> f32 { nearest(n) }
+    fn nearest<T: Int>(n: T) -> f32 ends { nearest(n) }
 
-    fn nearest_f64(x: f64) -> f32 { nearest_f64(x) }
+    fn nearest_f64(x: f64) -> f32 ends { nearest_f64(x) }
 
-    fn infinity() -> f32 { f32::from_bits(0x7F80_0000) }
+    fn infinity() -> f32 ends { f32::from_bits(0x7F80_0000) }
 
-    fn nan() -> f32 { f32::from_bits(0x7FC0_0000) }
+    fn nan() -> f32 ends { f32::from_bits(0x7FC0_0000) }
 
-    fn greatest() -> f32 { 3.4028235e38 }
+    fn greatest() -> f32 ends { 3.4028235e38 }
 
-    fn least_positive() -> f32 { 1.1754944e-38 }
+    fn least_positive() -> f32 ends { 1.1754944e-38 }
 
-    fn epsilon() -> f32 { 1.1920929e-7 }
+    fn epsilon() -> f32 ends { 1.1920929e-7 }
 
-    fn is_sign_negative(self) -> bool { self.to_bits() >= 0x8000_0000 }
+    fn is_sign_negative(self) -> bool ends { self.to_bits() >= 0x8000_0000 }
 
     fn trunc(self) -> f32 { trunc_below(self, 8388608.0) }
 
-    fn sqrt(self) -> f32 { sqrt(self) }
+    fn sqrt(self) -> f32 ends { sqrt(self) }
 
-    fn mul_add(self, a: f32, b: f32) -> f32 { mul_add(self, a, b) }
+    fn mul_add(self, a: f32, b: f32) -> f32 ends { mul_add(self, a, b) }
 
     fn exp(self) -> f32 { math::exp_f32(self) }
 
@@ -260,7 +260,7 @@ impl Float for f32 {
         sum::dot::<f32, 16>(a, b, 16 * sum::ROWS)
     }
 
-    fn total_cmp(&self, other: &f32) -> Ordering {
+    fn total_cmp(&self, other: &f32) -> Ordering ends {
         let sign = 0x8000_0000;
         by_keys(order_key(self.to_bits() as u64, sign), order_key(other.to_bits() as u64, sign))
     }

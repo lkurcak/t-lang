@@ -93,12 +93,12 @@ export sealed trait Float: Copy {
     fn is_finite(self) -> bool { self - self == self - self }
 
     /// It without its sign: its sign bit cleared, of a NaN too.
-    fn abs(self) -> Self {
+    fn abs(self) -> Self ends {
         if self.is_sign_negative() { -self } else { self }
     }
 
     /// It with `sign`'s sign: its magnitude, and `sign`'s sign bit.
-    fn copysign(self, sign: Self) -> Self {
+    fn copysign(self, sign: Self) -> Self ends {
         if self.is_sign_negative() == sign.is_sign_negative() { self } else { -self }
     }
 
@@ -106,21 +106,21 @@ export sealed trait Float: Copy {
     fn trunc(self) -> Self;
 
     /// The greatest integer at most it: `floor(-2.5)` is `-3.0`.
-    fn floor(self) -> Self {
+    fn floor(self) -> Self ends {
         let t = self.trunc();
         if self < t { t - 1.0 } else { t }
     }
 
     /// The least integer at least it: `ceil(2.1)` is `3.0`, and `ceil(-0.5)`
     /// is `-0.0`.
-    fn ceil(self) -> Self {
+    fn ceil(self) -> Self ends {
         let t = self.trunc();
         if self > t { t + 1.0 } else { t }
     }
 
     /// The integer nearest it, halfway ones away from zero: `round(2.5)` is
     /// `3.0`, and `round(-2.5)` is `-3.0`.
-    fn round(self) -> Self {
+    fn round(self) -> Self ends {
         let a = self.abs();
         let t = a.trunc();
         // `a - t` is exact: `t` is within a factor of 2 of `a`, or 0.
@@ -290,16 +290,16 @@ export sealed trait Float: Copy {
 /// The least value of integer type `T`: `least::<i8>()` is -128, and
 /// `least::<u8>()` is 0. The checker knows it is.
 #[intrinsic]
-export fn least<T: Int>() -> T;
+export fn least<T: Int>() -> T ends;
 
 /// The greatest value of integer type `T`: `greatest::<u8>()` is 255.
 /// The checker knows it is.
 #[intrinsic]
-export fn greatest<T: Int>() -> T;
+export fn greatest<T: Int>() -> T ends;
 
 /// `a + b`, or `None` if it doesn't fit in a `T`: what's in the `Some` is
 /// known to be `a + b`, so it can be used where that's needed.
-export fn checked_add<T: Int>(a: T, b: T) -> Option<{ v: T | v == a + b }> {
+export fn checked_add<T: Int>(a: T, b: T) -> Option<{ v: T | v == a + b }> ends {
     if b > 0 {
         if a <= greatest::<T>() - b { Some(a + b) } else { None }
     } else if a >= least::<T>() - b {
@@ -310,7 +310,7 @@ export fn checked_add<T: Int>(a: T, b: T) -> Option<{ v: T | v == a + b }> {
 }
 
 /// `a - b`, or `None` if it doesn't fit in a `T`.
-export fn checked_sub<T: Int>(a: T, b: T) -> Option<{ v: T | v == a - b }> {
+export fn checked_sub<T: Int>(a: T, b: T) -> Option<{ v: T | v == a - b }> ends {
     if b < 0 {
         if a <= greatest::<T>() + b { Some(a - b) } else { None }
     } else if a >= least::<T>() + b {
@@ -324,7 +324,7 @@ export fn checked_sub<T: Int>(a: T, b: T) -> Option<{ v: T | v == a - b }> {
 /// further from 0 than the greatest (or least) `T` divided by `b`: what
 /// `/` gives, the checker knows, is within one `b` of what's divided, on
 /// the side of zero (docs/51-products.md).
-export fn checked_mul<T: Int>(a: T, b: T) -> Option<{ v: T | v == a * b }> {
+export fn checked_mul<T: Int>(a: T, b: T) -> Option<{ v: T | v == a * b }> ends {
     if a == 0 || b == 0 {
         Some(0)
     } else if a > 0 {
@@ -348,18 +348,18 @@ export fn checked_mul<T: Int>(a: T, b: T) -> Option<{ v: T | v == a * b }> {
 /// doesn't fit in a `T`, as the least `i8` divided by -1 doesn't. That's
 /// `b < 0 && b + 1 == 0` here, as -1 isn't a literal of every integer
 /// type.
-export fn checked_div<T: Int>(a: T, b: T) -> Option<T> {
+export fn checked_div<T: Int>(a: T, b: T) -> Option<T> ends {
     if b == 0 || (b < 0 && b + 1 == 0 && a == least::<T>()) { None } else { Some(a / b) }
 }
 
 /// `a % b`, which has the sign of `a`, or `None` where `checked_div` is.
-export fn checked_rem<T: Int>(a: T, b: T) -> Option<T> {
+export fn checked_rem<T: Int>(a: T, b: T) -> Option<T> ends {
     if b == 0 || (b < 0 && b + 1 == 0 && a == least::<T>()) { None } else { Some(a % b) }
 }
 
 /// `-a`, or `None` if it doesn't fit in a `T`: for the least value of a
 /// signed type, and for all but 0 of an unsigned one.
-export fn checked_neg<T: Int>(a: T) -> Option<{ v: T | v == -a }> {
+export fn checked_neg<T: Int>(a: T) -> Option<{ v: T | v == -a }> ends {
     if a > 0 {
         if a + least::<T>() <= 0 { Some(-a) } else { None }
     } else if a + greatest::<T>() >= 0 {
@@ -371,7 +371,7 @@ export fn checked_neg<T: Int>(a: T) -> Option<{ v: T | v == -a }> {
 
 /// `a + b`, modulo 2^w for a `T` that's `w` bits wide: past the greatest
 /// value, it goes on from the least. `wrapping_add(255u8, 1)` is 0.
-export fn wrapping_add<T: Int>(a: T, b: T) -> T {
+export fn wrapping_add<T: Int>(a: T, b: T) -> T ends {
     if b > 0 {
         if a <= greatest::<T>() - b {
             a + b
@@ -390,7 +390,9 @@ export fn wrapping_add<T: Int>(a: T, b: T) -> T {
 /// `a + b`, or the greatest value of `T` if it's more, or the least if it's
 /// less: `saturating_add(250u8, 10)` is 255. It's at least `a` when `b`
 /// isn't negative, and at most `a` when `b` isn't positive.
-export fn saturating_add<T: Int>(a: T, b: T) -> { v: T | (b < 0 || v >= a) && (b > 0 || v <= a) } {
+export fn saturating_add<T: Int>(a: T, b: T) -> { v: T | (b < 0 || v >= a) && (b > 0 || v <= a) }
+ends
+{
     if b > 0 {
         if a <= greatest::<T>() - b { a + b } else { greatest::<T>() }
     } else if a >= least::<T>() - b {
@@ -402,7 +404,9 @@ export fn saturating_add<T: Int>(a: T, b: T) -> { v: T | (b < 0 || v >= a) && (b
 
 /// `a - b`, or the greatest value of `T` if it's more, or the least if it's
 /// less: `saturating_sub(3u8, 4)` is 0.
-export fn saturating_sub<T: Int>(a: T, b: T) -> { v: T | (b > 0 || v >= a) && (b < 0 || v <= a) } {
+export fn saturating_sub<T: Int>(a: T, b: T) -> { v: T | (b > 0 || v >= a) && (b < 0 || v <= a) }
+ends
+{
     if b < 0 {
         if a <= greatest::<T>() + b { a - b } else { greatest::<T>() }
     } else if a >= least::<T>() + b {
@@ -414,7 +418,7 @@ export fn saturating_sub<T: Int>(a: T, b: T) -> { v: T | (b > 0 || v >= a) && (b
 
 /// `-a`, modulo 2^w: `wrapping_neg(1u8)` is 255, and the least value of a
 /// signed type is its own negation.
-export fn wrapping_neg<T: Int>(a: T) -> T {
+export fn wrapping_neg<T: Int>(a: T) -> T ends {
     if a > 0 {
         if a + least::<T>() <= 0 {
             -a
@@ -432,11 +436,11 @@ export fn wrapping_neg<T: Int>(a: T) -> T {
 }
 
 /// `a - b`, modulo 2^w: `wrapping_sub(0u8, 1)` is 255.
-export fn wrapping_sub<T: Int>(a: T, b: T) -> T { wrapping_add(a, wrapping_neg(b)) }
+export fn wrapping_sub<T: Int>(a: T, b: T) -> T ends { wrapping_add(a, wrapping_neg(b)) }
 
 /// `a * b`, modulo 2^w.
 #[intrinsic]
-export fn wrapping_mul<T: Int>(a: T, b: T) -> T;
+export fn wrapping_mul<T: Int>(a: T, b: T) -> T ends;
 
 /// `x` modulo 2^w, for a `U` that's `w` bits wide, in `U`'s range: the
 /// bits of `x`'s two's complement that fit in a `U`, as a `U`. So
@@ -445,22 +449,22 @@ export fn wrapping_mul<T: Int>(a: T, b: T) -> T;
 /// `x`, as `x as U` is: but this is for every pair of integer types, so
 /// generic code can use it, as to hash any integer (see docs/12-bits.md).
 #[intrinsic]
-export fn wrap<T: Int, U: Int>(x: T) -> U;
+export fn wrap<T: Int, U: Int>(x: T) -> U ends;
 
 /// How far `x` is from 0: it panics at the least value, whose distance is
 /// one more than the greatest.
 #[blame_caller]
-export fn abs<T: Signed>(x: T) -> T with panic {
+export fn abs<T: Signed>(x: T) -> T with panic ends {
     if x < 0 { -x } else { x }
 }
 
 /// How far `x` is from 0, or `None` at the least value.
-export fn checked_abs<T: Signed>(x: T) -> Option<{ v: T | v >= 0 && (v == x || v == -x) }> {
+export fn checked_abs<T: Signed>(x: T) -> Option<{ v: T | v >= 0 && (v == x || v == -x) }> ends {
     if x < 0 { checked_neg(x) } else { Some(x) }
 }
 
 /// How far `x` is from 0, modulo 2^w: the least value is its own.
-export fn wrapping_abs<T: Signed>(x: T) -> T {
+export fn wrapping_abs<T: Signed>(x: T) -> T ends {
     if x < 0 { wrapping_neg(x) } else { x }
 }
 
@@ -519,7 +523,7 @@ export enum ParseIntError {
 }
 
 impl Display for ParseIntError {
-    fn fmt<W: Write>(&self, w: &mut W) -> Result<(), W::Error> with W::e {
+    fn fmt<W: Write>(&self, w: &mut W) -> Result<(), W::Error> with W::e ends {
         w.write_str(match self {
             ParseIntError::Empty => "cannot parse integer from empty string",
             ParseIntError::InvalidDigit => "invalid digit found in string",
