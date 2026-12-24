@@ -1814,8 +1814,10 @@ impl<'e> Gen<'e> {
             Intrinsic::Spin => format!("    t_spin();\n{unit}"),
             // A thread's *packet*, on the heap: the thread, how big the
             // packet is, what its closure gives back, then the closure and
-            // what runs it. `join` sees the first four, the same in every
-            // packet whose result is the same type, and frees it.
+            // what runs it, and what a signal's handler runs on when the
+            // thread's stack has run out. `join` sees the first four, the
+            // same in every packet whose result is the same type, and frees
+            // it.
             Intrinsic::ThreadStart => {
                 let rt = self.cty(&elem(ret));
                 let (f, run) = (self.cty(&params[0]), self.cty(&params[1]));
@@ -1824,7 +1826,8 @@ impl<'e> Gen<'e> {
                 let _ = writeln!(
                     self.defs,
                     "struct {k} {{ pthread_t th; size_t size; size_t align; {rt} r; {f} f; {run} \
-                     run; }};\nstatic void *{k}_go(void *p) {{\n    struct {k} *k = p;\n    \
+                     run; uint8_t spare[T_SPARE_STACK]; }};\nstatic void *{k}_go(void *p) \
+                     {{\n    struct {k} *k = p;\n    t_stack_known(T_STACK, k->spare);\n    \
                      k->r = {call};\n    return NULL;\n}}\n"
                 );
                 format!(
@@ -2565,12 +2568,20 @@ pub fn compile_linked(
     // little of the small functions T's C is made of, and clang unrolls
     // too little (docs/105-float-speed.md). Each float operation rounded
     // once, as IEEE 754 says, as the interpreter does (lemma F7 of
-    // docs/101-floats.md).
-    let flags: Vec<String> = ["-std=c11", "-O3", "-ffp-contract=off", "-fno-math-errno"]
-        .iter()
-        .chain(freestanding)
-        .map(|f| f.to_string())
-        .collect();
+    // docs/101-floats.md). Each page of a frame touched as it's made, so
+    // that a stack that runs out meets what's below it, however big the
+    // frame (C5 of docs/33-c-backend.md).
+    let flags: Vec<String> = [
+        "-std=c11",
+        "-O3",
+        "-ffp-contract=off",
+        "-fno-math-errno",
+        "-fstack-clash-protection",
+    ]
+    .iter()
+    .chain(freestanding)
+    .map(|f| f.to_string())
+    .collect();
     // The C libraries the program's packages link, then the C math
     // library, after the program, which may import their functions
     // (docs/40-extern.md); T's floats need none of it.

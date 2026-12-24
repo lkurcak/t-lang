@@ -62,7 +62,7 @@ pub enum Status {
     /// With this status: 0 is success, 1 an error, 101 a panic.
     Exit(i32),
     /// Stopped by this signal, as a segmentation fault stops a compiled
-    /// program that runs out of stack.
+    /// program whose `unsafe` code reads where nothing is.
     Signal(i32),
 }
 

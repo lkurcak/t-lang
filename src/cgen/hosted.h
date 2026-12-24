@@ -16,6 +16,7 @@
 #include <time.h>
 #include <dirent.h>
 #include <sys/ioctl.h>
+#include <sys/resource.h>
 #include <sys/stat.h>
 #include <sys/types.h>
 #include <sys/random.h>
@@ -651,10 +652,98 @@ __attribute__((constructor)) static void t_fma_find(void) {
 }
 #endif
 
+/* A thread's stack, as big as `main`'s usually is, and its guard: what's
+ * below it that nothing is ever in, so that a stack that runs out stops the
+ * program (C5 of docs/33-c-backend.md). As much as Linux keeps below
+ * `main`'s, not the page a thread gets unless it's asked for: T's own code
+ * touches each page of a frame as it makes it, but a C library's may not. */
+#define T_STACK ((size_t)8 << 20)
+#define T_STACK_GUARD ((size_t)1 << 20)
+
+/* What a signal's handler runs on when the stack has run out: enough for
+ * the registers the machine saves there and a `fflush`. */
+#define T_SPARE_STACK ((size_t)64 << 10)
+
+/* Where this thread's stack ends, its guard included, and somewhere near
+ * where it starts: both 0 if that isn't known, as of a thread that T
+ * didn't start, or a `main` whose stack has no limit. */
+static _Thread_local uintptr_t t_stack_low, t_stack_high;
+
+/* Waits for `ns` nanoseconds, less than a second, or until a signal. */
+static void t_nap(long ns) {
+    struct timespec ts = {.tv_sec = 0, .tv_nsec = ns};
+    (void)nanosleep(&ts, NULL);
+}
+
+/* An address that nothing is at was read or written. In this thread's
+ * stack or its guard, the stack has run out: nothing else is unmapped
+ * there. Then the program stops, saying so, with status 1, as when the
+ * memory runs out. Anywhere else it's `unsafe` code's mistake, or a C
+ * library's, and the program stops by the signal, as it would have.
+ *
+ * It waits for nothing without an end, as this thread may be what would
+ * have to go on: the one saying already why the program stops
+ * (`t_begin`), or one in the middle of writing the output. The output's
+ * lock is a thread's own again, so it's written out then too: a stack runs
+ * out as a function is called, with the buffer as the last one left it. */
+static void t_on_fault(int sig, siginfo_t *info, void *context) {
+    (void)context;
+    uintptr_t at = (uintptr_t)info->si_addr;
+    if (at < t_stack_low || at >= t_stack_high) {
+        t_raw_signal(sig);
+        return;
+    }
+    if (__atomic_exchange_n(&t_stopping, 1, __ATOMIC_SEQ_CST)) t_nap(500000000);
+    for (int i = 0; i < 500; i++) {
+        if (ftrylockfile(stdout) == 0) {
+            (void)fflush(stdout);
+            break;
+        }
+        t_nap(1000000);
+    }
+    static const char why[] = "runtime error: stack overflow\n";
+    ssize_t n = write(2, why, sizeof why - 1);
+    (void)n;
+    t_raw_restore();
+    _Exit(1);
+}
+
+/* Says where this thread's stack is, of `size` bytes, and that a signal
+ * that says so is handled on `spare`, unless something else, a sanitizer,
+ * gave the thread a stack for that already. */
+static void t_stack_known(size_t size, uint8_t spare[T_SPARE_STACK]) {
+    uintptr_t here = (uintptr_t)__builtin_frame_address(0);
+    size_t below = size + T_STACK_GUARD;
+    t_stack_high = here;
+    t_stack_low = here > below ? here - below : 1;
+    stack_t mine, old;
+    memset(&mine, 0, sizeof mine);
+    mine.ss_sp = spare;
+    mine.ss_size = T_SPARE_STACK;
+    if (sigaltstack(&mine, &old) == 0 && !(old.ss_flags & SS_DISABLE))
+        (void)sigaltstack(&old, NULL);
+}
+
 static void t_start(void) {
 #ifdef SIGPIPE
     signal(SIGPIPE, SIG_IGN);
 #endif
+    static uint8_t spare[T_SPARE_STACK];
+    struct rlimit most;
+    if (getrlimit(RLIMIT_STACK, &most) == 0 && most.rlim_cur < (rlim_t)1 << 40)
+        t_stack_known((size_t)most.rlim_cur, spare);
+    /* On macOS, a guard's fault may be a `SIGBUS`. */
+    int sigs[] = {SIGSEGV, SIGBUS};
+    for (size_t i = 0; i < sizeof sigs / sizeof *sigs; i++) {
+        struct sigaction sa, old;
+        memset(&sa, 0, sizeof sa);
+        sa.sa_sigaction = t_on_fault;
+        sa.sa_flags = SA_SIGINFO | SA_ONSTACK;
+        sigemptyset(&sa.sa_mask);
+        /* Not if a sanitizer's handler is there, which says more. */
+        if (sigaction(sigs[i], NULL, &old) == 0 && old.sa_handler == SIG_DFL)
+            (void)sigaction(sigs[i], &sa, NULL);
+    }
 }
 
 static void t_spin(void) { sched_yield(); }
@@ -678,15 +767,15 @@ static uint64_t t_threads_available(void) {
     return online > 0 ? (uint64_t)online : 0;
 }
 
-/* Starts a thread, `th`, running `go(k)`, with a stack as big as `main`'s
- * usually is. If it can't, the program stops, as when there's no memory:
- * a stack is memory (docs/41-threads.md). */
+/* Starts a thread, `th`, running `go(k)`. If it can't, the program stops,
+ * as when there's no memory: a stack is memory (docs/41-threads.md). */
 static void t_thread_start(pthread_t *th, void *(*go)(void *), void *k, uint32_t site) {
     pthread_attr_t attr;
     int failed = pthread_attr_init(&attr) != 0;
     if (!failed) {
-        (void)pthread_attr_setstacksize(&attr, (size_t)8 << 20);
-        failed = pthread_create(th, &attr, go, k) != 0;
+        failed = pthread_attr_setstacksize(&attr, T_STACK) != 0
+            || pthread_attr_setguardsize(&attr, T_STACK_GUARD) != 0
+            || pthread_create(th, &attr, go, k) != 0;
         (void)pthread_attr_destroy(&attr);
     }
     if (failed) t_fail("out of memory: no thread could be started", site);

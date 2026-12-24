@@ -210,7 +210,12 @@ for it, and that each error is where it should be.
   allocator, a free list per size.
 - **No stack protector.** A freestanding object is compiled with
   `-fno-stack-protector`, as a protector needs a runtime to report to.
-  Running out of stack is still no effect's (docs/33-c-backend.md, C5).
+  Running out of stack is still no effect's (docs/33-c-backend.md, C5),
+  and it's the platform's to see that it stops the program: by leaving
+  nothing mapped below the stack, a page or more. The object touches each
+  page of a frame in order where the C compiler can for the target, as a
+  hosted program does, so none steps over a page. On a machine with
+  everything mapped, a stack that runs out writes over what's below it.
 
 ## Deliberately missing (coming later)
 

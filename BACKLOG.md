@@ -4,9 +4,6 @@
 
 ## Later
 
-- Once GitHub Actions runs again (it's locked over a bill: forge-config's backlog): release
-  0.145.2, which is merged with no tag, on crates.io and Homebrew, see that macOS and Windows pass
-  on `main`, then move the ten programs' pins, with `forge bump` and t-aoc26's by hand.
 - A chain of closures, each holding a pair of the last (`let p1 = (c0, c0); let c1 = move || {
   let _ = (p1.0)(); (p1.1)() };` and so on), takes `t check` twice as long a link: 27 seconds
   for 16 on 0.145.0. Since 0.145.1 it's refused at ten, for its lifetimes, but only once every
@@ -46,9 +43,6 @@
 - `counts[i] += 1`, a count in an array's slot, is proved at no width, though one in a variable
   of a `for` over `chars()` is, as a `usize`: at `u32` it's a true refusal on a 64-bit machine,
   and at `u64` the checker's limit (the book's chapter 2 counts in `u32`s).
-- A compiled program that runs out of stack is killed by SIGSEGV with no message: the book's
-  calculator on 100,000 nested parentheses, without its `DEEPEST`. The interpreter stops at
-  10,000 nested calls and says so.
 - A `for` over a `Zip` of what isn't `Discard` is told "a `for` throws its iterator away when it
   ends, and `Zip<Iter<&str>, IntoIter<Result<Kept, Error>>>` isn't `Discard`": the type that
   isn't, `Kept`, is three deep in it (the book's chapter 9, exercise 3).
@@ -571,6 +565,10 @@
 
 ## Done
 
+- 0.145.3: a compiled program that runs out of stack stops and says so, `runtime error: stack
+  overflow`, where a segmentation fault killed it and its last output was lost. And one thread's
+  stack never goes on in the next one's: a recursion of functions given arrays stepped over the
+  4 KiB between them, and safe code changed another thread's values, since threads came (0.56.0).
 - 0.145.2: a closure may be given one that's written after it. How each captures what it does is
   worked out after that of the closures it depends on, not in the order they're written: `let id =
   |k| k; let keep = || *s + 1; id(keep)` stopped `t` at "`{closure}: core::mem::Copy` asked before
@@ -611,8 +609,3 @@
 - What the C compiler made of each program of `compiled`, kept between CI's runs (forge#66's
   `test-cache`, and the sanitizers' own): its job 4.2 minutes to 2.4, macOS's 5.4 to 3.5, the
   sanitizers' 4.5 and 5.5 to 2.9 and 3.3.
-- Step 137, 0.145.0: what t-grep found. A length is at most the greatest `isize`, so one more
-  fits, and what a measure's result says is known; `first` and `last` say the length;
-  `to_digit`'s bound; `Chars::as_str`; `invariant a, b`; an `Error`'s kinds, Rust's; a list
-  known empty has every refinement, so t-libs' `regex` keeps its lists of threads; and the note
-  of a drop names the value that holds the reference.

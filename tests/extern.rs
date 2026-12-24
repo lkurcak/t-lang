@@ -15,6 +15,10 @@
 //!
 //! The rules of `extern fn` are tested with the other programs, in
 //! `tests/t` (`*extern*`, `*volatile*`), and `tests/freestanding`.
+//!
+//! Here too is what a program does as it runs out of a machine's stack
+//! (C5 of docs/33-c-backend.md), which the interpreter's isn't:
+//! `extern/stack/runs_out.t`.
 
 #[path = "shared/platform.rs"]
 mod platform;
@@ -195,6 +199,96 @@ fn what_needs_the_machine_runs_on_one() {
     let _ = fs::remove_dir_all(&dir);
     assert!(n >= 3, "only {n} cases");
     assert!(failures.is_empty(), "{}", failures.join("\n\n"));
+}
+
+/// `tests/extern/stack/runs_out.t`, compiled with the C compiler's flags
+/// `more` too, as `exe`.
+#[cfg(unix)]
+fn runs_out(exe: &Path, more: &[&str]) {
+    let p = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/extern/stack/runs_out.t");
+    let src = fs::read_to_string(&p).unwrap();
+    let options = t_lang::cgen::Options {
+        lines: true,
+        target: Target::Hosted,
+        release: true,
+    };
+    let built = t_lang::build_c(&p, &src, &t_lang::load::read_file, options);
+    let c = built.result.unwrap_or_else(|e| panic!("{}", e.message));
+    let more: Vec<String> = more.iter().map(|f| f.to_string()).collect();
+    if let Err(e) = t_lang::cgen::compile_linked(&c, exe, Target::Hosted, &[], &more) {
+        panic!("{}", String::from(e));
+    }
+}
+
+/// A program that runs out of stack says so and ends with 1, whichever
+/// thread it is and however big its frames, with all it wrote before (C5
+/// of docs/33-c-backend.md). Of the two things that see to it, each is
+/// tried where the other can't: touching each page of a frame, of frames
+/// bigger than the guard; and the guard, of frames smaller than it that a
+/// C compiler told not to touch them makes. Without either, a thread's
+/// stack went on in the next one's.
+#[cfg(unix)]
+#[test]
+fn a_stack_that_runs_out_says_so() {
+    let dir = std::env::temp_dir().join(format!("t-lang-stack-{}", std::process::id()));
+    fs::create_dir_all(&dir).unwrap();
+    let (exe, untouched) = (dir.join("runs-out"), dir.join("untouched"));
+    runs_out(&exe, &[]);
+    runs_out(&untouched, &["-fno-stack-clash-protection"]);
+    let said = |exe: &Path, args: &[&str]| {
+        let out = std::process::Command::new(exe).args(args).output().unwrap();
+        let err = String::from_utf8_lossy(&out.stderr).into_owned();
+        assert_eq!(err, "runtime error: stack overflow\n", "{args:?}");
+        assert_eq!(out.status.code(), Some(1), "{args:?}");
+        String::from_utf8(out.stdout).unwrap()
+    };
+    for way in [
+        "small",
+        "wide",
+        "small-thread",
+        "wide-thread",
+        "together",
+        "dropped",
+    ] {
+        assert_eq!(said(&exe, &[way]), "before\n", "{way}");
+    }
+    // Where the arrays end, moved by less than a page at a time, over more
+    // than the 64 KiB of one.
+    for shift in 0..32 {
+        let shift = (shift * 80).to_string();
+        let wrote = said(&untouched, &["shifted-thread", &shift]);
+        assert_eq!(wrote, "before\n", "{shift}");
+    }
+    // Every line it wrote, whole, though it was writing one.
+    let wrote = said(&exe, &["writes"]);
+    let lines: Vec<&str> = wrote.lines().collect();
+    assert!(lines.len() > 1000, "only {} lines", lines.len());
+    assert_eq!(lines[0], "before");
+    for (i, line) in lines[1..].iter().enumerate() {
+        assert_eq!(*line, i.to_string());
+    }
+    // Another thread's panic, which is being said, is said to its end.
+    let out = std::process::Command::new(&exe)
+        .arg("panicking")
+        .output()
+        .unwrap();
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(err.contains(&"x".repeat(20000)), "{err}");
+    assert!(!err.contains("stack overflow"), "{err}");
+    assert_eq!(out.status.code(), Some(101));
+    // An address that nothing is at, but not the stack's, is no overflow.
+    use std::os::unix::process::ExitStatusExt;
+    let out = std::process::Command::new(&exe)
+        .arg("address")
+        .output()
+        .unwrap();
+    let signal = out.status.signal();
+    assert!(
+        signal == Some(libc::SIGSEGV) || signal == Some(libc::SIGBUS),
+        "{out:?}"
+    );
+    assert_eq!(out.stderr, b"");
+    let _ = fs::remove_dir_all(&dir);
 }
 
 /// Whether `clang`, which compiles the GPU's code, can: whether it has the

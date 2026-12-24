@@ -11,12 +11,18 @@ use std::time::{Duration, Instant};
 /// Reads a key in raw mode, after showing the terminal's size, whether a
 /// key came before a deadline 50 ms off, and whether one came before a
 /// deadline 20 s off, which it should, as one's pressed meanwhile; then
-/// stops as the key says: `p` panics, `e` gives back an error, anything
-/// else returns. It says `ready` once raw, and what it read.
+/// stops as the key says: `p` panics, `e` gives back an error, `s` runs out
+/// of stack, anything else returns. It says `ready` once raw, and what it
+/// read.
 const PROGRAM: &str = r#"
 use core::io::Read;
 use core::time::Duration;
 use std::io::{Error, ErrorKind};
+
+fn deep(n: u64) -> u64 with {} {
+    let r = deep(core::num::wrapping_add(n, 1));
+    if r % 3 == 0 { r / 2 } else { r }
+}
 
 fn main(os: std::Os) -> Result<(), Error> {
     let mut out = os.stdout;
@@ -37,6 +43,9 @@ fn main(os: std::Os) -> Result<(), Error> {
     out.line(&f"more {ready}")?;
     if b[0] == 112u8 {
         core::panic::panic("boom");
+    }
+    if b[0] == 115u8 {
+        out.line(&deep(0))?;
     }
     if b[0] == 101u8 {
         raw.discard();
@@ -258,6 +267,16 @@ fn put_back_after_a_panic() {
         let ran = run(compiled, press_later(b"p"));
         assert_eq!(ran.status.code(), Some(101), "{:?}", ran.seen);
         assert!(ran.seen.contains("boom"), "{:?}", ran.seen);
+    });
+}
+
+#[test]
+fn put_back_when_out_of_stack() {
+    both(|compiled| {
+        let ran = run(compiled, press_later(b"s"));
+        assert_eq!(ran.status.code(), Some(1), "{:?}", ran.seen);
+        assert!(ran.seen.contains("more false"), "{:?}", ran.seen);
+        assert!(ran.seen.contains("stack overflow"), "{:?}", ran.seen);
     });
 }
 

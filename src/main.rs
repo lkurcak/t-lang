@@ -333,7 +333,9 @@ fn ended(status: std::process::ExitStatus) -> ExitCode {
         use std::os::unix::process::ExitStatusExt;
         if let Some(signal) = status.signal() {
             let why = match signal {
-                11 => " (a segmentation fault: most likely, it ran out of stack)",
+                11 => {
+                    " (a segmentation fault: `unsafe` code, or a C library's, used an address nothing is at)"
+                }
                 _ => "",
             };
             eprintln!("error: the program was stopped by signal {signal}{why}");
