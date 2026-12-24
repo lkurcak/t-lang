@@ -131,6 +131,9 @@ A soundness argument that rests on what something outside T can't do, C, a drive
 is tried on this machine before the step merges, with a program that would break the argument
 if it could. Step 113's said a GPU's kernel touches only the GPU's memory; this machine's driver
 lets it write the host's (HMM), and retrospective 24 broke a refinement from safe code with it.
+A lemma older than this rule was tried by nobody: C5 of `docs/33-c-backend.md` said the page below
+a stack stops one that runs out, and a frame bigger than the page stepped over it into the next
+thread's stack, from 0.56.0 to 0.145.2.
 
 ## Math functions
 

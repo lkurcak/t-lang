@@ -3,6 +3,8 @@
 //! way starts by writing `before`, which must be there to see at the end.
 
 use alloc::boxed::Box;
+use alloc::list::List;
+use alloc::string::String;
 use core::sync::Atomic;
 use core::volatile::Volatile;
 use std::io::{Error, Stdout};
@@ -92,14 +94,39 @@ fn main(os: std::Os) -> Result<(), Error> with {alloc, panic} {
             });
             a.join() / 2 + b.join()
         },
+        // Sixteen at once, or as near as they get.
         "together" => {
+            let ready = Atomic::new(0u32);
+            let mut all = List::new();
+            for _i in 0..16u32 {
+                all.push(threads.spawn(|| {
+                    ready.fetch_add(1);
+                    while ready.load() < 16 {}
+                    small(0)
+                }));
+            }
+            let mut sum = 0u64;
+            for t in all.into_iter() {
+                sum = core::num::wrapping_add(sum, t.join());
+            }
+            sum
+        },
+        // While another thread is saying, at length, why it panicked.
+        "panicking" => {
+            let mut why = String::new();
+            for _i in 0..20000u32 {
+                why.push('x');
+            }
+            let started = Atomic::new(false);
             let a = threads.spawn(|| {
-                let b = threads.spawn(|| small(1));
-                small(2) / 2 + b.join() / 2
+                while !started.load() {}
+                small(0)
             });
-            let b = threads.spawn(|| wide(1000));
-            let c = threads.spawn(|| small(4));
-            a.join() / 4 + b.join() / 4 + c.join() / 4
+            started.store(true);
+            if started.load() {
+                panic(why.as_str());
+            }
+            a.join()
         },
         "dropped" => {
             let mut chain = Chain::End;

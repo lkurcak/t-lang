@@ -267,6 +267,15 @@ fn a_stack_that_runs_out_says_so() {
     for (i, line) in lines[1..].iter().enumerate() {
         assert_eq!(*line, i.to_string());
     }
+    // Another thread's panic, which is being said, is said to its end.
+    let out = std::process::Command::new(&exe)
+        .arg("panicking")
+        .output()
+        .unwrap();
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(err.contains(&"x".repeat(20000)), "{err}");
+    assert!(!err.contains("stack overflow"), "{err}");
+    assert_eq!(out.status.code(), Some(101));
     // An address that nothing is at, but not the stack's, is no overflow.
     use std::os::unix::process::ExitStatusExt;
     let out = std::process::Command::new(&exe)
