@@ -3,6 +3,21 @@
 use crate::option::Option;
 
 /// What worked, `Ok(x)`, or why it didn't, `Err(e)`.
+///
+/// ```
+/// use core::num::ParseIntError;
+///
+/// fn sum(a: &str, b: &str) -> Result<u32, ParseIntError> {
+///     // An `Err` is what `sum` gives back at once.
+///     let (a, b): (u32, u32) = (a.parse()?, b.parse()?);
+///     Ok(checked_add(a, b).unwrap_or(0))
+/// }
+///
+/// fn main() {
+///     assert_eq(&sum("2", "3"), &Ok(5));
+///     assert(sum("2", "three").is_err());
+/// }
+/// ```
 #[derive(Discard, Copy, Debug, Eq, Send, Sync)]
 export enum Result<T, E> { Ok(T), Err(E) }
 
@@ -47,6 +62,20 @@ impl<T, E> Result<T, E> {
     }
 
     /// `f` of what's in an `Err`.
+    ///
+    /// ```
+    /// use core::num::ParseIntError;
+    ///
+    /// #[derive(Discard)]
+    /// enum Why { Port(ParseIntError) }
+    ///
+    /// fn port(s: &str) -> Result<u16, Why> { s.parse().map_err(Why::Port) }
+    ///
+    /// fn main() {
+    ///     assert(port("80").is_ok());
+    ///     let Err(Why::Port(_)) = port("no") else { panic("it's no number") };
+    /// }
+    /// ```
     export fn map_err<G, F: FnOnce(E) -> G + Discard>(self, f: F) -> Result<T, G> with F::e {
         match self {
             Ok(x) => Ok(x),

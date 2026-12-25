@@ -406,7 +406,7 @@ impl Docs {
                 crate::lexer::lex(checked.sources.src(file))
                     .map(|mut tokens| {
                         for token in &mut tokens {
-                            token.shift(file.start);
+                            token.moved(&|at| file.start + at);
                         }
                         crate::parser::parse_for_editor(tokens).errors
                     })
@@ -536,6 +536,7 @@ fn respond(req: Request, docs: &Docs) -> Result<Response> {
                 let hover = a.info().traits.shorten(&note.hover());
                 let mut value = format!("```t\n{hover}\n```");
                 if let Some(doc) = &note.doc {
+                    let doc = crate::examples::fences_as(doc, "t");
                     value.push_str(&format!("\n\n---\n\n{doc}"));
                 }
                 Some(Hover {

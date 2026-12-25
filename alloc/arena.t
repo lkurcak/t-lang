@@ -20,6 +20,23 @@ use core::cell::Unsafe;
 /// it's `Discard` if `T` is. It's never `Copy`. It's `Send` if `T` is,
 /// but never `Sync`, as `alloc` changes it through a `&`, which its
 /// `Unsafe` shows (lemma U4).
+///
+/// ```
+/// use alloc::arena::Arena;
+/// use core::cell::Cell;
+///
+/// #[derive(Discard)]
+/// struct Node<'a> { next: Cell<Option<&'a Node<'a>>> }
+///
+/// fn main() {
+///     let nodes = Arena::new();
+///     let a = &*nodes.alloc(Node { next: Cell::new(None) });
+///     let b = &*nodes.alloc(Node { next: Cell::new(Some(a)) });
+///     // Two that refer to each other, and are freed together.
+///     a.next.set(Some(b));
+///     assert(a.next.get().is_some());
+/// }
+/// ```
 #[derive(Discard where T: Discard, Send where T: Send)]
 export struct Arena<T> { slots: Unsafe<Slots<T>> }
 

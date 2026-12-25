@@ -165,6 +165,59 @@ fn test_runs_the_tests_and_says_how_they_went() {
     assert!(out.stdout.is_empty(), "{out:?}");
 }
 
+/// `t test` of a library checks and runs the examples in the doc comments of
+/// what it exports, each a program that depends on it, and says how each went
+/// and where it's wrong (docs/144-examples.md): the same compiled as
+/// interpreted, as `tests/examples/said.txt` has it. `BLESS=1` rewrites that.
+#[test]
+fn test_runs_the_examples() {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/examples");
+    let said = |args: &[&str]| {
+        let mut args = args.to_vec();
+        if cfg!(windows) && !args.contains(&"--interp") {
+            args.push("--interp");
+        }
+        let out = Command::new(env!("CARGO_BIN_EXE_t"))
+            .arg("test")
+            .args(args)
+            .current_dir(&dir)
+            .output()
+            .unwrap();
+        let text = |bytes| String::from_utf8(bytes).unwrap().replace('\\', "/");
+        let status = out.status.code().unwrap();
+        format!("{}{}exit {status}\n", text(out.stdout), text(out.stderr))
+    };
+    let all: [&[&str]; 7] = [
+        &["counter/lib.t"],
+        &["not-right/lib.t"],
+        &["program/main.t"],
+        // It has a name that no package can have.
+        &["core/lib.t"],
+        // Those whose names have it in them, where they are too.
+        &["counter/lib.t", "Counter::get"],
+        &["counter/lib.t", "deep.t:"],
+        // A warning of an example's is one.
+        &["--deny-warnings", "not-right/lib.t", "five"],
+    ];
+    let mut now = String::new();
+    for args in all {
+        let compiled = said(args);
+        let interpreted = said(&[args, &["--interp"]].concat());
+        assert_eq!(compiled, interpreted);
+        now += &format!("$ t test {}\n{compiled}\n", args.join(" "));
+    }
+    let path = dir.join("said.txt");
+    if std::env::var_os("BLESS").is_some() {
+        std::fs::write(&path, &now).unwrap();
+    }
+    let then = std::fs::read_to_string(&path).unwrap_or_default();
+    assert!(
+        then == now,
+        "{} isn't what `t test` says now (BLESS=1 rewrites it):\n{now}",
+        path.display()
+    );
+}
+
 /// `t test` runs each run of a program's transcript, `main.run` beside
 /// `main.t`, and compares what it printed and how it ended with what the
 /// transcript says, in the program's directory, wherever `t` is run from;

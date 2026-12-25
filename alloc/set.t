@@ -1,13 +1,5 @@
 //! Ordered sets: values, each once, kept in order.
 //!
-//! ```text
-//! let mut seen: Set<u32> = Set::new();
-//! seen.insert(3);
-//! seen.insert(1);
-//! seen.insert(3); // false: it's there
-//! seen.contains(&1) // true
-//! ```
-//!
 //! A set is a map whose values are `()`: a B-tree of its keys (see
 //! `crate::map`).
 
@@ -20,6 +12,19 @@ use crate::map::{Keys, Map, Probe};
 ///
 /// It's `Discard` if its values are: dropping it drops each. One whose
 /// values aren't is used up by `free_with`.
+///
+/// ```
+/// use alloc::list::List;
+/// use alloc::set::Set;
+///
+/// let mut seen = Set::new();
+/// assert(seen.insert(3u32));
+/// assert(seen.insert(1));
+/// assert(!seen.insert(3)); // It's there.
+/// assert(seen.contains(&1));
+/// let l: List<u32> = seen.iter().map(|k| *k).collect();
+/// assert_eq(l.as_slice(), [1, 3].as_slice());
+/// ```
 #[derive(Discard where K: Discard, Send where K: Send, Sync where K: Sync)]
 export struct Set<K> { map: Map<K, ()> }
 

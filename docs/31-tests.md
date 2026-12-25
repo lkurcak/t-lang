@@ -338,8 +338,8 @@ passes it, where tcalc's `run.sh` used to look for what `t check` printed.
 
 - Tests of what a program prints, given what it reads: since step 132,
   its transcript ([132-transcripts.md](132-transcripts.md)).
-- Doc tests: the code blocks of `///` comments, as these docs' blocks are
-  checked.
+- Doc tests: since step 144, the examples in a library's doc comments
+  ([144-examples.md](144-examples.md)).
 - Running tests in parallel, and a time limit for each.
 - `assert` that tells the refinement checker what it checked: after
   `assert(i < xs.len())`, the fact `i < xs.len()`.

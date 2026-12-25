@@ -23,7 +23,7 @@
 //! (see docs/09-unsafe.md).
 
 use crate::Target;
-use crate::ast::{Counts, Ident, Manifest, ModDecl, Package, Program, ROOT, Vis};
+use crate::ast::{Counts, FnDecl, Ident, Manifest, ModDecl, Package, Program, ROOT, Vis};
 use crate::error::{Error, Span};
 use crate::lexer;
 use crate::parser;
@@ -161,6 +161,33 @@ pub fn load_for(
     let mut loader = Loader::new(path, &mut prog, &mut sources, read, target);
     let result = loader.program(path, src);
     (sources, result.map(|()| prog))
+}
+
+/// An example in a library's doc comment, a program that depends on the
+/// library (docs/144-examples.md).
+pub struct Example<'a> {
+    /// The library's first file, its `lib.t`, and what a program that
+    /// depends on it calls it here: nothing for one that's built in.
+    pub library: Option<(&'a Path, &'a str)>,
+    /// The file the example is in, and its text.
+    pub file: (&'a Path, &'a str),
+    pub code: &'a str,
+    /// Where each line of `code` is in the file's text.
+    pub lines: &'a [usize],
+}
+
+/// Parses the program that `example` is, and the packages it depends on,
+/// read with `read`: the library, by its name, and what that depends on, as
+/// an example may need those too. Its own file in the sources is the one
+/// it's written in, whole, so what's said of it is said there. And whether
+/// there's anything to run: a `main` that takes nothing.
+pub fn load_example(example: &Example, read: Read) -> (Sources, Result<(Program, bool), Error>) {
+    let libraries = crate::check::libraries();
+    let (mut sources, mut prog) = (libraries.sources.clone(), libraries.prog.clone());
+    let path = example.library.map_or(Path::new(""), |(path, _)| path);
+    let mut loader = Loader::new(path, &mut prog, &mut sources, read, Target::Hosted);
+    let result = loader.example(example);
+    (sources, result.map(|runs| (prog, runs)))
 }
 
 /// The libraries, and the program that starts at `path`, whose text is
@@ -502,17 +529,30 @@ const PROGRAMS_SHAPE: &str = "`programs` is a list of the files beside the `t.to
                               programs start in, other than `main.t`, as in `programs = \
                               [\"part1.t\", \"part2.t\"]`";
 
+/// Is `name` a name in T, and not a keyword?
+fn is_name(name: &str) -> bool {
+    matches!(
+        &lexer::lex(name).as_deref(),
+        Ok([t, end]) if matches!(&t.tok, lexer::Tok::Ident(n) if n == name)
+            && end.tok == lexer::Tok::Eof
+    )
+}
+
+/// Can a package be called `name`: a name that isn't a built-in library's?
+pub(crate) fn is_package_name(name: &str) -> bool {
+    is_name(name) && !LIBRARIES.iter().any(|(l, ..)| *l == name)
+}
+
 /// Parses `text`, which starts at `start` in the sources, into module `m`.
 fn parse_file(prog: &mut Program, m: usize, text: &str, start: usize) -> Result<(), Error> {
-    let toks = lexer::lex(text).map_err(|e| shift(e, start))?;
-    let toks = toks
-        .into_iter()
-        .map(|mut t| {
-            t.shift(start);
-            t
-        })
-        .collect();
-    parser::parse_into(toks, prog, m)
+    parser::parse_into(lexed(text, &|at| start + at)?, prog, m)
+}
+
+/// The tokens of `text`, whose offsets are where `at` says in the sources.
+fn lexed(text: &str, at: &impl Fn(usize) -> usize) -> Result<Vec<lexer::Token>, Error> {
+    let mut toks = lexer::lex(text).map_err(|e| moved(e, at))?;
+    toks.iter_mut().for_each(|t| t.moved(at));
+    Ok(toks)
 }
 
 /// Adds a library's root module, from its `lib.t`, which is parsed here;
@@ -741,6 +781,67 @@ impl<'l> Loader<'l> {
             manifest: listed.manifest,
         });
         Ok(())
+    }
+
+    /// Reads `example`, and the packages it depends on first, and says
+    /// whether there's anything to run.
+    fn example(&mut self, example: &Example) -> Result<bool, Error> {
+        let mut deps = Vec::new();
+        // What's wrong with the library's name is said of the example.
+        let mut unnamed = None;
+        if let Some((path, name)) = example.library {
+            let at = Span::new(usize::MAX, usize::MAX);
+            let entry = Entry {
+                name: name.to_string(),
+                at,
+                source: Source::Path(".".to_string()),
+            };
+            let dir = path.parent().unwrap_or(Path::new(""));
+            match self.dependency(dir, &entry) {
+                Ok(root) => {
+                    let package = self.prog.packages.iter().find(|p| p.root == root);
+                    let theirs = package.expect("it was just read").deps.clone();
+                    deps = [vec![(name.to_string(), root)], theirs].concat();
+                }
+                Err(e) if e.span == at => unnamed = Some(e),
+                Err(e) => return Err(e),
+            }
+        }
+        let from = self.prog.counts();
+        let (path, text) = example.file;
+        let start = self.add_root(path, text);
+        // Each line is where it is in the file, and its line break with it.
+        let mut starts = vec![0];
+        starts.extend(example.code.match_indices('\n').map(|(i, _)| i + 1));
+        let at = |offset: usize| {
+            let line = starts.partition_point(|&s| s <= offset) - 1;
+            start + example.lines[line] + (offset - starts[line])
+        };
+        if let Some(mut e) = unnamed {
+            e.span = Span::new(at(0), at(0));
+            return Err(e);
+        }
+        self.prog.mods[ROOT].span = Span::new(at(0), at(example.code.len()));
+        let does = parser::parse_example(lexed(example.code, &at)?, self.prog)?;
+        let main = |f: &&FnDecl| f.module == ROOT && f.name.name == "main";
+        let runs = does && (self.prog.fns.iter().find(main)).is_some_and(|f| f.params.is_empty());
+        if let Some(m) = self.prog.mods[from.mods..].iter().find(|m| m.in_file) {
+            return Err(Error::syntax(
+                m.span,
+                "an example is a program of one file: a module's items go here, in \
+                 `mod .. { .. }`",
+            ));
+        }
+        self.prog.packages.push(Package {
+            root: ROOT,
+            from,
+            deps,
+            library: false,
+            libraries: Listed::none(self.target).libraries,
+            links: Vec::new(),
+            manifest: None,
+        });
+        Ok(runs)
     }
 
     /// Adds the program's first file to the sources, as the crate root's.
@@ -1063,18 +1164,13 @@ impl<'l> Loader<'l> {
     /// module.
     fn dependency(&mut self, dir: &Path, entry: &Entry) -> Result<usize, Error> {
         let name = &entry.name;
-        let is_name = matches!(
-            &lexer::lex(name).as_deref(),
-            Ok([t, end]) if matches!(&t.tok, lexer::Tok::Ident(n) if n == name)
-                && end.tok == lexer::Tok::Eof
-        );
-        if !is_name {
+        if !is_name(name) {
             return Err(Error::syntax(
                 entry.at,
                 format!("a package's name must be a name in T, as a module's is, not `{name}`"),
             ));
         }
-        if LIBRARIES.iter().any(|(l, ..)| l == name) {
+        if !is_package_name(name) {
             return Err(Error::syntax(
                 entry.at,
                 format!(
@@ -1367,19 +1463,17 @@ fn canonical(path: &Path) -> PathBuf {
     std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
 }
 
-fn moved(span: Span, by: usize) -> Span {
-    Span::new(span.start + by, span.end + by)
-}
-
-/// An error of lexing a file on its own, with its spans where the file is.
-fn shift(mut e: Error, by: usize) -> Error {
-    e.span = moved(e.span, by);
+/// An error of lexing a text on its own, with its spans where `at` says its
+/// offsets are in the sources.
+fn moved(mut e: Error, at: &impl Fn(usize) -> usize) -> Error {
+    let moved = |span: Span| Span::new(at(span.start), at(span.end));
+    e.span = moved(e.span);
     for (span, _) in &mut e.notes {
-        *span = moved(*span, by);
+        *span = moved(*span);
     }
     for fix in &mut e.fixes {
         for edit in &mut fix.edits {
-            edit.span = moved(edit.span, by);
+            edit.span = moved(edit.span);
         }
     }
     e

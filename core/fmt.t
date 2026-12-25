@@ -75,6 +75,25 @@ impl<'a, W: Write> Write for &'a mut W {
 
 /// What can be written as text, for people to read: an integer in
 /// decimal, a `bool` as `true` or `false`, a string as its characters.
+///
+/// ```
+/// use alloc::string::String;
+/// use core::fmt::{Display, Write};
+///
+/// #[derive(Discard)]
+/// struct Point { x: i32, y: i32 }
+///
+/// impl Display for Point {
+///     fn fmt<W: Write>(&self, w: &mut W) -> Result<(), W::Error> with W::e {
+///         f"({self.x}, {self.y})".fmt(w)
+///     }
+/// }
+///
+/// fn main() {
+///     let s = String::of(&Point { x: 1, y: -2 });
+///     assert_eq(s.as_str(), "(1, -2)");
+/// }
+/// ```
 export trait Display {
     /// Writes it into `w`. It does only what `w` does, and gives what `w`
     /// gives: so it can't panic, or allocate, unless `w` can.
@@ -159,6 +178,19 @@ fn digits<T: Int, W: Write>(m: T, w: &mut W) -> Result<(), W::Error> with W::e {
 ///
 /// Its method is called `fmt`, as `Display`'s is: where both are in
 /// scope, and a type implements both, `Debug::fmt(&x, w)` says which.
+///
+/// ```
+/// use alloc::string::String;
+///
+/// #[derive(Debug, Discard)]
+/// struct Named<'a> { name: &'a str, at: Option<u8> }
+///
+/// fn main() {
+///     let n = Named { name: "a\n", at: Some(3) };
+///     let s = String::of(&f"{n:?}");
+///     assert_eq(s.as_str(), "Named { name: \"a\\n\", at: Some(3) }");
+/// }
+/// ```
 export trait Debug {
     /// Writes it into `w`. It does only what `w` does, and gives what `w`
     /// gives, as `Display::fmt` does.

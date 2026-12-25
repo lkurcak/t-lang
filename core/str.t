@@ -64,6 +64,14 @@ impl str {
 
     /// Bytes `lo` up to, not including, `hi`, or `None` if they aren't
     /// where characters start, or the end, or `lo` is past `hi`.
+    ///
+    /// ```
+    /// let s = "né!";
+    /// assert_eq(&s.get(0, 1), &Some("n"));
+    /// // The `é` takes two bytes.
+    /// assert_eq(&s.get(0, 2), &None);
+    /// assert_eq(&s.get(3, 9), &None);
+    /// ```
     export fn get<'a>(&'a self, lo: usize, hi: usize) -> Option<{ s: &'a str | s.len() + lo == hi }>
     ends
     {
@@ -81,6 +89,14 @@ impl str {
     }
 
     /// Its characters, front to back: no more than it has bytes.
+    ///
+    /// ```
+    /// let mut n = 0u8;
+    /// for c in "né".chars() {
+    ///     n = checked_add(n, c.len_utf8() as u8).unwrap();
+    /// }
+    /// assert_eq(&n, &3);
+    /// ```
     export fn chars(&self) -> { c: Chars | c.most() == self.len() } ends {
         Chars { bytes: self.as_bytes(), at: 0 }
     }
@@ -88,12 +104,27 @@ impl str {
     /// The pieces between the places `pat` is found, front to back: a
     /// `,` gives `"a"`, `""` and `"b"` of `"a,,b"`, and `""` and `""` of
     /// `","`. An empty string is found before and after each character.
+    ///
+    /// ```
+    /// let mut parts = "a,,b".split(',');
+    /// assert_eq(&parts.next(), &Some("a"));
+    /// assert_eq(&parts.next(), &Some(""));
+    /// assert_eq(&parts.next(), &Some("b"));
+    /// assert_eq(&parts.next(), &None);
+    /// ```
     export fn split<'a, P: Pattern>(&'a self, pat: P) -> Split<'a, P> ends {
         Split { rest: self, pat, empty: false, done: false }
     }
 
     /// The words between whitespace, front to back, none of them empty:
     /// `"a"` and `"b"` of `" a\t b\n"`: no more than it has bytes.
+    ///
+    /// ```
+    /// let mut words = " to  do\n".split_whitespace();
+    /// assert_eq(&words.next(), &Some("to"));
+    /// assert_eq(&words.next(), &Some("do"));
+    /// assert_eq(&words.next(), &None);
+    /// ```
     export fn split_whitespace<'a>(&'a self) -> { w: SplitWhitespace<'a> | w.most() == self.len() }
     ends
     { SplitWhitespace { rest: self } }
@@ -107,6 +138,10 @@ impl str {
 
     /// Without the whitespace at its start and its end, which
     /// `char::is_whitespace` says.
+    ///
+    /// ```
+    /// assert_eq(" to do\n".trim(), "to do");
+    /// ```
     export fn trim<'a>(&'a self) -> { t: &'a str | t.len() <= self.len() } {
         self.trim_start().trim_end()
     }
@@ -151,6 +186,11 @@ impl str {
     export fn ends_with<P: Pattern>(&self, pat: P) -> bool ends { pat.suffix_of(self).is_some() }
 
     /// What follows `pat`, if it starts with it, or `None`.
+    ///
+    /// ```
+    /// assert_eq(&"--size=3".strip_prefix("--"), &Some("size=3"));
+    /// assert_eq(&"size".strip_prefix("--"), &None);
+    /// ```
     export fn strip_prefix<'a, P: Pattern>(
         &'a self,
         pat: P,
@@ -174,6 +214,11 @@ impl str {
     }
 
     /// The byte where `pat` is first found, or `None` if it isn't.
+    ///
+    /// ```
+    /// assert_eq(&"né!".find('!'), &Some(3));
+    /// assert_eq(&"né!".find("no"), &None);
+    /// ```
     export fn find<P: Pattern>(&self, pat: P) -> Option<usize> ends {
         match pat.find_in(self, 0) {
             Some(f) => Some(f.start),
@@ -184,6 +229,11 @@ impl str {
     /// What comes before where `pat` is first found, and what comes after
     /// it, or `None` if it isn't: `"12->5".split_once("->")` is `Some(("12",
     /// "5"))`. An empty string is found at the start, so it gives `("", s)`.
+    ///
+    /// ```
+    /// assert_eq(&"size=3=4".split_once('='), &Some(("size", "3=4")));
+    /// assert_eq(&"size".split_once('='), &None);
+    /// ```
     export fn split_once<'a, P: Pattern>(
         &'a self,
         pat: P,
@@ -204,6 +254,15 @@ impl str {
 
     /// It, read as a `T`, or what's wrong with it as one: `"42".parse()`
     /// is `Ok(42)` of any integer type that holds 42.
+    ///
+    /// ```
+    /// use core::num::ParseIntError;
+    ///
+    /// let n: Result<u8, ParseIntError> = "42".parse();
+    /// assert_eq(&n, &Ok(42));
+    /// assert("256".parse::<u8>().is_err());
+    /// assert("4 2".parse::<u8>().is_err());
+    /// ```
     export fn parse<T: Parse>(&self) -> Result<T, T::Error> ends { T::parse(self) }
 }
 

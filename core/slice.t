@@ -47,6 +47,12 @@ impl<T> [T] {
 
     /// The value at `i`, or `None` if there's none: if `i` isn't less than
     /// `len()`, as its result says.
+    ///
+    /// ```
+    /// let xs = [1u8, 2, 3];
+    /// assert_eq(&xs.as_slice().get(0), &Some(&1));
+    /// assert_eq(&xs.as_slice().get(3), &None);
+    /// ```
     #[intrinsic]
     export fn get(&self, i: usize) -> { r: Option<&T> | r.is_some() == (i < self.len()) } ends;
 
@@ -88,6 +94,13 @@ impl<T> [T] {
 
     /// The values before index `mid` and those from it on, or `None` if
     /// `mid` is more than `len()`.
+    ///
+    /// ```
+    /// let xs = [1u8, 2, 3];
+    /// let Some((first, rest)) = xs.as_slice().split_at(1) else { panic("it has 3") };
+    /// assert_eq(first, [1].as_slice());
+    /// assert_eq(rest, [2, 3].as_slice());
+    /// ```
     export fn split_at<'a>(
         &'a self,
         mid: usize,
@@ -112,6 +125,11 @@ impl<T> [T] {
     /// The values from index `r.start()` up to, not including, `r.end()`:
     /// `s.slice(1..3)` is the second and the third. The range is in it, so
     /// they're there.
+    ///
+    /// ```
+    /// let xs = ['a', 'b', 'c', 'd'];
+    /// assert_eq(xs.as_slice().slice(1..3), ['b', 'c'].as_slice());
+    /// ```
     export fn slice<'a>(
         &'a self,
         r: { r: Range<usize> | r.start() <= r.end() && r.end() <= self.len() },
@@ -132,6 +150,12 @@ impl<T> [T] {
 
     /// Swaps the values at `i` and `j`, which are less than `len()`, as
     /// `s[i]` is. It's `cut_mut` between them, so safe code.
+    ///
+    /// ```
+    /// let mut xs = ['a', 'b', 'c'];
+    /// xs.as_mut_slice().swap(0, 2);
+    /// assert_eq(&xs, &['c', 'b', 'a']);
+    /// ```
     export fn swap(&mut self, i: { i: usize | i < self.len() }, j: { j: usize | j < self.len() })
     ends
     {
@@ -159,6 +183,12 @@ impl<T> [T] {
     /// It allocates nothing. Of an `f` that isn't an order, as one that says
     /// that `a` goes before `b` and `b` before `a`, they're all there still,
     /// in some order.
+    ///
+    /// ```
+    /// let mut xs = [2u8, 3, 1];
+    /// xs.as_mut_slice().sort_by(|a, b| b.cmp(a));
+    /// assert_eq(&xs, &[3, 2, 1]);
+    /// ```
     #[blame_caller]
     export fn sort_by<F: FnMut(&T, &T) -> Ordering + Discard>(&mut self, f: F) with F::e {
         let mut o: By<T, F> = By { f };
@@ -179,6 +209,12 @@ impl<T: Ord> [T] {
     /// Puts its values in order, least first, those that are equal in the
     /// order they were in. It allocates nothing: it's a merge sort of the
     /// slice where it is (docs/140-sorting.md).
+    ///
+    /// ```
+    /// let mut xs = ["b", "c", "a"];
+    /// xs.as_mut_slice().sort();
+    /// assert_eq(&xs, &["a", "b", "c"]);
+    /// ```
     export fn sort(&mut self) ends {
         let mut o: Least<T> = Least {};
         sort(self, &mut o);

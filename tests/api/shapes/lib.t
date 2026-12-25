@@ -5,7 +5,8 @@
 //! None: a `Side` is a number.
 //!
 //! ```rust
-//! let s = Side::new(3); // `Side`, in code
+//! let s = shapes::Side::new(3); // `Side`, in code
+//! assert_eq(&s.n, &3);
 //! ```
 
 export mod area;

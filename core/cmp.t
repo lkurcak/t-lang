@@ -26,6 +26,28 @@ export enum Ordering { Less, Equal, Greater }
 /// `b` and `b` than `c`, then `a` is less than `c`. Nothing checks this, and
 /// nothing relies on it to be sound: an impl that breaks it only gives
 /// wrong answers.
+///
+/// ```
+/// use core::cmp::Ordering;
+///
+/// // Later versions are greater: by `major`, then by `minor`.
+/// #[derive(Discard, Eq)]
+/// struct Version { major: u32, minor: u32 }
+///
+/// impl Ord for Version {
+///     fn cmp(&self, other: &Version) -> Ordering {
+///         match self.major.cmp(&other.major) {
+///             Ordering::Equal => self.minor.cmp(&other.minor),
+///             unequal => unequal,
+///         }
+///     }
+/// }
+///
+/// fn main() {
+///     let (old, new) = (Version { major: 1, minor: 9 }, Version { major: 2, minor: 0 });
+///     assert(old < new);
+/// }
+/// ```
 export trait Ord: Eq {
     /// How `self` compares with `other`.
     fn cmp(&self, other: &Self) -> Ordering;
@@ -70,6 +92,12 @@ export trait Ord: Eq {
 /// method of its own, and `Ord`'s methods only take values and give back
 /// none, so a type parameter `Ord` bounds can be a refined type (see
 /// docs/60-refined-type-arguments.md). What it gives is `a` or `b`.
+///
+/// ```
+/// use core::cmp::max;
+///
+/// assert_eq(&max(3u8, 5), &5);
+/// ```
 export fn max<T: Ord + Discard>(a: T, b: T) -> T ends {
     if b.lt(&a) { a } else { b }
 }

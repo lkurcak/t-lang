@@ -1,6 +1,20 @@
 //! Optional values.
 
 /// A value that may be missing: `Some(x)`, or `None`.
+///
+/// ```
+/// fn half(n: u8) -> Option<u8> {
+///     if n % 2 == 0 { Some(n / 2) } else { None }
+/// }
+///
+/// fn main() {
+///     assert_eq(&half(6), &Some(3));
+///     if let Some(n) = half(6) {
+///         assert(n < 6);
+///     }
+///     assert_eq(&half(3).unwrap_or(0), &0);
+/// }
+/// ```
 #[derive(Discard, Copy, Debug, Eq, Send, Sync)]
 export enum Option<T> { None, Some(T) }
 
@@ -52,12 +66,30 @@ impl<T> Option<T> {
     }
 
     /// Takes what's in it out, leaving `None`.
+    ///
+    /// ```
+    /// let mut o = Some('a');
+    /// assert_eq(&o.take(), &Some('a'));
+    /// assert_eq(&o, &None);
+    /// ```
     export fn take(&mut self) -> { r: Option<T> | r == old(*self) } ends ensures self.is_none() {
         crate::mem::replace(self, None)
     }
 
     /// What's in the `Some`, as an `Ok`, or else `err`, as the `Err`: so
     /// `?` can give an error where there's nothing.
+    ///
+    /// ```
+    /// fn first(s: &str) -> Result<char, &str> {
+    ///     let c = s.chars().next().ok_or("nothing there")?;
+    ///     Ok(c)
+    /// }
+    ///
+    /// fn main() {
+    ///     assert_eq(&first("ab"), &Ok('a'));
+    ///     assert_eq(&first(""), &Err("nothing there"));
+    /// }
+    /// ```
     export fn ok_or<E: Discard>(self, err: E) -> Result<T, E> ends {
         match self {
             Some(x) => Ok(x),
@@ -67,6 +99,11 @@ impl<T> Option<T> {
 
     /// `f` of what's in it, if anything. On `None`, `f` is thrown away
     /// uncalled, so it must be `Discard`.
+    ///
+    /// ```
+    /// let some = Some(2u8);
+    /// assert_eq(&some.map(|n| n < 5), &Some(true));
+    /// ```
     export fn map<U, F: FnOnce(T) -> U + Discard>(self, f: F) -> Option<U> with F::e {
         match self {
             Some(x) => Some(f(x)),
@@ -76,6 +113,12 @@ impl<T> Option<T> {
 
     /// `f` of what's in it, if anything, which may itself be `None`. On
     /// `None`, `f` is thrown away uncalled.
+    ///
+    /// ```
+    /// let s = "8080";
+    /// let port = s.strip_prefix('8').and_then(|rest| rest.find('8'));
+    /// assert_eq(&port, &Some(1));
+    /// ```
     export fn and_then<U, F: FnOnce(T) -> Option<U> + Discard>(self, f: F) -> Option<U> with F::e {
         match self {
             Some(x) => f(x),

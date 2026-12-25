@@ -25,6 +25,19 @@ use crate::string::String;
 /// block here counts on it, and every method keeps it. Its fields are
 /// private, so nothing else can break it. That `len <= buf.cap()` is a
 /// refinement, which the checker proves each method keeps.
+///
+/// ```
+/// use alloc::list::List;
+///
+/// let mut l = List::new();
+/// l.push(3u8);
+/// l.push(5);
+/// assert_eq(&l[1], &5);
+/// assert_eq(&l.get(2), &None);
+/// for x in &l {
+///     assert(*x >= 3);
+/// }
+/// ```
 #[derive(Send where T: Send, Sync where T: Sync)]
 export struct List<T> { buf: RawBuf<T>, len: { n: usize | n <= buf.cap() } }
 
@@ -57,6 +70,16 @@ impl<T> List<T> {
     /// first, which moves its values somewhere new: so it allocates only
     /// then. A list as long as a `usize` can count has no room, and its
     /// buffer can't double, which aborts, as running out of memory does.
+    ///
+    /// ```
+    /// use alloc::list::List;
+    ///
+    /// let mut l = List::new();
+    /// l.push('a');
+    /// l.push('b');
+    /// assert_eq(&l.len(), &2);
+    /// assert_eq(&l[1], &'b');
+    /// ```
     #[blame_caller]
     export fn push(&mut self, v: T)
     with alloc if self.len() == self.capacity() ends
@@ -75,6 +98,15 @@ impl<T> List<T> {
     }
 
     /// Takes the last value out, or `None` if it's empty.
+    ///
+    /// ```
+    /// use alloc::list::List;
+    ///
+    /// let mut l = List::from_slice([1u8, 2].as_slice());
+    /// assert_eq(&l.pop(), &Some(2));
+    /// assert_eq(&l.pop(), &Some(1));
+    /// assert_eq(&l.pop(), &None);
+    /// ```
     export fn pop(&mut self) -> { r: Option<T> | r.is_some() == (old(self.len()) > 0) }
     ends
     ensures
@@ -94,6 +126,14 @@ impl<T> List<T> {
     /// on one place further back: `insert(len(), v)` is `push(v)`. It's
     /// `push`, and then swaps, so it takes time in how many values it
     /// moves, and allocates only when `push` does.
+    ///
+    /// ```
+    /// use alloc::list::List;
+    ///
+    /// let mut l = List::from_slice(["a", "c"].as_slice());
+    /// l.insert(1, "b");
+    /// assert_eq(l.as_slice(), ["a", "b", "c"].as_slice());
+    /// ```
     #[blame_caller]
     export fn insert(&mut self, i: { i: usize | i <= self.len() }, v: T)
     with alloc if self.len() == self.capacity() ends
@@ -113,6 +153,14 @@ impl<T> List<T> {
     /// Takes out the value at `i`, which is less than `len()`, moving the
     /// values after it one place forward. It's swaps, and then `pop`, so it
     /// takes time in how many values it moves.
+    ///
+    /// ```
+    /// use alloc::list::List;
+    ///
+    /// let mut l = List::from_slice(["a", "b", "c"].as_slice());
+    /// assert_eq(l.remove(0), "a");
+    /// assert_eq(l.as_slice(), ["b", "c"].as_slice());
+    /// ```
     export fn remove(&mut self, i: { i: usize | i < self.len() }) -> T
     ends
     ensures
@@ -198,6 +246,14 @@ impl<T> List<T> {
 
     /// The value at `i`, or `None` if there's none: if `i` isn't less than
     /// `len()`, as its result says.
+    ///
+    /// ```
+    /// use alloc::list::List;
+    ///
+    /// let l = List::from_slice([5u8, 7].as_slice());
+    /// assert_eq(&l.get(1), &Some(&7));
+    /// assert_eq(&l.get(2), &None);
+    /// ```
     export fn get(&self, i: usize) -> { r: Option<&T> | r.is_some() == (i < self.len()) } ends {
         self.as_slice().get(i)
     }
@@ -221,6 +277,18 @@ impl<T> List<T> {
     }
 
     /// Its values, by reference, front to back.
+    ///
+    /// ```
+    /// use alloc::list::List;
+    ///
+    /// let l = List::from_slice([5u8, 7].as_slice());
+    /// let mut sum = 0u64;
+    /// for n in l.iter() {
+    ///     // Each is a `&u8`.
+    ///     sum = checked_add(sum, *n as u64).unwrap();
+    /// }
+    /// assert_eq(&sum, &12);
+    /// ```
     export fn iter(&self) -> { it: Iter<T> | it.len() == self.len() } ends {
         self.as_slice().iter()
     }
@@ -256,6 +324,14 @@ impl<T> List<T> {
     /// Puts its values in the order of what `f` gives of each, least first,
     /// those of equal keys in the order they were in, as its slice's
     /// `sort_by_key`: `l.sort_by_key(|w| w.len())`.
+    ///
+    /// ```
+    /// use alloc::list::List;
+    ///
+    /// let mut words = List::from_slice(["pear", "fig", "apple"].as_slice());
+    /// words.sort_by_key(|w| w.len());
+    /// assert_eq(words.as_slice(), ["fig", "pear", "apple"].as_slice());
+    /// ```
     #[blame_caller]
     export fn sort_by_key<K: Ord + Discard, F: FnMut(&T) -> K + Discard>(&mut self, f: F)
     with F::e
@@ -265,6 +341,29 @@ impl<T> List<T> {
     { self.as_mut_slice().sort_by_key(f) }
 
     /// Gives each value, front to back, to `f`, and then the buffer back.
+    ///
+    /// ```
+    /// use alloc::list::List;
+    ///
+    /// // It can't be dropped, so a list of them can't be either.
+    /// struct Ticket { price: u32 }
+    ///
+    /// impl Ticket {
+    ///     fn tear(self) -> u32 {
+    ///         let Ticket { price } = self;
+    ///         price
+    ///     }
+    /// }
+    ///
+    /// fn main() {
+    ///     let mut l = List::new();
+    ///     l.push(Ticket { price: 5 });
+    ///     l.push(Ticket { price: 7 });
+    ///     let mut paid = 0;
+    ///     l.free_with(|t| paid = checked_add(paid, t.tear()).unwrap());
+    ///     assert_eq(&paid, &12);
+    /// }
+    /// ```
     export fn free_with<F: FnMut(T) + Discard>(mut self, mut f: F) with F::e {
         let mut i: usize = 0;
         while i < self.len {
@@ -419,6 +518,13 @@ impl<T> Discard for { l: List<T> | l.len() == 0 } {
 
 impl<T: Copy> List<T> {
     /// A list of `n` copies of `v`.
+    ///
+    /// ```
+    /// use alloc::list::List;
+    ///
+    /// let l = List::filled(3, '-');
+    /// assert_eq(l.as_slice(), ['-', '-', '-'].as_slice());
+    /// ```
     #[blame_caller]
     export fn filled(n: usize, v: T) -> { l: List<T> | l.len() == n } with alloc ends {
         // Written straight into the buffer, not pushed: a loop of stores,

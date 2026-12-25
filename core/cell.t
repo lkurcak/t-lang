@@ -80,6 +80,16 @@ impl<T> Unsafe<T> {
 ///
 /// It's an `Unsafe`, lent only for as long as a copy or swap takes, which
 /// is all it takes from it: invariance, and not being frozen or `Sync`.
+///
+/// ```
+/// use core::cell::Cell;
+///
+/// let calls = Cell::new(0u8);
+/// let count = || calls.set(checked_add(calls.get(), 1).unwrap());
+/// count();
+/// count();
+/// assert_eq(&calls.get(), &2);
+/// ```
 #[derive(Discard where T: Discard, Send where T: Send)]
 export struct Cell<T> { value: Unsafe<T> }
 

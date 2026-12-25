@@ -1,11 +1,5 @@
 //! Ordered maps: keys, each with a value, kept in the keys' order.
 //!
-//! ```text
-//! let mut ages: Map<String, u8> = Map::new();
-//! ages.insert(String::from("ada"), 36);
-//! ages.get("ada") // Some(&36)
-//! ```
-//!
 //! A map is a B-tree. Each node holds up to `CAP` keys, in order, each
 //! with its value, and, but in a leaf, a child before its first key and
 //! one after each, which holds the keys between that key and the next.
@@ -104,6 +98,20 @@ impl<K, V> Node<K, V> {
 ///
 /// It's `Discard` if its keys and values are: dropping it drops each.
 /// One whose keys or values aren't is used up by `free_with`.
+///
+/// ```
+/// use alloc::map::Map;
+/// use alloc::string::String;
+///
+/// let mut ages = Map::new();
+/// ages.insert(String::from("grace"), 45u8);
+/// ages.insert(String::from("ada"), 36);
+/// assert_eq(&ages.get("ada"), &Some(&36));
+/// // In the keys' order.
+/// for (name, age) in &ages {
+///     assert(name.as_str() == "ada" || *age == 45);
+/// }
+/// ```
 #[derive(
     Discard where K: Discard, V: Discard,
     Send where K: Send, V: Send,
@@ -124,6 +132,17 @@ impl<K, V> Map<K, V> {
     export fn is_empty(&self) -> bool { self.len() == 0 }
 
     /// The value of the key `p` stands for, if it's there.
+    ///
+    /// ```
+    /// use alloc::map::Map;
+    /// use alloc::string::String;
+    ///
+    /// let mut ages: Map<String, u8> = Map::new();
+    /// ages.insert(String::from("ada"), 36);
+    /// // A `&str` finds a `String`.
+    /// assert_eq(&ages.get("ada"), &Some(&36));
+    /// assert_eq(&ages.get("bob"), &None);
+    /// ```
     export fn get<P: Probe<Key = K>>(&self, p: P) -> Option<&V> {
         match self.get_key_value(p) {
             Some((_, v)) => Some(v),
@@ -151,6 +170,17 @@ impl<K, V> Map<K, V> {
     }
 
     /// The value of the key `p` stands for, to change, if it's there.
+    ///
+    /// ```
+    /// use alloc::map::Map;
+    ///
+    /// let mut m = Map::new();
+    /// m.insert("a", 1u8);
+    /// if let Some(v) = m.get_mut(&"a") {
+    ///     *v = 9;
+    /// }
+    /// assert_eq(&m.get(&"a"), &Some(&9));
+    /// ```
     export fn get_mut<P: Probe<Key = K>>(&mut self, p: P) -> Option<&mut V> {
         let mut node = match &mut self.root {
             Some(b) => &mut **b,
@@ -214,6 +244,17 @@ impl<K, V> Map<K, V> {
     }
 
     /// Each key and its value, in the keys' order.
+    ///
+    /// ```
+    /// use alloc::map::Map;
+    ///
+    /// let mut m = Map::new();
+    /// m.insert(2u8, 'b');
+    /// m.insert(1, 'a');
+    /// let mut pairs = m.iter();
+    /// assert_eq(&pairs.next(), &Some((&1, &'a')));
+    /// assert_eq(&pairs.next(), &Some((&2, &'b')));
+    /// ```
     export fn iter(&self) -> { it: Iter<K, V> | it.most() == self.len() } {
         let mut it = Iter { stack: [None; DEPTH], depth: 0, left: self.len };
         match &self.root {
@@ -292,6 +333,15 @@ impl<K: Ord + Discard, V> Map<K, V> {
     /// Gives the key `key` the value `value`, and returns the value it had,
     /// if it had one. The key that was there stays, and `key` is thrown
     /// away.
+    ///
+    /// ```
+    /// use alloc::map::Map;
+    ///
+    /// let mut m = Map::new();
+    /// assert_eq(&m.insert(1u8, 'a'), &None);
+    /// assert_eq(&m.insert(1, 'b'), &Some('a'));
+    /// assert_eq(&m.get(&1), &Some(&'b'));
+    /// ```
     export fn insert(&mut self, key: K, value: V) -> Option<V> with alloc {
         match put(&mut self.root, &mut self.len, key, || value) {
             Placed::Was(v, make) => Some(replace(v, make())),
@@ -301,12 +351,32 @@ impl<K: Ord + Discard, V> Map<K, V> {
 
     /// The key `key`, to find its value, or put one in: `*m.entry(k)
     /// .or_insert(0) += 1` counts `k`.
+    ///
+    /// ```
+    /// use alloc::map::Map;
+    ///
+    /// let mut counts = Map::new();
+    /// for w in "a b a".split(' ') {
+    ///     let n = counts.entry(w).or_insert(0u32);
+    ///     *n = checked_add(*n, 1).unwrap();
+    /// }
+    /// assert_eq(&counts.get(&"a"), &Some(&2));
+    /// ```
     export fn entry(&mut self, key: K) -> Entry<K, V> ends { Entry { map: self, key } }
 }
 
 impl<K: Ord + Discard, V: Discard> Map<K, V> {
     /// Takes the key `p` stands for out, and returns its value, if it's
     /// there.
+    ///
+    /// ```
+    /// use alloc::map::Map;
+    ///
+    /// let mut m = Map::new();
+    /// m.insert(1u8, 'a');
+    /// assert_eq(&m.remove(&1), &Some('a'));
+    /// assert_eq(&m.remove(&1), &None);
+    /// ```
     export fn remove<P: Probe<Key = K>>(&mut self, p: P) -> Option<V> {
         match self.remove_entry(p) {
             Some((_, value)) => Some(value),

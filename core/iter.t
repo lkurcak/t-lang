@@ -4,6 +4,15 @@ use crate::num::greatest;
 use crate::option::Option;
 
 /// What gives values one at a time, as a `for` loop takes them.
+///
+/// ```
+/// use alloc::list::List;
+///
+/// let words = ["fig", "apple", "kiwi"];
+/// let long = words.as_slice().iter().filter(|w| w.len() > 3);
+/// let lengths: List<usize> = long.map(|w| w.len()).collect();
+/// assert_eq(lengths.as_slice(), [5, 4].as_slice());
+/// ```
 export trait Iterator {
     /// What it gives.
     type Item;
@@ -27,6 +36,12 @@ export trait Iterator {
 
     /// `f(..f(f(init, a), b).., z)` of the values `a`, `b`, .. `z`. It
     /// throws itself, and `f`, away at the end.
+    ///
+    /// ```
+    /// let xs = [3u32, 4, 5];
+    /// let sum = xs.as_slice().iter().fold(0u64, |sum, x| checked_add(sum, *x as u64).unwrap());
+    /// assert_eq(&sum, &12);
+    /// ```
     #[blame_caller]
     fn fold<B, F: FnMut(B, Self::Item) -> B + Discard>(mut self, init: B, mut f: F) -> B
     with {Self::e, F::e}
@@ -45,6 +60,13 @@ export trait Iterator {
     /// Each value with its index, counting from 0: `(0, a)`, `(1, b)`, ..
     /// Counting past the greatest `usize` panics, which one that says how
     /// many it has at most, a `BoundedIterator`, can't.
+    ///
+    /// ```
+    /// let xs = ['a', 'b'];
+    /// for (i, x) in xs.as_slice().iter().enumerate() {
+    ///     assert_eq(&xs[i], x);
+    /// }
+    /// ```
     fn enumerate(self) -> { e: Enumerate<Self> | e.index() == 0 } ends {
         Enumerate { iter: self, next: 0 }
     }
@@ -52,6 +74,12 @@ export trait Iterator {
     /// A value of each, in pairs, `(a, x)`, `(b, y)`, .., until either runs
     /// out. A value of `self`'s with none of `other`'s to go with it is
     /// thrown away, so those must be `Discard`.
+    ///
+    /// ```
+    /// let (names, ages) = (["ada", "grace"], [36u8, 45]);
+    /// let mut pairs = names.as_slice().iter().zip(ages.as_slice().iter());
+    /// assert_eq(&pairs.next(), &Some((&"ada", &36)));
+    /// ```
     fn zip<J: Iterator>(self, other: J) -> Zip<Self, J> ends where Self::Item: Discard {
         Zip { a: self, b: other }
     }
@@ -61,6 +89,12 @@ export trait Iterator {
     /// `None` it's asked for no more, nor `other` once it has, from the
     /// back. It's no `BoundedIterator`, as the two together may have more
     /// values than a `usize` can count.
+    ///
+    /// ```
+    /// let mut it = "a".chars().chain("bc".chars());
+    /// assert_eq(&it.next(), &Some('a'));
+    /// assert_eq(&it.next(), &Some('b'));
+    /// ```
     fn chain<J: Iterator<Item = Self::Item>>(self, other: J) -> Chain<Self, J> ends {
         Chain { a: self, b: other, a_done: false, b_done: false }
     }
@@ -90,6 +124,11 @@ export trait Iterator {
 
     /// Whether `p` says `true` of any value. It stops at the first it does,
     /// leaving the rest to iterate, and is `false` of none.
+    ///
+    /// ```
+    /// assert("a1".chars().any(|c| c.is_ascii_digit()));
+    /// assert(!"ab".chars().any(|c| c.is_ascii_digit()));
+    /// ```
     #[blame_caller]
     fn any<P: FnMut(Self::Item) -> bool + Discard>(&mut self, mut p: P) -> bool
     with {Self::e, P::e}
@@ -126,11 +165,29 @@ export trait Iterator {
 
     /// Its values back to front, of an iterator that can give them from
     /// the back (`DoubleEndedIterator`).
+    ///
+    /// ```
+    /// let mut n = 3u8;
+    /// for i in (0..3u8).rev() {
+    ///     n -= 1;
+    ///     assert_eq(&i, &n);
+    /// }
+    /// ```
     fn rev(self) -> Rev<Self> ends where Self: DoubleEndedIterator { Rev { iter: self } }
 
     /// Its values, put in a collection `C` that's made of them, in order:
     /// `it.collect::<List<u8>>()`, or with the type said where it goes,
     /// `let l: List<u8> = it.collect();`.
+    ///
+    /// ```
+    /// use alloc::list::List;
+    /// use alloc::string::String;
+    ///
+    /// let l: List<char> = "abc".chars().collect();
+    /// assert_eq(l.as_slice(), ['a', 'b', 'c'].as_slice());
+    /// let s: String = l.iter().map(|c| c.to_ascii_uppercase()).collect();
+    /// assert_eq(s.as_str(), "ABC");
+    /// ```
     #[blame_caller]
     fn collect<C: FromIterator<Item = Self::Item>>(self) -> C
     with {Self::e, C::e}

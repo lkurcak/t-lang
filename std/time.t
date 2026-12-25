@@ -13,6 +13,19 @@ use core::time::Duration;
 /// The program's clock: what `fn main(os: Os)` is given in its
 /// `os.clock`. It only tells the time, so it's `Copy`: anything may have
 /// one, and threads too.
+///
+/// ```
+/// use core::io::Error;
+/// use core::time::Duration;
+/// use std::Os;
+///
+/// fn main(os: Os) -> Result<(), Error> {
+///     let start = os.clock.now();
+///     os.clock.sleep_until(start.add(Duration::from_millis(10)));
+///     let mut out = os.stdout;
+///     out.line(&f"{os.clock.now().since(start).as_millis()} ms")
+/// }
+/// ```
 #[derive(Discard, Copy, Send, Sync)]
 #[intrinsic]
 export struct Clock {}

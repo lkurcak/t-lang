@@ -11,6 +11,24 @@ use core::fmt::{Debug, Display, Write};
 /// memory left (see docs/16-out-of-memory.md). A box is `Discard` if what
 /// it holds is, and `Eq` if that is, comparing what they hold. It's never
 /// `Copy`: a copy would be a second owner.
+///
+/// ```
+/// use alloc::boxed::Box;
+///
+/// enum Sum { Leaf(u32), Add(Box<Sum>, Box<Sum>) }
+///
+/// fn total(s: Sum) -> u32 {
+///     match s {
+///         Sum::Leaf(n) => n,
+///         Sum::Add(a, b) => checked_add(total(*a), total(*b)).unwrap(),
+///     }
+/// }
+///
+/// fn main() {
+///     let two = Box::new(Sum::Leaf(2));
+///     assert_eq(&total(Sum::Add(two, Box::new(Sum::Leaf(3)))), &5);
+/// }
+/// ```
 #[intrinsic]
 export struct Box<T> {}
 

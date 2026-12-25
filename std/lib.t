@@ -36,6 +36,19 @@ use crate::time::Clock;
 /// environment, its files, the time, unguessable bytes, and starting
 /// threads. `fn main(os: Os)` is given the only one there is, and passes
 /// on what each part of the program needs.
+///
+/// ```
+/// use core::io::Error;
+/// use std::Os;
+///
+/// fn main(os: Os) -> Result<(), Error> {
+///     let mut out = os.stdout;
+///     for arg in os.args.iter() {
+///         out.line(&f"hello, {arg}")?;
+///     }
+///     Ok(())
+/// }
+/// ```
 #[derive(Discard, Send, Sync)]
 export struct Os {
     /// Where input comes from: the terminal, or a file or pipe instead.
@@ -66,6 +79,14 @@ export struct Os {
 /// 101 is what a panic ends with, and 1 what an error `main` gives back
 /// does: a program that gives either back itself can't be told from one
 /// that panicked, or failed so.
+///
+/// ```
+/// use std::{ExitCode, Os};
+///
+/// fn main(os: Os) -> ExitCode {
+///     if os.args.is_empty() { ExitCode::new(2) } else { ExitCode::success() }
+/// }
+/// ```
 #[derive(Discard, Copy, Debug, Eq, Send, Sync)]
 export struct ExitCode { code: u8 }
 

@@ -61,6 +61,22 @@ impl Atom for bool {}
 /// to the first doesn't change. It's `Sync`, against its field, as each
 /// change is atomic: the `unsafe impl` below is that promise, which the
 /// machine keeps (lemma Y7 of docs/38-statics.md).
+///
+/// ```
+/// use core::sync::Atomic;
+///
+/// static CALLS: Atomic<u32> = Atomic::new(0);
+///
+/// fn call() {
+///     let _ = CALLS.fetch_add(1);
+/// }
+///
+/// fn main() {
+///     call();
+///     call();
+///     assert_eq(&CALLS.load(), &2);
+/// }
+/// ```
 #[derive(Discard where T: Discard, Send where T: Send)]
 export struct Atomic<T: Atom> { value: Unsafe<T> }
 
@@ -203,6 +219,20 @@ impl Atomic<u32> {
 /// while no thread has it, 1 while one has, and 2 while one has and others
 /// may be asleep, whom it wakes when it's done (lemma W2 of
 /// docs/141-waiting.md).
+///
+/// ```
+/// use core::sync::Mutex;
+/// use std::Os;
+///
+/// fn main(os: Os) {
+///     let sum = Mutex::new(0u32);
+///     let add = |n: u32| sum.lock(|sum| *sum = checked_add(*sum, n).unwrap());
+///     let other = os.threads.spawn(|| add(1));
+///     add(2);
+///     other.join();
+///     assert_eq(&sum.into_inner(), &3);
+/// }
+/// ```
 #[derive(Discard where T: Discard, Send where T: Send)]
 export struct Mutex<T> { state: Atomic<u32>, value: Unsafe<T> }
 
@@ -295,6 +325,20 @@ impl Barrier {
 /// calls `wake_one` or `wake_all`, after `lock` is done. A thread that's
 /// about to sleep then, having looked already, looks again: no `wake` is
 /// missed (lemma W4 of docs/141-waiting.md).
+///
+/// ```
+/// use alloc::deque::Deque;
+/// use core::sync::{Condvar, Mutex};
+/// use std::Os;
+///
+/// fn main(os: Os) {
+///     let (jobs, more) = (Mutex::new(Deque::new()), Condvar::new());
+///     let worker = os.threads.spawn(|| more.wait(&jobs, |q| q.pop_front()));
+///     jobs.lock(|q| q.push_back(7u8));
+///     more.wake_one();
+///     assert_eq(&worker.join(), &7);
+/// }
+/// ```
 #[derive(Discard, Send, Sync)]
 export struct Condvar {
     /// How many times it's been woken, round and round.

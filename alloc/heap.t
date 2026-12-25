@@ -12,12 +12,15 @@ use crate::list::List;
 /// so a value needn't be `Ord`, and two may have the same priority: which
 /// of those comes out first isn't said.
 ///
-/// ```text
+/// ```
+/// use alloc::heap::Heap;
+///
 /// let mut h = Heap::new();
-/// h.push(3, "c");
+/// h.push(3u8, "c");
 /// h.push(1, "a");
-/// h.push(3, "b");
-/// h.pop()   // Some((1, "a")), then (3, "c") and (3, "b"), in either order
+/// h.push(2, "b");
+/// assert_eq(&h.pop(), &Some((1, "a")));
+/// assert_eq(&h.pop(), &Some((2, "b")));
 /// ```
 ///
 /// Its pairs are a list in which each one's parent, the pair at `(i - 1) /

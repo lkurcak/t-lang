@@ -11,6 +11,15 @@ use core::iter::Iterator;
 
 /// The program's arguments: the words after its name on the command
 /// line, `a` and `b` in `prog a b`.
+///
+/// ```
+/// use std::{ExitCode, Os};
+///
+/// fn main(os: Os) -> ExitCode {
+///     let Some(path) = os.args.get(0) else { return ExitCode::new(2) };
+///     if os.fs.metadata(path).is_ok() { ExitCode::success() } else { ExitCode::failure() }
+/// }
+/// ```
 #[derive(Discard, Copy, Send, Sync)]
 #[intrinsic]
 export struct Args {}
@@ -70,6 +79,16 @@ export struct Env {}
 
 impl Env {
     /// The value of the variable named `name`, or `None` if there's none.
+    ///
+    /// ```
+    /// use core::io::Error;
+    /// use std::Os;
+    ///
+    /// fn main(os: Os) -> Result<(), Error> {
+    ///     let mut out = os.stdout;
+    ///     out.line(os.env.get("HOME").unwrap_or("no home"))
+    /// }
+    /// ```
     export fn get(&self, name: &str) -> Option<&'static str> {
         for (n, value) in self.vars() {
             if n == name {

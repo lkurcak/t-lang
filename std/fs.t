@@ -96,6 +96,22 @@ impl Fs {
     ///
     /// It's `with alloc`, as its buffer is memory: if there's none, the
     /// program stops.
+    ///
+    /// ```
+    /// use alloc::string::String;
+    /// use core::io::Error;
+    /// use std::Os;
+    ///
+    /// fn main(os: Os) -> Result<(), Error> {
+    ///     let mut out = os.stdout;
+    ///     let mut file = os.fs.open("notes.txt")?;
+    ///     let mut line = String::new();
+    ///     while file.read_line(&mut line)? {
+    ///         out.line(&line)?;
+    ///     }
+    ///     Ok(())
+    /// }
+    /// ```
     export fn open(&self, path: &str) -> Result<ReadFile, Error> with alloc {
         checked(path)?;
         match self.os_open(path) {
@@ -114,6 +130,20 @@ impl Fs {
     }
 
     /// All of the file at `path`, as text: `InvalidData` if it isn't UTF-8.
+    ///
+    /// ```
+    /// use core::io::Error;
+    /// use std::Os;
+    ///
+    /// fn main(os: Os) -> Result<(), Error> {
+    ///     let mut out = os.stdout;
+    ///     let text = os.fs.read_to_string("notes.txt")?;
+    ///     for line in text.as_str().lines() {
+    ///         out.line(line)?;
+    ///     }
+    ///     Ok(())
+    /// }
+    /// ```
     #[blame_caller]
     export fn read_to_string(&self, path: &str) -> Result<String, Error> with alloc {
         let mut f = self.open(path)?;
@@ -125,6 +155,17 @@ impl Fs {
     /// Makes the file at `path` hold `bytes`, and nothing else: it's made
     /// if there's none, and what it held is gone if there is. If it fails,
     /// the file may hold part of `bytes`.
+    ///
+    /// ```
+    /// use alloc::string::String;
+    /// use core::io::Error;
+    /// use std::Os;
+    ///
+    /// fn main(os: Os) -> Result<(), Error> {
+    ///     let text = String::of(&f"{2 + 2u8}\n");
+    ///     os.fs.write("sum.txt", text.as_bytes())
+    /// }
+    /// ```
     export fn write(&self, path: &str, bytes: &[u8]) -> Result<(), Error> {
         checked(path)?;
         crate::io::status(self.os_write(path, bytes, false))
@@ -149,6 +190,19 @@ impl Fs {
     ///
     /// It's `with alloc`, as what it read is memory: if there's none, the
     /// program stops.
+    ///
+    /// ```
+    /// use core::io::Error;
+    /// use std::Os;
+    ///
+    /// fn main(os: Os) -> Result<(), Error> {
+    ///     let mut out = os.stdout;
+    ///     for entry in os.fs.read_dir(".")? {
+    ///         out.line(&entry?.name)?;
+    ///     }
+    ///     Ok(())
+    /// }
+    /// ```
     export fn read_dir(&self, path: &str) -> Result<ReadDir, Error> with alloc {
         checked(path)?;
         match self.os_read_dir(path) {

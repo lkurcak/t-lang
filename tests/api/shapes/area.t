@@ -48,6 +48,25 @@ impl Area for Kind {
     fn area(self) -> u64 { 0 }
 }
 
+/// Of a type with no page here:
+///
+/// ```
+/// use shapes::area::Area;
+///
+/// assert(!true.is_flat());
+/// ```
+///
+/// ```text
+/// not T
+/// ```
+impl Area for bool {
+    type Unit = ();
+    effect e = {};
+
+    /// Nothing.
+    fn area(self) { () }
+}
+
 /// Of anything's: a type parameter is no type of its own.
 impl<'a, T: Area> Area for &'a T {
     type Unit = T::Unit;

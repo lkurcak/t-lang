@@ -12,6 +12,20 @@
 /// if it says so: with `#[derive(Discard)]`, dropping it drops each field;
 /// with an impl, it says how itself, in its `discard`, as a list frees its
 /// buffer (see docs/20-destructors.md).
+///
+/// ```
+/// #[derive(Discard)]
+/// struct Dropped { n: u8 }
+///
+/// // Not `Discard`: whoever has one must use it up.
+/// struct Kept { n: u8 }
+///
+/// fn main() {
+///     let _ = Dropped { n: 1 };
+///     let Kept { n } = Kept { n: 2 };
+///     assert_eq(&n, &2);
+/// }
+/// ```
 #[intrinsic]
 export trait Discard {
     /// Throws `self` away. Wherever a value is dropped, its type's
@@ -64,12 +78,34 @@ export fn size_of<T: Plain>() -> usize ends;
 /// Exchanges the values `a` and `b` point to. Nothing is made, and nothing
 /// thrown away, so it works for any type, `Discard` or not. What was
 /// known of each is known of the other after.
+///
+/// ```
+/// use core::mem::swap;
+///
+/// let (mut a, mut b) = ('a', 'b');
+/// swap(&mut a, &mut b);
+/// assert_eq(&(a, b), &('b', 'a'));
+/// ```
 #[intrinsic]
 export fn swap<T>(a: &mut T, b: &mut T) ends ensures *a == old(*b), *b == old(*a);
 
 /// Puts `src` where `dest` points and gives back what was there: how to
 /// change what's behind a `&mut` whose type isn't `Discard`. What was known
 /// of each is known of where it is after.
+///
+/// ```
+/// use alloc::list::List;
+/// use core::mem::replace;
+///
+/// // Takes a list out of what holds it, leaving an empty one.
+/// fn drain(l: &mut List<u8>) -> List<u8> { replace(l, List::new()) }
+///
+/// fn main() {
+///     let mut l = List::from_slice([1, 2].as_slice());
+///     assert_eq(&drain(&mut l).len(), &2);
+///     assert(l.is_empty());
+/// }
+/// ```
 export fn replace<T>(dest: &mut T, src: T) -> { r: T | r == old(*dest) } ends ensures *dest == src {
     let mut s = src;
     swap(dest, &mut s);

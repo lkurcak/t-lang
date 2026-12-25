@@ -121,6 +121,14 @@ impl<T: Int> Range<T> {
     /// its end: `(0..10).step_by(4)` gives 0, 4 and 8. Each value is one
     /// addition, however big `step` is. A `step` of 0 would give the start
     /// forever, so it must be more than 0 (docs/128-step-by.md).
+    ///
+    /// ```
+    /// let mut it = (0..10usize).step_by(4);
+    /// assert_eq(&it.next(), &Some(0));
+    /// assert_eq(&it.next(), &Some(4));
+    /// assert_eq(&it.next(), &Some(8));
+    /// assert_eq(&it.next(), &None);
+    /// ```
     export fn step_by(
         self,
         step: { s: T | s > 0 },

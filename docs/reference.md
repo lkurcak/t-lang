@@ -1021,9 +1021,19 @@ if it panics. Tests are checked by every command, and are never run by
 beside `main.t`, holds runs of it, `  $ name args < file`, each with what
 it prints and how it ends; `t test` runs those too, in the program's
 directory, and `--bless` writes what a run printed (see
-[132-transcripts.md](132-transcripts.md)). `t test` and `t check` of a
-directory, or with no path of `.`, do so for every program and library
-under it (see [133-several-programs.md](133-several-programs.md)).
+[132-transcripts.md](132-transcripts.md)).
+
+A code block in the doc comment of what a library exports is an example,
+unless its fence says it's something else, as ```` ```text ```` does.
+`t test` of the library checks each as a program of its own that depends on
+the library, by its directory's name: items, then statements, which are its
+`main`'s, or a `main` of its own. It runs it if `main` takes nothing, and
+one that takes the `Os` is only checked (see
+[144-examples.md](144-examples.md)).
+
+`t test` and `t check` of a directory, or with no path of `.`, do so for
+every program and library under it (see
+[133-several-programs.md](133-several-programs.md)).
 
 `t main.t` and `t test` compile the program through C and run it;
 `--interp` runs it in the interpreter, which checks as it goes what the
