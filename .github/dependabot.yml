@@ -1,4 +1,4 @@
-# Keep version updates off; configure conventional titles for security fixes.
+# Cargo: version updates off, and conventional titles for security fixes.
 version: 2
 updates:
   - package-ecosystem: "cargo"
@@ -8,4 +8,20 @@ updates:
     open-pull-requests-limit: 0
     commit-message:
       prefix: "chore"
+      include: "scope"
+
+  # The workflows' actions are pinned to commits, as a tag can be pointed at
+  # other code. This moves the pins: one pull request a month, to releases a
+  # week old or more, by when a hijacked one has mostly been found.
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "monthly"
+    cooldown:
+      default-days: 7
+    groups:
+      actions:
+        patterns: ["*"]
+    commit-message:
+      prefix: "ci"
       include: "scope"
