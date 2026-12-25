@@ -156,7 +156,7 @@ impl Eq for String {
 
 /// As their `str`s order.
 impl Ord for String {
-    fn cmp(&self, other: &String) -> Ordering { self.as_str().cmp(other.as_str()) }
+    fn cmp(&self, other: &String) -> Ordering ends { self.as_str().cmp(other.as_str()) }
 }
 
 /// Its characters, as they are.

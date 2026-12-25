@@ -22,3 +22,8 @@ The next edition takes them in and empties this (`CLAUDE.md`, The book).
   `t` says it itself, `text.as_str().trim()`, and of a `String` where a `&str` is wanted. It also
   says what's there for a name of Rust's that isn't (`HashMap`, `usize::MAX`, `a.min(b)`), so
   appendix A can lean on that for the ones it doesn't list.
+- Chapter 3, "The commonest, first try", finds the word with the greatest
+  count five times over, as "chapter 6 writes a sort. Without one, there's a
+  way". Since 0.148.0 a slice and a list have `sort`, `sort_by` and
+  `sort_by_key`. Chapter 6's own is there for its proofs, and its programs
+  could go on with the library's; appendix D's list could be sorted.

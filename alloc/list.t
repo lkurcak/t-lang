@@ -242,6 +242,28 @@ impl<T> List<T> {
         self.capacity() == old(self.capacity()),
     { self.as_mut_slice().swap(i, j) }
 
+    /// Puts its values in the order `f` says, those it says are `Equal` in
+    /// the order they were in, as its slice's `sort_by`:
+    /// `l.sort_by(|a, b| b.cmp(a))` is greatest first.
+    #[blame_caller]
+    export fn sort_by<F: FnMut(&T, &T) -> Ordering + Discard>(&mut self, f: F)
+    with F::e
+    ensures
+        self.len() == old(self.len()),
+        self.capacity() == old(self.capacity()),
+    { self.as_mut_slice().sort_by(f) }
+
+    /// Puts its values in the order of what `f` gives of each, least first,
+    /// those of equal keys in the order they were in, as its slice's
+    /// `sort_by_key`: `l.sort_by_key(|w| w.len())`.
+    #[blame_caller]
+    export fn sort_by_key<K: Ord + Discard, F: FnMut(&T) -> K + Discard>(&mut self, f: F)
+    with F::e
+    ensures
+        self.len() == old(self.len()),
+        self.capacity() == old(self.capacity()),
+    { self.as_mut_slice().sort_by_key(f) }
+
     /// Gives each value, front to back, to `f`, and then the buffer back.
     export fn free_with<F: FnMut(T) + Discard>(mut self, mut f: F) with F::e {
         let mut i: usize = 0;
@@ -492,6 +514,17 @@ impl<T: Eq> List<T> {
     export fn contains(&self, x: &T) -> bool ends { self.as_slice().contains(x) }
 }
 
+impl<T: Ord> List<T> {
+    /// Puts its values in order, least first, those that are equal in the
+    /// order they were in, as its slice's `sort`: it allocates nothing.
+    export fn sort(&mut self)
+    ends
+    ensures
+        self.len() == old(self.len()),
+        self.capacity() == old(self.capacity()),
+    { self.as_mut_slice().sort() }
+}
+
 /// Lists are equal when their values are, one by one, as their slices.
 impl<T: Eq> Eq for List<T> {
     fn eq(&self, other: &List<T>) -> bool ends { self.as_slice() == other.as_slice() }
@@ -500,7 +533,7 @@ impl<T: Eq> Eq for List<T> {
 /// Lists in the order of their slices: value by value, the first that
 /// differ deciding.
 impl<T: Ord> Ord for List<T> {
-    fn cmp(&self, other: &List<T>) -> Ordering { self.as_slice().cmp(other.as_slice()) }
+    fn cmp(&self, other: &List<T>) -> Ordering ends { self.as_slice().cmp(other.as_slice()) }
 }
 
 /// Its values, in brackets, as its slice's: `[1, 2, 3]`.

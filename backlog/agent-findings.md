@@ -20,9 +20,6 @@ left out of a case.
 
 ## Smaller ones
 
-- No sort in core, alloc or std: the median of 100 floats is an insertion
-  sort. A `sort` of slices of `Ord`, and `sort_by` for floats by
-  `total_cmp`.
 - `saturating_mul` beside `saturating_add` in `core::num`.
 - An array literal of refined values, `[right(d), d, ..]`, each `{ d:
   usize | d < 4 }`, is a `[usize; 4]` unless its type is written.

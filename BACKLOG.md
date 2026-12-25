@@ -94,8 +94,12 @@
   the system's futexes, under them.
 - Slice patterns, `[path] => ..` and `[first, rest @ ..]`: t-grep matches
   `(c.paths.len(), c.paths.first())` instead ("No slice patterns" in its `FRICTION.md`).
-- A sort of slices and lists: core and alloc have none, and t-libs' `regex` puts a class's ranges
-  in order by an insertion sort of `class.t`'s own.
+- A quicker sort, once a program sorts enough for it to matter: `sort`, which allocates nothing,
+  takes 5 to 9 times what Rust's does of a thousand random numbers or more. A quicksort, not stable,
+  or a merge through a buffer, `with alloc` ("What it doesn't do" in `docs/140-sorting.md`).
+- An error quotes a format string as what it's made into, which nobody wrote: `f"{x:020}".to_string()`
+  is told "`alloc::string::String::of(&core::fmt::dec(&x, 20usize))` makes one" (`text` in
+  `src/check/meant.rs`).
 - T's C for a Pike VM, at half Rust's speed: `regex`'s VM ported line for line to Rust takes 11 ns
   a byte, in tgrep 22 to 25 ("Speed" in t-grep's `FRICTION.md`); tgrep searches with `regex`'s
   lazy DFA now, and the VM runs for `Regex`'s own methods and where the DFA gives up.
@@ -396,7 +400,7 @@
 - [What else MNIST found](backlog/mnist-findings.md): `panic` of a formatted message, `for`
   with an `invariant`, and `String`s beside `&str`s.
 - [What the maze agent found](backlog/agent-findings.md): the solver's 400 constraints per
-  case with a struct's invariants in scope, `sort`, `saturating_mul`, an array literal's
+  case with a struct's invariants in scope, `saturating_mul`, an array literal's
   refined elements, and `0..50`'s type.
 - An index into a slice in three nested `for` loops, `a[i * n + k]`, isn't proved, though in
   two it is ("the proof exceeded the solver's checked integer arithmetic range"); a function
@@ -542,6 +546,10 @@
 
 ## Done
 
+- 0.148.0: slices and lists sort, `s.sort()`, `sort_by` and `sort_by_key`, in core: values that tie
+  stay in the order they were in, and nothing is allocated, so `sort` has no effects and `ends`. All
+  it does is swap, so it sorts what can't be copied or dropped. t-fmt, t-libs' `regex` and t-maze had
+  each written a quadratic one.
 - A push to `main` tests Linux and Windows, and macOS is tested on Mondays and on the pull requests
   that release (forge#87): `main` was red whenever GitHub had no macOS runner, 8 pushes of 21, and
   a real failure would have hidden among those.
@@ -584,7 +592,3 @@
   chapter 9 found. And a closure written in another has lifetimes named for it: named alike,
   what its body needs of them was asked of the outer one's, a second hole as old. A closure whose
   type would have itself in it is refused, and one of more than a thousand lifetimes.
-- T's book, its first edition: a preface, ten chapters, a program each, and four appendices, in
-  `book/` and on the site, every listing and session of it run by `tests/docs.rs`. Two readers
-  with only the book wrote seven programs from it, and what they tripped on is fixed in it, or
-  is at the top of Later where it's `t`'s to fix.

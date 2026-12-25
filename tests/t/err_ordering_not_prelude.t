@@ -8,4 +8,4 @@ fn main(os: std::Os) -> Result<(), std::io::Error> {
     }
     Ok(())
 }
-// error: unknown type `Ordering`
+// error: unknown type `Ordering`; import it with `use core::cmp::Ordering;`

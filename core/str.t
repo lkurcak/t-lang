@@ -607,13 +607,13 @@ impl<'a> Iterator for Chars<'a> {
 /// Bytes in their order, the first that differ deciding: the order of
 /// their characters' numbers, as UTF-8 keeps it.
 impl Ord for str {
-    fn cmp(&self, other: &str) -> Ordering {
+    fn cmp(&self, other: &str) -> Ordering ends {
         let a = self.as_bytes();
         let b = other.as_bytes();
         let n = a.len();
         let m = b.len();
         let mut i = 0usize;
-        while i < n && i < m {
+        while i < n && i < m ends by n - i {
             if a[i] != b[i] {
                 return a[i].cmp(&b[i]);
             }
