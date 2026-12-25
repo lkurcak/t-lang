@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.151.0 (2026-12-25)
+
+A slice is matched by how long it is, and what's in it.
+
+### Added
+
+- Slices have patterns: `[]`, `[a, b]`, and with a `..` for the values the
+  others don't name, `[first, ..]` and `["play", .., last]`. `rest @ ..` names
+  what's left, a slice: `[x, rest @ ..] => *x as u64 + sum(rest)`. What they
+  bind is borrowed, `&` or `&mut` as the slice is, and the parts of a `&mut`
+  one can all be written to at once (`docs/143-slice-patterns.md`).
+- An arm knows how long its slice is, and what's left of it, so `xs[0]` in the
+  arm of `[_, ..]` needs no check, and a function that goes on with `rest`
+  `ends by xs.len()`.
+- `t` says which slices a `match` misses, `` `[_, _, _, ..]` not covered ``,
+  and which arms none gets to.
+
+### Changed
+
+- A pattern in `[..]` of a `List`, a `str` or an array of any length is told
+  what lends a slice, `xs.as_slice()`, with a fix.
+- `x @ p` is told that only a slice's `..` can have a name, where it was an
+  unexpected character.
+
 ## 0.150.0 (2026-12-25)
 
 The library says what it has.

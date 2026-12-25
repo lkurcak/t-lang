@@ -1,0 +1,29 @@
+// The `else` of an `if let` takes apart what the pattern didn't match, made
+// with no types to go by (docs/28): `[a, b]` matches every array of two, but
+// not every slice, so it has an alternative for `Some` that no array gets
+// to. Building it would throw away what isn't `Discard` (lemma E2 of
+// docs/143-slice-patterns.md).
+struct Fd { n: u8 }
+
+fn close(f: Fd) -> u8 with {} {
+    let Fd { n } = f;
+    n
+}
+
+fn both(x: Option<[Fd; 2]>) -> u8 with {} {
+    if let Some([a, b]) = x { close(a) ^ close(b) } else { 9 }
+}
+
+fn or_leave(x: Option<([Fd; 1], u8)>) -> u8 with {} {
+    let Some(([a], n)) = x else { return 8 };
+    close(a) ^ n
+}
+
+fn main(os: std::Os) -> Result<(), std::io::Error> {
+    let mut out = os.stdout;
+    out.line(&both(Some([Fd { n: 1 }, Fd { n: 2 }])))?; // expect: 3
+    out.line(&both(None))?;                             // expect: 9
+    out.line(&or_leave(Some(([Fd { n: 1 }], 4))))?;     // expect: 5
+    out.line(&or_leave(None))?;                         // expect: 8
+    Ok(())
+}

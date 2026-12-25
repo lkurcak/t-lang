@@ -96,8 +96,10 @@
   it wasn't the spinning. 0.13 of it is the thread's 64 KiB buffer, as `List::filled` writes a slot
   at a time, where a copy of as many takes 7 ms (`List::from_slice`): a fill of `Copy` values in one
   step would help every interpreted program that makes a buffer. Find the rest.
-- Slice patterns, `[path] => ..` and `[first, rest @ ..]`: t-grep matches
-  `(c.paths.len(), c.paths.first())` instead ("No slice patterns" in its `FRICTION.md`).
+- A closure can't write through what a pattern binds of a `&mut` it captured: `let mut set = |k|
+  if let Some(a) = x { *a = k; };`, where `x` is a `&mut Option<u8>`, is told that `*x.0` is "behind
+  a `&` reference, `x`". What it captures goes by what its body does to `x` itself (found by 0.151.0's
+  probes, and older). Rust accepts it.
 - A quicker sort, once a program sorts enough for it to matter: `sort`, which allocates nothing,
   takes 5 to 9 times what Rust's does of a thousand random numbers or more. A quicksort, not stable,
   or a merge through a buffer, `with alloc` ("What it doesn't do" in `docs/140-sorting.md`).
@@ -504,8 +506,8 @@
   Parser, close: Tok)` calling `expect(p, close)` says `close` must outlive `Parser`'s first
   lifetime, which follows from outliving its second, the one `expect` asks for.
 - Patterns, once a use appears: consts of structs and enums (matching by structure), ranges of
-  consts (`LO..=HI`), and `..` in slice patterns, which don't exist yet (see "What it doesn't
-  do" in `docs/100-patterns.md`).
+  consts (`LO..=HI`), `x @ Some(_)`, and a name for what's left of an array (see "What it doesn't
+  do" in `docs/100-patterns.md` and `docs/143-slice-patterns.md`).
 - A `let` with a written type declares what its value's type says, not what's written:
   `let mut b: Box<u8> = f()`, where `f` gives a `Box<{ x: u8 | x < 3 }>`, refuses `*b = 5`,
   though nothing else sees the box (retrospective 23).
@@ -547,6 +549,10 @@
 
 ## Done
 
+- 0.151.0: slices have patterns, `[path]`, `["play", ..]`, `[a, .., z]` and `[x, rest @ ..]`, by
+  their length and by values from either end. The arm knows how long the slice and what's left of it
+  are, and writes to all the parts of a `&mut` one at once. A model of it in Rust, beside thousands of
+  random `match`es, found nothing.
 - 0.150.0: `t doc List::push` says what anything in core, alloc and std is, from its doc comment,
   and in a library of one's own; and T's site has a page for each of their modules, where the names
   in a comment are links. What's exported with no doc comment fails a test.
@@ -580,7 +586,3 @@
   every one comes with a fix, which a test makes and checks. And `n as Byte` takes an alias.
 - t-chess's docs say what's so (t-chess#10): it needs `t` 0.140.0, not 0.77.0, as an older one runs
   its `tests/run.sh` to "ok" without playing a game; and squares are made by more than `board::step`.
-- 0.147.0: a call made only for what it proves, `by even(n);`: checked as any call, and never run,
-  so a proof costs nothing as the program runs. It's refused if it couldn't be left out, as it has
-  effects, may not end, or moves or changes something. The second of the four things that proving
-  T's claims in T takes.

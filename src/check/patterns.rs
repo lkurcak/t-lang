@@ -170,7 +170,7 @@ impl Checker {
     /// docs/143-slice-patterns.md). Where none is got to, the `let` always
     /// matches, and they stay: that's a warning.
     fn unreached(&mut self, t: &Type, pats: &[Pat], arms: &[Arm]) {
-        let ([first, Pat::Or(alts)], [_, other]) = (pats, arms) else {
+        let ([first, Pat::Or(alts)], [Arm { guard: None, .. }, other]) = (pats, arms) else {
             return;
         };
         let PatternKind::Or(written) = &other.pat.kind else {

@@ -75,6 +75,27 @@ must cover every value. `&p` matches a `&T` and `&mut p` a `&mut T`, in
 the value's type, `p` matching what it points to, and binding by value,
 so what it binds must be `Copy`. See [guards](129-guards.md).
 
+`[a, b]` matches an array or a slice of two values, and a `..` among the
+patterns stands for the values they don't name, as in a tuple's and a
+variant's: `[first, .., last]` matches a slice of two or more. `rest @ ..`
+names what a slice has left, a `&[T]` or, of a `&mut [T]`, a `&mut [T]`.
+The arm knows how long the slice is, and `rest`. A `List` lends its slice,
+`xs.as_slice()`. See [slice patterns](143-slice-patterns.md).
+
+```rust
+fn sum(xs: &[u32]) -> u64 with panic ends by xs.len() {
+    match xs {
+        [] => 0,
+        [x, rest @ ..] => *x as u64 + sum(rest),
+    }
+}
+
+fn main(os: std::Os) -> Result<(), std::io::Error> {
+    let mut out = os.stdout;
+    out.line(&sum(&[1, 2, 3])) // expect: 6
+}
+```
+
 ```rust
 fn rank(o: Option<&u8>) -> u8 {
     match o {

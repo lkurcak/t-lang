@@ -2651,10 +2651,13 @@ pub fn rest_fields(pats: &[Pattern], arity: usize) -> Option<Vec<(usize, &Patter
     )
 }
 
-/// A slice's patterns, `pats`: those of its first values, and, if there's a
-/// `..` among them, what names it, if anything does, and those of its last
-/// (docs/143-slice-patterns.md).
-pub fn slice_parts(pats: &[Pattern]) -> (&[Pattern], Option<(Option<&Pattern>, &[Pattern])>) {
+/// A `..` among a slice's patterns: what names it, if anything does, and
+/// the patterns after it, of the slice's last values.
+pub type SliceRest<'p> = (Option<&'p Pattern>, &'p [Pattern]);
+
+/// A slice's patterns, `pats`: those of its first values, and its `..`, if
+/// it has one (docs/143-slice-patterns.md).
+pub fn slice_parts(pats: &[Pattern]) -> (&[Pattern], Option<SliceRest<'_>>) {
     let at = (pats.iter()).position(|p| matches!(p.kind, PatternKind::Rest(_)));
     let Some(at) = at else {
         return (pats, None);

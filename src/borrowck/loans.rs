@@ -569,3 +569,46 @@ fn clash(
     };
     Error::ty(span, message).with_note(loan.span, note)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Which values of a slice of `len` a part of it is, or `None` where a
+    /// pattern with such a part doesn't match one so long.
+    fn values(p: Proj, len: usize) -> Option<std::ops::Range<usize>> {
+        match p {
+            Proj::Front(i) => (i < len).then(|| i..i + 1),
+            Proj::Back(i, least) => (least <= len).then(|| len - 1 - i..len - i),
+            Proj::Rest(front, back) => (front + back <= len).then(|| front..len - back),
+            _ => unreachable!("not a slice's"),
+        }
+    }
+
+    /// Lemma B1 of docs/143-slice-patterns.md, tried on slices of every
+    /// length up to one past which nothing changes: parts said to be apart
+    /// share no value in any, and two values, or a value and what's left,
+    /// that share none in any are said to be.
+    #[test]
+    fn parts_of_a_slice_are_apart_where_they_share_nothing() {
+        let to = 0..4;
+        let mut parts: Vec<Proj> = to.clone().map(Proj::Front).collect();
+        for a in to.clone() {
+            parts.extend((a + 1..6).map(|least| Proj::Back(a, least)));
+            parts.extend(to.clone().map(|b| Proj::Rest(a, b)));
+        }
+        for &p in &parts {
+            for &q in &parts {
+                let shared = (0..12).any(|len| {
+                    let (Some(p), Some(q)) = (values(p, len), values(q, len)) else {
+                        return false;
+                    };
+                    p.start.max(q.start) < p.end.min(q.end)
+                });
+                let said = apart(p, q);
+                assert!(!(said && shared), "{p:?} and {q:?} may share a value");
+                assert!(said || shared, "{p:?} and {q:?} share none");
+            }
+        }
+    }
+}
