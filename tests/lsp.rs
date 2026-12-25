@@ -495,6 +495,31 @@ fn hovers_and_goes_to_definitions_in_format_strings() {
     stop(child, c);
 }
 
+/// An example in a doc comment, whose fence has no word, is colored as T's
+/// other code, and what isn't T as it says.
+#[test]
+fn a_hovers_examples_are_t() {
+    let (child, mut c) = start();
+    let uri = "file:///tmp/example.t";
+    let src = "/// Two.\n///\n/// ```\n/// let _ = two();\n/// ```\n///\n/// ```text\n/// 2\n/// ```\nfn two() -> u8 { 2 }\nfn main() {\n    let _ = two();\n}\n";
+    c.send(
+        json!({"jsonrpc": "2.0", "method": "textDocument/didOpen", "params": {
+            "textDocument": {"uri": uri, "languageId": "t", "version": 1, "text": src}
+        }}),
+    );
+    assert_eq!(c.diagnostics(), Vec::<Value>::new());
+    c.send(
+        json!({"jsonrpc": "2.0", "id": 2, "method": "textDocument/hover", "params": {
+            "textDocument": {"uri": uri}, "position": {"line": 11, "character": 13}
+        }}),
+    );
+    let hover = c.response(2)["result"].clone();
+    let value = hover["contents"]["value"].as_str().unwrap();
+    let doc = value.split_once("\n\n---\n\n").unwrap().1;
+    assert_eq!(doc, "Two.\n\n```t\nlet _ = two();\n```\n\n```text\n2\n```");
+    stop(child, c);
+}
+
 /// A const in a pattern is a use of it: it hovers, and goes to where it's
 /// declared (docs/100-patterns.md).
 #[test]

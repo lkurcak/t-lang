@@ -20,6 +20,15 @@ use crate::list::List;
 /// `as_str`, counts on it, and every method keeps it, though they're safe
 /// code: so the block is right only if they are. Its field is private, so
 /// nothing else can break it.
+///
+/// ```
+/// use alloc::string::String;
+///
+/// let mut s = String::from("to");
+/// s.push(' ');
+/// s.push_str("do");
+/// assert_eq(s.as_str(), "to do");
+/// ```
 #[derive(Discard, Send, Sync)]
 export struct String { bytes: List<u8> }
 
@@ -42,6 +51,14 @@ impl String {
     }
 
     /// `x` as text: what its `Display` writes.
+    ///
+    /// ```
+    /// use alloc::string::String;
+    ///
+    /// let (name, age) = ("Ada", 36u8);
+    /// let s = String::of(&f"{name} is {age}");
+    /// assert_eq(s.as_str(), "Ada is 36");
+    /// ```
     #[blame_caller]
     export fn of<unsized D: Display>(x: &D) -> String with alloc {
         let mut out = String::new();
@@ -104,6 +121,15 @@ impl String {
 
     /// Puts the characters of `s` at the end. Its bytes are UTF-8, so
     /// they're UTF-8 after the string's.
+    ///
+    /// ```
+    /// use alloc::string::String;
+    ///
+    /// let mut s = String::from("to");
+    /// s.push(' ');
+    /// s.push_str("do");
+    /// assert_eq(s.as_str(), "to do");
+    /// ```
     #[blame_caller]
     export fn push_str(&mut self, s: &str) with alloc ends {
         for b in s.as_bytes().iter() {
@@ -112,6 +138,14 @@ impl String {
     }
 
     /// Takes the last character out, or `None` if it's empty.
+    ///
+    /// ```
+    /// use alloc::string::String;
+    ///
+    /// let mut s = String::from("né");
+    /// assert_eq(&s.pop(), &Some('é'));
+    /// assert_eq(s.as_str(), "n");
+    /// ```
     export fn pop(&mut self) -> Option<char> {
         let n = self.bytes.len();
         if n == 0 {
@@ -214,6 +248,10 @@ impl str {
     /// front to back, none of them overlapping: `"1212".replace("12", "5")`
     /// is `"55"`, and `"aaa".replace("aa", "b")` is `"ba"`. An empty string
     /// is found before and after each character, as `split` finds it.
+    ///
+    /// ```
+    /// assert_eq("a-b-c".replace('-', "::").as_str(), "a::b::c");
+    /// ```
     #[blame_caller]
     export fn replace<P: Pattern>(&self, from: P, to: &str) -> String with alloc {
         let mut out = String::with_capacity(self.len());

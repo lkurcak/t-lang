@@ -38,13 +38,17 @@ fn unsafe_blocks(e: &Expr, out: &mut Vec<usize>) {
 }
 
 /// Is there a `// SAFETY:` comment among the lines of comments just above
-/// the line of `text` that `at` is on?
+/// the line of `text` that `at` is on? Each line of an example, in a doc
+/// comment, is what's after its `///` (docs/144-examples.md).
 fn said_why(text: &str, at: usize) -> bool {
     let line_start = text[..at].rfind('\n').map_or(0, |i| i + 1);
+    let before = text[line_start..at].trim_start();
+    let doc = ["///", "//!"].into_iter().find(|d| before.starts_with(d));
     text[..line_start]
         .lines()
         .rev()
-        .map(str::trim)
+        .map_while(|l| l.trim().strip_prefix(doc.unwrap_or("")))
+        .map(str::trim_start)
         .take_while(|l| l.starts_with("//"))
         .any(|l| {
             l.trim_start_matches('/')

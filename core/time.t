@@ -7,6 +7,14 @@ use core::num::{checked_add, checked_sub};
 
 /// A span of time, never negative: a whole number of nanoseconds, up to
 /// `u64`'s greatest, which is more than 584 years.
+///
+/// ```
+/// use core::time::Duration;
+///
+/// let d = Duration::from_millis(1500);
+/// assert_eq(&d.as_secs(), &1);
+/// assert_eq(&d.subsec_nanos(), &500_000_000);
+/// ```
 #[derive(Discard, Copy, Debug, Send, Sync)]
 export struct Duration { nanos: u64 }
 

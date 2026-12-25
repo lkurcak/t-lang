@@ -47,7 +47,8 @@ t --interp examples/hello.t # ...or run in the interpreter (slow; no C compiler 
 t check examples/hello.t    # type-check only (--deny-warnings: fail on a warning)
 t test examples/hello.t     # type-check, then run each #[test] (see docs/31-tests.md),
                             # and each run of hello.run, if there's one (docs/132)
-                            # (compiled; --interp: interpreted; --bless: write runs)
+                            # (compiled; --interp: interpreted; --bless: write runs);
+                            # of a library, the examples in its doc comments (docs/144)
 t test                      # ...of every program and library under `.`, or a
                             # directory named (docs/133); `t check` too
 t mono examples/hello.t     # print the program after monomorphisation
@@ -323,9 +324,11 @@ languages, such as ```` ```text ````, aren't checked.
 export, and compares what `t doc` says of a small library, `tests/api/shapes`,
 with `tests/api/shown.txt` and `tests/api/pages` (`BLESS=1` rewrites them).
 
-Code in doc comments (`///`) isn't run yet. Doctests are the natural next
-step: the code blocks in a doc comment are Markdown like these, and
-`tests/docs.rs` already knows how to check one.
+The examples in the libraries' doc comments are run too, by that test: a
+bare ```` ``` ```` block there is a program of its own, as `t test` runs those
+of any library (`docs/144-examples.md`). `tests/examples` has libraries whose
+examples work and don't, and `tests/examples/said.txt` what `t test` says of
+them.
 
 ## Design constraints
 
@@ -584,6 +587,7 @@ combine features in ways nobody planned for.
 | 141 | Waiting asleep: a thread that waits at a `Mutex` or a `Barrier` sleeps until it's woken, where it kept a core busy; `core::sync::Condvar`, `c.wait(&m, \|x\| ..)`, waits until a closure finds what it wants in a mutex; and `wait`, `wake_one` and `wake_all` of an `Atomic<u32>`, which they're made of. The interpreter says where each thread waits when none will ever go on | a system's futex as an intrinsic that means nothing to types, so that it can only be waited at for too long (W0), and no wake is missed, as the look and the sleep are one step (W1); Drepper's mutex (W2); a condvar whose loop is its own, as a lock is a closure (W4). The tests run each program's threads in hundreds of random orders, where a missed wake is a deadlock that's found | [docs/141-waiting.md](docs/141-waiting.md) |
 | 142 | The library, from its doc comments: `t doc List::push` says what anything in core, alloc and std is, or in a library of one's own, and `t doc --out dir` writes a page for each module, which T's site has beside the book and the reference | a declaration is shown as it's written, by `t fmt`'s printer, less what nobody else can use; and a name in backticks is a link where the checker's resolver finds it from the module it's written in, never by a guess | [docs/142-library-pages.md](docs/142-library-pages.md) |
 | 143 | Slice patterns: `[]`, `[path]`, `["play", ..]` and `[a, .., z]` match a slice by its length and by values from either end, and `rest @ ..` names what's left, a slice too, so a function goes on with it, `[x, rest @ ..] => *x as u64 + sum(rest)`, and `ends by xs.len()`; the arm knows how long both are, so an index needs no check; of a `&mut [T]` each part is a `&mut` of its own, all at once. Found by t-grep, which does one thing with one path and another with more | past some length every slice looks alike to a `match`'s patterns, so finitely many cases cover them all (E1); a pattern's test is a fact about the length, and one that fails is too where only the length could fail it (R1); no two parts of one pattern share a value, however long the slice (B1). A model of it in Rust, and random `match`es beside it | [docs/143-slice-patterns.md](docs/143-slice-patterns.md) |
+| 144 | Examples that work: `t test` of a library checks and runs the code in the doc comments of what it exports, each block a program of its own that depends on the library, so it shows its `use`s; one that takes the `Os` is checked and not run. 90 in core, alloc and std, where there were none that ran. Found by t-libs, none of whose eleven examples worked | an example is loaded as any program that depends on the library is, so what checks in it checks for whoever copies it; its tokens are where they're written in the library's file, so every message is said there | [docs/144-examples.md](docs/144-examples.md) |
 
 ## License
 

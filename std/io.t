@@ -24,6 +24,17 @@ export use core::io::{Error, ErrorKind};
 export struct Stdin {}
 
 /// Where a program's output goes.
+///
+/// ```
+/// use core::io::Error;
+/// use std::Os;
+///
+/// fn main(os: Os) -> Result<(), Error> {
+///     let mut out = os.stdout;
+///     out.put("2 and 2 is ")?;
+///     out.line(&(2 + 2u8))
+/// }
+/// ```
 #[derive(Discard, Send, Sync)]
 #[intrinsic]
 export struct Stdout {}
@@ -37,6 +48,21 @@ impl Stdin {
     /// The next line of input, without its line break (`\n`, or `\r\n`),
     /// in `line`, instead of what it held: `alloc::io::read_line`, without
     /// needing it in scope. `Ok(false)` if there's no more input.
+    ///
+    /// ```
+    /// use alloc::string::String;
+    /// use core::io::Error;
+    /// use std::Os;
+    ///
+    /// fn main(os: Os) -> Result<(), Error> {
+    ///     let (mut input, mut out) = (os.stdin, os.stdout);
+    ///     let mut line = String::new();
+    ///     while input.read_line(&mut line)? {
+    ///         out.line(&f"you said {line}")?;
+    ///     }
+    ///     Ok(())
+    /// }
+    /// ```
     #[blame_caller]
     export fn read_line(&mut self, line: &mut String) -> Result<bool, Error> with alloc {
         alloc::io::read_line(self, line)

@@ -7,7 +7,8 @@ Shapes, and what they cover. [`area`](shapes/area.md) has the sums.
 None: a [`Side`](#Side) is a number.
 
 ```rust
-let s = Side::new(3); // `Side`, in code
+let s = shapes::Side::new(3); // `Side`, in code
+assert_eq(&s.n, &3);
 ```
 
 **Modules**
@@ -68,7 +69,7 @@ const MOST: usize = 8;
 
 The most sides anything here has. [`Side`](#Side) doesn't know it.
 
-<small>[source](https://example.com/shapes/lib.t#L20)</small>
+<small>[source](https://example.com/shapes/lib.t#L21)</small>
 
 ## `MADE` {#MADE}
 
@@ -78,7 +79,7 @@ static MADE: core::sync::Atomic<u64>
 
 How many shapes were made: a `static`, which [`area::total`](shapes/area.md#total) reads.
 
-<small>[source](https://example.com/shapes/lib.t#L23)</small>
+<small>[source](https://example.com/shapes/lib.t#L24)</small>
 
 ## `Side` {#Side}
 
@@ -98,7 +99,7 @@ A side, `n` long. [`Side::new(3)`](#Side.new) makes one, and `new` is in `Side`,
 
 It's at least 1.
 
-<small>[source](https://example.com/shapes/lib.t#L32)</small>
+<small>[source](https://example.com/shapes/lib.t#L33)</small>
 
 **Impls**
 
@@ -120,7 +121,7 @@ fn new(n: { n: u64 | n > 0 }) -> Side
 
 One `n` long. Its `n` is the parameter; [`twice`](#Side.twice) is a method.
 
-<small>`Side::new` · [source](https://example.com/shapes/lib.t#L53)</small>
+<small>`Side::new` · [source](https://example.com/shapes/lib.t#L54)</small>
 
 ### `twice` {#Side.twice}
 
@@ -130,7 +131,7 @@ fn twice(self) -> Side with panic
 
 Twice it, as [`Side::new`](#Side.new) of twice `n` is.
 
-<small>`Side::twice` · [source](https://example.com/shapes/lib.t#L57)</small>
+<small>`Side::twice` · [source](https://example.com/shapes/lib.t#L58)</small>
 
 ## `Sides` {#Sides}
 
@@ -140,7 +141,7 @@ type Sides<T> = (T, Side);
 
 Sides, some of them. A [`Side`](#Side) each.
 
-<small>See [`Side`](#Side) · [source](https://example.com/shapes/lib.t#L39)</small>
+<small>See [`Side`](#Side) · [source](https://example.com/shapes/lib.t#L40)</small>
 
 ## `Kind` {#Kind}
 
@@ -157,7 +158,7 @@ enum Kind {
 What's drawn. e.g. a square: it's one of `Kind::Dot`, .. `Kind::Square`.
 A second sentence.
 
-<small>See [`Side`](#Side) · [source](https://example.com/shapes/lib.t#L44)</small>
+<small>See [`Side`](#Side) · [source](https://example.com/shapes/lib.t#L45)</small>
 
 **Impls**
 
@@ -172,7 +173,7 @@ struct Bag<T> { .. }
 
 A box of `T`s.
 
-<small>[source](https://example.com/shapes/lib.t#L69)</small>
+<small>[source](https://example.com/shapes/lib.t#L70)</small>
 
 **Impls**
 
@@ -190,7 +191,7 @@ fn new(v: T) -> Bag<T>
 
 A bag of `v`.
 
-<small>`Bag::new` · [source](https://example.com/shapes/lib.t#L74)</small>
+<small>`Bag::new` · [source](https://example.com/shapes/lib.t#L75)</small>
 
 What a bag of what's `Copy` has too.
 
@@ -203,7 +204,7 @@ fn get(&self) -> T
 
 What's in it.
 
-<small>`Bag::get` · [source](https://example.com/shapes/lib.t#L80)</small>
+<small>`Bag::get` · [source](https://example.com/shapes/lib.t#L81)</small>
 
 Of bytes.
 
@@ -216,7 +217,7 @@ fn size(&self) -> usize
 
 A byte.
 
-<small>`Bag::size` · [source](https://example.com/shapes/lib.t#L86)</small>
+<small>`Bag::size` · [source](https://example.com/shapes/lib.t#L87)</small>
 
 Of pairs of bytes.
 
@@ -229,7 +230,7 @@ fn size(&self) -> usize
 
 Two, and not what [`size`](#Bag.size) of a [`Bag<u8>`](#Bag) is.
 
-<small>`Bag::size` · [source](https://example.com/shapes/lib.t#L92)</small>
+<small>`Bag::size` · [source](https://example.com/shapes/lib.t#L93)</small>
 
 ## `meters` {#meters}
 
@@ -239,7 +240,7 @@ fn meters(s: Side) -> units::Meters
 
 Sides in a dependency's `Meters`: `units::Meters`, which has no page here.
 
-<small>See [`Side`](#Side) · [source](https://example.com/shapes/lib.t#L101)</small>
+<small>See [`Side`](#Side) · [source](https://example.com/shapes/lib.t#L102)</small>
 
 ## `max` {#max}
 
@@ -252,7 +253,7 @@ The longer of `a` and `b`.
 Both are [`Side`](#Side)s, compared by `Ordering`, and `max` is this. `b` if they're
 `Equal`, and not `Side`, [`crate::area::total`](shapes/area.md#total) or `core::cmp::max`.
 
-<small>See [`Side`](#Side) · [source](https://example.com/shapes/lib.t#L116)</small>
+<small>See [`Side`](#Side) · [source](https://example.com/shapes/lib.t#L117)</small>
 
 ## `undocumented` {#undocumented}
 
@@ -260,4 +261,4 @@ Both are [`Side`](#Side)s, compared by `Ordering`, and `max` is this. `b` if the
 fn undocumented(_p: Side) with {}
 ```
 
-<small>See [`Side`](#Side) · [source](https://example.com/shapes/lib.t#L120)</small>
+<small>See [`Side`](#Side) · [source](https://example.com/shapes/lib.t#L121)</small>

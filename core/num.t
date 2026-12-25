@@ -294,11 +294,22 @@ export fn least<T: Int>() -> T ends;
 
 /// The greatest value of integer type `T`: `greatest::<u8>()` is 255.
 /// The checker knows it is.
+///
+/// ```
+/// use core::num::greatest;
+///
+/// assert_eq(&greatest::<u16>(), &65535);
+/// ```
 #[intrinsic]
 export fn greatest<T: Int>() -> T ends;
 
 /// `a + b`, or `None` if it doesn't fit in a `T`: what's in the `Some` is
 /// known to be `a + b`, so it can be used where that's needed.
+///
+/// ```
+/// assert_eq(&checked_add(250u8, 5), &Some(255));
+/// assert_eq(&checked_add(250u8, 6), &None);
+/// ```
 export fn checked_add<T: Int>(a: T, b: T) -> Option<{ v: T | v == a + b }> ends {
     if b > 0 {
         if a <= greatest::<T>() - b { Some(a + b) } else { None }
@@ -404,6 +415,13 @@ ends
 
 /// `a - b`, or the greatest value of `T` if it's more, or the least if it's
 /// less: `saturating_sub(3u8, 4)` is 0.
+///
+/// ```
+/// use core::num::saturating_sub;
+///
+/// assert_eq(&saturating_sub(5u8, 3), &2);
+/// assert_eq(&saturating_sub(3u8, 5), &0);
+/// ```
 export fn saturating_sub<T: Int>(a: T, b: T) -> { v: T | (b > 0 || v >= a) && (b < 0 || v <= a) }
 ends
 {
@@ -439,6 +457,12 @@ export fn wrapping_neg<T: Int>(a: T) -> T ends {
 export fn wrapping_sub<T: Int>(a: T, b: T) -> T ends { wrapping_add(a, wrapping_neg(b)) }
 
 /// `a * b`, modulo 2^w.
+///
+/// ```
+/// use core::num::wrapping_mul;
+///
+/// assert_eq(&wrapping_mul(100u8, 3), &44);
+/// ```
 #[intrinsic]
 export fn wrapping_mul<T: Int>(a: T, b: T) -> T ends;
 
@@ -448,6 +472,15 @@ export fn wrapping_mul<T: Int>(a: T, b: T) -> T ends;
 /// 44, and `wrap::<u8, i8>(200)` is -56. Where `x` fits in a `U`, it's
 /// `x`, as `x as U` is: but this is for every pair of integer types, so
 /// generic code can use it, as to hash any integer (see docs/12-bits.md).
+///
+/// ```
+/// use core::num::wrap;
+///
+/// let low: u8 = wrap(0x1234u16);
+/// assert_eq(&low, &0x34);
+/// let bits: u8 = wrap(-1i32);
+/// assert_eq(&bits, &255);
+/// ```
 #[intrinsic]
 export fn wrap<T: Int, U: Int>(x: T) -> U ends;
 

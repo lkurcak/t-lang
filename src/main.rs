@@ -27,7 +27,10 @@ usage: t [run] [--release] <file.t> [args...]
                       and each run of the program's transcript, `main.run`
                       beside `main.t`, if it has one, comparing what it
                       prints with what the transcript says (with a filter:
-                      only those whose name has it in it)
+                      only those whose name has it in it); of a library,
+                      also each example, a code block in the doc comment
+                      of what it exports, which is run if its `main`
+                      doesn't take the `Os`, and else only checked
   t test <dir>        the same, of every program and library under the
                       directory, `.` if none is given: each `main.t`,
                       `lib.t`, and file a `t.toml` lists in `programs`,
@@ -770,7 +773,9 @@ fn test(path: &Path, filter: Option<&str>, how: Testing) -> Result<Tested, ExitC
             Err(e) => return Err(compile_failed(&e)),
         },
     };
-    for w in Warning::render_all_in(&run.warnings, &run.sources) {
+    for w in
+        (Warning::render_all_in(&run.warnings, &run.sources).iter()).chain(&run.example_warnings)
+    {
         eprintln!("{w}\n");
     }
     let tests = match &run.result {
@@ -785,7 +790,8 @@ fn test(path: &Path, filter: Option<&str>, how: Testing) -> Result<Tested, ExitC
         |t: &&t_lang::TestOutcome| bless && matches!(t.failure, Some(t_lang::Failure::Differs(_)));
     for t in tests {
         let how = match &t.failure {
-            None => "ok",
+            None if t.ran => "ok",
+            None => "checked",
             Some(_) if blessed(&t) => "written",
             Some(_) => "FAILED",
         };
@@ -825,8 +831,9 @@ fn test(path: &Path, filter: Option<&str>, how: Testing) -> Result<Tested, ExitC
         eprintln!("error: cannot write `{}`: {e}", at.display());
         tested.ok = false;
     }
-    if deny && !run.warnings.is_empty() {
-        eprintln!("{}", denied(run.warnings.len()));
+    let warnings = run.warnings.len() + run.example_warnings.len();
+    if deny && warnings > 0 {
+        eprintln!("{}", denied(warnings));
         tested.ok = false;
     }
     Ok(tested)

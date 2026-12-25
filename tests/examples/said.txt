@@ -1,0 +1,293 @@
+$ t test counter/lib.t
+test counter/lib.t:3: counter ... ok
+test counter/lib.t:18: counter::Counter ... ok
+test counter/lib.t:29: counter::Counter ... ok
+test counter/lib.t:49: counter::Counter ... ok
+test counter/lib.t:77: counter::Counter::get ... checked
+test counter/lib.t:91: counter::Counter::add ... ok
+test counter/lib.t:107: counter::Counter::add ... ok
+test counter/lib.t:126: counter::Counter::add ... checked
+test counter/lib.t:153: counter::Count::count ... ok
+test counter/lib.t:163: counter::Counter ... ok
+test counter/lib.t:176: counter::Count ... ok
+test counter/deep.t:5: counter::deep::least ... ok
+
+12 passed; 0 failed
+exit 0
+
+$ t test not-right/lib.t
+test not-right/lib.t:6: not_right::one ... FAILED
+test not-right/lib.t:10: not_right::one ... FAILED
+test not-right/lib.t:14: not_right::one ... FAILED
+test not-right/lib.t:18: not_right::one ... FAILED
+test not-right/lib.t:26: not_right::two ... FAILED
+test not-right/lib.t:30: not_right::two ... FAILED
+test not-right/lib.t:34: not_right::two ... FAILED
+test not-right/lib.t:38: not_right::two ... FAILED
+test not-right/lib.t:42: not_right::two ... FAILED
+test not-right/lib.t:46: not_right::two ... FAILED
+test not-right/lib.t:52: not_right::two ... FAILED
+test not-right/lib.t:56: not_right::two ... FAILED
+test not-right/lib.t:63: not_right::three ... FAILED
+test not-right/lib.t:69: not_right::three ... FAILED
+test not-right/lib.t:73: not_right::three ... FAILED
+test not-right/lib.t:80: not_right::four ... FAILED
+test not-right/lib.t:84: not_right::four ... FAILED
+test not-right/lib.t:88: not_right::four ... FAILED
+test not-right/lib.t:92: not_right::four ... FAILED
+test not-right/lib.t:100: not_right::five ... ok
+test not-right/lib.t:104: not_right::five ... ok
+
+--- not-right/lib.t:6: not_right::one
+type error: expected `bool`, found `u8`
+ --> not-right/lib.t:7:19
+  |
+7 | /// let n: bool = not_right::one();
+  |                   ^^^^^^^^^^^^^^^^
+
+--- not-right/lib.t:10: not_right::one
+type error: `hidden` isn't exported by `not_right`
+  --> not-right/lib.t:11:13
+   |
+11 | /// let _ = not_right::hidden();
+   |             ^^^^^^^^^^^^^^^^^
+
+--- not-right/lib.t:14: not_right::one
+type error: `256` doesn't fit in a `u8`, whose values are 0 to 255
+  --> not-right/lib.t:15:13
+   |
+15 | /// let n = 256u8;
+   |             ^^^^^
+
+--- not-right/lib.t:18: not_right::one
+type error: can't prove `i < self.len()` for argument `i` of `index`
+  --> not-right/lib.t:20:16
+   |
+20 | /// let _ = xs[2];
+   |                ^
+   = note: required condition: i < self.len()
+   = note: this is false whenever the program gets here: the value is 2
+
+--- not-right/lib.t:26: not_right::two
+syntax error: expected `)`, found `;`
+  --> not-right/lib.t:27:15
+   |
+27 | /// let a = (1;
+   |               ^
+
+--- not-right/lib.t:30: not_right::two
+syntax error: a character literal holds exactly one character
+  --> not-right/lib.t:31:13
+   |
+31 | /// let c = 'ab';
+   |             ^^^^
+
+--- not-right/lib.t:34: not_right::two
+syntax error: expected an expression, found end of file
+  --> not-right/lib.t:35:19
+   |
+35 | /// let _ = f"{1 +}";
+   |                   ^
+
+--- not-right/lib.t:38: not_right::two
+syntax error: expected an expression, found end of file
+  --> not-right/lib.t:39:14
+   |
+39 | /// if true {
+   |              ^
+
+--- not-right/lib.t:42: not_right::two
+syntax error: expected the end of the example, found `}`
+  --> not-right/lib.t:43:6
+   |
+43 | /// }
+   |      ^
+
+--- not-right/lib.t:46: not_right::two
+syntax error: this example has a `main`, so it's a whole program, and this is outside its functions
+  --> not-right/lib.t:49:5
+   |
+49 | /// main();
+   |     ^^^^
+
+--- not-right/lib.t:52: not_right::two
+syntax error: an example is a program of one file: a module's items go here, in `mod .. { .. }`
+  --> not-right/lib.t:53:5
+   |
+53 | /// mod elsewhere;
+   |     ^^^^^^^^^^^^^^
+
+--- not-right/lib.t:56: not_right::two
+type error: expected `()`, found `u8`
+  --> not-right/lib.t:57:5
+   |
+57 | /// 1u8 + 1
+   |     ^^^^^^^
+
+--- not-right/lib.t:63: not_right::three
+runtime error: panicked: assertion `left == right` failed
+  left: 3
+ right: 4
+  --> not-right/lib.t:66:5
+   |
+66 | /// assert_eq(&three(), &4);
+   |     ^^^^^^^^^^^^^^^^^^^^^^^
+
+--- not-right/lib.t:69: not_right::three
+runtime error: gave back an error: no
+  --> not-right/lib.t:70:5
+   |
+70 | /// fn main() -> Result<(), &'static str> { Err("no") }
+   |     ^
+
+--- not-right/lib.t:73: not_right::three
+ended with exit status: 3
+
+--- not-right/lib.t:80: not_right::four
+syntax error: `no_run` means nothing here: an example whose `main` takes the `Os` is checked and not run, and what isn't one starts with ```` ```text ````
+  --> not-right/lib.t:80:8
+   |
+80 | /// ```no_run
+   |        ^^^^^^
+
+--- not-right/lib.t:84: not_right::four
+syntax error: `ignore` means nothing here: an example whose `main` takes the `Os` is checked and not run, and what isn't one starts with ```` ```text ````
+  --> not-right/lib.t:84:10
+   |
+84 | /// ```t,ignore
+   |          ^^^^^^
+
+--- not-right/lib.t:88: not_right::four
+syntax error: `should_panic` means nothing here: an example whose `main` takes the `Os` is checked and not run, and what isn't one starts with ```` ```text ````
+  --> not-right/lib.t:88:13
+   |
+88 | /// ```rust should_panic
+   |             ^^^^^^^^^^^^
+
+--- not-right/lib.t:92: not_right::four
+syntax error: no line of an example is hidden, as whoever reads it needs them all: without its `#`, this one is shown
+  --> not-right/lib.t:93:7
+   |
+93 | /// # use not_right::four;
+   |       ^^^
+
+2 passed; 19 failed
+warning: unused variable `n`
+  --> not-right/lib.t:15:9
+   |
+15 | /// let n = 256u8;
+   |         ^
+   = help: rename to `_n`
+   = note: `#[allow(unused_variables)]` turns this off
+
+warning: variable `n` doesn't need to be mutable
+   --> not-right/lib.t:101:9
+    |
+101 | /// let mut n = 5u8;
+    |         ^^^^
+    = help: remove `mut`
+    = note: `#[allow(unused_mut)]` turns this off
+
+warning: unused variable `n`
+   --> not-right/lib.t:101:13
+    |
+101 | /// let mut n = 5u8;
+    |             ^
+    = help: rename to `_n`
+    = note: `#[allow(unused_variables)]` turns this off
+
+warning: this `unsafe` block has nothing unsafe in it
+   --> not-right/lib.t:107:5
+    |
+107 | /// unsafe { assert_eq(&two, &2); }
+    |     ^^^^^^
+    = help: remove the `unsafe`
+    = note: `#[allow(unused_unsafe)]` turns this off
+
+warning: this `unsafe` block has no `// SAFETY:` comment saying why its obligations are kept
+   --> not-right/lib.t:107:5
+    |
+107 | /// unsafe { assert_eq(&two, &2); }
+    |     ^^^^^^
+    = note: `#[allow(missing_safety_comments)]` turns this off
+
+exit 1
+
+$ t test program/main.t
+test doubles ... ok
+
+1 passed; 0 failed
+exit 0
+
+$ t test core/lib.t
+test core/lib.t:6: library::five ... ok
+test core/lib.t:12: library::five ... FAILED
+
+--- core/lib.t:12: library::five
+type error: expected `()`, found `u8`
+  --> core/lib.t:13:17
+   |
+13 | /// let n: () = library::five();
+   |                 ^^^^^^^^^^^^^^^
+
+1 passed; 1 failed
+warning: package `units` is in `dependencies`, but nothing in this package names it
+ --> core/t.toml:4:1
+  |
+4 | units = { path = "../units" }
+  | ^^^^^
+  = note: taking it out of the `t.toml` fixes this
+
+exit 1
+
+$ t test counter/lib.t Counter::get
+test counter/lib.t:77: counter::Counter::get ... checked
+
+1 passed; 0 failed
+exit 0
+
+$ t test counter/lib.t deep.t:
+test counter/deep.t:5: counter::deep::least ... ok
+
+1 passed; 0 failed
+exit 0
+
+$ t test --deny-warnings not-right/lib.t five
+test not-right/lib.t:100: not_right::five ... ok
+test not-right/lib.t:104: not_right::five ... ok
+
+2 passed; 0 failed
+warning: variable `n` doesn't need to be mutable
+   --> not-right/lib.t:101:9
+    |
+101 | /// let mut n = 5u8;
+    |         ^^^^
+    = help: remove `mut`
+    = note: `#[allow(unused_mut)]` turns this off
+
+warning: unused variable `n`
+   --> not-right/lib.t:101:13
+    |
+101 | /// let mut n = 5u8;
+    |             ^
+    = help: rename to `_n`
+    = note: `#[allow(unused_variables)]` turns this off
+
+warning: this `unsafe` block has nothing unsafe in it
+   --> not-right/lib.t:107:5
+    |
+107 | /// unsafe { assert_eq(&two, &2); }
+    |     ^^^^^^
+    = help: remove the `unsafe`
+    = note: `#[allow(unused_unsafe)]` turns this off
+
+warning: this `unsafe` block has no `// SAFETY:` comment saying why its obligations are kept
+   --> not-right/lib.t:107:5
+    |
+107 | /// unsafe { assert_eq(&two, &2); }
+    |     ^^^^^^
+    = note: `#[allow(missing_safety_comments)]` turns this off
+
+error: there were 4 warnings, and `--deny-warnings` says that fails
+exit 1
+

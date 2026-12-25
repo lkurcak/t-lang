@@ -211,6 +211,51 @@ pub fn parse_into(tokens: Vec<Token>, prog: &mut Program, module: usize) -> Resu
     Ok(())
 }
 
+/// Parses an example, from a library's doc comment, into the crate root of
+/// `prog` (docs/144-examples.md): items, then statements, which are a
+/// `main`'s, `fn main() { .. }`. With no statements it has its own, or, if
+/// it's items alone, one that's empty. Says whether its `main` is there to do
+/// something.
+pub fn parse_example(tokens: Vec<Token>, prog: &mut Program) -> Result<bool, Error> {
+    let mut p = Parser::new(tokens, ROOT, prog.next_id);
+    prog.mods[ROOT].inner_allows = p.inner_allows()?;
+    while p.at_item() {
+        p.item(prog)?;
+    }
+    let root_main = |f: &FnDecl| f.module == ROOT && f.name.name == "main";
+    let (mains, statements) = (prog.fns.iter().any(root_main), *p.peek() != Tok::Eof);
+    if mains && statements {
+        return Err(Error::syntax(
+            p.span(),
+            "this example has a `main`, so it's a whole program, and this is outside its \
+             functions",
+        ));
+    }
+    if !mains {
+        let at = |i: usize| Span::new(i, i);
+        let (from, to) = (p.span().start, p.toks[p.toks.len() - 1].span.start);
+        let main = Tok::Ident("main".into());
+        let open = [Tok::Fn, main, Tok::LParen, Tok::RParen, Tok::LBrace];
+        let open = open.map(|tok| Token {
+            tok,
+            span: at(from),
+        });
+        let close = Token {
+            tok: Tok::RBrace,
+            span: at(to),
+        };
+        p.toks.insert(p.toks.len() - 1, close);
+        p.toks.splice(p.pos..p.pos, open);
+        p.item(prog)?;
+        if *p.peek() != Tok::Eof {
+            return Err(p.unexpected("the end of the example"));
+        }
+    }
+    prog.next_id = p.next_id;
+    prog.stray_docs.extend(p.stray_docs());
+    Ok(mains || statements)
+}
+
 struct Parser {
     /// Every token but doc comments.
     toks: Vec<Token>,
@@ -340,6 +385,28 @@ impl Parser {
                     | Tok::Unsafe
             ),
             _ => false,
+        }
+    }
+
+    /// Does an item come next, where a statement may too? `fn` and `unsafe`
+    /// start both: a closure's type isn't a statement, but `unsafe { .. }`
+    /// is.
+    fn at_item(&self) -> bool {
+        match self.peek() {
+            Tok::Struct
+            | Tok::Enum
+            | Tok::Type
+            | Tok::Trait
+            | Tok::Impl
+            | Tok::Mod
+            | Tok::Const
+            | Tok::Static
+            | Tok::Extern
+            | Tok::Use
+            | Tok::Fn
+            | Tok::Hash => true,
+            Tok::Unsafe => *self.peek2() == Tok::Impl,
+            _ => self.at_vis() || self.at_sealed(),
         }
     }
 

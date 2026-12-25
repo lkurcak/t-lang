@@ -17,6 +17,7 @@ pub mod check;
 mod consts;
 mod doc;
 pub mod error;
+pub mod examples;
 pub mod exhaust;
 pub mod fmt;
 mod fx;
@@ -156,8 +157,18 @@ fn check_files_with(
     target: Target,
     bodies: check::LibraryBodies,
 ) -> Checked {
-    let mut warnings = Vec::new();
     let (sources, program) = load::load_for(path, src, read, target);
+    check_loaded(sources, program, bodies)
+}
+
+/// Analyses a program that was read, or gives why it wasn't, as
+/// `check_files_with`.
+fn check_loaded(
+    sources: Sources,
+    program: Result<ast::Program, Error>,
+    bodies: check::LibraryBodies,
+) -> Checked {
+    let mut warnings = Vec::new();
     let mut program = match program {
         Ok(program) => program,
         Err(e) => {
@@ -534,6 +545,8 @@ fn hosted(program: &CheckedProgram) -> Result<(), Error> {
 pub struct TestRun {
     pub sources: Sources,
     pub warnings: Vec<Warning>,
+    /// The warnings of a library's examples, as they're shown.
+    pub example_warnings: Vec<String>,
     pub result: Result<Vec<TestOutcome>, Error>,
     /// The program's transcript, if a run of it printed other than it
     /// says: its path, and its text with what each run printed, which
@@ -541,13 +554,16 @@ pub struct TestRun {
     pub blessed: Option<(PathBuf, String)>,
 }
 
-/// How one test, or one run of the transcript, went.
+/// How one test, one example or one run of the transcript went.
 pub struct TestOutcome {
-    /// Its name: its module's path, then the function's; or for a run,
-    /// where it is in the transcript and what it runs.
+    /// Its name: its module's path, then the function's; for an example,
+    /// where it is and what it's of; or for a run, where it is in the
+    /// transcript and what it runs.
     pub name: String,
     /// Why it failed, or nothing if it passed.
     pub failure: Option<Failure>,
+    /// Was it run, not only checked, as an example may be?
+    pub ran: bool,
 }
 
 /// Why a test failed: the interpreter's error, or what a compiled test
@@ -616,6 +632,54 @@ fn cant_run(program: &CheckedProgram, sources: &Sources) -> Option<String> {
     }
 }
 
+/// Checks and runs the examples of the library that starts at `path`, whose
+/// files are `sources`, those whose names have `filter` in them, as `how`
+/// says: how each went, and their warnings (docs/144-examples.md). A program
+/// exports nothing, so it has none.
+fn run_examples(
+    path: &Path,
+    src: &str,
+    read: SyncRead,
+    sources: &Sources,
+    filter: Option<&str>,
+    how: examples::How,
+) -> (Vec<TestOutcome>, Vec<String>) {
+    // Most have none, and to find them it's all resolved again.
+    let fenced = |f: &source::File| sources.src(f).contains("```");
+    if !sources.program_files().iter().any(fenced) {
+        return (Vec::new(), Vec::new());
+    }
+    let found = match examples::of_library(path, src, read) {
+        (_, Ok(found)) => found,
+        // It was checked, so a file of it changed since.
+        (sources, Err(e)) => {
+            let failed = TestOutcome {
+                name: path.display().to_string(),
+                failure: Some(Failure::Said(e.render_in(&sources))),
+                ran: true,
+            };
+            return (vec![failed], Vec::new());
+        }
+    };
+    let found: Vec<&examples::Example> = (found.iter())
+        .filter(|e| filter.is_none_or(|f| e.name.contains(f)))
+        .collect();
+    let went = examples::run(&found, read, how);
+    let warnings = went.iter().flat_map(|w| w.warnings.clone()).collect();
+    let outcomes = (found.iter().zip(went))
+        .map(|(e, went)| TestOutcome {
+            name: e.name.clone(),
+            failure: went.failure.map(Failure::Said),
+            ran: went.ran,
+        })
+        .collect();
+    (outcomes, warnings)
+}
+
+/// Reads a file, as `load::Read`, for examples, which are read on several
+/// threads.
+pub type SyncRead<'r> = &'r (dyn Fn(&Path) -> std::io::Result<String> + Sync);
+
 /// Runs a program as a run of its transcript says: with `command`'s name
 /// and arguments, reading `input` or nothing, in the program's directory.
 type Runner<'r> = dyn FnMut(&runs::Command, Option<&Path>) -> Result<runs::Ended, String> + 'r;
@@ -641,6 +705,7 @@ fn run_transcript(
                 vec![TestOutcome {
                     name: shown,
                     failure,
+                    ran: true,
                 }],
                 None,
             );
@@ -682,7 +747,11 @@ fn run_transcript(
                 }
             }
         };
-        outcomes.push(TestOutcome { name, failure });
+        outcomes.push(TestOutcome {
+            name,
+            failure,
+            ran: true,
+        });
     }
     let blessed = (!rewritten.is_empty()).then(|| (at.to_owned(), transcript.with(&rewritten)));
     (outcomes, blessed)
@@ -699,11 +768,12 @@ fn run_input(input: Option<&Path>) -> Result<Vec<u8>, String> {
 /// Checks the program that starts at `path`, whose text is `src`, reading
 /// its files with `read`, and runs each of its own tests whose name has
 /// `filter` in it, in order, each as a program of its own: from nothing,
-/// with no input, and with nothing shared (see docs/31-tests.md). Then
-/// each run of its transcript, if it has one, those whose names have
+/// with no input, and with nothing shared (see docs/31-tests.md). Then the
+/// examples in its doc comments, if it's a library (docs/144-examples.md);
+/// and each run of its transcript, if it has one, those whose names have
 /// `filter` in them, in order, each from nothing, as `t run` would run it
 /// in the program's directory (docs/132-transcripts.md).
-pub fn test_files(path: &Path, src: &str, read: load::Read, filter: Option<&str>) -> TestRun {
+pub fn test_files(path: &Path, src: &str, read: SyncRead, filter: Option<&str>) -> TestRun {
     let Checked {
         sources,
         warnings,
@@ -719,6 +789,7 @@ pub fn test_files(path: &Path, src: &str, read: load::Read, filter: Option<&str>
             return TestRun {
                 sources,
                 warnings,
+                example_warnings: Vec::new(),
                 result: Err(e),
                 blessed: None,
             };
@@ -755,9 +826,13 @@ pub fn test_files(path: &Path, src: &str, read: load::Read, filter: Option<&str>
             TestOutcome {
                 name: test.symbol.clone(),
                 failure,
+                ran: true,
             }
         })
         .collect();
+    let how = examples::How::Interpreted;
+    let (examples, example_warnings) = run_examples(path, src, read, &sources, filter, how);
+    outcomes.extend(examples);
     let mut blessed = None;
     if let Some((at, transcript)) = transcript_of(path) {
         let dir = program_dir(path);
@@ -791,6 +866,7 @@ pub fn test_files(path: &Path, src: &str, read: load::Read, filter: Option<&str>
     TestRun {
         sources,
         warnings,
+        example_warnings,
         result: Ok(outcomes),
         blessed,
     }
@@ -807,7 +883,8 @@ const PANICKED: i32 = 101;
 /// its output thrown away, and with nothing shared (docs/44-runs-and-holes.md).
 /// Its status says how it went: 0 passed, 101 panicked, and anything
 /// else failed some other way. What it wrote where errors go is why it
-/// failed, as the interpreter would say it. Then, if the program has a
+/// failed, as the interpreter would say it. Then a library's examples, each
+/// compiled on its own (docs/144-examples.md). Then, if the program has a
 /// transcript, it builds the program as `t build` does, and runs it as
 /// each run whose name has `filter` in it says (docs/132-transcripts.md).
 /// A `release` build leaves out the checks of what the checker proved
@@ -815,7 +892,7 @@ const PANICKED: i32 = 101;
 pub fn test_native(
     path: &Path,
     src: &str,
-    read: load::Read,
+    read: SyncRead,
     filter: Option<&str>,
     release: bool,
 ) -> Result<TestRun, cgen::CompileError> {
@@ -840,6 +917,7 @@ pub fn test_native(
                     return Ok(TestRun {
                         sources,
                         warnings,
+                        example_warnings: Vec::new(),
                         result: Err(e),
                         blessed: None,
                     });
@@ -850,6 +928,7 @@ pub fn test_native(
             return Ok(TestRun {
                 sources,
                 warnings,
+                example_warnings: Vec::new(),
                 result: Err(e),
                 blessed: None,
             });
@@ -869,12 +948,16 @@ pub fn test_native(
                 .map(|(i, test)| TestOutcome {
                     name: test.symbol.clone(),
                     failure: run_test(&exe, i, test.span, test.panics),
+                    ran: true,
                 })
                 .collect::<Vec<_>>()
         });
         let _ = std::fs::remove_dir_all(&dir);
         outcomes = result?;
     }
+    let how = examples::How::Compiled { release };
+    let (examples, example_warnings) = run_examples(path, src, read, &sources, filter, how);
+    outcomes.extend(examples);
     let mut blessed = None;
     if let Some((at, transcript)) = transcript_of(path) {
         let dir = program_dir(path);
@@ -905,6 +988,7 @@ pub fn test_native(
     Ok(TestRun {
         sources,
         warnings,
+        example_warnings,
         result: Ok(outcomes),
         blessed,
     })

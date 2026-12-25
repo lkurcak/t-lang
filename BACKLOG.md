@@ -534,8 +534,11 @@
   nowhere to lend one from: its values are made as they're asked for.
 - `Map` and `Set`, once a program needs them: `range`, `retain` and iterators from both ends
   ("What it doesn't do" in `docs/111-maps.md` and `docs/135-map-iter-mut.md`).
-- Doctests: the code in doc comments checked and run (`README.md`, Tests, calls them the
-  natural next step).
+- An example of what's refused, or of what panics, in a doc comment: today it's marked `text` and
+  nothing checks it. T's own docs have `// error:`, which isn't what `docs/144-examples.md`, D4,
+  wants of a comment.
+- `t test` of a library checks the whole library again for each of its examples ("What it costs" in
+  `docs/144-examples.md`): once would do, for one with many.
 - `t doc` doesn't show what an impl's method promises beyond its trait's, and t-libs' libraries
   have no pages on a site ("What it doesn't do" in `docs/142-library-pages.md`).
 - Homebrew: `brew upgrade t` says there's no formula named `t`; check the tap's formula name.
@@ -552,6 +555,9 @@
 
 ## Done
 
+- 0.152.0: the examples in a library's doc comments are checked and run by `t test`, each a program
+  that depends on the library, so it shows its `use`s, and core, alloc and std have 90 that work.
+  All eleven of t-libs' had been wrong. One that takes the `Os` is checked and not run.
 - 0.151.0: slices have patterns, `[path]`, `["play", ..]`, `[a, .., z]` and `[x, rest @ ..]`, by
   their length and by values from either end. The arm knows how long the slice and what's left of it
   are, and writes to all the parts of a `&mut` one at once. A model of it in Rust, beside thousands of
@@ -587,5 +593,3 @@
   what's instead of `clone` and `to_string`. An item: `core::sync::Atomic` for `AtomicUsize`,
   `alloc::map::Map` for `HashMap`. And a `String` where a `&str` is wanted, its `as_str()`. Nearly
   every one comes with a fix, which a test makes and checks. And `n as Byte` takes an alias.
-- t-chess's docs say what's so (t-chess#10): it needs `t` 0.140.0, not 0.77.0, as an older one runs
-  its `tests/run.sh` to "ok" without playing a game; and squares are made by more than `board::step`.

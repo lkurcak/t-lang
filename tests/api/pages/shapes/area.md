@@ -25,10 +25,26 @@ An impl writes `Unit`, `e` and `area`, and has the rest from them.
 
 <small>[source](https://example.com/shapes/area.t#L6)</small>
 
-<details><summary>Impls, 3</summary>
+<details><summary>Impls, 4</summary>
 
 - [`shapes::Side`](../shapes.md#Side): `impl Area for Side`, where `Unit` is `u64` and `e` is `{}`
 - [`shapes::Kind`](../shapes.md#Kind): `impl Area for Kind`, where `Unit` is `u64` and `e` is `{}`
+- `impl Area for bool`, where `Unit` is `()` and `e` is `{}`
+
+  Of a type with no page here:
+
+  ```rust
+  use shapes::area::Area;
+
+  assert(!true.is_flat());
+  ```
+
+  ```text
+  not T
+  ```
+
+  `area`: Nothing.
+
 - `impl<'a, T: Area> Area for &'a T`, where `Unit` is `T::Unit` and `e` is `{T::e}`
 
   Of anything's: a type parameter is no type of its own.
@@ -133,7 +149,7 @@ fn total(sides: &[Side]) -> u64
 
 The areas of `sides`, added up.
 
-<small>See [`Side`](../shapes.md#Side) · [source](https://example.com/shapes/area.t#L60)</small>
+<small>See [`Side`](../shapes.md#Side) · [source](https://example.com/shapes/area.t#L79)</small>
 
 ## `left` {#left}
 
@@ -143,4 +159,4 @@ fn left(total: u64, part: { p: u64 | p <= total }) -> u64
 
 What's left of `total`, a number here and no function, without `part`.
 
-<small>[source](https://example.com/shapes/area.t#L66)</small>
+<small>[source](https://example.com/shapes/area.t#L85)</small>

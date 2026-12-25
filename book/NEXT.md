@@ -43,3 +43,7 @@ The next edition takes them in and empties this (`CLAUDE.md`, The book).
   by a pattern. Since 0.151.0 there's `[]`, `[first, .., last]` and `[first, rest @ ..]`, whose arm
   knows how long the slice is. A function that goes on with `rest` is a recursion that needs no
   arithmetic.
+- Chapter 10's `bytes/lib.t` is the first library, and could show what an example is: since 0.152.0
+  a code block in the doc comment of what's exported is a program that `t test` runs, with its
+  `use`s. Appendix C's `t test` says nothing of them, and appendix D can send the reader to `t doc`,
+  whose examples all run.

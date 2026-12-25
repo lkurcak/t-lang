@@ -7,6 +7,7 @@ use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use t_lang::api::Docs;
+use t_lang::examples::{Example, How};
 
 fn dir() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/api")
@@ -202,6 +203,57 @@ fn links_are_good(pages: &[(PathBuf, String)]) {
         }
     }
     assert!(links > 0);
+}
+
+/// What code in an example's file would be: items, then statements, which are
+/// those of `main` (`parser::parse_example`), or nothing where it has its own.
+fn whole(code: &str) -> String {
+    if code.contains("fn main(") {
+        return code.to_string();
+    }
+    // In the libraries' own, only `use`s come before statements.
+    let uses: String = (code.split_inclusive('\n'))
+        .take_while(|l| l.starts_with("use ") || l.trim().is_empty())
+        .collect();
+    let body: String = (code[uses.len()..].lines())
+        .map(|l| format!("{}{l}\n", if l.is_empty() { "" } else { "    " }))
+        .collect();
+    format!("{uses}fn main() {{\n{body}}}\n")
+}
+
+/// Every example in the doc comments of core, alloc and std does what it says,
+/// with no warning, in the interpreter, which checks what the checker proved,
+/// and is written as `t fmt` would.
+#[test]
+fn the_libraries_examples_work() {
+    let examples = t_lang::examples::of_libraries();
+    let each: Vec<&Example> = examples.iter().collect();
+    let mut wrong = Vec::new();
+    let mut hows = vec![How::Interpreted];
+    if cfg!(target_os = "linux") {
+        hows.push(How::Compiled { release: false });
+    }
+    for how in hows {
+        let went = t_lang::examples::run(&each, &t_lang::load::read_file, how);
+        for (e, went) in examples.iter().zip(went) {
+            let said = went.failure.iter().chain(&went.warnings);
+            wrong.extend(said.map(|why| format!("{}, {how:?}\n{why}\n", e.name)));
+        }
+    }
+    for e in &examples {
+        let whole = whole(&e.code);
+        match t_lang::fmt::format(&whole) {
+            Ok(formatted) if formatted == whole => {}
+            Ok(formatted) => wrong.push(format!(
+                "{}: `t fmt` writes it\n{}",
+                e.name,
+                t_lang::fmt::diff("it", &whole, &formatted)
+            )),
+            Err(_) => {}
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    assert!(examples.len() >= 90, "{}", examples.len());
 }
 
 /// The libraries' `.t` files, as a page's links to them say where they are.

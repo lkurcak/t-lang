@@ -17,6 +17,20 @@ use crate::string::String;
 ///
 /// A line that isn't UTF-8 is an error of kind `InvalidData`; it's read,
 /// and `line` is left empty.
+///
+/// ```
+/// use alloc::io::read_line;
+/// use alloc::string::String;
+/// use core::io::Bytes;
+///
+/// let mut from = Bytes::new(b"one\ntwo");
+/// let mut line = String::new();
+/// assert_eq(&read_line(&mut from, &mut line), &Ok(true));
+/// assert_eq(line.as_str(), "one");
+/// assert_eq(&read_line(&mut from, &mut line), &Ok(true));
+/// assert_eq(line.as_str(), "two");
+/// assert_eq(&read_line(&mut from, &mut line), &Ok(false));
+/// ```
 #[blame_caller]
 export fn read_line<R: Read>(r: &mut R, line: &mut String) -> Result<bool, Error>
 with {alloc, R::e}

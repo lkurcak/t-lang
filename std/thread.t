@@ -37,6 +37,18 @@ impl Threads {
     ///
     /// `f` and what it gives back go from one thread to another, so they
     /// must be `Send`; and they must live as long as the handle does.
+    ///
+    /// ```
+    /// use std::Os;
+    ///
+    /// fn main(os: Os) {
+    ///     let words = ["to", "do"];
+    ///     // It borrows `words`, as it's joined before they're gone.
+    ///     let first = os.threads.spawn(|| words[0].len());
+    ///     assert_eq(&words[1].len(), &2);
+    ///     assert_eq(&first.join(), &2);
+    /// }
+    /// ```
     export fn spawn<'a, R: Send + 'a, F: FnOnce() -> R + Send + 'a>(
         &self,
         f: F,

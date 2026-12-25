@@ -65,14 +65,58 @@ export enum core::ops::ControlFlow::<core::result::Result<!, core::io::Error>, (
 }
 
 /// A value that may be missing: `Some(x)`, or `None`.
+///
+/// ```
+/// fn half(n: u8) -> Option<u8> {
+///     if n % 2 == 0 { Some(n / 2) } else { None }
+/// }
+///
+/// fn main() {
+///     assert_eq(&half(6), &Some(3));
+///     if let Some(n) = half(6) {
+///         assert(n < 6);
+///     }
+///     assert_eq(&half(3).unwrap_or(0), &0);
+/// }
+/// ```
 #[derive(Discard, Copy, Eq)]
 export enum core::option::Option::<&u8> { None, Some(&u8) }
 
 /// What worked, `Ok(x)`, or why it didn't, `Err(e)`.
+///
+/// ```
+/// use core::num::ParseIntError;
+///
+/// fn sum(a: &str, b: &str) -> Result<u32, ParseIntError> {
+///     // An `Err` is what `sum` gives back at once.
+///     let (a, b): (u32, u32) = (a.parse()?, b.parse()?);
+///     Ok(checked_add(a, b).unwrap_or(0))
+/// }
+///
+/// fn main() {
+///     assert_eq(&sum("2", "3"), &Ok(5));
+///     assert(sum("2", "three").is_err());
+/// }
+/// ```
 #[derive(Discard, Copy, Eq)]
 export enum core::result::Result::<(), core::io::Error> { Ok(()), Err(core::io::Error) }
 
 /// What worked, `Ok(x)`, or why it didn't, `Err(e)`.
+///
+/// ```
+/// use core::num::ParseIntError;
+///
+/// fn sum(a: &str, b: &str) -> Result<u32, ParseIntError> {
+///     // An `Err` is what `sum` gives back at once.
+///     let (a, b): (u32, u32) = (a.parse()?, b.parse()?);
+///     Ok(checked_add(a, b).unwrap_or(0))
+/// }
+///
+/// fn main() {
+///     assert_eq(&sum("2", "3"), &Ok(5));
+///     assert(sum("2", "three").is_err());
+/// }
+/// ```
 #[derive(Discard, Copy, Eq)]
 export enum core::result::Result::<!, core::io::Error> { Ok(!), Err(core::io::Error) }
 

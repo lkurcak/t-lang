@@ -13,6 +13,7 @@ use crate::ast::*;
 use crate::check::meant;
 use crate::check::modules::{self, Item, Modules, Ns};
 use crate::error::Error;
+use crate::examples;
 use crate::load::{self, Read};
 use crate::pretty;
 use crate::source::Sources;
@@ -27,7 +28,7 @@ pub struct Docs {
     /// The entry of each item that has one.
     of_item: HashMap<Item, usize>,
     names: Names,
-    sources: Sources,
+    pub(crate) sources: Sources,
     /// The packages `pages` writes, by their root modules: the libraries,
     /// or the program's own library.
     written: Vec<usize>,
@@ -41,10 +42,9 @@ struct Entry {
     path: Vec<String>,
     /// Its declaration, up to its body, as `t fmt` prints it.
     code: String,
-    /// Its doc comment, in Markdown, or nothing.
-    doc: String,
+    doc: Option<DocComment>,
     /// What the `impl` it's in says, if it's the first of its methods.
-    before: String,
+    before: Option<DocComment>,
     /// The module it's written in, whose names its doc comment uses.
     module: usize,
     /// Its parameters: names in its doc comment that mean those.
@@ -92,7 +92,9 @@ enum Kind {
 /// `impl<T: Eq> Eq for List<T>`, of a trait and a type.
 struct ImplOf {
     code: String,
-    doc: String,
+    doc: Option<DocComment>,
+    /// What's said of a method of its own, `flush` of a list, by its name.
+    methods: Vec<(String, DocComment)>,
     /// `Item` is `T`.
     picks: Vec<String>,
     module: usize,
@@ -261,16 +263,47 @@ impl Docs {
     /// The name package `root` is shown by: what its dependents call it,
     /// and, for the program's own, the directory it's in.
     fn root_name(&self, root: usize) -> String {
-        if root != ROOT {
-            return self.names.prog.mods[root].name.name.clone();
+        match root {
+            ROOT => self.library_name(),
+            _ => self.names.prog.mods[root].name.name.clone(),
         }
+    }
+
+    /// What the program's own library is called here, as its dependents
+    /// choose what each calls it: the name of the directory it's in, as far
+    /// as that can be a name in T, `my_lib` of `my-lib`.
+    pub(crate) fn library_name(&self) -> String {
         let path = &self.sources.first().path;
-        let dir = path.canonicalize().ok();
-        let dir = dir
-            .as_deref()
-            .and_then(Path::parent)
-            .and_then(Path::file_name);
-        dir.map_or("crate".to_string(), |d| d.to_string_lossy().into_owned())
+        let path = path.canonicalize().unwrap_or(path.clone());
+        let dir = path.parent().and_then(Path::file_name);
+        let name = dir.map_or(String::new(), |d| d.to_string_lossy().replace('-', "_"));
+        match load::is_package_name(&name) {
+            true => name,
+            false => "library".to_string(),
+        }
+    }
+
+    /// The doc comments on the pages written, each with what it's of:
+    /// `alloc::list::List::push`, and for an impl's, its type or its trait.
+    pub(crate) fn comments(&self) -> Vec<(String, &DocComment)> {
+        let mut found = Vec::new();
+        for (i, e) in self
+            .entries
+            .iter()
+            .enumerate()
+            .filter(|&(i, _)| self.has_page(i))
+        {
+            let path = e.path.join("::");
+            let impls = (e.impls.iter().map(|&n| &self.impls[n]))
+                .filter(|d| self.said_at(d) == i)
+                .flat_map(|d| d.doc.iter().chain(d.methods.iter().map(|(_, doc)| doc)));
+            // What the first method of an `impl` has before it is of the type.
+            if let (Some(before), Some(of)) = (&e.before, e.of) {
+                found.push((self.entries[of].path.join("::"), before));
+            }
+            found.extend(e.doc.iter().chain(impls).map(|doc| (path.clone(), doc)));
+        }
+        found
     }
 
     fn add(&mut self, entry: Entry) -> usize {
@@ -287,8 +320,8 @@ impl Docs {
             kind,
             path,
             code: code.replace("crate::", &package),
-            doc: String::new(),
-            before: String::new(),
+            doc: None,
+            before: None,
             module: m,
             params: Vec::new(),
             of: None,
@@ -308,7 +341,7 @@ impl Docs {
     fn module(&mut self, m: usize, path: Vec<String>) -> usize {
         let decl = &self.names.prog.mods[m];
         let entry = Entry {
-            doc: markdown(&decl.doc),
+            doc: decl.doc.clone(),
             ..self.entry(
                 Kind::Module,
                 path.clone(),
@@ -359,7 +392,7 @@ impl Docs {
                 let d = &self.names.prog.impls[i];
                 let code = pretty::type_text(&d.self_ty);
                 let entry = Entry {
-                    doc: markdown(&d.doc),
+                    doc: d.doc.clone(),
                     page,
                     ..self.entry(
                         Kind::BuiltIn,
@@ -441,7 +474,7 @@ impl Docs {
                 }
                 let at = d.name().span.start;
                 Entry {
-                    doc: d.doc().map_or(String::new(), DocComment::markdown),
+                    doc: d.doc().cloned(),
                     ..self.entry(Kind::Type, path, pretty::type_shown(&d), d.module(), at)
                 }
             }
@@ -450,7 +483,7 @@ impl Docs {
                 t.name.name = name;
                 let (code, at) = (pretty::trait_head(&t), t.name.span.start);
                 Entry {
-                    doc: markdown(&t.doc),
+                    doc: t.doc.clone(),
                     ..self.entry(Kind::Trait, path, code, t.module, at)
                 }
             }
@@ -479,7 +512,7 @@ impl Docs {
 
     fn function(&self, kind: Kind, path: Vec<String>, f: &FnDecl, m: usize) -> Entry {
         Entry {
-            doc: markdown(&f.doc),
+            doc: f.doc.clone(),
             params: f.params.iter().map(|p| p.name.name.clone()).collect(),
             ..self.entry(kind, path, pretty::fn_shown(f), m, f.name.span.start)
         }
@@ -494,14 +527,14 @@ impl Docs {
         for a in &t.assoc {
             let code = pretty::assoc_head(a);
             new.push(Entry {
-                doc: markdown(&a.doc),
+                doc: a.doc.clone(),
                 ..self.entry(Kind::Asked, path(&a.name), code, t.module, a.span.start)
             });
         }
         for e in &t.effects {
             let code = format!("effect {}", e.name.name);
             new.push(Entry {
-                doc: markdown(&e.doc),
+                doc: e.doc.clone(),
                 ..self.entry(Kind::Asked, path(&e.name), code, t.module, e.span.start)
             });
         }
@@ -563,7 +596,7 @@ impl Docs {
                 })
                 .collect();
             if self.entries[of].at != d.span.start {
-                new[0].before = markdown(&d.doc);
+                new[0].before = d.doc.clone();
             }
             self.members(of, new);
         }
@@ -591,13 +624,13 @@ impl Docs {
                 .map(|a| format!("`{}` is `{}`", a.name.name, pretty::type_text(&a.ty)));
             let effects = (d.effects.iter())
                 .map(|e| format!("`{}` is `{}`", e.name.name, e.effects.braced()));
-            // What's said of a method of its own, `flush` of a list.
             let methods = (d.methods.iter())
-                .filter_map(|f| f.doc.as_ref().map(|doc| (f, doc.markdown())))
-                .map(|(f, doc)| format!("\n\n`{}`: {doc}", f.name.name));
+                .filter_map(|f| Some((f.name.name.clone(), f.doc.clone()?)))
+                .collect();
             self.impls.push(ImplOf {
                 code: pretty::impl_head(d, true),
-                doc: markdown(&d.doc) + &methods.collect::<String>(),
+                doc: d.doc.clone(),
+                methods,
                 picks: types.chain(effects).collect(),
                 module: d.module,
                 trait_,
@@ -773,7 +806,7 @@ impl Docs {
         if !e.code.is_empty() {
             let _ = writeln!(out, "{}\n", e.code);
         }
-        push_indented(out, &e.doc);
+        push_indented(out, &markdown(&e.doc));
         if let Some(asks) = self.asks(i) {
             push_indented(out, &format!("\n{asks}"));
         }
@@ -813,7 +846,11 @@ impl Docs {
     /// Adds entry `i` as in a list: its doc comment's first sentence, and
     /// what it is.
     fn list(&self, i: usize, out: &mut String) {
-        push_wrapped(out, "/// ", &first_sentence(&self.entries[i].doc));
+        push_wrapped(
+            out,
+            "/// ",
+            &first_sentence(&markdown(&self.entries[i].doc)),
+        );
         let _ = writeln!(out, "{}", self.brief(i));
     }
 
@@ -978,7 +1015,7 @@ impl Docs {
     fn page(&self, page: usize, source: Option<&str>) -> String {
         let e = &self.entries[page];
         let mut out = format!("# {}\n\n", e.path.join("::"));
-        self.push_doc(&mut out, page, &e.doc);
+        self.push_doc(&mut out, page, &markdown(&e.doc));
         let mut kinds: Vec<(&str, &[Kind])> = vec![
             ("Modules", &[Kind::Module]),
             ("Types", &[Kind::Type, Kind::BuiltIn]),
@@ -1002,7 +1039,7 @@ impl Docs {
                         Kind::Module => it.path.join("::"),
                         _ => it.path[it.path.len() - 1].clone(),
                     };
-                    let says = first_sentence(&it.doc);
+                    let says = first_sentence(&markdown(&it.doc));
                     let says = if says.is_empty() {
                         says
                     } else {
@@ -1041,9 +1078,7 @@ impl Docs {
     fn push_entry(&self, out: &mut String, i: usize, source: Option<&str>) {
         let e = &self.entries[i];
         let name = &e.path[e.path.len() - 1];
-        if !e.before.is_empty() {
-            self.push_doc(out, i, &e.before);
-        }
+        self.push_doc(out, i, &markdown(&e.before));
         // By its name alone, which is what's searched for, and the site's
         // search takes `List::push` as one word; and whose it is, below.
         let _ = match (e.of, e.kind) {
@@ -1052,7 +1087,7 @@ impl Docs {
             (None, _) => writeln!(out, "## `{name}` {{#{}}}\n", e.id),
         };
         let _ = writeln!(out, "```rust\n{}\n```\n", e.code);
-        self.push_doc(out, i, &e.doc);
+        self.push_doc(out, i, &markdown(&e.doc));
         if let Some(asks) = self.asks(i) {
             let _ = writeln!(out, "{asks}\n");
         }
@@ -1138,9 +1173,12 @@ impl Docs {
                 let _ = write!(lines, ", where {}", d.picks.join(" and "));
             }
             lines.push('\n');
-            if !d.doc.is_empty() && (!of_trait || d.of.is_none()) {
+            let methods =
+                (d.methods.iter()).map(|(name, doc)| format!("\n\n`{name}`: {}", doc.markdown()));
+            let said = markdown(&d.doc) + &methods.collect::<String>();
+            if !said.is_empty() && self.said_at(d) == i {
                 let mut doc = String::new();
-                self.push_text(&mut doc, e.page, d.module, None, &[], &d.doc);
+                self.push_text(&mut doc, e.page, d.module, None, &[], &said);
                 lines.push('\n');
                 for line in doc.trim_end().lines() {
                     let line = format!("  {line}");
@@ -1222,6 +1260,12 @@ impl Docs {
         (self.written).contains(&self.names.prog.package_of(page.module))
     }
 
+    /// The entry that what's said of impl `d` is with: its type's, or its
+    /// trait's if the type is on no page.
+    fn said_at(&self, d: &ImplOf) -> usize {
+        d.of.filter(|&of| self.has_page(of)).unwrap_or(d.trait_)
+    }
+
     /// Adds `doc`, entry `i`'s, and a blank line.
     fn push_doc(&self, out: &mut String, i: usize, doc: &str) {
         let e = &self.entries[i];
@@ -1246,11 +1290,12 @@ impl Docs {
         }
         let mut linked: HashSet<usize> = of.into_iter().collect();
         let mut text = String::new();
-        let mut fenced = false;
-        for line in doc.lines() {
-            let fence = line.trim_start().starts_with("```");
-            if fence || fenced {
-                fenced ^= fence;
+        // The site colors T as Rust.
+        let doc = examples::fences_as(doc, "rust");
+        let lines: Vec<&str> = doc.lines().collect();
+        let code = examples::blocks(&lines);
+        for (n, line) in lines.iter().enumerate() {
+            if code.iter().any(|b| b.lines.contains(&n)) {
                 self.push_linked(out, page, m, of, params, &mut linked, &text);
                 text.clear();
                 let _ = writeln!(out, "{line}");
@@ -1350,6 +1395,7 @@ fn plain(d: &ImplDecl) -> bool {
     args && g.bounds.is_empty() && g.wheres.is_empty()
 }
 
+/// A doc comment in Markdown, or nothing.
 fn markdown(doc: &Option<DocComment>) -> String {
     doc.as_ref().map_or(String::new(), DocComment::markdown)
 }

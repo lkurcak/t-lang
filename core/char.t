@@ -119,6 +119,12 @@ impl char {
     /// `0` to `9` and then `a` to `z`, or `A` to `Z`, for 10 to 35, as far
     /// as `radix` goes. So it's less than `radix`, as its type says: `n *
     /// 10 + d` of a digit `d` of base 10 is at most `n * 10 + 9`.
+    ///
+    /// ```
+    /// assert_eq(&'7'.to_digit(10), &Some(7));
+    /// assert_eq(&'f'.to_digit(16), &Some(15));
+    /// assert_eq(&'f'.to_digit(10), &None);
+    /// ```
     export fn to_digit(
         self,
         radix: { r: u32 | r >= 2 && r <= 36 },

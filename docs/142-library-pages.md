@@ -111,7 +111,8 @@ that isn't there fails it.
   names are listed below it, "See `Range`", but for the prelude's.
 - **A program's own functions.** A program exports nothing, so
   `t doc main.t push` looks in what it depends on and in the libraries.
-- **Run the examples.** Code in a doc comment is shown, and isn't checked yet.
+- **Run the examples.** `t test` of the library does, since step 144
+  ([144-examples.md](144-examples.md)).
 
 ## Exercises
 

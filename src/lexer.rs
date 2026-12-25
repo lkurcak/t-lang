@@ -948,10 +948,10 @@ pub struct Token {
 }
 
 impl Token {
-    /// Moves it, and the holes of a format string, `by` bytes on: where
-    /// it is in the sources, once it's lexed on its own.
-    pub fn shift(&mut self, by: usize) {
-        let moved = |s: Span| Span::new(s.start + by, s.end + by);
+    /// Moves it, and the holes of a format string, to where `at` says each
+    /// offset of theirs is in the sources, once it's lexed on its own.
+    pub fn moved(&mut self, at: &impl Fn(usize) -> usize) {
+        let moved = |s: Span| Span::new(at(s.start), at(s.end));
         self.span = moved(self.span);
         if let Tok::FStr(pieces) = &mut self.tok {
             for p in pieces {
@@ -959,7 +959,7 @@ impl Token {
                     *span = moved(*span);
                     *width = width.map(moved);
                     for t in toks {
-                        t.shift(by);
+                        t.moved(at);
                     }
                 }
             }

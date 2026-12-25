@@ -139,6 +139,13 @@ impl<T: Copy, const N: usize> ExactSizeIterator for IntoIter<T, N> {}
 
 /// An array whose value at each index `i` is `f(i)`, made front to back:
 /// so its values needn't be `Copy`. It does what `f` does.
+///
+/// ```
+/// use core::array::from_fn;
+///
+/// let squares: [usize; 4] = from_fn(|i| checked_mul(i, i).unwrap());
+/// assert_eq(&squares, &[0, 1, 4, 9]);
+/// ```
 export fn from_fn<T, const N: usize, F: FnMut(usize) -> T + Discard>(f: F) -> [T; N] with F::e {
     let mut f = f;
     from_fn_mut(&mut f)

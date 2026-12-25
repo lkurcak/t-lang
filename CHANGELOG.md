@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.152.0 (2026-12-25)
+
+An example in a doc comment works, or `t test` says it doesn't.
+
+### Added
+
+- `t test` of a library checks and runs the examples in the doc comments of
+  what it exports: each code block, unless its fence says it's something else,
+  as ```` ```text ```` does. An example is a program of its own that depends on
+  the library, so it has its `use`s, and what works in it works for whoever
+  copies it. It's statements, or items and then statements, or has a `main`. One
+  whose `main` takes the `Os` is checked and not run, which `t test` says
+  (`docs/144-examples.md`).
+- core, alloc and std have 90, for what's looked up most: `t doc
+  List::push`, `t doc Condvar`, `t doc Fs::read_dir`.
+
+### Changed
+
+- A library's bare ```` ``` ```` blocks, and its ```` ```rust ```` and
+  ```` ```t ```` ones, are examples now, so `t test` may fail where it passed.
+  What isn't to be checked is ```` ```text ````.
+- An example is colored as T where an editor shows it, over a name.
+
 ## 0.151.0 (2026-12-25)
 
 A slice is matched by how long it is, and what's in it.

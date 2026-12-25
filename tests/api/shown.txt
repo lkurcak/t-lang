@@ -8,7 +8,8 @@ shapes
     None: a `Side` is a number.
 
     ```rust
-    let s = Side::new(3); // `Side`, in code
+    let s = shapes::Side::new(3); // `Side`, in code
+    assert_eq(&s.n, &3);
     ```
 
 /// Areas.
@@ -150,6 +151,7 @@ fn is_flat(self) -> bool
 
 impl Area for Side
 impl Area for Kind
+impl Area for bool
 impl<'a, T: Area> Area for &'a T
 
 $ t doc shapes/ Flat

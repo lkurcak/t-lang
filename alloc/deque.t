@@ -27,6 +27,18 @@ use crate::raw::RawBuf;
 /// `i` places from the front. Every `unsafe` block here counts on it, and
 /// every method keeps it. That `head` and `len` are at most `buf.cap()` are
 /// refinements, which the checker proves each method keeps.
+///
+/// ```
+/// use alloc::deque::Deque;
+///
+/// let mut queue = Deque::new();
+/// queue.push_back('b');
+/// queue.push_back('c');
+/// queue.push_front('a');
+/// assert_eq(&queue.pop_front(), &Some('a'));
+/// assert_eq(&queue.pop_back(), &Some('c'));
+/// assert_eq(&queue.len(), &1);
+/// ```
 #[derive(Send where T: Send, Sync where T: Sync)]
 export struct Deque<T> {
     buf: RawBuf<T>,
