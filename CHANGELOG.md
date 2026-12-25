@@ -1,5 +1,32 @@
 # Changelog
 
+## 0.149.0 (2026-12-25)
+
+A thread that waits for another sleeps.
+
+### Added
+
+- `core::sync::Condvar`, where threads wait for what's in a `Mutex` to be as
+  they want it. `c.wait(&m, |q| q.pop_front())` calls the closure as `m.lock`
+  does, until it gives `Some`, and gives back what's in that. After each
+  `None` the thread sleeps, until whoever changes what's there calls
+  `c.wake_one()` or `c.wake_all()` (`docs/141-waiting.md`).
+- `Atomic<u32>` has `wait(v)`, which sleeps while what's in it is `v` and
+  gives back what's there instead, and `wake_one()` and `wake_all()`, for
+  whoever changes it.
+
+### Changed
+
+- A thread that waits at a `Mutex` or a `Barrier` sleeps, where it looked
+  again and again and kept a core busy: on Linux by a futex, and on macOS by
+  condition variables. Programs do the same as before, for less of the
+  processor's time. Waking a thread takes some microseconds, so many threads
+  that wait for each other every few of those are slower for it: t-life's
+  pool on a small board, by up to a half with more than 16.
+- `t run --interp` stops with "deadlock" where every thread waits for
+  another in any way, a mutex locked in its own closure too, and says where
+  each does. It ran for ever, unless they all waited to `join`.
+
 ## 0.148.0 (2026-12-25)
 
 Slices and lists sort.

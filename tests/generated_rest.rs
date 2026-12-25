@@ -84,6 +84,8 @@ mod sums;
 mod unless;
 #[path = "generated/values.rs"]
 mod values;
+#[path = "generated/waiting.rs"]
+mod waiting;
 
 /// Each thread here checks programs one after another, allocating all the
 /// while: with the system's allocator they wait for each other.

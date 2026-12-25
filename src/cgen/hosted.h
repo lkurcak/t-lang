@@ -748,6 +748,103 @@ static void t_start(void) {
 
 static void t_spin(void) { sched_yield(); }
 
+/* Threads that wait sleep, on Linux by its futexes, and elsewhere, as on
+ * macOS, whose own are private or new, by POSIX's mutexes and condition
+ * variables (docs/141-waiting.md). `-DT_NO_FUTEX` tries the second anywhere. */
+#if defined(__linux__) && defined(SYS_futex) && !defined(T_NO_FUTEX)
+#define T_FUTEX 1
+#else
+#define T_FUTEX 0
+#endif
+
+#if !T_FUTEX
+/* One that sleeps, on its own stack. */
+typedef struct t_sleeper {
+    struct t_sleeper *next;
+    uint32_t *at;
+    bool woken;
+    pthread_cond_t wake;
+} t_sleeper;
+#endif
+
+/* Where threads sleep, by the address they wait at: several addresses may
+ * share one. */
+typedef struct {
+    /* How many sleep here, or are about to: while it's 0, there's no one to
+     * wake, and nothing to ask the system. */
+    _Alignas(64) uint32_t asleep;
+#if !T_FUTEX
+    pthread_mutex_t lock;
+    /* Those that do, in the order they came: `lock` guards them. */
+    t_sleeper *first;
+#endif
+} t_bed;
+
+#define T_BEDS 64
+#if T_FUTEX
+static t_bed t_beds[T_BEDS];
+#else
+#define T_BED {0, PTHREAD_MUTEX_INITIALIZER, NULL}
+#define T_BED8 T_BED, T_BED, T_BED, T_BED, T_BED, T_BED, T_BED, T_BED
+static t_bed t_beds[T_BEDS] = {T_BED8, T_BED8, T_BED8, T_BED8, T_BED8, T_BED8, T_BED8, T_BED8};
+#endif
+
+static t_bed *t_bed_at(uint32_t *at) {
+    uint64_t a = (uint64_t)(uintptr_t)at >> 2;
+    return &t_beds[a * 0x9e3779b97f4a7c15u >> 58];
+}
+_Static_assert(T_BEDS == 1 << (64 - 58), "a bed for each of the hash's values");
+
+static void t_sleep(uint32_t *at, uint32_t value, uint32_t looks) {
+    for (uint32_t i = 0; i < looks; i++) {
+        if (__atomic_load_n(at, __ATOMIC_SEQ_CST) != value) return;
+        t_spin();
+    }
+    t_bed *bed = t_bed_at(at);
+    (void)__atomic_fetch_add(&bed->asleep, 1, __ATOMIC_SEQ_CST);
+#if T_FUTEX
+    /* `FUTEX_WAIT_PRIVATE`: the system looks at what's there, and puts the
+     * thread to sleep if it's `value`, in one step. */
+    (void)syscall(SYS_futex, at, 0 | 128, value, NULL, NULL, 0);
+#else
+    if (pthread_mutex_lock(&bed->lock) != 0) t_bug("a lock couldn't be taken");
+    if (__atomic_load_n(at, __ATOMIC_SEQ_CST) == value) {
+        t_sleeper me = {NULL, at, false, PTHREAD_COND_INITIALIZER};
+        t_sleeper **last = &bed->first;
+        while (*last) last = &(*last)->next;
+        *last = &me;
+        while (!me.woken) (void)pthread_cond_wait(&me.wake, &bed->lock);
+        (void)pthread_cond_destroy(&me.wake);
+    }
+    (void)pthread_mutex_unlock(&bed->lock);
+#endif
+    (void)__atomic_fetch_sub(&bed->asleep, 1, __ATOMIC_SEQ_CST);
+}
+
+static void t_wake(uint32_t *at, bool all) {
+    t_bed *bed = t_bed_at(at);
+    if (__atomic_load_n(&bed->asleep, __ATOMIC_SEQ_CST) == 0) return;
+#if T_FUTEX
+    /* `FUTEX_WAKE_PRIVATE`. */
+    (void)syscall(SYS_futex, at, 1 | 128, all ? INT_MAX : 1, NULL, NULL, 0);
+#else
+    if (pthread_mutex_lock(&bed->lock) != 0) t_bug("a lock couldn't be taken");
+    for (t_sleeper **p = &bed->first; *p;) {
+        t_sleeper *s = *p;
+        if (s->at != at) {
+            p = &s->next;
+            continue;
+        }
+        *p = s->next;
+        s->woken = true;
+        /* With the lock held, as `s` is gone once its thread has it. */
+        (void)pthread_cond_signal(&s->wake);
+        if (!all) break;
+    }
+    (void)pthread_mutex_unlock(&bed->lock);
+#endif
+}
+
 /* How many threads the machine runs at once, for the program: on Linux,
  * the processors it may run on, as `taskset` and containers limit them;
  * elsewhere, those online. 0 if it can't say. */

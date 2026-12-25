@@ -2,11 +2,13 @@
 //! a thread of the machine's, with a stack of its own, but only one at a
 //! time, which holds the *baton*. It's handed on at the points where what
 //! one thread does can be seen by another: each atomic operation, each
-//! `spin` (a mutex's, a barrier's, a program's own), and a `join` of a
-//! thread that hasn't ended, as well as when a thread ends. Each time to
-//! the next thread that can run, in the order they were started, round
-//! and round: so a run is the same every time, and a thread that waits
-//! for another, spinning, lets it run.
+//! `spin`, a `join` of a thread that hasn't ended, and a thread's going to
+//! sleep (a mutex's, a barrier's, a program's own `wait`), as well as when
+//! a thread ends. Each time to the next thread that can run, in the order
+//! they were started, round and round: so a run is the same every time,
+//! and a thread that waits for another, spinning, lets it run. One that's
+//! asleep has no turns until it's woken, so when no thread can run, each
+//! waits for another, and none ever will: a deadlock, which is an error.
 //!
 //! Between those points, a thread runs alone: so what isn't atomic is
 //! never seen half done, as a program the checker accepted has no data
@@ -15,7 +17,7 @@
 //! What's each thread's own of the interpreter (`Saved`) is swapped in and
 //! out of it at each handover; the rest, the memory above all, is shared.
 
-use super::{Blame, Interp, Site, Value, unsound};
+use super::{Blame, Interp, Ptr, Site, Value, unsound};
 use crate::error::{Error, Span};
 use std::sync::{Arc, Condvar, Mutex};
 
@@ -34,6 +36,8 @@ enum Status {
     Ready,
     /// Waiting for thread `.0` to end.
     Joining(usize),
+    /// Asleep, until it's woken (`Threads::asleep`).
+    Asleep,
     /// Ended, with what its closure gave back, which `join` hasn't taken
     /// yet.
     Done(Value),
@@ -54,6 +58,13 @@ pub(super) struct Threads<'p> {
     list: Vec<Thread<'p>>,
     /// The one that holds the baton.
     current: usize,
+    /// The threads that are asleep, each with where what's in the atomic it
+    /// waits at is, in the order they went to sleep.
+    asleep: Vec<(Ptr, usize)>,
+    /// Whether what a compiled program's threads may do in any order is
+    /// decided at random, and the numbers it goes by: for tests
+    /// (`super::run_shuffled`). Otherwise `None`.
+    pub(super) chance: Option<u64>,
     /// Which thread may run: each waits on it until it's its own number.
     baton: Arc<(Mutex<usize>, Condvar)>,
     /// What stopped the program, once one has: then each thread, as it
@@ -75,10 +86,25 @@ impl Default for Threads<'_> {
                 os: None,
             }],
             current: 0,
+            asleep: Vec::new(),
+            chance: None,
             baton: Arc::new((Mutex::new(0), Condvar::new())),
             failed: None,
             panicked: None,
         }
+    }
+}
+
+impl Threads<'_> {
+    /// A number below `n`, at random (SplitMix64), or 0 when nothing is.
+    fn below(&mut self, n: usize) -> usize {
+        let Some(state) = &mut self.chance else {
+            return 0;
+        };
+        *state = state.wrapping_add(0x9e37_79b9_7f4a_7c15);
+        let z = (*state ^ (*state >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+        let z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+        ((z ^ (z >> 31)) % n as u64) as usize
     }
 }
 
@@ -91,6 +117,23 @@ struct Shared<T>(T);
 
 // SAFETY: see `Shared`: one thread at a time reaches what's in it.
 unsafe impl<T> Send for Shared<T> {}
+
+/// Where a thread waits, running the calls `calls`, each at the statement its
+/// `sites` say: where its program does, so if that's in the libraries, as a
+/// mutex's `lock` is, where they were called.
+fn waits_at(calls: &[(Span, Blame)], sites: &[Site]) -> Span {
+    // A function's name is its path, and a method's `<` its type's path.
+    let library = |s: &&Site| {
+        let names = ["core::", "alloc::", "std::"];
+        (s.f.map(|f| f.trim_start_matches('<')))
+            .is_some_and(|f| names.iter().any(|l| f.starts_with(l)))
+    };
+    let inner = sites.iter().rev().take_while(library).count();
+    match inner {
+        0 => sites.last().map_or(Span::new(0, 0), |s| s.span),
+        n => calls[calls.len() - n].0,
+    }
+}
 
 impl<'p, 'o> Interp<'p, 'o> {
     /// What's the running thread's own, taken out of the interpreter.
@@ -121,17 +164,22 @@ impl<'p, 'o> Interp<'p, 'o> {
         match self.threads.list[t].status {
             Status::Ready => true,
             Status::Joining(of) => matches!(self.threads.list[of].status, Status::Done(_)),
-            Status::Done(_) | Status::Over => false,
+            Status::Asleep | Status::Done(_) | Status::Over => false,
         }
     }
 
     /// The next thread after the running one that can run, round and
-    /// round: maybe the running one itself.
-    fn next_ready(&self) -> Option<usize> {
+    /// round: maybe the running one itself. Or any that can, at random.
+    fn next_ready(&mut self) -> Option<usize> {
         let n = self.threads.list.len();
-        (1..=n)
+        let mut can = (1..=n)
             .map(|k| (self.threads.current + k) % n)
-            .find(|&t| self.ready(t))
+            .filter(|&t| self.ready(t));
+        if self.threads.chance.is_none() {
+            return can.next();
+        }
+        let can: Vec<usize> = can.collect();
+        (!can.is_empty()).then(|| can[self.threads.below(can.len())])
     }
 
     /// Hands the baton to thread `to`, with its own put back in the
@@ -255,7 +303,7 @@ impl<'p, 'o> Interp<'p, 'o> {
             None => match self.next_ready() {
                 Some(t) => t,
                 None => {
-                    let e = self.deadlock(span);
+                    let e = self.deadlock();
                     self.threads.failed = Some(e);
                     0
                 }
@@ -273,17 +321,90 @@ impl<'p, 'o> Interp<'p, 'o> {
         self.threads.failed.get_or_insert(e).clone()
     }
 
-    /// The error when no thread can run: each waits for another to end.
-    fn deadlock(&mut self, span: Span) -> Error {
-        self.panic(
-            span,
-            "deadlock: every thread is waiting for another to end, which never will",
-        )
+    /// The error when no thread can run: each waits for another to end, or
+    /// to wake it. It's shown where the first of them waits, `main`'s if it
+    /// does, with a note of where the others do.
+    fn deadlock(&mut self) -> Error {
+        self.aborting = true;
+        let mut places: Vec<(Span, usize)> = Vec::new();
+        for (t, thread) in self.threads.list.iter().enumerate() {
+            if let Status::Done(_) | Status::Over = thread.status {
+                continue;
+            }
+            let at = match &thread.saved {
+                Some(s) => waits_at(&s.calls, &s.sites),
+                None if t == self.threads.current => waits_at(&self.calls, &self.sites),
+                None => unsound("a waiting thread with nothing of its own saved"),
+            };
+            match places.iter_mut().find(|(p, _)| *p == at) {
+                Some((_, n)) => *n += 1,
+                None => places.push((at, 1)),
+            }
+        }
+        let message = "deadlock: every thread is waiting for another, so none will ever go on";
+        let mut e = Error::runtime(places[0].0, message);
+        // The first is where the error is.
+        places[0].1 -= 1;
+        for (at, n) in places {
+            e = match n {
+                0 => e,
+                1 => e.with_note(at, "another thread waits here"),
+                n => e.with_note(at, format!("{n} more threads wait here")),
+            };
+        }
+        e
+    }
+
+    /// `Atomic::<u32>::sleep`: gives the others a turn, as each atomic
+    /// operation does; then, if what's there is still what it's told, sleeps
+    /// until a `wake` of the same atomic. It looks once, whatever it's told:
+    /// here, to sleep and be woken takes no longer than to look. And it
+    /// never wakes for no reason, though a compiled program's may, but at
+    /// random, when things are.
+    pub(super) fn sleep(&mut self, args: Vec<Value>) -> Result<Value, Error> {
+        self.turn()?;
+        let [this, value, _] = <[Value; 3]>::try_from(args).unwrap_or_else(|_| unsound("arity"));
+        let at = self.in_atomic("sleep", Some(this));
+        // Nothing runs between this look and its being asleep, as this
+        // thread holds the baton.
+        let for_no_reason = self.threads.chance.is_some() && self.threads.below(8) == 0;
+        if *self.memory.get(&at) != value || for_no_reason {
+            return Ok(Value::Unit);
+        }
+        let me = self.threads.current;
+        self.threads.asleep.push((at, me));
+        self.threads.list[me].status = Status::Asleep;
+        match self.next_ready() {
+            Some(to) => self.switch(to),
+            None => return Err(self.deadlock()),
+        }
+        self.given_up()?;
+        Ok(Value::Unit)
+    }
+
+    /// `Atomic::<u32>::wake_one`, or with `all`, `wake_all`: the thread that
+    /// has slept there longest can run again, or one at random, when things
+    /// are; or all of them.
+    pub(super) fn wake(&mut self, all: bool, args: Vec<Value>) {
+        let [this] = <[Value; 1]>::try_from(args).unwrap_or_else(|_| unsound("arity"));
+        let at = self.in_atomic(if all { "wake_all" } else { "wake_one" }, Some(this));
+        let here = |(_, (p, _)): &(usize, &(Ptr, usize))| *p == at;
+        let mut here: Vec<usize> = (self.threads.asleep.iter().enumerate())
+            .filter(here)
+            .map(|(i, _)| i)
+            .collect();
+        if !all && !here.is_empty() {
+            here = vec![here[self.threads.below(here.len())]];
+        }
+        for i in here.into_iter().rev() {
+            let (_, t) = self.threads.asleep.remove(i);
+            self.threads.list[t].status = Status::Ready;
+        }
     }
 
     /// `JoinHandle::join`: waits for thread `id` to end, letting the others
     /// run meanwhile, and gives back what it did.
-    pub(super) fn join(&mut self, args: Vec<Value>, span: Span) -> Result<Value, Error> {
+    pub(super) fn join(&mut self, args: Vec<Value>) -> Result<Value, Error> {
         let [Value::Thread(id)] = <[Value; 1]>::try_from(args).unwrap_or_else(|_| unsound("arity"))
         else {
             unsound("`join` of what isn't a thread")
@@ -309,7 +430,7 @@ impl<'p, 'o> Interp<'p, 'o> {
             match to {
                 Some(to) if to != me => self.switch(to),
                 Some(_) => {}
-                None => return Err(self.deadlock(span)),
+                None => return Err(self.deadlock()),
             }
             self.threads.list[me].status = Status::Ready;
             self.given_up()?;
@@ -340,7 +461,7 @@ impl<'p, 'o> Interp<'p, 'o> {
         for t in 1..self.threads.list.len() {
             if matches!(
                 self.threads.list[t].status,
-                Status::Ready | Status::Joining(_)
+                Status::Ready | Status::Joining(_) | Status::Asleep
             ) {
                 if self.threads.failed.is_none() {
                     unsound("`main` ended before a thread it started");

@@ -362,15 +362,42 @@ gives `f`'s result. So `f` may borrow what lives as long as the handle.
 `core::sync::Mutex<T>` is `Sync` when `T` is `Send`; `m.lock(|x| ..)`
 lends `x: &mut T` to the closure while no other thread has it.
 `core::sync::Barrier::new(n)` is where `n` threads wait for each other,
-round after round (`wait` is `true` for the last to come);
+round after round (`wait` is `true` for the last to come).
+`core::sync::Condvar` is where they wait for what's in a mutex to be as
+they want it: `c.wait(&m, |x| ..)` calls the closure, as `m.lock` does,
+until it gives `Some`, and gives back what's in that. After each `None`
+the thread sleeps, until whoever changes what's there calls
+`c.wake_one()`, or `c.wake_all()`. Of an `Atomic<u32>`, `a.wait(v)` sleeps
+while what's in it is `v`, and gives back what's there instead, and
+`a.wake_one()` and `a.wake_all()` are for whoever changes it, after the
+change. A thread that waits for one that never comes waits for ever, and
+where every thread does, the interpreter stops with *deadlock*, and says
+where each waits.
+
+```rust
+use core::sync::{Condvar, Mutex};
+
+fn main(os: std::Os) -> Result<(), std::io::Error> with alloc {
+    let answer: Mutex<Option<u32>> = Mutex::new(None);
+    let ready = Condvar::new();
+    let asker = os.threads.spawn(|| ready.wait(&answer, |a| *a));
+    answer.lock(|a| *a = Some(42));
+    ready.wake_one();
+    let mut out = os.stdout;
+    out.line(&asker.join()) // expect: 42
+}
+```
+
 `core::sync::spin()` says a thread is waiting, in a loop that looks again
-and again; `os.threads.available()` is how many threads the machine runs
-at once, at least 1.
+and again, which keeps it busy: for a wait that's soon over.
+`os.threads.available()` is how many threads the machine runs at once, at
+least 1.
 
 See [ownership](05-ownership.md), [linear values](06a.1-linear-types.md),
 [destructors](20-destructors.md), [cells](37-cell.md),
-[statics and atomics](38-statics.md), [threads](41-threads.md), and
-[waiting and copying](75-waiting-and-copying.md).
+[statics and atomics](38-statics.md), [threads](41-threads.md),
+[waiting and copying](75-waiting-and-copying.md), and
+[waiting asleep](141-waiting.md).
 
 ## Closures and generic bounds
 
@@ -1019,7 +1046,7 @@ with the status it says.
 
 | Library | Common items |
 |---|---|
-| [`core`](../core/lib.t) | `Option`, `Result`, `Iterator`, `cell::Cell`, `sync::{Atomic, Mutex, Barrier}`, `volatile::Volatile`, `ffi::{Ptr, CStr}`, `time::Duration`, `io::{Read, Write, Error}`, numeric operations, traits, and formatting |
+| [`core`](../core/lib.t) | `Option`, `Result`, `Iterator`, `cell::Cell`, `sync::{Atomic, Mutex, Barrier, Condvar}`, `volatile::Volatile`, `ffi::{Ptr, CStr}`, `time::Duration`, `io::{Read, Write, Error}`, numeric operations, traits, and formatting |
 | [`alloc`](../alloc/lib.t) | `boxed::Box`, `list::List`, `string::String`, `map::Map`, `set::Set`, `arena::Arena`, `ffi::CString`, `io::read_line`, and `str::replace` and `join` of slices, arrays and lists |
 | [`std`](../std/lib.t) | `Os`, `ExitCode`, `io` streams and `io::Raw`, `env::{Args, Env}`, `fs::{Fs, ReadFile, ReadDir, Entry, Kind, Metadata}`, `time::{Clock, Instant}`, and `entropy::Entropy` |
 

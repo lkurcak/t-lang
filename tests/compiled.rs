@@ -8,8 +8,9 @@
 //! Left out are runs that end where only the interpreter can say: an
 //! `unsafe` block breaking its obligations, which is undefined behaviour
 //! in a compiled program, as `unsafe` means; the interpreter's own
-//! limits, on how much memory and how deep a stack it gives a program; and
-//! where it stops for want of a machine, at a C function or an address
+//! limits, on how much memory and how deep a stack it gives a program; a
+//! deadlock, which it finds and a compiled program is stuck in; and where
+//! it stops for want of a machine, at a C function or an address
 //! (docs/40-extern.md), which `extern.rs` runs compiled.
 //!
 //! A program that needs no std is also built for the freestanding target
@@ -166,6 +167,7 @@ fn differential(p: &Program, dir: &Path) -> Outcome {
                 ("broke its obligation", "breaks an obligation"),
                 ("out of memory for", "runs out of the interpreter's memory"),
                 ("stack overflow", "runs out of the interpreter's stack"),
+                ("deadlock: ", "waits for ever"),
                 (
                     "with `t build`, to run it",
                     "needs the machine (tests/extern.rs)",
@@ -404,6 +406,7 @@ fn compiled_tests_run_as_interpreted() {
             "broke its obligation",
             "out of memory for",
             "stack overflow",
+            "deadlock: ",
         ];
         let said = |run: &t_lang::TestRun, t: &t_lang::TestOutcome| {
             (

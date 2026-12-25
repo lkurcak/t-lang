@@ -2,8 +2,10 @@
 //! handed to another thread or shared with one, atomics, which can be
 //! changed by several at once (see docs/38-statics.md), mutexes, which
 //! let one thread at a time change what's in them (docs/41-threads.md),
-//! and barriers, where threads wait for each other, and `spin`, which
-//! says a thread is waiting (docs/75-waiting-and-copying.md).
+//! barriers, where threads wait for each other, and `Condvar`s, where they
+//! wait for what's in a mutex to change. A thread that waits sleeps
+//! (docs/141-waiting.md), but for one that calls `spin`, which says it's
+//! waiting and looks again (docs/75-waiting-and-copying.md).
 //!
 //! Statics are shared by every function that names them, and so by every
 //! thread, so what's in one must be `Sync` too.
@@ -129,6 +131,57 @@ impl<T: Atom + Int> Atomic<T> {
     export fn fetch_sub(&self, value: T) -> T;
 }
 
+/// How often a thread that waits looks again before it sleeps, as falling
+/// asleep and being woken takes longer than many a wait (measured in
+/// docs/141-waiting.md).
+const LOOKS: u32 = 10;
+
+/// `LOOKS`, at a `Barrier`: its threads work in short rounds, and those that
+/// come late are seldom far behind.
+const LOOKS_AT_BARRIER: u32 = 100;
+
+impl Atomic<u32> {
+    /// Waits while what's in it is `value`, and gives back what's there
+    /// instead: at once, if it's something else already.
+    ///
+    /// The thread sleeps until it's woken, by `wake_one` or `wake_all`, so
+    /// whoever changes what's in it has to wake those who wait for that:
+    /// after the change, not before. If it's `value` again by the time the
+    /// thread looks, it sleeps on.
+    ///
+    /// Of a `u32` alone, as that's what every system can sleep on.
+    export fn wait(&self, value: u32) -> u32 { self.wait_looking(value, LOOKS) }
+
+    /// `wait`, which looks `looks` times before each sleep.
+    fn wait_looking(&self, value: u32, looks: u32) -> u32 with {} {
+        loop {
+            let now = self.load();
+            if now != value {
+                return now;
+            }
+            self.sleep(value, looks);
+        }
+    }
+
+    /// Sleeps until it's woken, if what's in it is `value`: a thread that
+    /// changes it and then wakes those here is never missed, whenever it
+    /// comes. It may wake for no reason too, so its caller looks again.
+    ///
+    /// Before it sleeps it looks `looks` times, with a `spin` each time,
+    /// whether what's in it is something else by now.
+    #[intrinsic]
+    fn sleep(&self, value: u32, looks: u32) with {};
+
+    /// Wakes one of the threads that `wait` here, if any does: for a change
+    /// that one of them can use, whichever it is.
+    #[intrinsic]
+    export fn wake_one(&self);
+
+    /// Wakes all the threads that `wait` here.
+    #[intrinsic]
+    export fn wake_all(&self);
+}
+
 /// A value that threads take turns at: `lock` waits until no other thread
 /// has it, then lends what's in it as `&mut`, for as long as the closure
 /// it's given runs.
@@ -145,29 +198,40 @@ impl<T: Atom + Int> Atomic<T> {
 ///
 /// Locking it again in the closure `lock` runs waits for ever: the closure
 /// already has what's in it.
+///
+/// A thread that waits for one sleeps, unless it's soon free: `state` is 0
+/// while no thread has it, 1 while one has, and 2 while one has and others
+/// may be asleep, whom it wakes when it's done (lemma W2 of
+/// docs/141-waiting.md).
 #[derive(Discard where T: Discard, Send where T: Send)]
-export struct Mutex<T> { locked: Atomic<bool>, value: Unsafe<T> }
+export struct Mutex<T> { state: Atomic<u32>, value: Unsafe<T> }
 
 unsafe impl<T: Send> Sync for Mutex<T> {}
 
 impl<T> Mutex<T> {
     /// A mutex holding `value`, not locked.
     export fn new(value: T) -> Mutex<T> ends {
-        Mutex { locked: Atomic::new(false), value: Unsafe::new(value) }
+        Mutex { state: Atomic::new(0), value: Unsafe::new(value) }
     }
 
     /// Waits until no other thread has the mutex, then calls `f` with what's
     /// in it, and gives back what `f` does. No other thread has it until
     /// `f` is done.
     export fn lock<R, F: FnOnce(&mut T) -> R>(&self, f: F) -> R with F::e {
-        while self.locked.swap(true) {
-            spin();
+        if self.state.compare_swap(0, 1) != 0 {
+            // It's 2 from here on, even if no other thread waits: this one
+            // can't tell.
+            while self.state.swap(2) != 0 {
+                self.state.sleep(2, LOOKS);
+            }
         }
         // SAFETY: no other `as_mut` of the value, nor anything else, until
-        // `locked` is `false` again: it's `true` only while one thread has
-        // the lock, and only `lock` reaches the value through a `&`.
+        // `state` is 0 again: a thread gets here only by changing it from 0,
+        // and only `lock` reaches the value through a `&`.
         let r = f(unsafe { self.value.as_mut() });
-        self.locked.store(false);
+        if self.state.swap(0) == 2 {
+            self.state.wake_one();
+        }
         r
     }
 
@@ -184,10 +248,7 @@ impl<T> Mutex<T> {
 /// goes on until all have. It can be used again and again: once all have
 /// come, the next round starts, and the next `wait` of each is of that.
 ///
-/// It waits by spinning: by looking again and again, with a `spin` each
-/// time, until the last thread has come, which keeps the thread busy. So
-/// it's for threads that each have a core, and work in short rounds; a
-/// thread that waits long is better told some other way.
+/// A thread that waits sleeps, unless the last one soon comes.
 ///
 /// More than `count` threads waiting in a round, or a thread that never
 /// comes, keep the others waiting for ever.
@@ -198,7 +259,7 @@ export struct Barrier {
     here: Atomic<usize>,
     /// Which round it is, counting from 0, round and round: only the last
     /// to come changes it.
-    round: Atomic<usize>,
+    round: Atomic<u32>,
 }
 
 impl Barrier {
@@ -217,13 +278,66 @@ impl Barrier {
             // before any thread can see it change and come again.
             self.here.store(0);
             let _ = self.round.fetch_add(1);
+            self.round.wake_all();
             true
         } else {
-            while self.round.load() == round {
-                spin();
-            }
+            let _ = self.round.wait_looking(round, LOOKS_AT_BARRIER);
             false
         }
+    }
+}
+
+/// Where threads sleep until what's in a `Mutex` is as they want it: `wait`
+/// for a job in a queue, say, which another thread puts there and then
+/// calls `wake_one`.
+///
+/// Whoever changes what's in the mutex to what others may be waiting for
+/// calls `wake_one` or `wake_all`, after `lock` is done. A thread that's
+/// about to sleep then, having looked already, looks again: no `wake` is
+/// missed (lemma W4 of docs/141-waiting.md).
+#[derive(Discard, Send, Sync)]
+export struct Condvar {
+    /// How many times it's been woken, round and round.
+    woken: Atomic<u32>,
+}
+
+impl Condvar {
+    /// One that no thread waits at.
+    export fn new() -> Condvar ends { Condvar { woken: Atomic::new(0) } }
+
+    /// Calls `f` with what's in `m`, as `m.lock(f)` does, until it gives
+    /// `Some`, and gives back what's in that. After each `None` the thread
+    /// sleeps, without `m`, until it's woken, and then `f` looks again: it
+    /// may be called any number of times, so one that gives `None` should
+    /// change nothing.
+    export fn wait<T, R, F: FnMut(&mut T) -> Option<R> + Discard>(
+        &self,
+        m: &Mutex<T>,
+        mut f: F,
+    ) -> R with F::e {
+        loop {
+            // Before looking, so that a `wake` after the look isn't missed.
+            let woken = self.woken.load();
+            if let Some(r) = m.lock(|x| f(x)) {
+                return r;
+            }
+            // At once: what's waited for is work, which may be long in
+            // coming, and looking takes the time of those that make it.
+            self.woken.sleep(woken, 0);
+        }
+    }
+
+    /// Wakes one of the threads that wait here, if any does: for a change
+    /// that one thread can use, whichever it is.
+    export fn wake_one(&self) {
+        let _ = self.woken.fetch_add(1);
+        self.woken.wake_one();
+    }
+
+    /// Wakes all the threads that wait here: each looks again.
+    export fn wake_all(&self) {
+        let _ = self.woken.fetch_add(1);
+        self.woken.wake_all();
     }
 }
 
@@ -231,5 +345,8 @@ impl Barrier {
 /// again until that one has done something: so the machine may run
 /// another thread, or rest a moment, before it looks again. It changes
 /// nothing, and does nothing else.
+///
+/// It keeps the thread busy, so it's for a wait that's soon over; for any
+/// other, `Atomic<u32>`'s `wait` sleeps.
 #[intrinsic]
 export fn spin();
