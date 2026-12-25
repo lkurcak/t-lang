@@ -474,7 +474,7 @@ fn shorthand_pats(p: &Pattern, out: &mut HashMap<Span, usize>) {
         | PatternKind::Tuple(pats) => {
             pats.iter().for_each(|p| shorthand_pats(p, out));
         }
-        PatternKind::Ref(p, _) => shorthand_pats(p, out),
+        PatternKind::Ref(p, _) | PatternKind::Rest(Some(p)) => shorthand_pats(p, out),
         PatternKind::Wild
         | PatternKind::Bind(..)
         | PatternKind::Int(..)
@@ -482,7 +482,7 @@ fn shorthand_pats(p: &Pattern, out: &mut HashMap<Span, usize>) {
         | PatternKind::Bool(_)
         | PatternKind::Str(_)
         | PatternKind::Unit
-        | PatternKind::Rest
+        | PatternKind::Rest(None)
         | PatternKind::Const(_) => {}
     }
 }

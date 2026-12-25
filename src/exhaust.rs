@@ -25,6 +25,12 @@
 //! `5..=9` and `10..`, and each piece lies wholly inside or outside each row's
 //! range. From there they work like any other constructors. This is what rustc
 //! does too.
+//!
+//! Slices are odd in the same way, by their lengths: `[a, b]` is a slice of
+//! two, and `[a, .., z]` one of two or more. `lengths` cuts them where the
+//! rows can tell them apart: each length on its own up to the longest that
+//! matters, and all the longer ones as one constructor
+//! (docs/143-slice-patterns.md).
 
 use crate::ast::Lit;
 use crate::error::Span;
@@ -71,6 +77,11 @@ pub enum Ctor {
     /// strings. A `str` has as many values as there are strings, so no
     /// set of these covers them all; `_` has to.
     Str(u32),
+    /// A slice of this many values, its fields.
+    Len(usize),
+    /// A slice of at least as many values as these two together, its
+    /// fields: its first, and its last.
+    AtLeast(usize, usize),
 }
 
 thread_local! {
@@ -362,6 +373,23 @@ pub fn variants_inhabited(adts: &Adts, fields: &[Vec<Type>]) -> Vec<bool> {
         .collect()
 }
 
+/// Which of `alts`, tried after `first`, can match a value of type `ty`
+/// that neither `first` nor one before them does.
+pub fn reached(adts: &Adts, ty: &Type, first: &Pat, alts: &[(Pat, Span)]) -> Vec<bool> {
+    let cx = Cx { adts };
+    let tys = std::slice::from_ref(ty);
+    let row = |p: &Pat| known(p).map(|p| vec![plain(&p, None)]);
+    let mut rows: Vec<Vec<Pat>> = row(first).into_iter().collect();
+    (alts.iter())
+        .map(|(alt, _)| {
+            let useful = (expand(alt).iter())
+                .any(|(p, _)| cx.useful(&rows, &[plain(p, None)], tys).is_some());
+            rows.extend(row(alt));
+            useful
+        })
+        .collect()
+}
+
 struct Cx<'a> {
     adts: &'a Adts,
 }
@@ -440,18 +468,25 @@ impl Cx<'_> {
                 unreachable!("or-pattern, range or opaque test in `q`")
             }
             Pat::Ctor(c, args) => {
+                let args_of = c;
                 // A range in `q` may overlap a row's only in part, like
                 // `0..=9` and `5..`. Then `q` is useful iff one of its pieces
                 // is, and each piece is either covered by a row or not.
+                // So may a slice's lengths.
                 let pieces = match *c {
                     Ctor::Int(lo, hi) => split(lo, hi, &head_ctors(rows)),
+                    Ctor::Len(_) | Ctor::AtLeast(..) => {
+                        let mut all = lengths(head_ctors(rows).iter().chain([c]));
+                        all.retain(|piece| covers(*c, *piece));
+                        all
+                    }
                     c => vec![c],
                 };
                 pieces.into_iter().find_map(|c| {
                     let fields = self.fields(c, ty);
                     let arity = fields.len();
                     let rows = specialize(rows, c, arity);
-                    let q: Vec<Pat> = args.iter().chain(&q[1..]).cloned().collect();
+                    let q = [in_place(*args_of, args, arity), q[1..].to_vec()].concat();
                     let tys = [fields, rest_tys.to_vec()].concat();
                     let mut witness = self.useful(&rows, &q, &tys)?;
                     let rest = witness.split_off(arity);
@@ -556,8 +591,8 @@ impl Cx<'_> {
             | Type::Opaque(..)
             | Type::Var(_)
             | Type::Box(_)
-            | Type::Slice(_)
             | Type::Str => None,
+            Type::Slice(_) => Some(lengths(seen.iter())),
             Type::Ref(..) => unreachable!("peeled"),
             Type::Effects(_)
             | Type::Alloc
@@ -637,6 +672,12 @@ impl Cx<'_> {
         let ty = peel(ty);
         match c {
             Ctor::Bool(_) | Ctor::Unit | Ctor::Int(..) | Ctor::Str(_) => Vec::new(),
+            Ctor::Len(_) | Ctor::AtLeast(..) => {
+                let Type::Slice(elem) = ty else {
+                    unreachable!("a slice's pattern on `{ty}`")
+                };
+                vec![(**elem).clone(); least(c)]
+            }
             Ctor::Struct if let Type::Array(elem, n) = ty => match **n {
                 Type::Nat(k) => vec![(**elem).clone(); k as usize],
                 _ => unreachable!("array pattern on `{ty}`"),
@@ -667,6 +708,13 @@ impl Cx<'_> {
             (Ctor::Bool(b), _) => b.to_string(),
             (Ctor::Str(i), _) => crate::lexer::str_literal(&str_of(*i)),
             (Ctor::Unit, _) => "()".to_string(),
+            // Of all the longer slices, the shortest: with a `..` after it
+            // only if nothing is said of its values, as `[true, ..]` would
+            // say it of the first where it's of the last too.
+            (Ctor::AtLeast(..), _) if args.iter().all(|a| a == "_") => {
+                format!("[{}..]", "_, ".repeat(args.len()))
+            }
+            (Ctor::Len(_) | Ctor::AtLeast(..), _) => format!("[{}]", args.join(", ")),
             (Ctor::Int(lo, hi), Type::Int(t)) => {
                 let (lo, hi) = open(*lo, *hi, t.range_64());
                 show_range(lo, hi, true, Lit::Int)
@@ -782,11 +830,58 @@ fn head_ctors(rows: &[Vec<Pat>]) -> Vec<Ctor> {
 
 /// Does a row starting with constructor `d` match every value built with `c`?
 /// For ints, that's when `d`'s range contains `c`'s. Ranges are always
-/// `split` first, so `c` is wholly inside `d` or wholly outside it.
+/// `split` first, so `c` is wholly inside `d` or wholly outside it. Slices'
+/// lengths are too, by `lengths`.
 fn covers(d: Ctor, c: Ctor) -> bool {
     match (d, c) {
         (Ctor::Int(lo, hi), Ctor::Int(a, b)) => lo <= a && b <= hi,
+        (Ctor::AtLeast(..), Ctor::Len(_) | Ctor::AtLeast(..)) => least(d) <= least(c),
         _ => d == c,
+    }
+}
+
+/// The length of the shortest slice that slice's constructor `c` builds.
+fn least(c: Ctor) -> usize {
+    match c {
+        Ctor::Len(n) => n,
+        Ctor::AtLeast(front, back) => front + back,
+        c => unreachable!("{c:?} isn't a slice's"),
+    }
+}
+
+/// Every slice, cut by its length where the slices' constructors `seen` can
+/// tell two apart: each length on its own, and then all from the first
+/// longer than every one with no `..`, and at least as long as the most
+/// values named at the front and the most at the back together. From there
+/// on, a slice's values are matched alike however many more are between the
+/// ones a pattern names (lemma E1 of docs/143-slice-patterns.md).
+fn lengths<'c>(seen: impl Iterator<Item = &'c Ctor>) -> Vec<Ctor> {
+    let (mut past, mut front, mut back) = (0, 0, 0);
+    for c in seen {
+        match *c {
+            Ctor::Len(n) => past = past.max(n + 1),
+            Ctor::AtLeast(f, b) => (front, back) = (front.max(f), back.max(b)),
+            _ => {}
+        }
+    }
+    let longer = past.max(front + back);
+    (0..longer)
+        .map(Ctor::Len)
+        .chain([Ctor::AtLeast(longer, 0)])
+        .collect()
+}
+
+/// The patterns `args` of constructor `d`, for the `arity` fields of one it
+/// covers: a slice's last values are its last, however many there are, with
+/// `_`s for those between that `d`'s `..` stands for.
+fn in_place(d: Ctor, args: &[Pat], arity: usize) -> Vec<Pat> {
+    match d {
+        Ctor::AtLeast(front, _) => {
+            let (first, last) = args.split_at(front);
+            let between = vec![Pat::Wild; arity - args.len()];
+            [first, &between, last].concat()
+        }
+        _ => args.to_vec(),
     }
 }
 
@@ -819,7 +914,7 @@ fn specialize(rows: &[Vec<Pat>], c: Ctor, arity: usize) -> Vec<Vec<Pat>> {
     rows.iter()
         .filter_map(|row| {
             let fields = match &row[0] {
-                Pat::Ctor(d, args) if covers(*d, c) => args.clone(),
+                Pat::Ctor(d, args) if covers(*d, c) => in_place(*d, args, arity),
                 Pat::Ctor(..) => return None,
                 Pat::Wild => vec![Pat::Wild; arity],
                 Pat::Or(_) | Pat::Range(..) | Pat::Opaque => {

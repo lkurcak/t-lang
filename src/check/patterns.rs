@@ -53,6 +53,9 @@ impl Checker {
         let t = self.solved(&t);
         let written: Vec<Pattern> = arms.iter().map(|a| a.pat.clone()).collect();
         let guarded: Vec<bool> = arms.iter().map(|a| a.guard.is_some()).collect();
+        if made.is_some() {
+            self.unreached(&t, &pats, arms);
+        }
         for r in exhaust::redundant(&self.adts, &t, &pats, &guarded) {
             self.warnings.push(match r {
                 // A `let` of a chain that always matches is worth one only
@@ -158,6 +161,27 @@ impl Checker {
         Ok(result.expect("an arm, or none and `!`"))
     }
 
+    /// Notes which alternatives of the made-up `else` pattern of an `if
+    /// let`, its second arm, no value gets to: it was made with no types to
+    /// go by, so it may have one too many, `Some(_)` after `Some([a, b])`,
+    /// which matches every array of two but not every slice. Building that
+    /// one would throw away what no value has (lemma E2 of
+    /// docs/143-slice-patterns.md). Where none is got to, the `let` always
+    /// matches, and they stay: that's a warning.
+    fn unreached(&mut self, t: &Type, pats: &[Pat], arms: &[Arm]) {
+        let ([first, Pat::Or(alts)], [_, other]) = (pats, arms) else {
+            return;
+        };
+        let PatternKind::Or(written) = &other.pat.kind else {
+            return;
+        };
+        let reached = exhaust::reached(&self.adts, t, first, alts);
+        if reached.contains(&true) {
+            let not = written.iter().zip(reached).filter(|(_, reached)| !reached);
+            self.typed.unreached.extend(not.map(|(p, _)| p.id));
+        }
+    }
+
     /// Checks guard `g` of a `match` arm, a chain of conditions, each a
     /// `bool` or a `let`, whose variables it adds to the scope for the
     /// conditions after it, and the arm (docs/129-guards.md).
@@ -244,7 +268,9 @@ impl Checker {
         let ty = &ty;
         Ok(match &p.kind {
             PatternKind::Path(..) => unreachable!("resolved into a variant (`check::modules`)"),
-            PatternKind::Rest => unreachable!("only among a tuple's, variant's or array's values"),
+            PatternKind::Rest(_) => {
+                unreachable!("only among a tuple's, variant's, array's or slice's values")
+            }
             PatternKind::Wild => Pat::Wild,
             // A const, compared with what it's matched against as a literal
             // of its value would be: of a type a literal can be, where `==`
@@ -545,6 +571,37 @@ impl Checker {
                     args[j] = self.pattern(q, &elems[j], by_ref, binds)?;
                 }
                 Pat::Ctor(Ctor::Struct, args)
+            }
+            // A slice, always behind a reference: of exactly as many values
+            // as there are patterns, or, with a `..` among them, of at least
+            // as many (docs/143-slice-patterns.md).
+            PatternKind::Array(pats) if let Type::Slice(elem) = self.shallow(ty) => {
+                let (front, rest) = slice_parts(pats);
+                let mut args = Vec::new();
+                for q in front {
+                    args.push(self.pattern(q, &elem, by_ref, binds)?);
+                }
+                let Some((name, back)) = rest else {
+                    return Ok(Pat::Ctor(Ctor::Len(args.len()), args));
+                };
+                if let Some(name) = name {
+                    if by_ref.is_none() {
+                        return Err(Error::ty(
+                            name.span,
+                            format!(
+                                "what `..` stands for here is a `{}`, which can only be behind a \
+                                 reference: leave out the `&` before the `[`, and what the \
+                                 pattern binds is borrowed",
+                                self.solved(ty)
+                            ),
+                        ));
+                    }
+                    self.pattern(name, ty, by_ref, binds)?;
+                }
+                for q in back {
+                    args.push(self.pattern(q, &elem, by_ref, binds)?);
+                }
+                Pat::Ctor(Ctor::AtLeast(front.len(), back.len()), args)
             }
             // The same of an array's, whose length must be a number (lemma
             // A6 of docs/22-arrays.md).

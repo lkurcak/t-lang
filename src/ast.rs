@@ -2615,14 +2615,14 @@ fn pattern_binds(p: &Pattern, out: &mut Vec<String>) {
         PatternKind::Struct(_, _, fields, _) => {
             fields.iter().for_each(|f| pattern_binds(&f.pat, out))
         }
-        PatternKind::Ref(p, _) => pattern_binds(p, out),
+        PatternKind::Ref(p, _) | PatternKind::Rest(Some(p)) => pattern_binds(p, out),
         PatternKind::Wild
         | PatternKind::Int(..)
         | PatternKind::Range(..)
         | PatternKind::Bool(_)
         | PatternKind::Str(_)
         | PatternKind::Unit
-        | PatternKind::Rest
+        | PatternKind::Rest(None)
         | PatternKind::Const(_) => {}
     }
 }
@@ -2634,7 +2634,7 @@ fn pattern_binds(p: &Pattern, out: &mut Vec<String>) {
 pub fn rest_fields(pats: &[Pattern], arity: usize) -> Option<Vec<(usize, &Pattern)>> {
     let rest = pats
         .iter()
-        .position(|p| matches!(p.kind, PatternKind::Rest));
+        .position(|p| matches!(p.kind, PatternKind::Rest(_)));
     let named = pats.len() - usize::from(rest.is_some());
     if named > arity || (rest.is_none() && named < arity) {
         return None;
@@ -2642,7 +2642,7 @@ pub fn rest_fields(pats: &[Pattern], arity: usize) -> Option<Vec<(usize, &Patter
     Some(
         pats.iter()
             .enumerate()
-            .filter(|(_, p)| !matches!(p.kind, PatternKind::Rest))
+            .filter(|(_, p)| !matches!(p.kind, PatternKind::Rest(_)))
             .map(|(i, p)| match rest {
                 Some(r) if i > r => (i - 1 + arity - named, p),
                 _ => (i, p),
@@ -2651,9 +2651,23 @@ pub fn rest_fields(pats: &[Pattern], arity: usize) -> Option<Vec<(usize, &Patter
     )
 }
 
+/// A slice's patterns, `pats`: those of its first values, and, if there's a
+/// `..` among them, what names it, if anything does, and those of its last
+/// (docs/143-slice-patterns.md).
+pub fn slice_parts(pats: &[Pattern]) -> (&[Pattern], Option<(Option<&Pattern>, &[Pattern])>) {
+    let at = (pats.iter()).position(|p| matches!(p.kind, PatternKind::Rest(_)));
+    let Some(at) = at else {
+        return (pats, None);
+    };
+    let PatternKind::Rest(name) = &pats[at].kind else {
+        unreachable!("found by its kind")
+    };
+    (&pats[..at], Some((name.as_deref(), &pats[at + 1..])))
+}
+
 /// Does `pats`, a tuple's or an array's patterns, have a `..`?
 pub fn has_rest(pats: &[Pattern]) -> bool {
-    pats.iter().any(|p| matches!(p.kind, PatternKind::Rest))
+    pats.iter().any(|p| matches!(p.kind, PatternKind::Rest(_)))
 }
 
 #[derive(Debug, Clone)]
@@ -2831,7 +2845,9 @@ pub enum PatternKind {
     /// names (`check::modules`), so the checker never sees one.
     Path(Ident, Vec<Pattern>, bool),
     /// `[a, b, c]`: matches an array of exactly as many values, each
-    /// matched by the pattern in its place.
+    /// matched by the pattern in its place; and a slice of as many, or, with
+    /// a `..` among them, of at least as many as the others
+    /// (docs/143-slice-patterns.md).
     Array(Vec<Pattern>),
     /// `(a, b)`: matches a tuple of as many values, each matched by the
     /// pattern in its place.
@@ -2842,8 +2858,11 @@ pub enum PatternKind {
     /// A variant's is replaced by its `_`s when paths are resolved
     /// (`check::modules`), as its fields are known by then; a tuple's or
     /// an array's stays, as how many values it has is its type's to say
-    /// (`rest_fields`).
-    Rest,
+    /// (`rest_fields`), and a slice's, whose value says it (`slice_parts`).
+    ///
+    /// `rest @ ..`, only among a slice's: the values it stands for, named,
+    /// by a `Bind`, as a slice of their own.
+    Rest(Option<Box<Pattern>>),
     /// `N` or `m::N`: a const, or a const parameter, which matches a value
     /// equal to it. A `Path` that names one is resolved into this
     /// (`check::modules`), with the expression that's its value: what

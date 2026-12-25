@@ -976,6 +976,10 @@ fn describe(b: &Builder, place: &Place) -> String {
                 out = format!("{out}.{name}");
             }
             Proj::Variant(_, f) => out = format!("{out}.{f}"),
+            Proj::Front(i) => out = format!("{out}[{i}]"),
+            Proj::Back(0, _) => out = format!("the last of `{out}`"),
+            Proj::Back(i, _) => out = format!("value {} from the last of `{out}`", i + 1),
+            Proj::Rest(..) => out = format!("the rest of `{out}`"),
         }
         t = build::project(b.adts(), &t, *p);
     }

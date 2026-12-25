@@ -184,6 +184,27 @@ fn pin_clash(b: &Builder, pin: &build::Pin, place: &Place, access: Access, span:
     )
 }
 
+/// Are `p` and `q` values of one slice, or parts of one, that share none,
+/// however long the slice is (lemma B1 of docs/143-slice-patterns.md)? One
+/// `i` from the first and one `j` from the last, of a slice at least `least`
+/// long, are apart if `i` is before `least - 1 - j`, which the last's place
+/// is no earlier than.
+fn apart(p: Proj, q: Proj) -> bool {
+    match (p, q) {
+        (Proj::Front(i), Proj::Front(j)) | (Proj::Back(i, _), Proj::Back(j, _)) => i != j,
+        (Proj::Front(i), Proj::Back(j, least)) | (Proj::Back(j, least), Proj::Front(i)) => {
+            i + j + 1 < least
+        }
+        (Proj::Front(i), Proj::Rest(front, _)) | (Proj::Rest(front, _), Proj::Front(i)) => {
+            i < front
+        }
+        (Proj::Back(j, _), Proj::Rest(_, back)) | (Proj::Rest(_, back), Proj::Back(j, _)) => {
+            j < back
+        }
+        _ => false,
+    }
+}
+
 /// Do loan `loan` and an access to `place` of kind `access` overlap?
 fn overlaps(b: &Builder, loan: &Loan, place: &Place, access: Access) -> bool {
     let (shallow, loan) = (loan.shallow, &loan.place);
@@ -197,6 +218,9 @@ fn overlaps(b: &Builder, loan: &Loan, place: &Place, access: Access) -> bool {
             // are separate places.
             (Proj::Field(a), Proj::Field(b)) if a != b => return false,
             (Proj::Variant(v, a), Proj::Variant(w, b)) if v == w && a != b => return false,
+            _ if apart(*p, *q) => return false,
+            // The same value of a slice, from its last both.
+            (Proj::Back(a, _), Proj::Back(b, _)) if a == b => {}
             _ => return true,
         }
     }

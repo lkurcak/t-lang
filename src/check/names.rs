@@ -515,7 +515,7 @@ impl Walk<'_> {
             PatternKind::Or(alts) | PatternKind::Array(alts) | PatternKind::Tuple(alts) => {
                 alts.iter().for_each(|p| self.pattern(p))
             }
-            PatternKind::Ref(p, _) => self.pattern(p),
+            PatternKind::Ref(p, _) | PatternKind::Rest(Some(p)) => self.pattern(p),
             PatternKind::Const(e) => self.expr(e),
             PatternKind::Wild
             | PatternKind::Bind(..)
@@ -524,7 +524,7 @@ impl Walk<'_> {
             | PatternKind::Bool(_)
             | PatternKind::Str(_)
             | PatternKind::Unit
-            | PatternKind::Rest => {}
+            | PatternKind::Rest(None) => {}
         }
     }
 }

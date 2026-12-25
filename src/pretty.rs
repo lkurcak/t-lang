@@ -2072,7 +2072,8 @@ impl Printer<'_> {
     fn pattern(&mut self, p: &Pattern) -> Doc {
         match &p.kind {
             PatternKind::Wild => text("_"),
-            PatternKind::Rest => text(".."),
+            PatternKind::Rest(None) => text(".."),
+            PatternKind::Rest(Some(name)) => self.pattern(name) + " @ ..",
             PatternKind::Const(e) => self.expr(e, 0, Ctx::default()),
             PatternKind::Bind(name, false) => text(name),
             PatternKind::Bind(name, true) => text(format!("mut {name}")),

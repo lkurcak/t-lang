@@ -3648,30 +3648,45 @@ impl Parser {
     }
 
     /// A pattern, which can't be `..`: that's only one of a tuple's, a
-    /// variant's or an array's (`element`).
+    /// variant's, an array's or a slice's (`element`).
     fn pattern(&mut self) -> Result<Pattern, Error> {
         let p = self.alternatives()?;
-        if let PatternKind::Rest = p.kind {
+        if let PatternKind::Rest(_) = p.kind {
             return Err(Error::syntax(
                 p.span,
-                "`..` stands for the values of a tuple, a variant or an array that the \
-                 patterns beside it don't name, so it can only be one of those: `(a, ..)`",
+                "`..` stands for the values of a tuple, a variant, an array or a slice that \
+                 the patterns beside it don't name, so it can only be one of those: `(a, ..)`",
             ));
         }
         Ok(p)
     }
 
-    /// One of the patterns of a tuple's, a variant's or an array's values:
+    /// One of the patterns of a tuple's, a variant's, an array's or a slice's values:
     /// a pattern, or `..`, for the values the others don't name.
     fn element(&mut self) -> Result<Pattern, Error> {
         self.alternatives()
     }
 
-    /// The patterns of a tuple's, a variant's or an array's values, with
-    /// at most one `..`: with two, which values each stands for isn't said.
-    fn one_rest(pats: &[Pattern]) -> Result<(), Error> {
-        let mut rests = pats.iter().filter(|p| matches!(p.kind, PatternKind::Rest));
-        if let (Some(_), Some(second)) = (rests.next(), rests.next()) {
+    /// The patterns of a tuple's, a variant's, an array's or a slice's
+    /// values, with at most one `..`: with two, which values each stands for
+    /// isn't said. Only one in `[..]` can have a name, `rest @ ..`, as what it
+    /// names is a slice, whose values are all of one type.
+    fn one_rest(pats: &[Pattern], brackets: bool) -> Result<(), Error> {
+        let mut rests = pats
+            .iter()
+            .filter(|p| matches!(p.kind, PatternKind::Rest(_)));
+        let (first, second) = (rests.next(), rests.next());
+        if let Some(rest) = first
+            && let PatternKind::Rest(Some(_)) = rest.kind
+            && !brackets
+        {
+            return Err(Error::syntax(
+                rest.span,
+                "only a slice's `..` can have a name, `[first, rest @ ..]`: these values can be \
+                 of different types, so they're no slice",
+            ));
+        }
+        if let Some(second) = second {
             return Err(Error::syntax(
                 second.span,
                 "only one `..` can be among a pattern's values: with two, which values each \
@@ -3699,7 +3714,7 @@ impl Parser {
         while self.eat(&Tok::Pipe) {
             alts.push(self.pat_atom()?);
         }
-        if let Some(rest) = alts.iter().find(|a| matches!(a.kind, PatternKind::Rest)) {
+        if let Some(rest) = alts.iter().find(|a| matches!(a.kind, PatternKind::Rest(_))) {
             return Err(Error::syntax(
                 rest.span,
                 "`..` can't be an alternative: it stands for values, not one of them",
@@ -3758,9 +3773,9 @@ impl Parser {
                     id: self.id(),
                 });
             }
-            // `..` alone: the values of a tuple, variant or array the
+            // `..` alone: the values of a tuple, variant, array or slice the
             // patterns beside it don't name.
-            Tok::DotDot if !starts_pat_int(self.peek2()) => PatternKind::Rest,
+            Tok::DotDot if !starts_pat_int(self.peek2()) => PatternKind::Rest(None),
             Tok::DotDot | Tok::DotDotEq => {
                 let inclusive = self.bump().tok == Tok::DotDotEq;
                 let (hi, lit, end) = self.pat_int()?;
@@ -3779,7 +3794,7 @@ impl Parser {
                 let two = self.bump().tok == Tok::AndAnd;
                 let mutable = self.eat(&Tok::Mut);
                 let inner = self.pat_atom()?;
-                if matches!(inner.kind, PatternKind::Rest) {
+                if matches!(inner.kind, PatternKind::Rest(_)) {
                     return Err(Error::syntax(
                         inner.span,
                         "`..` stands for values, so a reference can't be one: `&(a, ..)`",
@@ -3814,16 +3829,17 @@ impl Parser {
                         "`_` binds nothing, so it can't be `mut`",
                     ));
                 }
-                return Ok(Pattern {
+                let bind = Pattern {
                     kind: PatternKind::Bind(name.name, true),
                     span: start.to(name.span),
                     id: self.id(),
-                });
+                };
+                return self.named_rest(bind);
             }
             Tok::LParen => {
                 let open = self.bump().span;
                 let (mut pats, tuple, end) = self.parens(open, Self::element)?;
-                Self::one_rest(&pats)?;
+                Self::one_rest(&pats, false)?;
                 return Ok(match pats.pop() {
                     None => Pattern {
                         kind: PatternKind::Unit,
@@ -3839,7 +3855,7 @@ impl Parser {
                         }
                     }
                     // `(..)`: any tuple.
-                    Some(inner) if matches!(inner.kind, PatternKind::Rest) => Pattern {
+                    Some(inner) if matches!(inner.kind, PatternKind::Rest(_)) => Pattern {
                         kind: PatternKind::Tuple(vec![inner]),
                         span: start.to(end),
                         id: self.id(),
@@ -3857,7 +3873,7 @@ impl Parser {
             Tok::LBracket => {
                 self.bump();
                 let (pats, end) = self.comma_list(Tok::RBracket, Self::element)?;
-                Self::one_rest(&pats)?;
+                Self::one_rest(&pats, true)?;
                 return Ok(Pattern {
                     kind: PatternKind::Array(pats),
                     span: start.to(end),
@@ -3879,7 +3895,7 @@ impl Parser {
                     let name = self.ident()?;
                     let (args, end, parens) = if self.eat(&Tok::LParen) {
                         let (args, end) = self.comma_list(Tok::RParen, Self::element)?;
-                        Self::one_rest(&args)?;
+                        Self::one_rest(&args, false)?;
                         (args, end, true)
                     } else {
                         (Vec::new(), name.span, false)
@@ -3892,11 +3908,12 @@ impl Parser {
                 }
                 _ => {
                     let name = self.binder()?;
-                    return Ok(Pattern {
+                    let bind = Pattern {
                         kind: PatternKind::Bind(name.name, false),
                         span: name.span,
                         id: self.id(),
-                    });
+                    };
+                    return self.named_rest(bind);
                 }
             },
             _ => return Err(self.unexpected("a pattern")),
@@ -3905,6 +3922,33 @@ impl Parser {
         Ok(Pattern {
             kind,
             span: start,
+            id: self.id(),
+        })
+    }
+
+    /// `bind`, a variable in a pattern, or, if an `@` follows, the values of
+    /// a slice the patterns beside it don't name, by that name: `rest @ ..`.
+    fn named_rest(&mut self, bind: Pattern) -> Result<Pattern, Error> {
+        if *self.peek() != Tok::At {
+            return Ok(bind);
+        }
+        self.bump();
+        if *self.peek() != Tok::DotDot || starts_pat_int(self.peek2()) {
+            let PatternKind::Bind(name, _) = &bind.kind else {
+                unreachable!("a variable")
+            };
+            return Err(Error::syntax(
+                self.span(),
+                format!(
+                    "only a slice's `..` can have a name, `[first, {name} @ ..]`; to name a value \
+                     that a pattern takes apart, bind it, `{name}`, and `match` on that"
+                ),
+            ));
+        }
+        let end = self.bump().span;
+        Ok(Pattern {
+            span: bind.span.to(end),
+            kind: PatternKind::Rest(Some(Box::new(bind))),
             id: self.id(),
         })
     }
@@ -3939,7 +3983,7 @@ impl Parser {
         } else {
             (Vec::new(), last.span)
         };
-        Self::one_rest(&args)?;
+        Self::one_rest(&args, false)?;
         Ok(Pattern {
             kind: PatternKind::Variant(ty, targs, last, args),
             span: start.to(end),

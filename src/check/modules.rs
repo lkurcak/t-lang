@@ -3448,7 +3448,7 @@ impl Rewrite<'_> {
     /// A pattern that matches what `p` doesn't, and takes it apart as far
     /// as `p` looks at it (lemma L3 of step 28): the variants of its enum
     /// that `p` doesn't match whatever is in them, with a `_` for each
-    /// field, its struct with `..`, or an array of `_`. So it uses up what
+    /// field, its struct with `..`, or an array, `[..]`. So it uses up what
     /// it matches, as any pattern of a struct or variant does, and throws
     /// away only what's in it, which no code can name, so that must be
     /// `Discard`. A `_` where it can't tell which enum `p` is of, by its
@@ -3515,8 +3515,14 @@ impl Rewrite<'_> {
             PatternKind::Struct(ty, ..) if alts.len() == 1 && self.refutable(p) => {
                 kind = PatternKind::Struct(self.same_type(ty, empty), Vec::new(), Vec::new(), true);
             }
-            PatternKind::Array(pats) if alts.len() == 1 && self.refutable(p) => {
-                kind = PatternKind::Array(pats.iter().map(|_| self.wild(at)).collect());
+            // `[..]`: every value of an array, and a slice of any length.
+            PatternKind::Array(_) if alts.len() == 1 && self.refutable(p) => {
+                let rest = Pattern {
+                    kind: PatternKind::Rest(None),
+                    span: at,
+                    id: self.id(),
+                };
+                kind = PatternKind::Array(vec![rest]);
             }
             PatternKind::Tuple(pats) if alts.len() == 1 && self.refutable(p) => {
                 kind = PatternKind::Tuple(pats.iter().map(|_| self.wild(at)).collect());
@@ -3668,14 +3674,17 @@ impl Rewrite<'_> {
             | PatternKind::Bool(_)
             | PatternKind::Str(_)
             | PatternKind::Const(_) => true,
-            PatternKind::Rest => false,
+            PatternKind::Rest(_) => false,
             PatternKind::Variant(ty, _, _, pats) => {
                 self.variants_of(ty).is_none_or(|vs| vs.len() != 1)
                     || pats.iter().any(|p| self.refutable(p))
             }
             PatternKind::Struct(_, _, fields, _) => fields.iter().any(|f| self.refutable(&f.pat)),
-            PatternKind::Array(pats) | PatternKind::Tuple(pats) => {
-                pats.iter().any(|p| self.refutable(p))
+            PatternKind::Tuple(pats) => pats.iter().any(|p| self.refutable(p)),
+            // Of a slice, by its length, but for `[..]`; it can't tell one
+            // from an array.
+            PatternKind::Array(pats) => {
+                !matches!(&pats[..], [p] if matches!(p.kind, PatternKind::Rest(_)))
             }
             PatternKind::Or(alts) => alts.iter().all(|p| self.refutable(p)),
             PatternKind::Ref(p, _) => self.refutable(p),
@@ -3771,7 +3780,7 @@ impl Rewrite<'_> {
                     self.pattern(p)?;
                 }
             }
-            PatternKind::Ref(p, _) => self.pattern(p)?,
+            PatternKind::Ref(p, _) | PatternKind::Rest(Some(p)) => self.pattern(p)?,
             // Made here, its value resolved as it was made.
             PatternKind::Const(_) => {}
             PatternKind::Wild
@@ -3781,7 +3790,7 @@ impl Rewrite<'_> {
             | PatternKind::Bool(_)
             | PatternKind::Str(_)
             | PatternKind::Unit
-            | PatternKind::Rest => {}
+            | PatternKind::Rest(None) => {}
         }
         Ok(())
     }

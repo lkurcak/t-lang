@@ -4781,7 +4781,7 @@ fn variant_test(p: &Pattern) -> Option<(Vec<String>, bool)> {
         PatternKind::Variant(_, _, v, subs)
             if subs
                 .iter()
-                .all(|s| matches!(s.kind, PatternKind::Wild | PatternKind::Rest)) =>
+                .all(|s| matches!(s.kind, PatternKind::Wild | PatternKind::Rest(_))) =>
         {
             Some((vec![v.name.clone()], false))
         }

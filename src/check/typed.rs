@@ -14,7 +14,7 @@ use crate::error::Span;
 use crate::mir::Proj;
 use crate::traits::FnKind;
 use crate::types::Type;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 /// A place a closure captures, and how (docs/76-widths-and-captures.md): a
 /// variable around it, and the fields and `*`s from the variable to the
@@ -51,6 +51,11 @@ pub(crate) struct Typed {
     /// (*match ergonomics*): `Option::Some(x)` matching a
     /// `&Option<i64>` looks through one, and binds `x` to a `&i64`.
     pub(crate) peels: HashMap<NodeId, usize>,
+    /// The alternatives of an `if let`'s made-up `else` pattern that no
+    /// value gets to, by id: `Some(_)` after `Some([a, b])`, of arrays of
+    /// two. The MIR has nothing for them (lemma E2 of
+    /// docs/143-slice-patterns.md).
+    pub(crate) unreached: HashSet<NodeId>,
     /// The struct each struct pattern matches, by the pattern's id.
     pub(crate) struct_pats: HashMap<NodeId, Type>,
     /// References used as others (*coerced*): a `&mut T` where a `&T` is

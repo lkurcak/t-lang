@@ -1180,7 +1180,7 @@ fn pattern_annotations(p: &Pattern, f: &mut impl FnMut(&TypeExpr)) {
         PatternKind::Or(alts) | PatternKind::Array(alts) | PatternKind::Tuple(alts) => {
             alts.iter().for_each(|p| pattern_annotations(p, f))
         }
-        PatternKind::Ref(p, _) => pattern_annotations(p, f),
+        PatternKind::Ref(p, _) | PatternKind::Rest(Some(p)) => pattern_annotations(p, f),
         PatternKind::Wild
         | PatternKind::Bind(..)
         | PatternKind::Int(..)
@@ -1188,7 +1188,7 @@ fn pattern_annotations(p: &Pattern, f: &mut impl FnMut(&TypeExpr)) {
         | PatternKind::Bool(_)
         | PatternKind::Str(_)
         | PatternKind::Unit
-        | PatternKind::Rest
+        | PatternKind::Rest(None)
         | PatternKind::Const(_) => {}
     }
 }

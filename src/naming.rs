@@ -298,14 +298,14 @@ fn bindings<'a>(p: &'a Pattern, out: &mut Vec<Decl<'a>>) {
         | PatternKind::Array(pats)
         | PatternKind::Tuple(pats) => pats.iter().for_each(|p| bindings(p, out)),
         PatternKind::Struct(_, _, fields, _) => fields.iter().for_each(|f| bindings(&f.pat, out)),
-        PatternKind::Ref(p, _) => bindings(p, out),
+        PatternKind::Ref(p, _) | PatternKind::Rest(Some(p)) => bindings(p, out),
         PatternKind::Wild
         | PatternKind::Int(..)
         | PatternKind::Range(..)
         | PatternKind::Bool(_)
         | PatternKind::Str(_)
         | PatternKind::Unit
-        | PatternKind::Rest
+        | PatternKind::Rest(None)
         | PatternKind::Const(_) => {}
     }
 }
