@@ -10,6 +10,18 @@ use core::num::{wrapping_add, wrapping_mul};
 #[derive(Discard, Copy, Debug)]
 struct Tag { key: u64, at: usize }
 
+/// A name, of which its order sees only how long it is.
+#[derive(Discard, Copy)]
+struct Name { name: &'static str }
+
+impl Eq for Name {
+    fn eq(&self, other: &Name) -> bool { self.name.len() == other.name.len() }
+}
+
+impl Ord for Name {
+    fn cmp(&self, other: &Name) -> Ordering { self.name.len().cmp(&other.name.len()) }
+}
+
 /// A value that isn't `Discard`, nor `Copy`: sorting neither drops nor
 /// copies one.
 struct Ticket { n: u64 }
@@ -122,6 +134,18 @@ fn main(os: std::Os) -> Result<(), std::io::Error> {
     out.line(&words.join(" "))?; // expect: brown dog fox jumps lazy over quick the the
     words.sort_by_key(|w| w.len());
     out.line(&words.join(" "))?; // expect: dog fox the the lazy over brown jumps quick
+
+    // By a type's own order too, those that tie are as they were.
+    let mut names = [
+        Name { name: "Grace" },
+        Name { name: "Ada" },
+        Name { name: "Barbara" },
+        Name { name: "Alan" },
+        Name { name: "Ken" },
+    ];
+    names.as_mut_slice().sort();
+    let shown: List<&str> = names.iter().map(|n| n.name).collect();
+    out.line(&shown.join(" "))?; // expect: Ada Ken Alan Grace Barbara
 
     // Floats, which aren't `Ord`, by the order they have.
     let mut f = [2.5f64, -0.0, 1.0e10, 0.0, -3.0];

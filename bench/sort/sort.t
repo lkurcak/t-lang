@@ -2,7 +2,7 @@
 // nanoseconds a value, the best of three (docs/140-sorting.md).
 //
 //     t build --release -o /tmp/sort-t bench/sort/sort.t && /tmp/sort-t
-//     rustc -O -o /tmp/sort-rs bench/sort/sort.rs && /tmp/sort-rs
+//     rustc --edition 2024 -O -o /tmp/sort-rs bench/sort/sort.rs && /tmp/sort-rs
 use alloc::list::List;
 use alloc::string::String;
 use core::cmp::Ordering;
