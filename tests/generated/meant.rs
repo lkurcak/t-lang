@@ -1025,6 +1025,12 @@ const ITEMS: &[Case] = &[
         "",
     ),
     (
+        "mod shapes { pub fn area() {} }",
+        "let _: shapes::aera;",
+        "`shapes` has no item `aera`",
+        "",
+    ),
+    (
         "mod shapes { pub struct Square {} }\nfn f(s: &Square) {}",
         "",
         "unknown type `Square`; import it with `use crate::shapes::Square;`",
@@ -1191,6 +1197,25 @@ const ITEMS: &[Case] = &[
 #[test]
 fn items_types_and_traits() {
     all_said(ITEMS);
+}
+
+/// Nor does an error name a library that the target hasn't got.
+#[test]
+fn what_a_target_has() {
+    let said = |target| {
+        let src = program("", "let _ = fs::open();");
+        let main = Path::new("main.t");
+        let checked = t_lang::check_files_for(main, &src, &t_lang::no_files, target);
+        checked.result.expect_err("there's no `fs`").message
+    };
+    assert_eq!(
+        said(t_lang::Target::Hosted),
+        "unknown type or module `fs`; it's `std::fs`"
+    );
+    assert_eq!(
+        said(t_lang::Target::Freestanding),
+        "unknown type or module `fs`"
+    );
 }
 
 /// What a package can't name isn't said to be there: a library its `t.toml`
