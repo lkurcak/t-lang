@@ -50,7 +50,7 @@ jobs:
       # one run to the next.
       test-cache: true
       # macOS, whose runners are GitHub's scarcest, on the pull requests
-      # that change the version alone, and on every push to `main`, whose
-      # run the next push no longer cancels (Decisions, in `CLAUDE.md`).
+      # that change the version and once a week alone (Decisions, in
+      # `CLAUDE.md`).
       macos: releases
 
