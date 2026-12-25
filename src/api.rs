@@ -63,6 +63,8 @@ struct Entry {
     has: Vec<usize>,
     /// The impls of a trait, or of traits for a type.
     impls: Vec<usize>,
+    /// The types that derive it, of a trait.
+    derived: Vec<usize>,
     /// The names a module exports of items that are shown in another.
     elsewhere: Vec<(String, Item)>,
 }
@@ -122,19 +124,14 @@ impl Names {
         let mods = &self.modules;
         let root = self.prog.package_of(m);
         let named = |m: usize, name: &str, last: bool| {
-            let at = |m: usize| {
-                let types = mods.mods[m].names(Ns::Types).get(name);
-                let values = || mods.mods[m].names(Ns::Values).get(name);
-                let found = match last {
-                    // `panic`, the function and not its module.
-                    true if types.is_none_or(|b| matches!(b.item, Item::Mod(_))) => {
-                        values().or(types)
-                    }
-                    _ => types,
-                };
-                found.map(|b| b.item)
+            let types = mods.mods[m].names(Ns::Types).get(name);
+            let values = || mods.mods[m].names(Ns::Values).get(name);
+            let found = match last {
+                // `panic`, the function and not its module.
+                true if types.is_none_or(|b| matches!(b.item, Item::Mod(_))) => values().or(types),
+                _ => types,
             };
-            at(m)
+            found.map(|b| b.item)
         };
         let (first, rest) = path.split_first()?;
         let mut item = match *first {
@@ -256,6 +253,7 @@ impl Docs {
         }
         docs.methods();
         docs.trait_impls();
+        docs.derived();
         docs.places();
         Ok(docs)
     }
@@ -300,6 +298,7 @@ impl Docs {
             order: at,
             has: Vec::new(),
             impls: Vec::new(),
+            derived: Vec::new(),
             elsewhere: Vec::new(),
         }
     }
@@ -489,7 +488,8 @@ impl Docs {
     /// What's in trait `t`, whose entry is `of`, in the order it's written.
     fn trait_items(&mut self, t: usize, of: usize) {
         let t = &self.names.prog.traits[t];
-        let path = |name: &Ident| [&self.entries[of].path[..], &[name.name.clone()]].concat();
+        let path =
+            |name: &Ident| [&self.entries[of].path[..], std::slice::from_ref(&name.name)].concat();
         let mut new = Vec::new();
         for a in &t.assoc {
             let code = pretty::assoc_head(a);
@@ -552,7 +552,11 @@ impl Docs {
             };
             let mut new: Vec<Entry> = (exported.iter())
                 .map(|f| {
-                    let path = [&self.entries[of].path[..], &[f.name.name.clone()]].concat();
+                    let path = [
+                        &self.entries[of].path[..],
+                        std::slice::from_ref(&f.name.name),
+                    ]
+                    .concat();
                     let f = self.function(Kind::Method, path, f, d.module);
                     let code = head.clone() + &f.code;
                     Entry { code, ..f }
@@ -605,6 +609,32 @@ impl Docs {
                 self.entries[of].impls.push(new);
             }
         }
+    }
+
+    /// Says of each trait which types derive it.
+    fn derived(&mut self) {
+        for i in 0..self.entries.len() {
+            let e = &self.entries[i];
+            let Some(t) = self.type_of(i) else { continue };
+            let derives = self.names.prog.types[t].derives();
+            let traits: Vec<usize> = (derives.iter().flat_map(|d| &d.names))
+                .filter_map(|name| {
+                    let path: Vec<&str> = name.name.split("::").collect();
+                    self.meant_entry(&self.names.meant(e.module, &path)?)
+                })
+                .collect();
+            for t in traits {
+                self.entries[t].derived.push(i);
+            }
+        }
+    }
+
+    /// The type whose entry is `i`, if it's a type's that's declared.
+    fn type_of(&self, i: usize) -> Option<usize> {
+        self.of_item.iter().find_map(|(&item, &e)| match item {
+            Item::Type(t) if e == i => Some(t),
+            _ => None,
+        })
     }
 
     /// Gives each entry its place on its page: `List`, `List.push`.
@@ -771,30 +801,19 @@ impl Docs {
             }
             let _ = writeln!(out, "{}", self.impls[impl_].code);
         }
+        if !e.derived.is_empty() {
+            let by: Vec<String> = (e.derived.iter())
+                .map(|&d| self.entries[d].path.join("::"))
+                .collect();
+            out.push('\n');
+            push_wrapped(out, "", &format!("derived by {}", by.join(", ")));
+        }
     }
 
-    /// Adds entry `i` as in a list: its doc comment's first sentence, on
-    /// lines about as long as doc comments' are, and what it is.
+    /// Adds entry `i` as in a list: its doc comment's first sentence, and
+    /// what it is.
     fn list(&self, i: usize, out: &mut String) {
-        let mut line = "///".to_string();
-        let sentence = first_sentence(&self.entries[i].doc);
-        // What's in code stays on a line.
-        let mut code = false;
-        let words = sentence.split(|c: char| {
-            code ^= c == '`';
-            c == ' ' && !code
-        });
-        for word in words.filter(|w| !w.is_empty()) {
-            if line.chars().count() + 1 + word.chars().count() > 80 {
-                let _ = writeln!(out, "{line}");
-                line = "///".to_string();
-            }
-            line.push(' ');
-            line.push_str(word);
-        }
-        if line != "///" {
-            let _ = writeln!(out, "{line}");
-        }
+        push_wrapped(out, "/// ", &first_sentence(&self.entries[i].doc));
         let _ = writeln!(out, "{}", self.brief(i));
     }
 
@@ -882,12 +901,7 @@ impl Docs {
 
     /// Is `name` a variant or a field in type `i`'s declaration?
     fn declares(&self, i: usize, name: &str) -> bool {
-        let types = &self.names.prog.types;
-        let of = |item: &Item| match (item, self.of_item[item] == i) {
-            (Item::Type(t), true) => Some(*t),
-            _ => None,
-        };
-        match self.of_item.keys().find_map(of).map(|t| &types[t]) {
+        match self.type_of(i).map(|t| &self.names.prog.types[t]) {
             Some(TypeDecl::Enum(e)) => e.variants.iter().any(|v| v.name.name == name),
             Some(TypeDecl::Struct(s)) => {
                 (s.fields.iter()).any(|f| f.vis.is_export() && f.name.name == name)
@@ -902,6 +916,31 @@ fn owner(item: Item) -> Item {
     match item {
         Item::Variant(t, _) => Item::Type(t),
         item => item,
+    }
+}
+
+/// Adds `text` on lines about as long as doc comments' are, each after
+/// `start`, with what's in code whole on one. Nothing for no text.
+fn push_wrapped(out: &mut String, start: &str, text: &str) {
+    let mut code = false;
+    let words = text.split(|c: char| {
+        code ^= c == '`';
+        c == ' ' && !code
+    });
+    let mut line = String::new();
+    for word in words.filter(|w| !w.is_empty()) {
+        let long = start.len() + line.chars().count() + 1 + word.chars().count() > 80;
+        if long && !line.is_empty() {
+            let _ = writeln!(out, "{start}{line}");
+            line.clear();
+        }
+        if !line.is_empty() {
+            line.push(' ');
+        }
+        line.push_str(word);
+    }
+    if !line.is_empty() {
+        let _ = writeln!(out, "{start}{line}");
     }
 }
 
@@ -1110,15 +1149,22 @@ impl Docs {
                 lines.push('\n');
             }
         }
+        if !e.derived.is_empty() {
+            let last = |d: usize| self.entries[d].path[self.entries[d].path.len() - 1].as_str();
+            let by: Vec<String> = (e.derived.iter())
+                .map(|&d| self.linked(e.page, d, last(d)))
+                .collect();
+            let _ = write!(lines, "\nDerived by {}.", by.join(", "));
+        }
         if lines.is_empty() {
             return;
         }
-        let lines = lines.trim_end();
+        let lines = lines.trim();
         let _ = match of_trait {
             true => writeln!(
                 out,
                 "<details><summary>Impls, {}</summary>\n\n{lines}\n\n</details>\n",
-                e.impls.len()
+                e.impls.len() + e.derived.len()
             ),
             false => writeln!(out, "**Impls**\n\n{lines}\n"),
         };
@@ -1164,11 +1210,7 @@ impl Docs {
     /// `name`, as code, a link to entry `to` if that's on one of the pages
     /// written.
     fn linked(&self, from: usize, to: usize, name: &str) -> String {
-        let root = self
-            .names
-            .prog
-            .package_of(self.entries[self.entries[to].page].module);
-        match self.written.contains(&root) {
+        match self.has_page(to) {
             true => format!("[`{name}`]({})", self.link(from, to)),
             false => format!("`{name}`"),
         }
@@ -1318,8 +1360,7 @@ fn first_sentence(doc: &str) -> String {
     let paragraph = doc.split("\n\n").next().unwrap_or(doc);
     let text = paragraph.split_whitespace().collect::<Vec<_>>().join(" ");
     let mut code = false;
-    let mut chars = text.char_indices().peekable();
-    while let Some((i, c)) = chars.next() {
+    for (i, c) in text.char_indices() {
         match c {
             '`' => code = !code,
             '.' | '?' | '!' if !code => {

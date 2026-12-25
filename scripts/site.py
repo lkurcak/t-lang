@@ -84,7 +84,7 @@ def library():
     return [page for name in ["core", "alloc", "std"] for page in of(name)]
 
 
-def named_notes(path, text):
+def named_notes(path, text, errors):
     """`text`, a part of a library's page that isn't code, with each design
     note it names a link to it."""
 
@@ -93,6 +93,7 @@ def named_notes(path, text):
         notes = [n.name for n in (ROOT / "docs").glob("*.md")]
         found = [n for n in notes if n == f"{number}.md" or n.split("-", 1)[0] == number]
         if len(found) != 1:
+            errors.append(f"{path}: {m.group()}: no such design note")
             return m.group()
         return f"[{m.group()}]({'../' * path.count('/')}docs/{found[0]})"
 
@@ -154,7 +155,7 @@ def rewrite(path, text, staged, errors):
         for i in range(0, len(parts), 2):
             parts[i] = LINK.sub(point, parts[i])
             if path.startswith("library/"):
-                parts[i] = named_notes(path, parts[i])
+                parts[i] = named_notes(path, parts[i], errors)
         out.append("`".join(parts))
     return "".join(out)
 

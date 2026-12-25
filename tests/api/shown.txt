@@ -113,6 +113,12 @@ fn new(v: T) -> Bag<T>
 /// What's in it.
 impl<T: Copy> Bag<T>
 fn get(&self) -> T
+/// A byte.
+impl Bag<u8>
+fn size(&self) -> usize
+/// Two, and not what `size` of a `Bag<u8>` is.
+impl Bag<u16>
+fn size(&self) -> usize
 
 impl<T: Eq> Eq for Bag<T>
 

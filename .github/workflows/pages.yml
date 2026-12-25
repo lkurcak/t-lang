@@ -1,8 +1,9 @@
 name: Pages
 
-# Builds T's site, the README, the book, the language reference and the design
-# notes as an mdBook (scripts/site.py, site/book.toml), and publishes it on GitHub
-# Pages, at https://lkurcak.github.io/t-lang/. forge's shared workflows build
+# Builds T's site, the README, the book, the language reference, the library
+# from its doc comments and the design notes as an mdBook (scripts/site.py,
+# site/book.toml), and publishes it on GitHub Pages, at
+# https://lkurcak.github.io/t-lang/. forge's shared workflows build
 # no web pages, so this one is t-lang's own (forge-config lists it in
 # own_workflows), as auburn's is.
 #
@@ -16,6 +17,11 @@ on:
       - "README.md"
       - "book/**"
       - "docs/**"
+      - "core/**"
+      - "alloc/**"
+      - "std/**"
+      - "src/api.rs"
+      - "src/pretty.rs"
       - "site/**"
       - "scripts/site.py"
       - ".github/workflows/pages.yml"
@@ -25,6 +31,11 @@ on:
       - "README.md"
       - "book/**"
       - "docs/**"
+      - "core/**"
+      - "alloc/**"
+      - "std/**"
+      - "src/api.rs"
+      - "src/pretty.rs"
       - "site/**"
       - "scripts/site.py"
       - ".github/workflows/pages.yml"
@@ -57,8 +68,14 @@ jobs:
           echo "$MDBOOK_SHA256  $RUNNER_TEMP/$archive" | sha256sum -c -
           tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP"
           echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+      # What writes the library's pages, `t doc`: unoptimized, it builds in
+      # half a minute and writes them in a quarter of a second.
+      - name: Build t
+        run: cargo build --locked --bin t
       - name: Build
         run: python3 scripts/site.py
+        env:
+          T: target/debug/t
       - if: github.event_name != 'pull_request'
         uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:

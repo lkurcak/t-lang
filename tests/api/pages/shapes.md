@@ -205,6 +205,32 @@ What's in it.
 
 <small>`Bag::get` · [source](https://example.com/shapes/lib.t#L80)</small>
 
+Of bytes.
+
+### `size` {#Bag.size}
+
+```rust
+impl Bag<u8>
+fn size(&self) -> usize
+```
+
+A byte.
+
+<small>`Bag::size` · [source](https://example.com/shapes/lib.t#L86)</small>
+
+Of pairs of bytes.
+
+### `size` {#Bag.size-1}
+
+```rust
+impl Bag<u16>
+fn size(&self) -> usize
+```
+
+Two, and not what [`size`](#Bag.size) of a [`Bag<u8>`](#Bag) is.
+
+<small>`Bag::size` · [source](https://example.com/shapes/lib.t#L92)</small>
+
 ## `meters` {#meters}
 
 ```rust
@@ -213,7 +239,7 @@ fn meters(s: Side) -> units::Meters
 
 Sides in a dependency's `Meters`: `units::Meters`, which has no page here.
 
-<small>See [`Side`](#Side) · [source](https://example.com/shapes/lib.t#L89)</small>
+<small>See [`Side`](#Side) · [source](https://example.com/shapes/lib.t#L101)</small>
 
 ## `max` {#max}
 
@@ -226,7 +252,7 @@ The longer of `a` and `b`.
 Both are [`Side`](#Side)s, compared by `Ordering`, and `max` is this. `b` if they're
 `Equal`, and not `Side`, [`crate::area::total`](shapes/area.md#total) or `core::cmp::max`.
 
-<small>See [`Side`](#Side) · [source](https://example.com/shapes/lib.t#L104)</small>
+<small>See [`Side`](#Side) · [source](https://example.com/shapes/lib.t#L116)</small>
 
 ## `undocumented` {#undocumented}
 
@@ -234,4 +260,4 @@ Both are [`Side`](#Side)s, compared by `Ordering`, and `max` is this. `b` if the
 fn undocumented(_p: Side) with {}
 ```
 
-<small>See [`Side`](#Side) · [source](https://example.com/shapes/lib.t#L108)</small>
+<small>See [`Side`](#Side) · [source](https://example.com/shapes/lib.t#L120)</small>

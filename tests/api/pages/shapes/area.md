@@ -11,6 +11,7 @@ Areas.
 **Functions**
 
 - [`total`](#total): The areas of `sides`, added up.
+- [`left`](#left): What's left of `total`, a number here and no function, without `part`.
 
 ## `Area` {#Area}
 
@@ -133,3 +134,13 @@ fn total(sides: &[Side]) -> u64
 The areas of `sides`, added up.
 
 <small>See [`Side`](../shapes.md#Side) · [source](https://example.com/shapes/area.t#L60)</small>
+
+## `left` {#left}
+
+```rust
+fn left(total: u64, part: { p: u64 | p <= total }) -> u64
+```
+
+What's left of `total`, a number here and no function, without `part`.
+
+<small>[source](https://example.com/shapes/area.t#L66)</small>

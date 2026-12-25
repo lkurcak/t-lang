@@ -80,6 +80,18 @@ impl<T: Copy> Bag<T> {
     export fn get(&self) -> T { self.v }
 }
 
+/// Of bytes.
+impl Bag<u8> {
+    /// A byte.
+    export fn size(&self) -> usize { 1 }
+}
+
+/// Of pairs of bytes.
+impl Bag<u16> {
+    /// Two, and not what `size` of a `Bag<u8>` is.
+    export fn size(&self) -> usize { 2 }
+}
+
 /// Bags in the order of what's in them.
 impl<T: Eq> Eq for Bag<T> {
     fn eq(&self, other: &Bag<T>) -> bool { self.v == other.v }

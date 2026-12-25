@@ -56,6 +56,9 @@ t build examples/hello.t    # compile, through C, to ./hello (see docs/33-c-back
                             # (--release, with run and test too: trust what was proved,
                             # faster where a check kept a loop from vectorising, docs/105)
 t fmt examples/hello.t      # format the file in place (--check: just print a diff)
+t doc List::push            # what the library says of a name, from its doc comments
+                            # (t doc shapes/ Side: what a library in shapes/ says;
+                            # --out dir: a page a module, docs/142)
 t lsp                       # language server (see below)
 ```
 
@@ -316,6 +319,10 @@ they don't show:
 They combine, as in ```` ```rust,fragment,unformatted ````. Blocks in other
 languages, such as ```` ```text ````, aren't checked.
 
+`tests/api.rs` asks for a doc comment of everything that core, alloc and std
+export, and compares what `t doc` says of a small library, `tests/api/shapes`,
+with `tests/api/shown.txt` and `tests/api/pages` (`BLESS=1` rewrites them).
+
 Code in doc comments (`///`) isn't run yet. Doctests are the natural next
 step: the code blocks in a doc comment are Markdown like these, and
 `tests/docs.rs` already knows how to check one.
@@ -575,6 +582,7 @@ combine features in ways nobody planned for.
 | 139 | A call made only for what it proves, `by even(n);`: checked as any call, what it ensures known after it, and never run, so a proof costs nothing as the program runs, and a proof by induction, `by even(n - 1);` in `even`, is no loop. What can't be left out is refused, with why: a call that has effects, that may not end, or that moves or changes something there after it | if the call were made it would come back, as it has no effects and ends (B1, B3), and would leave all that the logic can speak of as it was (B2): so what it says is so without it. What's only found as a program is lowered, a type too big for memory and a const that depends on itself, is looked for with those calls in, before they're taken out (B4). The tests' oracle is the same program with each `by` taken out, its calls made | [docs/139-by.md](docs/139-by.md) |
 | 140 | Sorting: `sort`, `sort_by(\|a, b\| ..)` and `sort_by_key(\|x\| ..)` of slices and lists, in core: values that tie stay in the order they were in, and nothing is allocated, so `sort` has no effects and `ends`, and what can't be copied or dropped can be sorted | a merge sort in place by Kim and Kutzner's SymMerge: a binary search finds which values of each of two runs go in the first half, those that aren't in theirs change places, and each half is two runs again (S2, S3); `O(n log n)` comparisons and `O(n (log n)²)` swaps, for no memory but the stack | [docs/140-sorting.md](docs/140-sorting.md) |
 | 141 | Waiting asleep: a thread that waits at a `Mutex` or a `Barrier` sleeps until it's woken, where it kept a core busy; `core::sync::Condvar`, `c.wait(&m, \|x\| ..)`, waits until a closure finds what it wants in a mutex; and `wait`, `wake_one` and `wake_all` of an `Atomic<u32>`, which they're made of. The interpreter says where each thread waits when none will ever go on | a system's futex as an intrinsic that means nothing to types, so that it can only be waited at for too long (W0), and no wake is missed, as the look and the sleep are one step (W1); Drepper's mutex (W2); a condvar whose loop is its own, as a lock is a closure (W4). The tests run each program's threads in hundreds of random orders, where a missed wake is a deadlock that's found | [docs/141-waiting.md](docs/141-waiting.md) |
+| 142 | The library, from its doc comments: `t doc List::push` says what anything in core, alloc and std is, or in a library of one's own, and `t doc --out dir` writes a page for each module, which T's site has beside the book and the reference | a declaration is shown as it's written, by `t fmt`'s printer, less what nobody else can use; and a name in backticks is a link where the checker's resolver finds it from the module it's written in, never by a guess | [docs/142-library-pages.md](docs/142-library-pages.md) |
 
 ## License
 

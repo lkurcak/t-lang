@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.150.0 (2026-12-25)
+
+The library says what it has.
+
+### Added
+
+- `t doc <name>` prints what the libraries say of a name, from its doc
+  comment: `t doc List::push`, `t doc core::iter`, or `t doc push`, for each
+  thing called that. A type has its methods with it and the traits it has, and
+  a trait what an impl writes and what has it. A name that isn't there is
+  told what is: `HashMap`, `alloc::map::Map`. With no name it prints the
+  libraries and their modules (`docs/142-library-pages.md`).
+- `t doc shapes/ Side` does the same for the library in a directory, or in a
+  file, and for what it depends on.
+- `t doc --out <dir>` writes a page of Markdown for each module, where what a
+  doc comment names in backticks is a link. `--source <url>` links each thing
+  to where it's written.
+- T's site has those pages of core, alloc and std:
+  `lkurcak.github.io/t-lang/library/core.html`.
+
 ## 0.149.0 (2026-12-25)
 
 A thread that waits for another sleeps.

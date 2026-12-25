@@ -92,6 +92,30 @@ fn a_name_is_shown() {
     same(&dir().join("shown.txt"), &now);
 }
 
+/// A trait says what derives it, a dependent's types too, beside what has an
+/// impl of it.
+#[test]
+fn a_trait_says_what_derives_it() {
+    let eq = shapes().show(Some("Eq")).unwrap();
+    let (written, derived) = eq.split_once("\nderived by ").unwrap();
+    assert!(written.contains("\nimpl<T: Eq> Eq for Bag<T>\n"), "{eq}");
+    let derived = derived.split_whitespace().collect::<Vec<_>>().join(" ");
+    let by: Vec<&str> = derived.split(", ").collect();
+    assert!(by.contains(&"core::cmp::Ordering"), "{eq}");
+    assert!(by.contains(&"shapes::Side"), "{eq}");
+    assert!(!by.contains(&"shapes::Bag"), "{eq}");
+
+    let pages = Docs::of_libraries().pages(None);
+    let (_, page) = (pages.iter()).find(|(p, _)| p.ends_with("mem.md")).unwrap();
+    let copy = page.split_once("## `Copy` {#Copy}").unwrap().1;
+    let derived = copy.split_once("\nDerived by ").unwrap().1;
+    let derived = derived.lines().next().unwrap();
+    assert!(
+        derived.contains("[`Ordering`](cmp.md#Ordering), "),
+        "{derived}"
+    );
+}
+
 /// The pages of `shapes`: links to what has a page, in its docs and beside
 /// its signatures, and none to what hasn't.
 #[test]

@@ -531,8 +531,8 @@
   ("What it doesn't do" in `docs/111-maps.md` and `docs/135-map-iter-mut.md`).
 - Doctests: the code in doc comments checked and run (`README.md`, Tests, calls them the
   natural next step).
-- API docs of core, alloc and std, from their doc comments (a `t doc`), on the site beside the
-  book and the reference: what a reader looks up most, and T has none.
+- `t doc` doesn't show what an impl's method promises beyond its trait's, and t-libs' libraries
+  have no pages on a site ("What it doesn't do" in `docs/142-library-pages.md`).
 - Homebrew: `brew upgrade t` says there's no formula named `t`; check the tap's formula name.
 - A look at the process for every project, in the owner's `CLAUDE.md`, with forge reporting
   CI times across repos, if t-lang's (each retrospective, in its `CLAUDE.md`) pays.
@@ -547,6 +547,9 @@
 
 ## Done
 
+- 0.150.0: `t doc List::push` says what anything in core, alloc and std is, from its doc comment,
+  and in a library of one's own; and T's site has a page for each of their modules, where the names
+  in a comment are links. What's exported with no doc comment fails a test.
 - t-grep's queue of files is a `Condvar`'s (t-grep#14): twelve threads take half the CPU they did, and
   48 a twelfth. What was there to get right by hand, a count beside the queue and an order to read
   things in, is gone.
@@ -581,7 +584,3 @@
   so a proof costs nothing as the program runs. It's refused if it couldn't be left out, as it has
   effects, may not end, or moves or changes something. The second of the four things that proving
   T's claims in T takes.
-- 0.146.0: a function that says it `ends` is checked to: `ends by n`, what's less in each call that
-  leads back to it, and a loop's `ends by hi - lo`, each time round. It calls only what ends, and
-  whoever gives it an impl is asked that of the impl; core and alloc say it of 392 functions.
-  A function whose type is a theorem no longer takes its reader to see that it ends.

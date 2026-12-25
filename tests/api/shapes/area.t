@@ -61,3 +61,6 @@ export fn total(sides: &[Side]) -> u64 {
     let _ = sides;
     0
 }
+
+/// What's left of `total`, a number here and no function, without `part`.
+export fn left(total: u64, part: { p: u64 | p <= total }) -> u64 { total - part }
