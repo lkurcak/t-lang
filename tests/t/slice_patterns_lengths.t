@@ -48,6 +48,7 @@ fn within(o: Option<&[u8]>, p: (&[u8], bool)) -> u8 with {} {
 // holds.
 type Nonzero = { d: u8 | d > 0 };
 
+#[derive(Discard)]
 struct Digits { all: [Nonzero; 3] }
 
 impl Digits {
