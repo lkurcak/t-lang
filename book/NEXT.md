@@ -42,5 +42,4 @@ The next edition takes them in and empties this (`CLAUDE.md`, The book).
 - Chapter 6 introduces slices with an index, `len()` and nothing else, and no chapter takes one apart
   by a pattern. Since 0.151.0 there's `[]`, `[first, .., last]` and `[first, rest @ ..]`, whose arm
   knows how long the slice is. A function that goes on with `rest` is a recursion that needs no
-  arithmetic, and chapter 8's `main`, which takes its arguments one `next()` at a time, could `match`
-  on them.
+  arithmetic.

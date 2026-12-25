@@ -8,11 +8,11 @@ place that says which of a slice's values a pattern is for;
 `Rest` and `Pat::Slice` (`src/mir.rs`); `apart` (`src/borrowck/loans.rs`);
 and `borrow_rest` and `slice_as_long` (`src/check/refine/mir.rs`).
 
-A program's arguments are a slice, and what it does with them depends on
-how many there are and what the first says. Until now a pattern couldn't
-say that, so t-grep matched a pair, `(paths.len(), paths.first())`, with
-an arm for a length of one and no first value, which can't be. Now it's a
-pattern:
+What's done with the words of a command depends on how many there are and
+what the first says. Until now a pattern couldn't say that of a slice, so
+t-grep, which prints no file names when it's given one path, matched a
+pair, `(paths.len(), paths.first())`, with an arm for a length of one and
+no first value, which can't be. Now it's a pattern:
 
 ```rust
 fn command(args: &[&str]) -> &'static str {

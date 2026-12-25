@@ -529,6 +529,9 @@
   `Fn()`: `S { f: || panic("x") }` then `s.go()` says "`S<{closure}>` doesn't implement `Go`"
   (0.111.0 too). Its result could be `()` where a bound wants one, and the message could say.
 - `IntoIterator` for t-libs' `Grid` and `HashMap` and std's `Args`, so `for` takes them.
+- `Args::as_slice()`, a `&'static [&'static str]`, so that `main` can `match` on a command line,
+  `["learn", rest @ ..]`: t-fmt, t-maze and t-mnist read theirs by `get(0)`, `get(1)`. An `Args` has
+  nowhere to lend one from: its values are made as they're asked for.
 - `Map` and `Set`, once a program needs them: `range`, `retain` and iterators from both ends
   ("What it doesn't do" in `docs/111-maps.md` and `docs/135-map-iter-mut.md`).
 - Doctests: the code in doc comments checked and run (`README.md`, Tests, calls them the
