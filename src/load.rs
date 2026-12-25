@@ -62,6 +62,7 @@ pub const CORE_FILES: &[(&str, &str)] = &[
     ("prelude.t", include_str!("../core/prelude.t")),
     ("result.t", include_str!("../core/result.t")),
     ("slice.t", include_str!("../core/slice.t")),
+    ("slice/sort.t", include_str!("../core/slice/sort.t")),
     ("str.t", include_str!("../core/str.t")),
     ("sync.t", include_str!("../core/sync.t")),
     ("time.t", include_str!("../core/time.t")),

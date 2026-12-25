@@ -5,8 +5,11 @@ use crate::iter::{BoundedIterator, DoubleEndedIterator, ExactSizeIterator, IntoI
 use crate::mem;
 use crate::mem::{Copy, Plain};
 use crate::num::Float;
-use crate::ops::Range;
+use crate::ops::{FnMut, Range};
 use crate::option::Option;
+use crate::slice::sort::{By, Least, sort};
+
+mod sort;
 
 /// `[T]`: some number of `T`s one after another, seen through a reference,
 /// `&[T]` or `&mut [T]`, which knows how many. A slice is never a value of
@@ -148,6 +151,38 @@ impl<T> [T] {
     export fn iter_mut(&mut self) -> { it: IterMut<T> | it.len() == old(self.len()) } ends {
         IterMut { rest: self }
     }
+
+    /// Puts its values in the order `f` says, those it says are `Equal` in
+    /// the order they were in: `s.sort_by(|a, b| b.cmp(a))` is greatest
+    /// first, and `s.sort_by(|a, b| a.total_cmp(b))` sorts floats.
+    ///
+    /// It allocates nothing. Of an `f` that isn't an order, as one that says
+    /// that `a` goes before `b` and `b` before `a`, they're all there still,
+    /// in some order.
+    #[blame_caller]
+    export fn sort_by<F: FnMut(&T, &T) -> Ordering + Discard>(&mut self, f: F) with F::e {
+        let mut o: By<T, F> = By { f };
+        sort(self, &mut o);
+    }
+
+    /// Puts its values in the order of what `f` gives of each, least first,
+    /// those of equal keys in the order they were in:
+    /// `s.sort_by_key(|w| w.len())`. It asks `f` each time it compares two,
+    /// so an `f` that takes long is better asked once, and the keys kept.
+    #[blame_caller]
+    export fn sort_by_key<K: Ord + Discard, F: FnMut(&T) -> K + Discard>(&mut self, mut f: F)
+    with F::e
+    { self.sort_by(|a, b| f(a).cmp(&f(b))) }
+}
+
+impl<T: Ord> [T] {
+    /// Puts its values in order, least first, those that are equal in the
+    /// order they were in. It allocates nothing: it's a merge sort of the
+    /// slice where it is (docs/140-sorting.md).
+    export fn sort(&mut self) ends {
+        let mut o: Least<T> = Least {};
+        sort(self, &mut o);
+    }
 }
 
 impl<T: Copy> [T] {
@@ -196,11 +231,11 @@ impl<T: Eq> [T] {
 /// Slices value by value, the first that differ deciding, and a slice
 /// before a longer one it starts: the order of words in a dictionary.
 impl<T: Ord> Ord for [T] {
-    fn cmp(&self, other: &[T]) -> Ordering {
+    fn cmp(&self, other: &[T]) -> Ordering ends {
         let n = self.len();
         let m = other.len();
         let mut i = 0usize;
-        while i < n && i < m {
+        while i < n && i < m ends by n - i {
             match self[i].cmp(&other[i]) {
                 Ordering::Equal => {},
                 o => return o,

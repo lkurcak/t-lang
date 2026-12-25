@@ -660,16 +660,23 @@ impl Traits {
     /// name, as a program's own `Eq` does: then the two need telling apart.
     pub fn shorten(&self, text: &str) -> String {
         let mut text = text.to_string();
-        // Longest first, so `core::ops::Fn` doesn't take `FnMut`'s start.
-        let mut symbols = PRELUDE_TRAITS.to_vec();
-        symbols.sort_by_key(|s| std::cmp::Reverse(s.len()));
-        for symbol in symbols {
+        for symbol in PRELUDE_TRAITS {
             let name = symbol.rsplit("::").next().expect("a path");
             let clash =
                 (self.traits.keys()).any(|k| k != symbol && k.rsplit("::").next() == Some(name));
-            if !clash {
-                text = text.replace(symbol, name);
+            if clash {
+                continue;
             }
+            // Not where a longer name starts with it: `core::cmp::Ord`, and
+            // not the start of `core::cmp::Ordering`.
+            let mut parts = text.split(symbol);
+            let mut short = parts.next().expect("a part").to_string();
+            for part in parts {
+                let ends = !part.starts_with(|c: char| c.is_alphanumeric() || c == '_');
+                short.push_str(if ends { name } else { symbol });
+                short.push_str(part);
+            }
+            text = short;
         }
         text
     }

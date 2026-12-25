@@ -208,7 +208,7 @@ test sort_puts_in_order ... ok
 
 `&mut [T]` is a slice lent to be changed. `s.swap(i, at)` exchanges two of its values, and asks
 that both places are in it: `i` is, by the range, and `at` is because `least` said so. (T's
-library has no sort of its own yet, so this one isn't only for show.)
+library has a sort too, `s.sort()`, quicker on a long slice. This one is short enough to read.)
 
 This loop has no invariant written. It changes no variable of its own; what it changes is
 what's in the slice, and nothing that it needs to know depends on that. A slice is as long

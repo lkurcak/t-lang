@@ -740,6 +740,28 @@ of its string.
 and `List::extend_from_slice` and `List::from_slice` copy them into a
 list (see [waiting and copying](75-waiting-and-copying.md)).
 
+`s.sort()` puts a slice's or a list's values in order, least first, of a
+type that's `Ord`; `s.sort_by(|a, b| b.cmp(a))` in the order a closure says,
+and `s.sort_by_key(|r| r.time)` by a key of each. Values that tie stay in
+the order they were in. None allocates, `sort` ends and can't panic, and
+the others do what their closure does. Floats, which aren't `Ord`, are
+sorted by `|a, b| a.total_cmp(b)`, and an array through its
+`as_mut_slice()`. See [sorting](140-sorting.md).
+
+```rust
+use alloc::list::List;
+
+fn main(os: std::Os) -> Result<(), std::io::Error> {
+    let mut out = os.stdout;
+    let mut words: List<&str> = "to be or not to be".split(" ").collect();
+    words.sort();
+    out.line(&words.join(" "))?; // expect: be be not or to to
+    words.sort_by_key(|w| w.len());
+    out.line(&words.join(" "))?; // expect: be be or to to not
+    Ok(())
+}
+```
+
 A measure is a method marked `#[measure]` that takes only `&self`, returns
 an integer (or a type parameter `T: Int`) or boolean, has no effects, and
 has a body accepted by the refinement logic. Measures such as a slice's `len()` connect values to

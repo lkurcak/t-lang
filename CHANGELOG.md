@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.148.0 (2026-12-25)
+
+Slices and lists sort.
+
+### Added
+
+- `s.sort()` puts a slice's or a list's values in order, least first,
+  `s.sort_by(|a, b| b.cmp(a))` in the order a closure says, and
+  `s.sort_by_key(|r| r.time)` by a key of each. Values that tie stay in the
+  order they were in. None of them allocates: `sort` has no effects and
+  `ends`, and the others do what their closure does. They only ever swap
+  values, so what's neither `Copy` nor `Discard` can be sorted
+  (`docs/140-sorting.md`).
+- Comparing two strings, or two slices or lists of what ends, says that it
+  `ends`, so that sorting them does.
+
 ## 0.147.2 (2026-12-25)
 
 A refused proof says what's wanted and what's known in the program's own

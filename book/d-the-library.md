@@ -138,8 +138,8 @@ is what the `if` is for. `get`, `first`, `last` and `pop` ask nothing, and give 
 list lends its values as a slice, `as_slice()`, and most of what reads a list is the slice's.
 
 A hole can't show a list as `{doubled}`, as a list has no one way to be written. `{doubled:?}`
-shows it as a programmer would write it, and anything else is a loop with `put`. There's no
-`sort` in the library yet: [chapter 6](06-search-and-sort.md#a-sort) wrote one.
+shows it as a programmer would write it, and anything else is a loop with `put`. `sort()` puts
+a list in order, least first, as the one that [chapter 6](06-search-and-sort.md#a-sort) wrote.
 
 `iter()` goes through the values, lending each: the closures here are handed a `&u32`, or in
 `filter` a reference to that, which is what the `*`s undo. `enumerate` numbers them, `rev`
