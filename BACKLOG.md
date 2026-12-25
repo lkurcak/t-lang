@@ -13,11 +13,9 @@
   "this can't be called through a reference: `&{closure}` can be only once", of `let set = &|| { n
   = 2; }; set();`. It's `FnMut`, and wants a `&mut`; what it's told is an `FnOnce`'s (found by a
   mutant of 0.145.2's tests, and older).
-- A method that a type hasn't is told nothing more: "`Stdin` has no method `read_bytes`", where an
-  unknown function is told its `use`; nor is a module's missing item, "`sync` has no item
-  `AtomicUsize`". The book's readers guessed `read_to_end` and `Atomic` from Rust. And a `String`
-  asked for `str`'s `trim` or `chars`, or handed where a `&str` is wanted ("expected `str`, found
-  `String`"), isn't told `as_str()`: the first refusals of someone new.
+- `println!("a")`, the first line of most who come from Rust, is told "expected `;` or `}`, found
+  `!`", and `println("a")` "unknown variable `println`": neither says `out.line(..)`, on the
+  `os.stdout` that `main` is handed. The first is the parser's to say, so t-fmt's too.
 - A note names what nobody wrote, and a file a reader hasn't: "`{for}` is dropped here, which may
   call a `discard` that uses what it borrows (see docs/20-destructors.md)", of handles kept in a
   list and joined in a second loop (the book's chapter 9 shows it, and says what it means).
@@ -561,6 +559,11 @@
 
 ## Done
 
+- 0.147.1: a name that isn't there is told what is. A method that a type hasn't: what's spelled
+  nearly so or in the same words, `text.as_str().trim()`, `core::cmp::min(a, b)` for `a.min(b)`, and
+  what's instead of `clone` and `to_string`. An item: `core::sync::Atomic` for `AtomicUsize`,
+  `alloc::map::Map` for `HashMap`. And a `String` where a `&str` is wanted, its `as_str()`. Nearly
+  every one comes with a fix, which a test makes and checks. And `n as Byte` takes an alias.
 - t-chess's docs say what's so (t-chess#10): it needs `t` 0.140.0, not 0.77.0, as an older one runs
   its `tests/run.sh` to "ok" without playing a game; and squares are made by more than `board::step`.
 - 0.147.0: a call made only for what it proves, `by even(n);`: checked as any call, and never run,
@@ -594,7 +597,3 @@
 - A review of t-chess, with nothing in particular in mind: three findings, at the top of Later.
 - A review of t-grep, with nothing in particular in mind: four findings, at the top of
   Later.
-- T's site on GitHub Pages, `lkurcak.github.io/t-lang`: the README, the reference and the design
-  notes as an mdBook with no Rust Playground buttons, built by `scripts/site.py`, which lists the
-  notes in their steps' order and fails on a link that goes nowhere, and published by a
-  `pages.yml` of t-lang's own; the repo's homepage.

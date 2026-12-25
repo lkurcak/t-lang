@@ -2,5 +2,5 @@
 // packages its own `t.toml` names.
 fn main() {
     let _z = shapes::zero();
-    let _w = geometry::zero(); // error: unknown type `geometry`
+    let _w = geometry::zero(); // error: unknown type or module `geometry`
 }

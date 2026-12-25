@@ -17,7 +17,7 @@ impl Checker {
         ty: &Type,
         name: &Ident,
         targs: &[TypeExpr],
-    ) -> Result<Found, Error> {
+    ) -> Result<Found, Refused> {
         self.lookup_method(ty, None, name, targs, "value")
     }
 
@@ -54,12 +54,9 @@ impl Checker {
         name: &Ident,
         targs: &[TypeExpr],
         what: &str,
-    ) -> Result<Found, Error> {
+    ) -> Result<Found, Refused> {
         let ty = self.solved(ty);
         let m = &name.name;
-        // The traits it implements that aren't in scope, if it's a type
-        // whose impls are looked at.
-        let mut hidden: Vec<String> = Vec::new();
         // What a library other than core adds to a type built into the
         // language, as alloc's `str::replace`: looked at only if neither
         // the type's own methods nor a trait in scope has one of the name,
@@ -78,7 +75,7 @@ impl Checker {
                 .partition(|&i| self.traits.impls[i].library.is_some());
             added = later;
             match inherent[..] {
-                [i] => return self.inherent_method(i, &ty, name, targs),
+                [i] => return Ok(self.inherent_method(i, &ty, name, targs)?),
                 [] => {}
                 _ => {
                     return Err(Error::ty(
@@ -87,84 +84,16 @@ impl Checker {
                             "several impls of `{ty}` have a method `{m}`, so which one this is \
                              depends on what `{ty}` is; annotate it"
                         ),
-                    ));
+                    )
+                    .into());
                 }
             }
         }
-        let traits: Vec<String> = match (tr, &ty) {
-            (Some(tr), _) => vec![tr.to_string()],
-            (None, Type::Param(_, _) | Type::Proj(..)) => {
-                let mut bounds: Vec<String> = self
-                    .adts
-                    .proj
-                    .env
-                    .iter()
-                    .filter(|p| p.ty == ty)
-                    .map(|p| p.trait_name.clone())
-                    .collect();
-                // What the trait says of its associated type, for a
-                // projection.
-                if let Type::Proj(_, of, a) = &ty
-                    && let Some(d) = self.traits.traits[of].assoc.iter().find(|d| d.name == *a)
-                {
-                    bounds.extend(d.bounds.iter().cloned());
-                }
-                let mut out = Vec::new();
-                for b in bounds {
-                    for t in self.traits.implied(&b) {
-                        if !out.contains(&t) {
-                            out.push(t);
-                        }
-                    }
-                }
-                out
-            }
-            (None, _) => {
-                let mut out: Vec<String> = self
-                    .traits
-                    .impls
-                    .iter()
-                    .filter_map(|d| {
-                        d.trait_name
-                            .clone()
-                            .filter(|_| could_match(&d.self_ty, &ty, &d.params))
-                    })
-                    .collect();
-                // What the language's own rules give a type of its own,
-                // by the table `implements` reads (`builtin_arm`): whether
-                // its parts implement what the rule asks of them is the
-                // obligation's to say. A closure may be thrown away, if
-                // what it captures may.
-                let glue = BUILTIN_TRAITS.iter().chain(DERIVABLE);
-                for tr in glue {
-                    match builtin_arm(tr, &ty) {
-                        None | Some(Arm::Fails) => {}
-                        Some(_) => out.push(tr.to_string()),
-                    }
-                }
-                if let Type::Adt(symbol, ..) = &ty
-                    && crate::types::is_closure(symbol)
-                {
-                    out.push(DISCARD.into());
-                }
-                // What an opaque type's bounds say it implements.
-                if let Type::Opaque(symbol, ..) = &ty {
-                    for p in &self.traits.opaques[symbol].preds {
-                        if let Type::Opaque(..) = p.ty {
-                            out.extend(self.traits.implied(&p.trait_name));
-                        }
-                    }
-                }
-                out.sort();
-                out.dedup();
-                // Only a trait in scope here: what one in another module
-                // says can't change what a call here means.
-                let (visible, out): (Vec<String>, Vec<String>) = out
-                    .into_iter()
-                    .partition(|t| self.modules.trait_in_scope(self.module, t));
-                hidden = out;
-                visible
-            }
+        // The traits it's looked for in, and those it isn't, as they aren't
+        // in scope.
+        let (traits, hidden) = match tr {
+            Some(tr) => (vec![tr.to_string()], Vec::new()),
+            None => self.traits_of(&ty),
         };
         let mut having: Vec<&str> = traits
             .iter()
@@ -174,7 +103,7 @@ impl Checker {
         having.sort();
         let tr = match having[..] {
             [tr] => tr.to_string(),
-            [] if !added.is_empty() => return self.added_method(&added, &ty, name, targs),
+            [] if !added.is_empty() => return Ok(self.added_method(&added, &ty, name, targs)?),
             [] if hidden.iter().any(|h| self.traits.method(h, m).is_some()) => {
                 // Every trait that has one, each with its import: which
                 // is meant is the programmer's to say.
@@ -208,47 +137,38 @@ impl Checker {
                         )],
                     ));
                 }
-                return Err(e);
+                return Err(e.into());
             }
             [] => {
-                let message = match (tr, &ty) {
-                    (Some(tr), _) => format!("trait `{tr}` has no method `{m}`"),
-                    (None, Type::Param(p, _)) => {
-                        let mut with: Vec<&String> = self
-                            .traits
-                            .traits
-                            .iter()
-                            .filter(|(_, d)| d.methods.iter().any(|x| x.name == *m))
-                            .map(|(t, _)| t)
-                            .collect();
-                        with.sort();
-                        match with.first() {
-                            Some(t) => format!(
-                                "`{p}` has no method `{m}`: its bounds don't give it one; \
-                                 `{t}` has one, so a bound `{p}: {t}` would"
-                            ),
-                            None => format!("`{p}` has no method `{m}`"),
-                        }
-                    }
-                    (None, t) => {
-                        let mut with: Vec<&String> = self
-                            .traits
-                            .traits
-                            .iter()
-                            .filter(|(_, d)| d.methods.iter().any(|x| x.name == *m))
-                            .map(|(t, _)| t)
-                            .collect();
-                        with.sort();
-                        match with.first() {
-                            Some(tr) => format!(
-                                "`{t}` has no method `{m}`; trait `{tr}` has one, but `{t}` \
-                                 doesn't implement it"
-                            ),
-                            None => format!("`{t}` has no method `{m}`"),
-                        }
-                    }
+                // One in scope first, `Ord` before `alloc::map::Probe`.
+                let with = (self.traits.traits.iter())
+                    .filter(|(_, d)| d.methods.iter().any(|x| x.name == *m))
+                    .map(|(t, _)| (!self.modules.trait_in_scope(self.module, t), t))
+                    .min()
+                    .map(|(_, t)| t);
+                let (said, or) = match (tr, &ty) {
+                    (Some(tr), _) => (format!("trait `{tr}` has no method `{m}`"), None),
+                    (None, Type::Param(p, _)) => (
+                        format!("`{p}` has no method `{m}`"),
+                        with.map(|t| {
+                            format!(
+                                ": its bounds don't give it one; `{t}` has one, so a bound `{p}: \
+                                 {t}` would"
+                            )
+                        }),
+                    ),
+                    (None, t) => (
+                        format!("`{t}` has no method `{m}`"),
+                        with.map(|tr| {
+                            format!("; trait `{tr}` has one, but `{t}` doesn't implement it")
+                        }),
+                    ),
                 };
-                return Err(Error::ty(name.span, message));
+                return Err(Refused::Missing(Missing {
+                    at: name.span,
+                    said,
+                    or,
+                }));
             }
             _ => {
                 let all: Vec<String> = having.iter().map(|t| format!("`{t}`")).collect();
@@ -260,7 +180,8 @@ impl Checker {
                         all.join(" and "),
                         having[0]
                     ),
-                ));
+                )
+                .into());
             }
         };
         self.modules.use_trait(self.module, &tr);
@@ -294,6 +215,83 @@ impl Checker {
             def: def.span,
             receiver: def.receiver,
         })
+    }
+
+    /// The traits a method of `ty`, which is solved, may be of: those in
+    /// scope here, and the rest. For a type parameter, those its bounds say
+    /// it implements; for any other type, those some impl could be for it.
+    pub(in crate::check) fn traits_of(&self, ty: &Type) -> (Vec<String>, Vec<String>) {
+        match ty {
+            Type::Param(_, _) | Type::Proj(..) => {
+                let mut bounds: Vec<String> = self
+                    .adts
+                    .proj
+                    .env
+                    .iter()
+                    .filter(|p| p.ty == *ty)
+                    .map(|p| p.trait_name.clone())
+                    .collect();
+                // What the trait says of its associated type, for a
+                // projection.
+                if let Type::Proj(_, of, a) = ty
+                    && let Some(d) = self.traits.traits[of].assoc.iter().find(|d| d.name == *a)
+                {
+                    bounds.extend(d.bounds.iter().cloned());
+                }
+                let mut out = Vec::new();
+                for b in bounds {
+                    for t in self.traits.implied(&b) {
+                        if !out.contains(&t) {
+                            out.push(t);
+                        }
+                    }
+                }
+                (out, Vec::new())
+            }
+            _ => {
+                let mut out: Vec<String> = self
+                    .traits
+                    .impls
+                    .iter()
+                    .filter_map(|d| {
+                        d.trait_name
+                            .clone()
+                            .filter(|_| could_match(&d.self_ty, ty, &d.params))
+                    })
+                    .collect();
+                // What the language's own rules give a type of its own,
+                // by the table `implements` reads (`builtin_arm`): whether
+                // its parts implement what the rule asks of them is the
+                // obligation's to say. A closure may be thrown away, if
+                // what it captures may.
+                let glue = BUILTIN_TRAITS.iter().chain(DERIVABLE);
+                for tr in glue {
+                    match builtin_arm(tr, ty) {
+                        None | Some(Arm::Fails) => {}
+                        Some(_) => out.push(tr.to_string()),
+                    }
+                }
+                if let Type::Adt(symbol, ..) = ty
+                    && crate::types::is_closure(symbol)
+                {
+                    out.push(DISCARD.into());
+                }
+                // What an opaque type's bounds say it implements.
+                if let Type::Opaque(symbol, ..) = ty {
+                    for p in &self.traits.opaques[symbol].preds {
+                        if let Type::Opaque(..) = p.ty {
+                            out.extend(self.traits.implied(&p.trait_name));
+                        }
+                    }
+                }
+                out.sort();
+                out.dedup();
+                // Only a trait in scope here: what one in another module
+                // says can't change what a call here means.
+                out.into_iter()
+                    .partition(|t| self.modules.trait_in_scope(self.module, t))
+            }
+        }
     }
 
     /// `ty`, a method's receiver whose type isn't known whole yet, is of
@@ -488,6 +486,36 @@ pub(in crate::check) struct Found {
     pub(in crate::check) receiver: bool,
 }
 
+/// Why no method was found.
+pub(in crate::check) enum Refused {
+    /// The type has none of that name, and no `use` would give it one.
+    Missing(Missing),
+    /// There's one, or several, that can't be meant here.
+    Other(Error),
+}
+
+/// That a type, or a trait, has no method of a name.
+pub(in crate::check) struct Missing {
+    /// The name.
+    pub(in crate::check) at: Span,
+    pub(in crate::check) said: String,
+    /// What to say after that if there's nothing better (`check/meant.rs`):
+    /// a trait that has one, which the type doesn't implement.
+    pub(in crate::check) or: Option<String>,
+}
+
+impl From<Error> for Refused {
+    fn from(e: Error) -> Refused {
+        Refused::Other(e)
+    }
+}
+
+impl Missing {
+    pub(in crate::check) fn error(self) -> Error {
+        Error::ty(self.at, self.said + &self.or.unwrap_or_default())
+    }
+}
+
 /// The symbol of method `m` of trait `tr`: `<Show>::show`.
 pub(in crate::check) fn trait_method_symbol(tr: &str, m: &str) -> String {
     format!("<{tr}>::{m}")
@@ -502,7 +530,7 @@ pub(in crate::check) fn law_symbol(tr: &str, m: &str) -> String {
 /// Could `pat`, which mentions type parameters `params`, be `t`, which may
 /// have type variables in it, for some choice of the parameters and the
 /// variables?
-fn could_match(pat: &Type, t: &Type, params: &[String]) -> bool {
+pub(in crate::check) fn could_match(pat: &Type, t: &Type, params: &[String]) -> bool {
     let mut found = HashMap::new();
     could_match_in(pat, t, params, &mut found)
 }
@@ -549,7 +577,12 @@ fn could_match_in(
 
 /// What each of `params` is in `t`, where `pat`, which mentions them, has
 /// it, and `t` is known there: `t` could be `pat` (`could_match`).
-fn bind_params(pat: &Type, t: &Type, params: &[String], found: &mut HashMap<String, Type>) {
+pub(in crate::check) fn bind_params(
+    pat: &Type,
+    t: &Type,
+    params: &[String],
+    found: &mut HashMap<String, Type>,
+) {
     match (pat, t) {
         (Type::Param(p, _), _) if params.contains(p) => {
             found.entry(p.clone()).or_insert_with(|| t.clone());

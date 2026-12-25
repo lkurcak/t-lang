@@ -1,5 +1,51 @@
 # Changelog
 
+## 0.147.1 (2026-12-25)
+
+A name that isn't there is told what is.
+
+### Changed
+
+- The error for a name that nothing here has goes on with what was most
+  likely meant, where the checker can tell, and with a fix for editors
+  where that's one thing to write (`src/check/meant.rs`):
+  - a method, field, variant, variable, item, type or trait that's there and
+    is spelled nearly so, or in some of the same words: "`Stdin` has no method
+    `read_bytes`; it has `read_line`, `read_to_end` and `read_to_string`",
+    "`sync` has no item `AtomicUsize`; it has `Atomic`";
+  - a method of what a method lends: "`String` has no method `trim`; what
+    `as_str()` gives has one: `text.as_str().trim()`", and `l.iter().map(f)`
+    for a list's `l.map(f)`;
+  - a function that does it: `core::num::wrapping_add(a, b)` for
+    `a.wrapping_add(b)`, `core::mem::swap(&mut a, &mut b)` for
+    `a.swap(&mut b)`, `core::num::greatest::<u8>()` for `u8::MAX`;
+  - what makes one, for Rust's `clone`, `to_string`, `to_owned` and
+    `to_vec`: `String::from("a")`, `String::of(&n)`, `List::from_slice(s)`,
+    and of a type that's `Copy`, the value itself;
+  - where it is, for a path that begins elsewhere, or has Rust's name for
+    it: `core::mem` for `std::mem` and for `mem` alone, `alloc::map::Map` for
+    `std::collections::HashMap`, and a `use` for a trait, or for an item of
+    another of the program's modules, as there was for the libraries' types.
+- A value of one type where another is wanted is told of the method that
+  lends it as that, or the function that makes one of it: "expected `str`,
+  found `String`; `as_str()` lends one: `s.as_str()`", "expected `String`,
+  found `&'static str`; `String::from` makes one: `String::from("a")`", and
+  `s.as_str() == "a"` for `s == "a"`.
+- A path that names a type where a value is wanted, or the other way round,
+  says so: "`Square` is a type, not a value", where it said that the module
+  has no item `Square`. And one that starts with what's neither a type nor a
+  module says that, "unknown type or module `mem`", where it said "type".
+
+What's named is always there and can be named from where the error is: not a
+private field, a method that isn't exported to it, or a library that its
+`t.toml` doesn't list.
+
+### Fixed
+
+- The type after `as` can be an alias, `type Byte = u8;` and `n as Byte`,
+  which was an "unknown type `Byte`"; and one that `as` doesn't convert to is
+  told so, where it was unknown too.
+
 ## 0.147.0 (2026-12-25)
 
 A call made only for what it proves.

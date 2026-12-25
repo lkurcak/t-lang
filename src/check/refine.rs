@@ -134,6 +134,7 @@ mod summary;
 mod targs;
 
 use super::Checker;
+use super::meant::Meant;
 use super::typed::Res;
 use crate::ast::*;
 use crate::error::{Error, Span};
@@ -3119,15 +3120,14 @@ impl Checker {
                 let Some((i, (_, ft))) =
                     (fields.into_iter().enumerate()).find(|(_, (f, _))| *f == field.name)
                 else {
-                    return Err(Error::ty(
-                        field.span,
-                        format!("`{t}` has no field `{}`", field.name),
-                    ));
+                    let e = Error::ty(field.span, format!("`{t}` has no field `{}`", field.name));
+                    return Err(Meant::or_not(self.meant_name_of(&t, field, Some(x)), e));
                 };
                 // A tuple's fields are all exported (lemma T1 of
                 // docs/58-tuples.md): seen wherever it is.
                 if let Type::Adt(symbol, ..) = &t {
-                    self.field_visible(symbol, field)?;
+                    self.field_visible(symbol, field)
+                        .map_err(|err| Meant::or_not(self.meant_call_of(&t, field, x), err))?;
                     self.field_reach(symbol, field)?;
                     self.note_field(&symbol.clone(), field, &ft);
                 }

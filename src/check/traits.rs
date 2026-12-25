@@ -26,7 +26,9 @@ mod termination;
 pub(super) use bounds::has_proj;
 pub(super) use collect::Outer;
 pub(super) use dicts::{After, Index, LibraryGraphs, Site, dict_names};
-pub(super) use methods::{Found, law_symbol, trait_method_symbol};
+pub(super) use methods::{
+    Found, Missing, Refused, bind_params, could_match, law_symbol, trait_method_symbol,
+};
 pub(super) use prove::{Obligation, Why};
 
 use crate::types::{AdtKind, Type};

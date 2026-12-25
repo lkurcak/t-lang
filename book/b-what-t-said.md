@@ -104,11 +104,12 @@ fn main(os: std::Os) -> Result<(), std::io::Error> {
 
 ```text
 $ t check shout.t
-type error: `String` has no method `trim`
+type error: `String` has no method `trim`; what `as_str()` gives has one: `text.as_str().trim()`
  --> shout.t:8:20
   |
 8 |     out.line(&text.trim())
   |                    ^^^^
+  = help: call `as_str` first
 ```
 
 **A type of your own, dropped.** A value can be thrown away only if its type says it may be.

@@ -3,7 +3,9 @@
 
 use super::generics::{self, Lifetimes};
 use super::info::{Instance, NoteKind, Resolved};
+use super::meant::Meant;
 use super::scope::{Binding, FnId};
+use super::traits::Refused;
 use super::typed::Res;
 use super::{Checker, modules, plural, traits};
 use crate::ast::*;
@@ -386,14 +388,17 @@ impl Checker {
             None => {
                 return Err(self
                     .alias_as_value(ty)
-                    .unwrap_or_else(|| Error::ty(ty.span, format!("unknown type `{}`", ty.name))));
+                    .unwrap_or_else(|| Error::ty(ty.span, super::meant::unknown_start(&ty.name))));
             }
         };
         let Some(i) = variants.iter().position(|(v, _)| *v == variant.name) else {
-            return Err(Error::ty(
+            let names = variants.iter().map(|(v, _)| v.as_str());
+            let meant = Meant::nearest(&variant.name, names, variant.span);
+            let e = Error::ty(
                 variant.span,
                 format!("`{}` has no variant `{}`", ty.name, variant.name),
-            ));
+            );
+            return Err(Meant::or_not(meant, e));
         };
         let rest = format!("::{}", variant.name);
         let t = self.instantiate(ty, targs, &rest, NoteKind::Enum)?;
@@ -504,7 +509,10 @@ impl Checker {
                 if let Type::Var(v) = s {
                     self.vars[v as usize].unsized_ok = true;
                 }
-                self.lookup_method(&s, Some(&tr), name, &[], "trait")?
+                (self.lookup_method(&s, Some(&tr), name, &[], "trait")).map_err(|e| match e {
+                    Refused::Missing(missing) => self.meant_of_trait(missing, &tr, name),
+                    Refused::Other(e) => e,
+                })?
             }
             false => {
                 let t = match self.adt_symbol(ty.id) {
@@ -531,14 +539,16 @@ impl Checker {
                     Some(AdtKind::Enum(_)) => "enum",
                     _ => "type",
                 };
-                self.lookup_method(&t, None, name, &[], what)
-                    .map_err(|err| match what {
-                        "enum" => Error::ty(
-                            name.span,
-                            format!("`{}` has no variant or method `{}`", ty.name, name.name),
-                        ),
-                        _ => err,
-                    })?
+                (self.lookup_method(&t, None, name, &[], what)).map_err(|e| match e {
+                    Refused::Missing(mut missing) => {
+                        if what == "enum" {
+                            let (ty, m) = (&ty.name, &name.name);
+                            missing.said = format!("`{ty}` has no variant or method `{m}`");
+                        }
+                        self.meant_in_path(missing, &t, name)
+                    }
+                    Refused::Other(e) => e,
+                })?
             }
         };
         self.resolved(name, &found, targs.is_empty());
