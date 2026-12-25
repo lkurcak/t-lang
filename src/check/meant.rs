@@ -1070,7 +1070,7 @@ impl Checker {
         // Those named so are what it is; another's `name()` is a part of it.
         let mut found = gives.iter().filter(|(name, given)| match given {
             Type::Ref(_, m, t) if name.starts_with("as_") => {
-                m == mutable && could_match(t, want, &[]) && **t != *from
+                m == mutable && could_match(t, want, &[])
             }
             _ => false,
         });
