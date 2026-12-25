@@ -7,8 +7,9 @@
 BEFORE is a `t` from before the steps looked at, a release's, and AFTER is
 this checkout's (`target/quick/t`). Each mutant, a program of one file with
 a line or three changed (a line gone or twice, a `&` for a `&mut`, a name for
-one nearby, a number, an operator, a type, a `with`), is checked by both.
-Kept, each with what was said of it, under DIR (`mutants`, here):
+one nearby, a number, an operator, a type, a `with`, a call with a `by`), is
+checked by both. Kept, each with what was said of it, under DIR (`mutants`,
+here):
 
 - `crash_before`, `crash_after`: the checker stopped on a mistake of its own,
   a panic or a stack that ran out, where it should have said an error.
@@ -70,7 +71,7 @@ def mutate(lines, rng):
     n = len(lines)
     if n < 3:
         return None
-    k = rng.randrange(16)
+    k = rng.randrange(17)
     i = rng.randrange(n)
 
     def pick(pred):
@@ -173,6 +174,19 @@ def mutate(lines, rng):
             lines[j] = line.replace("with panic", "with {}", 1)
         else:
             lines[j] = line.replace("with {}", "", 1)
+    elif k == 15:
+        # A call made only for what it proves, or made after all; or a
+        # function that says it ends, as one called so has to.
+        j = pick(lambda l: re.match(r"\s+(by )?[a-z][\w.:]*\(.*\);|.*with \{\} \{", l) is not None)
+        if j is None:
+            return None
+        line = lines[j]
+        if "with {} {" in line:
+            lines[j] = line.replace("with {} {", "with {} ends {", 1)
+        elif line.lstrip().startswith("by "):
+            lines[j] = line.replace("by ", "", 1)
+        else:
+            lines[j] = indent(j) + "by " + line.lstrip()
     else:
         j = pick(lambda l: re.search(r"\b(\w+) \+= 1;", l) is not None)
         if j is None:

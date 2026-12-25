@@ -2059,6 +2059,9 @@ impl Rewrite<'_> {
         {
             return self.expr(&mut args[0]);
         }
+        if let ExprKind::By(call) = &e.kind {
+            only_a_call(call)?;
+        }
         if let ExprKind::Block(stmts, tail) = &mut e.kind
             && let Some(i) = stmts
                 .iter()
@@ -3749,6 +3752,61 @@ fn no_break_value(e: &Expr, what: &str, label: Option<&String>, depth: usize) ->
     Ok(())
 }
 
+/// Checks that `e`, what's after `by`, is a call whose parts are values,
+/// places and calls. It isn't run, so there's nothing in it to do, no block
+/// or closure, and nowhere to go from it, by a `return` or a `?`.
+fn only_a_call(e: &Expr) -> Result<(), Error> {
+    fn part(e: &Expr) -> Result<(), Error> {
+        let fits = matches!(
+            &e.kind,
+            ExprKind::Int(..)
+                | ExprKind::Float(..)
+                | ExprKind::Bool(_)
+                | ExprKind::Char(_)
+                | ExprKind::Str(_)
+                | ExprKind::ByteStr(_)
+                | ExprKind::CStr(_)
+                | ExprKind::Unit
+                | ExprKind::Var(..)
+                | ExprKind::Field(..)
+                | ExprKind::As(..)
+                | ExprKind::Binary(..)
+                | ExprKind::Call(..)
+                | ExprKind::MethodCall(..)
+                | ExprKind::Variant(..)
+                | ExprKind::Array(_)
+                | ExprKind::Tuple(_)
+                | ExprKind::Repeat(..)
+                | ExprKind::StructLit(..)
+                | ExprKind::Range(..)
+                | ExprKind::Index(..)
+                | ExprKind::Unary(..)
+        );
+        if !fits {
+            return Err(Error::ty(
+                e.span,
+                "what's after `by` isn't run, so a call there can only be given values, places \
+                 and other calls: work this out in a `let` before it",
+            ));
+        }
+        e.children().into_iter().try_for_each(part)
+    }
+    match &e.kind {
+        ExprKind::Call(..) | ExprKind::MethodCall(..) | ExprKind::Variant(_, _, _, _, true) => {
+            part(e)
+        }
+        _ => Err(not_a_call(e.span)),
+    }
+}
+
+/// The error for something after `by`, at `span`, that isn't a call.
+pub(super) fn not_a_call(span: Span) -> Error {
+    Error::ty(
+        span,
+        "expected a call after `by`: it's made for what it proves, and isn't run",
+    )
+}
+
 /// The value of `e`, if it's an integer constant: `3` or `-3`.
 fn constant(e: &Expr) -> Option<i128> {
     match &e.kind {
@@ -3835,7 +3893,8 @@ pub(crate) fn children_mut(e: &mut Expr) -> Vec<&mut Expr> {
         | ExprKind::Where(x, _)
         | ExprKind::Field(x, _)
         | ExprKind::Loop(_, _, x)
-        | ExprKind::Unsafe(x) => vec![&mut **x],
+        | ExprKind::Unsafe(x)
+        | ExprKind::By(x) => vec![&mut **x],
         ExprKind::Return(x) | ExprKind::Break(_, x) => x.iter_mut().map(|x| &mut **x).collect(),
         ExprKind::Binary(_, l, r)
         | ExprKind::Assign(_, l, r)

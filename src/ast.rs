@@ -1707,7 +1707,8 @@ impl Expr {
             | ExprKind::Where(x, _)
             | ExprKind::Field(x, _)
             | ExprKind::Loop(_, _, x)
-            | ExprKind::Unsafe(x) => f(x),
+            | ExprKind::Unsafe(x)
+            | ExprKind::By(x) => f(x),
             ExprKind::Return(x) | ExprKind::Break(_, x) => x.iter().for_each(|x| f(x)),
             ExprKind::Binary(_, l, r) => {
                 f(l);
@@ -1807,6 +1808,7 @@ impl Expr {
             | ExprKind::Field(x, _)
             | ExprKind::Loop(_, _, x)
             | ExprKind::Unsafe(x)
+            | ExprKind::By(x)
             | ExprKind::Try(x, _) => f(x),
             ExprKind::Return(x) | ExprKind::Break(_, x) => x.iter_mut().for_each(|x| f(x)),
             ExprKind::Binary(_, l, r)
@@ -2228,6 +2230,10 @@ pub enum ExprKind {
     /// unsafe operations in it, so it doesn't have the effect `unsafe`
     /// they do (see docs/09-unsafe.md).
     Unsafe(Box<Expr>),
+    /// `by f(x)`, a statement or the end of a block: a call made for what it
+    /// proves, and never run (docs/139-by.md). The parser takes any
+    /// expression, and resolving refuses one that isn't a call.
+    By(Box<Expr>),
     /// `Point { x: 1, y: 2 }`, or `Pair::<i64, bool> { .. }`
     StructLit(Ident, Vec<TypeExpr>, Vec<FieldInit>),
     /// `p.x`
@@ -2456,7 +2462,8 @@ fn free_vars(e: &Expr, bound: &mut Vec<String>, out: &mut Vec<String>) {
         | ExprKind::As(x, _)
         | ExprKind::Where(x, _)
         | ExprKind::Field(x, _)
-        | ExprKind::Unsafe(x) => go(x, bound),
+        | ExprKind::Unsafe(x)
+        | ExprKind::By(x) => go(x, bound),
         // An invariant reads what it names, each time round (in checking
         // mode): a closure around the loop captures it, as for any read.
         ExprKind::Loop(_, inv, x) => {

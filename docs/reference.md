@@ -858,6 +858,47 @@ fn main(os: std::Os) -> Result<(), std::io::Error> {
 
 See [what ends](138-ends.md).
 
+### Calls made for what they prove
+
+`by` before a call says that it's made only for what it proves. It's checked
+as any call is, what the function ensures and what its result's type says is
+known after it, and it isn't run.
+
+```rust
+fn even(n: u32) with {} ends by n ensures n * (n + 1) % 2 == 0 {
+    if n > 0 {
+        by even(n - 1);
+    }
+}
+
+fn gauss(n: u32) -> { s: u64 | 2 * s == n * (n + 1) } with {} {
+    by even(n);
+    n as u64 * (n as u64 + 1) / 2
+}
+
+fn main(os: std::Os) -> Result<(), std::io::Error> {
+    let mut out = os.stdout;
+    out.line(&gauss(4000000000)) // expect: 8000000002000000000
+}
+```
+
+- It's a statement, or the end of a block, and has no value. A name after
+  `by` makes it the word: `by(x)` calls a function `by`.
+- After it comes a call of a function or a method. What that's given is made
+  of values, places, operators and other calls, none of which are run either.
+- It can have no effects, whatever its function or an `unsafe` block around
+  it allows.
+- What it calls must say that it [`ends`](#ending), wherever the call is. In
+  it a type parameter's methods can't be called, nor a function that's given
+  one's. In a function that says it ends, `by` a call that leads back to it
+  has to go down by what it ends by, as any call does.
+- It changes nothing that's there after it: it can't lend a place `&mut`, or
+  move out of one.
+- It must give something back: a call of type `!` can't be made for what it
+  proves.
+
+See [a call made for what it proves](139-by.md).
+
 `<` of two `char`s compares their numbers, so a guard such as `c < 'a'`
 is a fact about `c as u32`. A tuple or struct pattern says which variants
 its parts are, so `(Some(a), Some(b))` knows what the options' types say

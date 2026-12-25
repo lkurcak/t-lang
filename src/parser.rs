@@ -51,7 +51,9 @@
 //!          | "&" LIFETIME? "mut"? type | "!"
 //!          | "impl" bound ("+" bound)*               -- only in a return type
 //! targ     = LIFETIME | type
-//! block    = "{" (let | head (fn_decl | struct | enum) | expr ";" | block_like ";"?)* expr? "}"
+//! block    = "{" (let | head (fn_decl | struct | enum) | (expr | by) ";" | block_like ";"?)*
+//!            (expr | by)? "}"
+//! by       = "by" expr                             -- a call, never run (docs/139-by.md)
 //! block_like = if | match | label? (while | loop | for) | block | "unsafe" block
 //! let      = "let" pattern (":" type)? "=" expr ";"
 //! expr     = range (("=" | "+=" | "-=" | "*=" | "/=" | "%=") expr)?  -- assignment
@@ -2570,6 +2572,7 @@ impl Parser {
                 Tok::While | Tok::Loop | Tok::For | Tok::Lifetime(_) => self.loop_expr()?,
                 Tok::LBrace => self.block()?,
                 Tok::Unsafe => self.unsafe_block()?,
+                Tok::Ident(n) if n == "by" && self.name_follows() => self.by()?,
                 _ => self.expr()?,
             };
             if self.eat(&Tok::Semi) {
@@ -2587,6 +2590,24 @@ impl Parser {
         Ok(Expr {
             kind: ExprKind::Block(stmts, tail),
             span: start.to(end),
+            id: self.id(),
+        })
+    }
+
+    /// Does a name follow the word here, or a path? None can follow one in
+    /// an expression, so the word starts something else.
+    fn name_follows(&self) -> bool {
+        matches!(self.peek2(), Tok::Ident(_) | Tok::Crate | Tok::Super)
+    }
+
+    /// `by f(x)`, a statement or the end of a block: a call made for what it
+    /// proves, never run (docs/139-by.md).
+    fn by(&mut self) -> Result<Expr, Error> {
+        let start = self.bump().span;
+        let call = self.expr()?;
+        Ok(Expr {
+            span: start.to(call.span),
+            kind: ExprKind::By(Box::new(call)),
             id: self.id(),
         })
     }

@@ -676,7 +676,12 @@ module.exports = grammar({
 
     // Statements and blocks
 
-    block: $ => seq('{', repeat($._statement), optional($._expression), '}'),
+    block: $ => seq(
+      '{',
+      repeat($._statement),
+      optional(choice($._expression, $.by_call)),
+      '}',
+    ),
 
     // A `fn`, `struct`, `enum` or `type` in a block is local to it: an
     // item like any other.
@@ -697,7 +702,7 @@ module.exports = grammar({
     ),
 
     expression_statement: $ => choice(
-      seq($._expression, ';'),
+      seq(choice($._expression, $.by_call), ';'),
       prec(PREC.block_statement, $._block_like),
     ),
 
@@ -710,6 +715,10 @@ module.exports = grammar({
       $.block,
       $.unsafe_block,
     ),
+
+    // `by f(x)`, a call made only for what it proves. `by` before anything
+    // that a name can have after it, `by(x)` or `by - 1`, is a name.
+    by_call: $ => prec(-1, seq('by', $._expression)),
 
     // `unsafe { .. }`, which keeps the obligations of what's in it.
     unsafe_block: $ => seq('unsafe', field('body', $.block)),

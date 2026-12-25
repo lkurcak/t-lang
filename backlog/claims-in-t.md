@@ -9,9 +9,9 @@ functions, those that change nothing and end, and a proof is such a function too
 *Refinement Reflection (or, how to turn your favorite language into a proof assistant using SMT)*
 (arXiv 1610.04641; POPL 2018, 1711.03842), is the one to read first.
 
-It takes four things. The first is there: a function that says it `ends` is checked to
-(`docs/138-ends.md`). The second is an item of its own under Later, a call made for what it proves
-and not run. These are the others.
+It takes four things. Two are there: a function that says it `ends` is checked to
+(`docs/138-ends.md`), and `by f(x);` is a call made for what it proves and not run
+(`docs/139-by.md`). These are the others.
 
 ## What there is, on 0.145.0
 

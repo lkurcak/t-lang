@@ -15,3 +15,6 @@ The next edition takes them in and empties this (`CLAUDE.md`, The book).
   loop that ends. Since 0.146.0 a function that says it `ends by n` is refused unless it does, so
   `absurd` can be shown refused, and the chapter's proofs should say it. Chapter 4's "What `with
   {}` promises, and what it doesn't" can say what does promise that a function gives its value.
+- Chapter 7, "T has no way yet to call a function only for what it proves", and what `gauss`'s
+  proof costs. Since 0.147.0 `by sum_to(n);` calls it for that and doesn't run it, and a lemma's
+  own induction, `by even(n - 1);`, isn't run either. `sum_to` has to say that it `ends by n`.

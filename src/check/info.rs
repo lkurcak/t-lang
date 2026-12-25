@@ -1072,7 +1072,7 @@ fn each_annotation<'e>(e: &'e Expr, f: &mut impl FnMut(&TypeExpr), heads: &mut V
         ExprKind::Clauses(items) | ExprKind::Ends(items) => {
             items.iter().for_each(|x| each_annotation(x, f, heads))
         }
-        ExprKind::Unary(_, x) | ExprKind::Field(x, _) | ExprKind::Unsafe(x) => {
+        ExprKind::Unary(_, x) | ExprKind::Field(x, _) | ExprKind::Unsafe(x) | ExprKind::By(x) => {
             each_annotation(x, f, heads)
         }
         // An invariant's too: a clause's bound's type, `greatest::<T>()`'s.

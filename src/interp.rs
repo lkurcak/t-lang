@@ -2704,6 +2704,9 @@ impl<'p> Interp<'p, '_> {
                         self.down(&mut fr, *r);
                         Ok(())
                     }
+                    StmtKind::By(_) | StmtKind::Done(_) => {
+                        unreachable!("lowered without what's never run")
+                    }
                     // The checker leaves only what it knew to be `Discard`,
                     // which a type parameter is only if every type it can
                     // be is.

@@ -34,6 +34,7 @@ mod loans;
 
 mod moves;
 pub(crate) mod regions;
+mod unrun;
 
 use crate::ast::*;
 use crate::check::{Checker, is_result_lifetime, result_span};
@@ -368,6 +369,9 @@ fn analyze(
     // what's worth saying, if there's anything.
     let members = member_constraints(b, names).err();
     if let Err(e) = loans::pins(b) {
+        errors.push(e);
+    }
+    if let Err(e) = unrun::unchanged(b) {
         errors.push(e);
     }
     let sol = b.regions.solve(&b.body);
