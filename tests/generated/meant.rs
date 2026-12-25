@@ -7,9 +7,6 @@
 
 use std::path::{Path, PathBuf};
 
-#[path = "../shared/cores.rs"]
-mod cores;
-
 /// A program that's refused: its items; what `main` does; the message; and
 /// the lines its fix changes, as they become, if it has one.
 type Case = (&'static str, &'static str, &'static str, &'static str);
@@ -68,7 +65,7 @@ fn wrong(&(items, body, says, becomes): &Case) -> Option<String> {
 }
 
 fn all_said(cases: &[Case]) {
-    let wrong = cores::on_all_cores(cases, wrong);
+    let wrong = crate::cores::on_all_cores(cases, wrong);
     let wrong: Vec<String> = wrong.into_iter().flatten().collect();
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
