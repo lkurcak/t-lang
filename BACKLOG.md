@@ -19,6 +19,10 @@
 - A note names what nobody wrote, and a file a reader hasn't: "`{for}` is dropped here, which may
   call a `discard` that uses what it borrows (see docs/20-destructors.md)", of handles kept in a
   list and joined in a second loop (the book's chapter 9 shows it, and says what it means).
+- The terminal tests of t-life, t-maze and t-nonograms (`play` in their `tests/terminal.py`) fail
+  now and then on a loaded machine: `before` is read once the program is running, which may have
+  changed the terminal by then, and its last output is given 0.2 seconds of wall time, which can
+  pass without a read. Two of the 11 programs' runs for 0.147.1 failed so, and passed again.
 - `t check a.t b.t` prints the whole of `t --help` and ends with 2, with no line that says
   `check` takes one file.
 - A write through a refined field that isn't proved, `self.hour = self.hour + 1` of an `hour: {
