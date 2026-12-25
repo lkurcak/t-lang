@@ -563,7 +563,7 @@
   nearly so or in the same words, `text.as_str().trim()`, `core::cmp::min(a, b)` for `a.min(b)`, and
   what's instead of `clone` and `to_string`. An item: `core::sync::Atomic` for `AtomicUsize`,
   `alloc::map::Map` for `HashMap`. And a `String` where a `&str` is wanted, its `as_str()`. Nearly
-  every one comes with a fix, which a test makes and checks.
+  every one comes with a fix, which a test makes and checks. And `n as Byte` takes an alias.
 - t-chess's docs say what's so (t-chess#10): it needs `t` 0.140.0, not 0.77.0, as an older one runs
   its `tests/run.sh` to "ok" without playing a game; and squares are made by more than `board::step`.
 - 0.147.0: a call made only for what it proves, `by even(n);`: checked as any call, and never run,

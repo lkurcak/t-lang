@@ -23,9 +23,9 @@ A name that isn't there is told what is.
     `to_vec`: `String::from("a")`, `String::of(&n)`, `List::from_slice(s)`,
     and of a type that's `Copy`, the value itself;
   - where it is, for a path that begins elsewhere, or has Rust's name for
-    it: `core::mem` for `std::mem`, `alloc::map::Map` for
-    `std::collections::HashMap`, and a `use` for an item of another of the
-    program's modules, as there was for the libraries' types.
+    it: `core::mem` for `std::mem` and for `mem` alone, `alloc::map::Map` for
+    `std::collections::HashMap`, and a `use` for a trait, or for an item of
+    another of the program's modules, as there was for the libraries' types.
 - A value of one type where another is wanted is told of the method that
   lends it as that, or the function that makes one of it: "expected `str`,
   found `String`; `as_str()` lends one: `s.as_str()`", "expected `String`,
@@ -33,11 +33,18 @@ A name that isn't there is told what is.
   `s.as_str() == "a"` for `s == "a"`.
 - A path that names a type where a value is wanted, or the other way round,
   says so: "`Square` is a type, not a value", where it said that the module
-  has no item `Square`.
+  has no item `Square`. And one that starts with what's neither a type nor a
+  module says that, "unknown type or module `mem`", where it said "type".
 
 What's named is always there and can be named from where the error is: not a
 private field, a method that isn't exported to it, or a library that its
-`t.toml` doesn't list. No program is accepted or refused that wasn't.
+`t.toml` doesn't list.
+
+### Fixed
+
+- The type after `as` can be an alias, `type Byte = u8;` and `n as Byte`,
+  which was an "unknown type `Byte`"; and one that `as` doesn't convert to is
+  told so, where it was unknown too.
 
 ## 0.147.0 (2026-12-25)
 
