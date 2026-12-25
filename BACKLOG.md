@@ -23,6 +23,10 @@
   now and then on a loaded machine: `before` is read once the program is running, which may have
   changed the terminal by then, and its last output is given 0.2 seconds of wall time, which can
   pass without a read. Two of the 11 programs' runs for 0.147.1 failed so, and passed again.
+- No golden test says where an error is: `// error:` in `tests/t` compares its text alone, so a
+  deadlock shown at the library's line passed them all (a take-out of 0.149.0's). In 2,390 of the
+  2,491 with one error, the comment isn't on the error's line. A file of the places beside a test's,
+  rewritten by `BLESS=1` as `.mono` is, would show each that moves.
 - `t check a.t b.t` prints the whole of `t --help` and ends with 2, with no line that says
   `check` takes one file.
 - A `for`'s variable named in its `invariant` is told "cannot find value `i` in this invariant", and
@@ -88,11 +92,10 @@
   `#[derive(Discard)] struct Walk<'a> { s: &'a Shared, l: List<u8> }` keeps `shared` borrowed to
   the end of its scope, as if the list's drop could use it, though it holds no reference: Rust's
   drop check accepts it, and t-grep moved its walk into a function of its own.
-- t-grep's queue of files spins, where a `Condvar` (0.149.0) sleeps: in a copy, 48 threads take 2.9 s
-  of CPU where they took 23.6, and 0.44 s in all where they took 0.61. Its `FRICTION.md` and README
-  say it spins.
-- t-grep interpreted takes 8.9 s for `apple tests/tree` on twelve threads and 5.4 on one, and it
-  isn't the spinning: with its queue on a `Condvar` it takes 9.2. Find what else each thread costs.
+- t-grep interpreted costs 0.3 s a thread, 4.7 s on one and 8.0 on twelve for `apple tests/tree`, and
+  it wasn't the spinning. 0.13 of it is the thread's 64 KiB buffer, as `List::filled` writes a slot
+  at a time, where a copy of as many takes 7 ms (`List::from_slice`): a fill of `Copy` values in one
+  step would help every interpreted program that makes a buffer. Find the rest.
 - Slice patterns, `[path] => ..` and `[first, rest @ ..]`: t-grep matches
   `(c.paths.len(), c.paths.first())` instead ("No slice patterns" in its `FRICTION.md`).
 - A quicker sort, once a program sorts enough for it to matter: `sort`, which allocates nothing,
@@ -215,8 +218,6 @@
 - t-metal's t-libs, 101 commits behind: `shell/t.toml` pins `b1e77f0` (t-libs#52, t 0.85.0), and
   `hashmap` has changed since (t-libs#68, t-libs#94). On t-libs' `f782a1d` with t 0.143.0,
   `tests/run.sh` passes with the same transcript, so bump the `rev`.
-- t-life's docs say its pool spins ("Waiting means spinning" in its `FRICTION.md`). On 0.149.0 it
-  sleeps, and takes 0.09 s of CPU in 4.8 paused on a terminal, where it took 119.
 - [t-life's terminal test checks the count, not the boards](backlog/t-life-terminal-test.md): it
   names no seed, so nothing compares what the engines draw, and with every engine's `load` broken
   it still passes.
@@ -546,6 +547,9 @@
 
 ## Done
 
+- t-grep's queue of files is a `Condvar`'s (t-grep#14): twelve threads take half the CPU they did, and
+  48 a twelfth. What was there to get right by hand, a count beside the queue and an order to read
+  things in, is gone.
 - 0.149.0: a thread that waits for another sleeps, at a `Mutex` and a `Barrier` too, where it kept a
   core busy: t-life, paused on a terminal, took 119 s of CPU in 4.8 and takes 0.09. `Condvar` waits
   until a closure finds what it wants in a mutex, `c.wait(&m, |q| q.pop_front())`, and an
@@ -581,7 +585,3 @@
   leads back to it, and a loop's `ends by hi - lo`, each time round. It calls only what ends, and
   whoever gives it an impl is asked that of the impl; core and alloc say it of 392 functions.
   A function whose type is a theorem no longer takes its reader to see that it ends.
-- 0.145.3: a compiled program that runs out of stack stops and says so, `runtime error: stack
-  overflow`, where a segmentation fault killed it and its last output was lost. And one thread's
-  stack never goes on in the next one's: a recursion of functions given arrays stepped over the
-  4 KiB between them, and safe code changed another thread's values, since threads came (0.56.0).
