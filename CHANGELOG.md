@@ -16,6 +16,12 @@ Slices and lists sort.
 - Comparing two strings, or two slices or lists of what ends, says that it
   `ends`, so that sorting them does.
 
+### Fixed
+
+- An error names a library's type in full where its path starts like that of
+  a trait of the prelude: `Ordering` with no `use` was told to be imported by
+  `use Ordering;`, as `core::cmp::Ord` is shown as `Ord`.
+
 ## 0.147.2 (2026-12-25)
 
 A refused proof says what's wanted and what's known in the program's own

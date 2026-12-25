@@ -184,13 +184,38 @@ where `B` is after `A` in the slice.
 **S4, how long it takes.** Merging two runs asks `O(m log(n / m))` times, the
 fewest that any way of merging can, but for a constant. Each halving moves
 at most `n` values, and there are `log n` of them. So sorting asks `O(n log
-n)` times, and swaps `O(n (log n)²)` times. It calls itself `log n` deep for the
-sort and `log n` more for the merge: fewer than 130 calls, of a slice as
+n)` times, and swaps `O(n (log n)²)` times. It calls itself `log n` deep for
+the sort and `log n` more for the merge: fewer than 130 calls, of a slice as
 long as can be.
 
 ## What it costs
 
-RESULTS
+`bench/sort/` sorts the same values with T's `sort`, Rust's two and C's
+`qsort`. Here is each in nanoseconds a value, the best of three, a million
+values in all, `n` at a time:
+
+| random values | n | T's `sort` | Rust's `sort` | `sort_unstable` | C's `qsort` |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `u64` | 10 | 11 | 9 | 8 | 20 |
+| | 100 | 34 | 10 | 7 | 35 |
+| | 1,000 | 67 | 12 | 10 | 50 |
+| | 100,000 | 145 | 19 | 15 | 85 |
+| | 1,000,000 | 191 | 21 | 16 | 99 |
+| 24 bytes, by a `u64` | 1,000 | 83 | 22 | 20 | 75 |
+| | 1,000,000 | 267 | 44 | 33 | 156 |
+| `String` | 1,000 | 198 | 65 | 58 | 122 |
+| | 1,000,000 | 659 | 265 | 179 | 337 |
+
+So of ten values it's as quick as any. Of random numbers it takes 5 times
+what Rust's does at a thousand and 9 at a million, and up to twice `qsort`.
+Of strings, where comparing is most of it, it takes 2 to 4 times Rust's.
+Rust's writes the values to a buffer and back, or to somewhere on the stack,
+with no branch to guess. A slice in order already takes 1 nanosecond a value
+of numbers, and Rust's 0.3. One that's back to front takes 25 at a million
+where Rust's, which looks for that, takes 0.6 (exercise 5).
+
+`t check` and `t build` read `core/slice/sort.t` with the rest of core: 5 ms
+more, of 230 for an empty program.
 
 ## How it was tried
 
@@ -199,12 +224,19 @@ length to 40 and some longer, whose keys are random with many ties, random
 with few, in order, back to front, two runs, and in order but for the last.
 What comes out has to be in order by key and then by tag, in which no two
 tie, so one answer passes. The same check, compiled, passed 1.76 million
-random lists of up to 400 values and 18 of 65,536 to a million. It sorts values that can't be dropped, by an
-order that's drawn at random and by two that contradict themselves, and
-counts the values after. And it counts how often the order is asked, for
+random lists of up to 400 values and 18 of 65,536 to a million. It sorts
+values that can't be dropped and counts them after, and sorts others by an
+order that's drawn at random and by two that contradict themselves, after
+which each is still there. And it counts how often the order is asked, for
 500 values in order and 500 that aren't, so a change to how it's done shows.
 
-MUTANTS
+24 changes to the code, each alone, all fail it: each question asked the
+other way round or with ties let through, in `insert`, `merge`, `Least` and
+`By`; a half not sorted, a run not merged, a rotation or a part of one left
+out; and each number of what's few one off. The first time, `Least` by `<=`
+passed, which made `sort` move values that tie: every tie was in a
+`sort_by_key`. So it sorts a type now whose own order ties values that
+differ.
 
 ## Decisions
 
