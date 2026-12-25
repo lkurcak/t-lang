@@ -43,6 +43,32 @@ fn within(o: Option<&[u8]>, p: (&[u8], bool)) -> u8 with {} {
     }
 }
 
+// What a slice's type says of its values is known of those a pattern takes
+// out, and of what's left's: a slice a call gives too, which no variable
+// holds.
+type Nonzero = { d: u8 | d > 0 };
+
+struct Digits { all: [Nonzero; 3] }
+
+impl Digits {
+    fn slice<'a>(&'a self) -> &'a [Nonzero] with {} { self.all.as_slice() }
+}
+
+fn by_first(ds: &Digits) -> u8 with {} {
+    match ds.slice() {
+        [d, ..] => 60 / *d,
+        [] => 0,
+    }
+}
+
+fn by_second(ds: &Digits, k: u8) -> u8 with {} {
+    match (ds.slice(), k) {
+        ([_, d, ..], 60) => 60 / *d,
+        ([_, rest @ ..], n) if rest.len() > 1 => n / rest[1],
+        _ => 0,
+    }
+}
+
 fn main(os: std::Os) -> Result<(), std::io::Error> {
     let mut out = os.stdout;
     let four: &[u8] = &[4];
@@ -57,5 +83,9 @@ fn main(os: std::Os) -> Result<(), std::io::Error> {
     out.line(&without_last(&[1, 2, 3]))?;         // expect: 2
     out.line(&within(Some(four), (two, true)))?;  // expect: 6
     out.line(&within(Some(four), (two, false)))?; // expect: 1
+    let ds = Digits { all: [2, 3, 5] };
+    out.line(&by_first(&ds))?;       // expect: 30
+    out.line(&by_second(&ds, 60))?;  // expect: 20
+    out.line(&by_second(&ds, 100))?; // expect: 20
     Ok(())
 }
