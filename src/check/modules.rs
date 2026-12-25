@@ -330,7 +330,6 @@ impl Modules {
         m == self.package_root(from)
             || self.package_named(from, &self.mods[m].path) == Some(m)
                 && self.unlisted(from, m).is_none()
-                && (!self.libraries.contains(&m) || self.target.has(&self.mods[m].path))
     }
 
     /// The binding of `name` in module `m`'s namespace `ns`, noting that
