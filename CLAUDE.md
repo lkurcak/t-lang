@@ -159,9 +159,9 @@ or a search is added.
 To try a change, build `t` with `cargo build --profile quick` and run `target/quick/t`, which the
 scripts here use unless told otherwise; a test that wants optimizing runs with
 `cargo test --profile quick`, not `--release`. Built incrementally, it rebuilds in 7 to 18 seconds
-after an edit to a function's body, where `--release`, one codegen unit and fat LTO, takes 100, and
-it checks 5 to 10% slower. So a `--release` build is for what's timed, below, as releases are built
-that way: agents' 413 `--release` builds took 12.5 hours in the 12 days to 9 December.
+after an edit to a function's body, where `--release`, one codegen unit and fat LTO, takes 100 to
+130, and it checks 5 to 10% slower. So a `--release` build is for what's timed, below, as releases
+are built that way: agents' 413 `--release` builds took 12.5 hours in the 12 days to 9 December.
 
 ## Speed
 

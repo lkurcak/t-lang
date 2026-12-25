@@ -54,8 +54,11 @@ debug = "line-tables-only"
 
 # One codegen unit and fat LTO, so the checker's hot loops (the borrow
 # checker's move analysis, choosing impls) are inlined across modules as a
-# whole, not as the split into units happens to fall: about a tenth faster
-# checking, for slower release builds.
+# whole, not as the split into units happens to fall: faster checking, for
+# slower release builds. Thin LTO over 16 units builds in 38 s where this
+# takes 134 (on four cores, 58 and 129), but checks 3 to 4% slower, and
+# t-grep 10%. Fat LTO over 16 takes a quarter off the build, and checks up
+# to 3% slower (0.149.0, the best of 15 rounds in turn, twice).
 [profile.release]
 codegen-units = 1
 lto = "fat"
@@ -63,8 +66,8 @@ lto = "fat"
 # For trying a change: `cargo build --profile quick`, `target/quick/t`.
 # Release's optimizations, built incrementally in many units without LTO:
 # after an edit to a function's body, a rebuild takes 7 to 18 seconds where
-# `--release` takes 100, and checking takes 5 to 10% longer. Releases, and
-# what's timed against them, are `--release` builds.
+# `--release` takes 100 to 130, and checking takes 5 to 10% longer.
+# Releases, and what's timed against them, are `--release` builds.
 [profile.quick]
 inherits = "release"
 codegen-units = 256
