@@ -69,10 +69,6 @@
   isn't updated for a new `t`, where eight pull requests since its port have followed T; t-lang's
   times it "at its commit pinned to that release", with no pin, and lists T's repos without it;
   forge-config's backlog would manage it. Nothing runs its games when T changes.
-- Light: t-chess's docs. The README says it's written for `t` 0.77.0; it needs 0.140.0, for
-  `main.run`. It and `main.t`'s doc say only `board::step` makes a square, where `main::square`,
-  `show`, `apply` and `castles` make them by arithmetic the checker proves. FRICTION.md says the
-  game "answers 200 recorded input scripts", of which 11 were kept. "colour" 5 times in `rules.t`.
 - [t-grep holds a file's lines until its search ends](backlog/t-grep-whole-file.md), on any
   number of threads: `tgrep fox big.txt | head -1` on 220 MB reads the whole file and holds 212
   MB, where ripgrep and GNU grep stop at once with 10. The file next in the walk's order can be
@@ -565,6 +561,8 @@
 
 ## Done
 
+- t-chess's docs say what's so (t-chess#10): it needs `t` 0.140.0, not 0.77.0, as an older one runs
+  its `tests/run.sh` to "ok" without playing a game; and squares are made by more than `board::step`.
 - 0.147.0: a call made only for what it proves, `by even(n);`: checked as any call, and never run,
   so a proof costs nothing as the program runs. It's refused if it couldn't be left out, as it has
   effects, may not end, or moves or changes something. The second of the four things that proving
@@ -600,13 +598,3 @@
   notes as an mdBook with no Rust Playground buttons, built by `scripts/site.py`, which lists the
   notes in their steps' order and fails on a link that goes nowhere, and published by a
   `pages.yml` of t-lang's own; the repo's homepage.
-- A rename, an editor's or a naming warning's fix's, checks the renamed program as `t check`
-  does, not with every library body in full: `t check` of a program with one badly cased name
-  0.25 s where it took 1.34, and `lsp`'s tests half as long. And Windows builds none of the
-  test binaries it doesn't run, and `programs_check_the_same_every_way` is two jobs: Windows's
-  job 4.0 and 4.1 minutes on CI where it took 4.5 to 4.7, the halves 2.4 to 2.8 where it took 4.1
-  to 4.3, and its own wait from opening to merge 4.8 minutes.
-- The library's unit tests in a Linux job of their own, `test (unit)` (forge#67's `unit-tests:
-  linux`), so no platform's test job builds the crate again for them, and the generated families
-  in three binaries of a job each: Windows's job 6.0 to 6.5 minutes to 4.2, Ubuntu's 6.2 to 2.6.
-  Defender's scanning off and a Dev Drive, tried on Windows's runners, made its build no quicker.
