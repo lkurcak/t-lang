@@ -35,13 +35,13 @@ fn main(os: std::Os) -> Result<(), std::io::Error> {
     out.line(&both(None))?;                             // expect: 9
     out.line(&or_leave(Some(([Fd { n: 1 }], 4))))?;     // expect: 5
     out.line(&or_leave(None))?;                         // expect: 8
-    let ab = [1u8, 2, 3];
-    let xs = ab.as_slice();
-    let ys = [1u8, 2];
-    out.line(&two(Some(&ys)))?;               // expect: 3
-    out.line(&two(Some(xs)))?;                // expect: 7
-    out.line(&two(None))?;                    // expect: 7
-    out.line(&two_or_leave((Some(&ys), 4)))?; // expect: 5
-    out.line(&two_or_leave((Some(xs), 4)))?;  // expect: 6
+    let three = [1u8, 2, 3];
+    let xs = three.as_slice();
+    let ys = xs.split_at(2).unwrap().0;
+    out.line(&two(Some(ys)))?;               // expect: 3
+    out.line(&two(Some(xs)))?;               // expect: 7
+    out.line(&two(None))?;                   // expect: 7
+    out.line(&two_or_leave((Some(ys), 4)))?; // expect: 5
+    out.line(&two_or_leave((Some(xs), 4)))?; // expect: 6
     Ok(())
 }
