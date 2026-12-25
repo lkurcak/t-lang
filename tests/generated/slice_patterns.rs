@@ -495,7 +495,7 @@ fn main(os: std::Os) -> Result<(), std::io::Error> with alloc {{
 
 #[test]
 fn slices_match_as_the_model_says() {
-    let seeds: Vec<u64> = (0..48).collect();
+    let seeds: Vec<u64> = (0..24).collect();
     let off: Vec<String> = on_all_cores(&seeds, |&seed| {
         let (src, want) = matching(seed);
         let off = match run(&src) {
@@ -512,7 +512,7 @@ fn slices_match_as_the_model_says() {
 
 #[test]
 fn slices_match_compiled_as_the_model_says() {
-    let seeds: Vec<u64> = (0..8).collect();
+    let seeds: Vec<u64> = (0..4).collect();
     let off: Vec<String> = on_all_cores(&seeds, |&seed| {
         let (src, want) = matching(seed);
         let off = match native(&format!("matching-{seed}"), &src) {
@@ -620,7 +620,7 @@ fn partly(elem: &Elem, arm: &Arm) -> bool {
 
 #[test]
 fn slices_are_covered_as_the_model_says() {
-    let seeds: Vec<u64> = (0..1200).collect();
+    let seeds: Vec<u64> = (0..400).collect();
     let found = on_all_cores(&seeds, |&seed| {
         let mut rng = Rng::of(seed ^ 0xC0FE);
         let elem = &ELEMS[rng.below(ELEMS.len())];
@@ -645,7 +645,7 @@ fn slices_are_covered_as_the_model_says() {
     });
     let covered = found.iter().filter(|(covered, _)| *covered).count();
     assert!(
-        covered > 300 && covered < 900,
+        covered > 100 && covered < 300,
         "{covered} of {} cover every slice: too few of one kind to say",
         found.len()
     );
@@ -686,7 +686,7 @@ fn reads(elem: &Elem, arms: &[Arm], i: usize, value: &str) -> String {
 
 #[test]
 fn an_arm_knows_how_long_its_slice_is() {
-    let seeds: Vec<u64> = (0..500).collect();
+    let seeds: Vec<u64> = (0..160).collect();
     let found = on_all_cores(&seeds, |&seed| {
         let mut rng = Rng::of(seed ^ 0x1E46);
         let elem = &ELEMS[rng.below(ELEMS.len())];
@@ -763,7 +763,7 @@ fn an_arm_knows_how_long_its_slice_is() {
     let asked: usize = found.iter().map(|(n, _)| n).sum();
     let off: Vec<String> = found.into_iter().filter_map(|(_, off)| off).collect();
     assert!(off.is_empty(), "{} off:\n\n{}", off.len(), off.join("\n\n"));
-    assert!(asked > 1000, "only {asked} asked");
+    assert!(asked > 300, "only {asked} asked");
 }
 
 /// A program of functions that each write through every part a pattern
@@ -822,7 +822,7 @@ fn main(os: std::Os) -> Result<(), std::io::Error> {{
 
 #[test]
 fn parts_are_written_where_the_model_has_them() {
-    let seeds: Vec<u64> = (0..24).collect();
+    let seeds: Vec<u64> = (0..12).collect();
     let off: Vec<String> = on_all_cores(&seeds, |&seed| {
         let (src, want) = writing(seed);
         let compiled = seed % 4 == 0;

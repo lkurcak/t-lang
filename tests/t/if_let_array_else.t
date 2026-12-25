@@ -19,11 +19,29 @@ fn or_leave(x: Option<([Fd; 1], u8)>) -> u8 with {} {
     close(a) ^ n
 }
 
+// Of a slice, that alternative is what's left: one of another length.
+fn two(x: Option<&[u8]>) -> u8 with {} {
+    if let Some([a, b]) = x { *a ^ *b } else { 7 }
+}
+
+fn two_or_leave(x: (Option<&[u8]>, u8)) -> u8 with {} {
+    let (Some([a, _]), n) = x else { return 6 };
+    *a ^ n
+}
+
 fn main(os: std::Os) -> Result<(), std::io::Error> {
     let mut out = os.stdout;
     out.line(&both(Some([Fd { n: 1 }, Fd { n: 2 }])))?; // expect: 3
     out.line(&both(None))?;                             // expect: 9
     out.line(&or_leave(Some(([Fd { n: 1 }], 4))))?;     // expect: 5
     out.line(&or_leave(None))?;                         // expect: 8
+    let ab = [1u8, 2, 3];
+    let xs = ab.as_slice();
+    let ys = [1u8, 2];
+    out.line(&two(Some(&ys)))?;               // expect: 3
+    out.line(&two(Some(xs)))?;                // expect: 7
+    out.line(&two(None))?;                    // expect: 7
+    out.line(&two_or_leave((Some(&ys), 4)))?; // expect: 5
+    out.line(&two_or_leave((Some(xs), 4)))?;  // expect: 6
     Ok(())
 }

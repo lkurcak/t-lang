@@ -526,6 +526,39 @@ fn hovers_and_goes_to_consts_in_patterns() {
     stop(child, c);
 }
 
+/// What names a slice's `..` is a variable, a slice
+/// (docs/143-slice-patterns.md).
+#[test]
+fn hovers_and_goes_to_the_name_of_whats_left_of_a_slice() {
+    let (child, mut c) = start();
+    let uri = "file:///tmp/slice_pattern.t";
+    let src = "fn f(xs: &[u8]) -> usize {\n    match xs {\n        [_, rest @ ..] => rest.len(),\n        [] => 0,\n    }\n}\nfn main() {\n    let _ = f(&[3]);\n}\n";
+    c.send(
+        json!({"jsonrpc": "2.0", "method": "textDocument/didOpen", "params": {
+            "textDocument": {"uri": uri, "languageId": "t", "version": 1, "text": src}
+        }}),
+    );
+    assert_eq!(c.diagnostics(), Vec::<Value>::new());
+    let at = |line: u32, character: u32| json!({"textDocument": {"uri": uri}, "position": {"line": line, "character": character}});
+    for (id, character) in [(2, 13), (3, 27)] {
+        c.send(json!({"jsonrpc": "2.0", "id": id, "method": "textDocument/hover", "params": at(2, character)}));
+        let hover = c.response(id)["result"].clone();
+        assert!(
+            hover["contents"]["value"]
+                .as_str()
+                .is_some_and(|v| v.contains("rest: &[u8]")),
+            "{hover}"
+        );
+    }
+    c.send(json!({"jsonrpc": "2.0", "id": 4, "method": "textDocument/definition", "params": at(2, 27)}));
+    let def = c.response(4)["result"].clone();
+    assert_eq!(
+        def["range"],
+        json!({"start": {"line": 2, "character": 12}, "end": {"line": 2, "character": 16}})
+    );
+    stop(child, c);
+}
+
 /// A hole's expression is code like any: what's in it hovers and goes to
 /// its definition.
 #[test]
