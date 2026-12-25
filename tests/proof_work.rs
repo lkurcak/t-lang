@@ -670,12 +670,14 @@ fn chained{j}(n: i32, k: u32) -> i32 with {{}} {{
     src + "fn main() {}\n"
 }
 
-// Two of each: 322 refutations and 180 cases; 412 and 248 with 0.138.1,
-// which walked each again.
+// Two of each: 368 refutations and 200 cases; 412 and 248 with 0.138.1,
+// which walked each again. They were 322 and 180 until 0.147.2, which asks
+// of an operator that fails in a function that can't panic whether it's
+// false that it's safe, to say so.
 #[test]
 fn guesses_that_fall_first_time_round_take_no_walk() {
     let w = work_of(&guesses_that_fall(2));
-    assert!(w.refutations <= 330 && w.cases <= 185, "{w:?}");
+    assert!(w.refutations <= 380 && w.cases <= 205, "{w:?}");
 }
 
 /// `k` sums in a loop, none of which can be proved not to overflow, in a

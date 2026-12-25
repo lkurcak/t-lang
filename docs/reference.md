@@ -807,7 +807,8 @@ invariant is what a parameter of the function was when it was called.
 any predicate. See [loop frames](52-loop-frames.md),
 [where a bound holds](92-where-a-bound-holds.md),
 [loop invariants](54-loop-invariants.md) and [counting](84-counting.md). Diagnostics explain the required condition, relevant known
-facts, and mutations that caused facts to be forgotten.
+facts, and mutations that caused facts to be forgotten, and say so where the
+condition is false whenever the program gets there, not only unproved.
 
 ### Ending
 

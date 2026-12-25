@@ -141,7 +141,7 @@ type error: can't prove `2 * s == n * (n + 1)` for the result of `gauss`
    |
 17 | fn gauss(n: u32) -> { s: u64 | 2 * s == n * (n + 1) } with {} { n as u64 * (n as u64 + 1) / 2 }
    |                                                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-   = note: required condition: 2 * (n + n * n / 2) == n + n * n
+   = note: required condition: 2 * ((n + n * n) / 2) == n + n * n
    = note: the current proof procedure could not establish this condition from the available facts; this does not show that it is false
    = note: known here: 0 <= n; n <= 4294967295
 ```
@@ -230,7 +230,7 @@ note: assignment in this loop may change `r`
    |
 33 |         r += 1;
    |         ^^^^^^
-note: facts from before this loop are not assumed for every iteration; an `invariant` on the loop can say what stays true each time round
+note: facts from before this loop are not assumed for every iteration, only its `invariant`, which can say more of what stays true each time round
   --> sums.t:32:5
    |
 32 |     while (r + 1) * (r + 1) <= n invariant r * r <= n {

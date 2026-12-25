@@ -1071,7 +1071,7 @@ mod tests {
                  q: u8 = 0;\n    for _x in a {\n        q = 100 / t.r;\n        if t.r < 100 {\n  \
                            t.r = t.r + 1;\n        }\n    }\n    q\n}\n\nfn count(a: &[u8; \
                  100]) -> u8 with {} {\n    let mut t = T { r: 1 };\n    up(&mut t, a)\n}",
-                "(*t).r",
+                "t.r",
             ),
         ] {
             let mut exe = program(count);

@@ -45,9 +45,3 @@ Found by the review of 18 Dec 2026, each checked against the code or a run of `t
   - `for x in it: a.iter() invariant ..` checks, and the loop's note suggests an `invariant`.
 
   What's left is its strings, and t-maze's matrix lent in a `for`.
-- "The logic can't bound `2 * i * (2 * i + 1)` from `i < 1000`": it can now. Both
-  `if j < 1000 { 2 * j * (2 * j + 1) }` and the product in `for i in 1..1000u32` check `with
-  {}`. 0.107.2 refused the `for` form, and step 124's bounded ranges fixed it. So
-  `sincos`'s `let i: { i: u32 | i >= 1 && i < 1000 } = if ..` in `core/float/fix.t` can go: a
-  change to `fix.t`, so it's checked against MPFR as `CLAUDE.md` says. What's left of the item
-  is the message's "known here", which leaves out the loop's bound when `1..129u16` is refused.

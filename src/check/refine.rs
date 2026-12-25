@@ -4368,6 +4368,11 @@ impl Checker {
             declared: Vec::new(),
             proved: HashSet::new(),
             own_conds: Vec::new(),
+            never_panics: f.effects.as_ref().is_some_and(|set| {
+                let panic =
+                    |e: &Effect| matches!(&e.kind, EffectKind::Named(n) if n.name == "panic");
+                !set.items.iter().any(panic)
+            }),
             excused: HashMap::new(),
             covered: HashMap::new(),
             kept: Vec::new(),
@@ -5180,6 +5185,10 @@ struct Walk<'c> {
     /// each with its condition, of what it was given (lemma C6 of
     /// docs/90-conditional-effects.md).
     own_conds: Vec<(Type, Formula)>,
+    /// Does the function say its effects, and `panic` in none of them? Then
+    /// an operator that isn't proved safe is an error, and worth more of an
+    /// explanation (`operator_proof`).
+    never_panics: bool,
     /// By site (`effects::Site::at`), the effects of its callee's that
     /// can't happen there, as their conditions are ruled out (lemma C3).
     excused: HashMap<NodeId, Vec<Type>>,
@@ -7074,7 +7083,7 @@ impl Walk<'_> {
             let Err(reason) = outcome else {
                 continue;
             };
-            let failure = self.proof_failure(reason, goal.as_ref().ok(), Some(val), &part.text());
+            let failure = self.refused(reason, goal.as_ref().ok(), Some(val), &part.text());
             self.failed(failure.attach(Error::ty(span, says(&part.binder, &part.text()))));
             // Assumed from here on, as if it had been proved.
             for part in &r.parts {
@@ -7504,7 +7513,7 @@ impl Walk<'_> {
             let what = "the loop's invariant, as the loop starts".to_string();
             self.need(r, &Val::Other, Env::Here, span, what)?;
         }
-        self.forget(changed, frames, span);
+        self.forget(changed, frames, span, !inv.is_empty());
         for r in &inv {
             if let Some(f) = self.pred(r, &Val::Other, Env::Here) {
                 self.fact(f);
@@ -7522,10 +7531,11 @@ impl Walk<'_> {
         changes: &[Invalidation],
         frames: &[(Place, Vec<String>)],
         loop_span: Span,
+        invariant: bool,
     ) {
         let kept = self.measures_now(frames);
         for change in changes {
-            self.invalidate_loop(change, loop_span);
+            self.invalidate_loop(change, loop_span, invariant);
             self.kill(change.place());
         }
         self.measures_kept(kept);

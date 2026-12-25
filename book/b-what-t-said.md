@@ -13,14 +13,16 @@ A refusal that's about a proof has notes under it, and they're where to look fir
 - `known here` is what the checker knows of the numbers in it, at that line. What's missing
   from it is usually the answer: a bound nobody stated, or a case nobody thought of.
 - `the current proof procedure could not establish this condition from the available facts;
-  this does not show that it is false` is under every one. Nearly always in this book the
+  this does not show that it is false` is under nearly every one. Nearly always in this book the
   condition *was* false for some input, and the fix was to the program.
   [Chapter 7](07-proofs-about-numbers.md#where-the-checker-stops) has the one that was true.
+  Where the condition is false every time, the note is `this is false whenever the program gets
+  here` instead.
 - `facts from before this loop are not assumed for every iteration` says the missing fact is
   one a loop has to keep: an `invariant`. [Chapter 6](06-search-and-sort.md#the-least-of-them).
 
-Some things in the notes look odder than they are. `2 * core::num::greatest::<isize>() + 1` is
-the greatest `usize`, said so that it's right on a machine of any size. A condition is often
+Some things in the notes look odder than they are. `core::num::greatest::<usize>()` is the
+greatest `usize`, said so that it's right on a machine of any size. A condition is often
 the arithmetic's own, solved for a variable: `-1 <= n && n <= 254` is what it takes for
 `n + 1` to fit a `u8`. And a remainder is written as the division it comes from: `6 * (n / 6)
 <= n && n <= 6 * (n / 6) + 5` says that `n % 6` is from 0 to 5, which is false of an `n` below
@@ -191,8 +193,9 @@ type error: can't prove `h < 24` for what's written through `self.hour`
   |
 6 |         self.hour = self.hour + 1;
   |                     ^^^^^^^^^^^^^
-  = note: required condition: h < 24
+  = note: required condition: self.hour <= 22
   = note: the current proof procedure could not establish this condition from the available facts; this does not show that it is false
+  = note: known here: self.hour <= 23; 0 <= self.hour
 ```
 
 **A `for`'s variable in its invariant.** An invariant is about what lives across the rounds,

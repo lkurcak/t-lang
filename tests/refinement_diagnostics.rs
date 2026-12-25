@@ -188,7 +188,7 @@ fn loops_explain_which_change_invalidated_the_entry_facts() {
         ),
         (
             include_str!("t/err_soundness_measure_loop_lend.t"),
-            "(*l)",
+            "*l",
             "mutable lending",
             "l.pop()",
             "while ",
@@ -418,11 +418,14 @@ fn main() { let a: [i64; 1] = [41]; let _ = inc(41); let _ = at(a.as_slice(), 0)
 fn what_is_known_names_only_what_is_in_scope() {
     // The value `?` takes apart is bound only in its `match`'s arm: once
     // the arms meet, it's out of scope, and the explanation doesn't list
-    // it among what's known.
+    // it among what's known, but what it says of `i`.
     let (_, rendered) = rejected(
         "fn small(n: usize) -> Option<{ v: usize | v < 4 }> {\n    if n < 4 { Some(n) } else { None }\n}\nfn next(n: usize) -> Option<{ v: usize | v < 4 }> {\n    let i = small(n)?;\n    Some(i + 1)\n}\nfn main() {}",
     );
-    assert!(rendered.contains("known here: 0 <= i"), "{rendered}");
+    assert!(
+        rendered.contains("known here: i <= 3; 0 <= i"),
+        "{rendered}"
+    );
     assert!(!rendered.contains("{try}"), "{rendered}");
 }
 
@@ -533,4 +536,425 @@ fn an_assignment_over_what_a_loop_forgot_is_the_loops_change() {
     let text = "assignment invalidated facts about the previous value of `i`";
     assert!(rendered.contains(text), "missing {text:?}:\n{rendered}");
     assert!(!rendered.contains("in this loop may change"), "{rendered}");
+}
+
+/// Refusals, each a program and all its first error says, but for the note
+/// that what couldn't be proved may still be true, which is there unless
+/// another says that it isn't.
+#[test]
+fn a_refusal_says_what_it_wants_and_what_is_known() {
+    // A list that takes eight, and says of each push whether it did.
+    const RING: &str = "\
+use alloc::list::List;
+#[derive(Discard)]
+struct Ring { items: List<u32> }
+impl Ring {
+    #[measure]
+    fn len(&self) -> usize { self.items.len() }
+    fn push(&mut self, n: u32) -> { ok: bool | ok == (old(self.len()) < 8) } with alloc
+        ensures self.len() == old(self.len()) + 1 || old(self.len()) >= 8 {
+        if self.items.len() < 8 { self.items.push(n); true } else { false }
+    }
+}
+fn sure(ok: { b: bool | b }) with {} { let _ = ok; }
+";
+    for (what, before, src, message, notes) in [
+        (
+            "what's divided has its parentheses",
+            "",
+            "\
+fn half(x: { x: u32 | (x + 1) / 2 == x }) with {} { let _ = x; }
+fn f(x: u32) with {} { half(x); }
+fn main() {}",
+            "can't prove `(x + 1) / 2 == x` for argument `x` of `half`",
+            &[
+                "required condition: (x + 1) / 2 == x",
+                "known here: 2 * ((x + 1) / 2) <= x + 1; x <= 2 * ((x + 1) / 2); 0 <= x; x <= 4294967295",
+            ][..],
+        ),
+        (
+            "a quotient multiplied has them, alone not",
+            "",
+            "\
+fn f(x: u32) -> { r: u32 | r == 4 * (x / 4) && x / 4 < 9 } with {} { x }
+fn main() {}",
+            "can't prove `r == 4 * (x / 4) && x / 4 < 9` for the result of `f`",
+            &[
+                "required condition: x == 4 * (x / 4) && x / 4 <= 8",
+                "known here: 4 * (x / 4) <= x; x <= 4 * (x / 4) + 3; 0 <= x; x <= 4294967295",
+            ][..],
+        ),
+        (
+            "false of the value given",
+            "",
+            "\
+fn letter(i: { i: u8 | i < 26 }) with {} { let _ = i; }
+fn main() { letter(30); }",
+            "can't prove `i < 26` for argument `i` of `letter`",
+            &[
+                "required condition: i < 26",
+                "this is false whenever the program gets here: the value is 30",
+            ][..],
+        ),
+        (
+            "false by what's known",
+            "",
+            "\
+fn letter(i: { i: u8 | i < 26 }) with {} { let _ = i; }
+fn f(n: u8) with {} { if n > 30 { letter(n); } }
+fn main() {}",
+            "can't prove `i < 26` for argument `i` of `letter`",
+            &[
+                "required condition: n <= 25",
+                "this is false whenever the program gets here",
+                "known here: 31 <= n; n <= 255",
+            ][..],
+        ),
+        (
+            "false of some of what's known",
+            "",
+            "\
+fn letter(i: { i: u8 | i < 26 }) with {} { let _ = i; }
+fn f(n: u8) with {} { if n > 20 { letter(n); } }
+fn main() {}",
+            "can't prove `i < 26` for argument `i` of `letter`",
+            &[
+                "required condition: n <= 25",
+                "known here: 21 <= n; n <= 255",
+            ][..],
+        ),
+        (
+            "false for an operator",
+            "",
+            "\
+fn f(n: u8) -> u8 with {} { let m = n; 7 / (m - n) }
+fn main() {}",
+            "`/` may panic, but `f` doesn't say `with panic`",
+            &[
+                "required condition: m != n",
+                "this is false whenever the program gets here",
+                "known here: m == n; 0 <= n; n <= 255; 0 <= m; m <= 255",
+            ][..],
+        ),
+        (
+            "never true",
+            "",
+            "\
+fn absurd(u: { u: () | false }) with {} { let _ = u; }
+fn f(n: u8) with {} { if n > 3 { absurd(()); } }
+fn main() {}",
+            "can't prove `false` for argument `u` of `absurd`",
+            &[
+                "required condition: false",
+                "this is never true, so the program must never get here, and what's known doesn't show that it doesn't",
+            ][..],
+        ),
+        (
+            "a field that's written",
+            "",
+            "\
+#[derive(Discard)]
+struct Clock { hour: { h: u32 | h < 24 } }
+impl Clock { fn tick(&mut self) with {} { self.hour = self.hour + 1; } }
+fn main() {}",
+            "can't prove `h < 24` for what's written through `self.hour`",
+            &[
+                "required condition: self.hour <= 22",
+                "known here: self.hour <= 23; 0 <= self.hour",
+            ][..],
+        ),
+        (
+            "an element that's pushed",
+            "",
+            "\
+use alloc::list::List;
+fn f(l: &mut List<{ x: u8 | x < 9 }>, n: u8) with alloc { if n < 20 { l.push(n); } }
+fn main() {}",
+            "can't prove `x < 9` for argument `v` of `push`",
+            &[
+                "required condition: n <= 8",
+                "known here: n <= 19; 0 <= n",
+            ][..],
+        ),
+        (
+            "what was known of the value before",
+            "",
+            "\
+fn at(a: &[u8], i: { i: usize | i < a.len() }) with {} { let _ = (a, i); }
+fn f(a: &[u8]) with {} {
+    let mut i: usize = 0;
+    while i < a.len() {
+        i = i + 1;
+        at(a, i);
+    }
+}
+fn main() {}",
+            "can't prove `i < a.len()` for argument `i` of `at`",
+            &[
+                "required condition: i < a.len()",
+                "known here: 0 < i; i <= a.len(); 0 <= a.len(); a.len() <= core::num::greatest::<isize>(); i <= core::num::greatest::<usize>()",
+                "assignment invalidated facts about the previous value of `i`",
+            ][..],
+        ),
+        (
+            "an invariant, by what the call gives",
+            RING,
+            "\
+fn f(ring: &mut Ring) with alloc {
+    let mut n: u32 = 1;
+    if ring.len() == 0 {
+        while n <= 10 invariant ring.len() == n - 1 {
+            sure(ring.push(n));
+            n = n + 1;
+        }
+    }
+}
+fn main() {}",
+            "can't prove `b` for argument `ok` of `sure`",
+            &[
+                "required condition: the value is true",
+                "known here: n <= 10; the value == (n <= 8); ring.items.len() == n || 9 <= n; 0 <= n; 0 <= ring.items.len(); ring.items.len() <= core::num::greatest::<isize>()",
+                "mutable lending invalidated facts about the previous value of `*ring`",
+                "assignment in this loop may change `n`",
+                "facts from before this loop are not assumed for every iteration, only its `invariant`, which can say more of what stays true each time round",
+            ][..],
+        ),
+        (
+            "an invariant, of what's gone",
+            RING,
+            "\
+fn f(ring: &mut Ring) with alloc {
+    let mut n: u32 = 1;
+    if ring.len() == 0 {
+        while n <= 10 invariant ring.len() < n {
+            sure(ring.push(n));
+            n = n + 1;
+        }
+    }
+}
+fn main() {}",
+            "can't prove `b` for argument `ok` of `sure`",
+            &[
+                "required condition: the value is true",
+                "known here: n <= 10; 0 <= n; 0 <= ring.items.len(); ring.items.len() <= core::num::greatest::<isize>()",
+                "mutable lending invalidated facts about the previous value of `*ring`: ring.items.len() < n",
+                "assignment in this loop may change `n`",
+                "facts from before this loop are not assumed for every iteration, only its `invariant`, which can say more of what stays true each time round",
+            ][..],
+        ),
+        (
+            "what an assignment lost",
+            "",
+            "\
+fn get() -> u32 with {} { 3 }
+fn small(n: { n: u32 | n < 9 }) with {} { let _ = n; }
+fn f(mut a: u32) with {} { if a < 9 { a = get(); small(a); } }
+fn main() {}",
+            "can't prove `n < 9` for argument `n` of `small`",
+            &[
+                "required condition: a <= 8",
+                "known here: 0 <= a; a <= 4294967295",
+                "assignment invalidated facts about the previous value of `a`: a <= 8",
+            ][..],
+        ),
+        (
+            "what two changes lost, each its own",
+            "",
+            "\
+fn get() -> u32 with {} { 3 }
+fn less(b: u32, a: { a: u32 | a < b }) with {} { let _ = (a, b); }
+fn f(mut a: u32, mut b: u32) with {} { if a < b { a = get(); b = get(); less(b, a); } }
+fn main() {}",
+            "can't prove `a < b` for argument `a` of `less`",
+            &[
+                "required condition: a < b",
+                "known here: 0 <= a; a <= 4294967295; 0 <= b; b <= 4294967295",
+                "assignment invalidated facts about the previous value of `b`",
+                "assignment invalidated facts about the previous value of `a`: a < b",
+            ][..],
+        ),
+        (
+            "the greatest usize, and a field behind a reference",
+            "",
+            "\
+#[derive(Discard)]
+struct Grid { w: usize, h: usize }
+fn f(g: &Grid) -> usize with {} { g.w + g.h }
+fn main() {}",
+            "`+` may panic, but `f` doesn't say `with panic`",
+            &[
+                "required condition: 0 <= g.w + g.h && g.w + g.h <= core::num::greatest::<usize>()",
+                "known here: 0 <= g.w; g.w <= core::num::greatest::<usize>(); 0 <= g.h; g.h <= core::num::greatest::<usize>()",
+            ][..],
+        ),
+        (
+            "a reference alone",
+            "",
+            "\
+fn f(r: &u8) -> { v: u8 | v < 9 } with {} { *r }
+fn main() {}",
+            "can't prove `v < 9` for the result of `f`",
+            &[
+                "required condition: *r <= 8",
+                "known here: 0 <= *r; *r <= 255",
+            ][..],
+        ),
+        (
+            "what another package keeps to itself",
+            "",
+            "\
+use alloc::list::List;
+fn f(l: List<u8>) -> { v: usize | v < 9 } with {} { l.len() }
+fn main() {}",
+            "can't prove `v < 9` for the result of `f`",
+            &[
+                "required condition: l.len() <= 8",
+                "known here: 0 <= l.len(); l.len() <= core::num::greatest::<isize>()",
+            ][..],
+        ),
+        (
+            "more is known than there's room for",
+            "",
+            "\
+fn f(a: u8, b: u8, c: u8, d: u8, x: { x: u8 | a < b && b < c && c < d && d < x }) -> { v: u8 | v < 9 } with {} {
+    if a > 1 { if b > 2 { if c > 3 { if d > 4 { if x < 200 { return x; } } } } }
+    0
+}
+fn main() {}",
+            "can't prove `v < 9` for the result of `f`",
+            &[
+                "required condition: x <= 8",
+                "known here: a < b; b < c; c < d; d < x; x <= 199; 0 <= x",
+            ][..],
+        ),
+        (
+            "a loop's end",
+            "",
+            "\
+fn f(n: u32) with {} { let mut i: u32 = 0; while i < n ends by n - i { if i == 3 { continue; } i += 1; } }
+fn main() {}",
+            "can't prove `n - i`, which the loop ends by, goes down each time round",
+            &[
+                "required condition: `n - i` is less than it was",
+                "this is false whenever the program gets here",
+                "it must be less than it was, and what it was at least 0; of several, the first that changes",
+            ][..],
+        ),
+        (
+            "a `for`'s variable, by what it goes over",
+            "",
+            "\
+fn small(n: { n: u16 | n < 9 }) with {} { let _ = n; }
+fn f(n: u16) with {} { for i in 1..n { small(i); } }
+fn main() {}",
+            "can't prove `n < 9` for argument `n` of `small`",
+            &[
+                "required condition: i <= 8",
+                "known here: i < n; 0 < i; 0 <= n; n <= 65535; i <= 65535",
+            ][..],
+        ),
+        (
+            "a `for`'s variable, of an index",
+            "",
+            "\
+fn f(s: &[u8]) with {} { for i in 0..s.len() { let _ = s[i + 1]; } }
+fn main() {}",
+            "can't prove `i < self.len()` for argument `i` of `index`",
+            &[
+                "required condition: i <= s.len() - 2",
+                "known here: i < s.len(); 0 < s.len(); s.len() <= core::num::greatest::<isize>(); 0 <= i; i <= core::num::greatest::<usize>()",
+            ][..],
+        ),
+        (
+            "bounds that meet, and one looser than another",
+            "",
+            "\
+fn small(n: { n: u8 | n < 9 }) with {} { let _ = n; }
+fn f(n: u8, m: u8) with {} { if n < 50 { if n <= m { if n >= m { if n < 20 { small(n); } } } } }
+fn main() {}",
+            "can't prove `n < 9` for argument `n` of `small`",
+            &[
+                "required condition: n <= 8",
+                "known here: n == m; n <= 19; 0 <= n; 0 <= m; m <= 255",
+            ][..],
+        ),
+        (
+            "of a value that has no name and may not be there",
+            "",
+            "\
+fn small(o: Option<{ n: u8 | n < 9 }>) with {} { let _ = o; }
+fn f(o: Option<u8>, x: { x: u8 | x > 20 }) with {} { small(o.map(|_n: u8| x)); }
+fn main() {}",
+            "can't prove `n < 9` for argument `o` of `small`",
+            &[
+                "required condition: n < 9",
+                "known here: 21 <= x; x <= 255",
+            ][..],
+        ),
+        (
+            "false of a value that may be there",
+            "",
+            "\
+fn one(o: (bool, Option<{ n: u8 | n < 9 }>)) with {} { let _ = o; }
+fn f(o: Option<u8>, x: { x: u8 | x > 20 }) with {} { one((true, o.map(|_n: u8| x))); }
+fn main() {}",
+            "can't prove `n < 9` for argument `o` of `one`",
+            &[
+                "required condition: the value <= 8",
+                "this is false of a value that may be there",
+                "known here: 21 <= x; the value == x; x <= 255; 0 <= the value; the value <= 255",
+            ][..],
+        ),
+        (
+            "false of the value there",
+            "",
+            "\
+use alloc::list::List;
+fn f(l: &mut List<{ n: u8 | n < 9 }>) with alloc { l.push(99); }
+fn main() {}",
+            "can't prove `n < 9` for argument `v` of `push`",
+            &[
+                "required condition: n < 9",
+                "this is false of a value that may be there: 99",
+            ][..],
+        ),
+        (
+            "one of two values",
+            "",
+            "\
+fn small(n: { n: u8 | n < 9 }) with {} { let _ = n; }
+fn f(c: bool) with {} { small(if c { 3 } else { 99 }); }
+fn main() {}",
+            "can't prove `n < 9` for argument `n` of `small`",
+            &[
+                "required condition: the value <= 8",
+                "known here: 0 <= the value; the value <= 255",
+            ][..],
+        ),
+        (
+            "a loop's end, whose second value can't be said",
+            "",
+            "\
+fn f(n: u64) with {} {
+    let a: u32 = 5;
+    let mut i = n;
+    while i > 0 ends by a, i * 18446744073709551615 * 18446744073709551615 { i -= 1; }
+}
+fn main() {}",
+            "can't prove `a, i * 18446744073709551615 * 18446744073709551615`, which the loop ends by, goes down each time round",
+            &[
+                "required condition: `a, i * 18446744073709551615 * 18446744073709551615` is less than it was",
+                "it must be less than it was, and what it was at least 0; of several, the first that changes",
+            ][..],
+        ),
+    ] {
+        let (error, rendered) = rejected(&format!("{before}{src}"));
+        assert_eq!(error.message, message, "{what}:\n{rendered}");
+        let may_be_true = "this does not show that it is false";
+        let (maybe, said): (Vec<&str>, Vec<&str>) =
+            (error.notes.iter().map(|(_, n)| n.as_str())).partition(|n| n.contains(may_be_true));
+        assert_eq!(said, notes, "{what}:\n{rendered}");
+        let isnt = |n: &&str| n.starts_with("this is false") || n.starts_with("this is never true");
+        assert_eq!(maybe.is_empty(), said.iter().any(isnt), "{what}:\n{rendered}");
+    }
 }

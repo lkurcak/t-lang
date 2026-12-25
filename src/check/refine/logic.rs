@@ -59,6 +59,8 @@ use std::collections::{BTreeMap, HashMap};
 
 #[cfg(test)]
 mod generated_tests;
+mod known;
+pub(super) mod text;
 
 /// A variable of the logic, by number (see `Kind`).
 pub(crate) type Var = u32;
@@ -417,29 +419,6 @@ impl Lin {
         self.terms.is_empty().then_some(self.k)
     }
 
-    /// The sum, as source text, if all its variables can be named.
-    pub(crate) fn text(&self, name: &impl Fn(Var) -> Option<String>) -> Option<String> {
-        let mut out = String::new();
-        for &(v, c) in &self.terms {
-            let n = name(v)?;
-            let sign = if c < 0 { "-" } else { "+" };
-            match (out.is_empty(), c.unsigned_abs()) {
-                (true, 1) if c < 0 => out = format!("-{n}"),
-                (true, 1) => out = n,
-                (true, m) if c < 0 => out = format!("-{m} * {n}"),
-                (true, m) => out = format!("{m} * {n}"),
-                (false, 1) => out = format!("{out} {sign} {n}"),
-                (false, m) => out = format!("{out} {sign} {m} * {n}"),
-            }
-        }
-        Some(match (out.is_empty(), self.k) {
-            (true, k) => k.to_string(),
-            (false, 0) => out,
-            (false, k) if k < 0 => format!("{out} - {}", k.unsigned_abs()),
-            (false, k) => format!("{out} + {k}"),
-        })
-    }
-
     pub(crate) fn as_var(&self) -> Option<Var> {
         match self.terms.as_slice() {
             [(v, 1)] if self.k == 0 => Some(*v),
@@ -564,6 +543,18 @@ impl Formula {
         })
     }
 
+    /// The `bool` variable that it says is true, if that's what it says:
+    /// of an integer, `1 - n <= 0` is `0 < n`.
+    pub(crate) fn as_holds(&self, kinds: &[Kind]) -> Option<Var> {
+        match self {
+            Formula::Le(l) if l.k == 1 => match l.terms.as_slice() {
+                &[(v, -1)] if kinds.get(v as usize) == Some(&Kind::Bool) => Some(v),
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+
     pub(crate) fn not(self) -> Formula {
         match self {
             Formula::True => Formula::False,
@@ -655,117 +646,6 @@ impl Formula {
             Formula::Not(f) => f.vars(out),
             Formula::And(fs) | Formula::Or(fs) => fs.iter().for_each(|f| f.vars(out)),
         }
-    }
-
-    /// A source-level condition, if all its values can be named here.
-    /// Formatting uses magnitudes, so even i128::MIN needs no negation.
-    pub(crate) fn text(&self, name: &impl Fn(Var) -> Option<String>) -> Option<String> {
-        self.text_bounded(name, &mut 80)
-    }
-
-    fn text_bounded(
-        &self,
-        name: &impl Fn(Var) -> Option<String>,
-        budget: &mut usize,
-    ) -> Option<String> {
-        *budget = budget.checked_sub(1)?;
-        Some(match self {
-            Self::True => "true".into(),
-            Self::False => "false".into(),
-            Self::Le(l) | Self::Eq(l) => {
-                *budget = budget.checked_sub(l.terms.len())?;
-                if let Some(k) = l.as_constant() {
-                    return Some(
-                        (if matches!(self, Self::Le(_)) {
-                            k <= 0
-                        } else {
-                            k == 0
-                        })
-                        .to_string(),
-                    );
-                }
-                let strict = matches!(self, Self::Le(_)) && l.k == 1;
-                let (mut left, mut right) = (Vec::new(), Vec::new());
-                for &(v, c) in &l.terms {
-                    let n = name(v)?;
-                    let term = match c.unsigned_abs() {
-                        1 => n,
-                        c => format!("{c} * {n}"),
-                    };
-                    if c > 0 {
-                        left.push(term)
-                    } else {
-                        right.push(term)
-                    }
-                }
-                if l.k != 0 && !strict {
-                    if left.is_empty() && !right.is_empty() {
-                        left.push(l.k.to_string())
-                    } else if l.k > 0 {
-                        right.push(format!("-{}", l.k))
-                    } else {
-                        right.push(l.k.unsigned_abs().to_string())
-                    }
-                }
-                let side = |xs: Vec<String>| {
-                    if xs.is_empty() {
-                        "0".into()
-                    } else {
-                        xs.join(" + ").replace(" + -", " - ")
-                    }
-                };
-                let op = if strict {
-                    "<"
-                } else if matches!(self, Self::Le(_)) {
-                    "<="
-                } else {
-                    "=="
-                };
-                format!("{} {op} {}", side(left), side(right))
-            }
-            Self::Not(f) => {
-                let text = f.text_bounded(name, budget)?;
-                if text == "true" {
-                    return Some("false".into());
-                }
-                if text == "false" {
-                    return Some("true".into());
-                }
-                match &**f {
-                    Self::Eq(_) => text.replace(" == ", " != "),
-                    Self::Le(l) if l.k == 1 => text.replace(" < ", " >= "),
-                    Self::Le(_) => text.replace(" <= ", " > "),
-                    _ => format!("!({text})"),
-                }
-            }
-            Self::And(fs) | Self::Or(fs) => {
-                let and = matches!(self, Self::And(_));
-                let (identity, stop) = if and {
-                    ("true", "false")
-                } else {
-                    ("false", "true")
-                };
-                let mut parts = Vec::new();
-                for f in fs {
-                    let text = f.text_bounded(name, budget)?;
-                    if text == stop {
-                        return Some(text);
-                    }
-                    if text != identity {
-                        parts.push(if matches!(f, Self::And(_) | Self::Or(_)) {
-                            format!("({text})")
-                        } else {
-                            text
-                        });
-                    }
-                }
-                if parts.is_empty() {
-                    identity.into()
-                } else {
-                    parts.join(if and { " && " } else { " || " })
-                }
-            }
-        })
     }
 
     /// The same statement with negations only on atoms, and those turned
@@ -2174,27 +2054,6 @@ mod tests {
         assert_eq!(
             valid(&facts, &Formula::Le(x()), &vec![i64(); 31]),
             Err(Failure::ConstraintLimit)
-        );
-    }
-
-    #[test]
-    fn readable_conditions_include_extreme_coefficients() {
-        let names = |v| {
-            Some(if v == 0 {
-                "index".into()
-            } else {
-                "items.len()".into()
-            })
-        };
-        assert_eq!(
-            Formula::lt(&x(), &y()).unwrap().text(&names).unwrap(),
-            "index < items.len()"
-        );
-        assert_eq!(
-            Formula::Le(x().scale(i128::MIN).unwrap())
-                .text(&names)
-                .unwrap(),
-            "0 <= 170141183460469231731687303715884105728 * index"
         );
     }
 
