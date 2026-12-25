@@ -13,3 +13,5 @@ editors/tree-sitter-t/src/node-types.json   linguist-generated -diff
 
 # What `t doc` shows and writes, compared byte for byte too (tests/api.rs).
 tests/api/** text eol=lf
+# And what `t test` says of a library's examples (tests/cli.rs).
+tests/examples/** text eol=lf
