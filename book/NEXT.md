@@ -35,3 +35,7 @@ The next edition takes them in and empties this (`CLAUDE.md`, The book).
 - Chapters 6 and 7 and appendix B count with a `while` where a `for`'s `invariant` needs its
   variable. A name for the iterator says it, and did before the book: `for i in it: 0..n invariant
   s <= it.start() * 1000`.
+- Appendix D sends the reader to the library's files, which "are meant to be read". Since 0.150.0
+  the site has a page for each module, and `t doc List::push` says what one thing is: appendix C
+  has no word of `t doc`, and chapter 1 could show it where the reader first asks what `out.line`
+  takes.

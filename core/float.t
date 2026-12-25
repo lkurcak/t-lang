@@ -74,6 +74,9 @@ fn by_keys(a: u64, b: u64) -> Ordering with {} ends {
     if a < b { Ordering::Less } else if a == b { Ordering::Equal } else { Ordering::Greater }
 }
 
+/// `f64`: a number of IEEE 754's binary64, a sign and 53 bits of precision,
+/// from about 4.9e-324 to 1.8e308 on either side of 0, or an infinity, or a
+/// NaN. What it has beyond the operators is `Float`'s, as `f32` has it too.
 impl f64 {
     /// Its bits: the sign, then 11 of the exponent, then 52 of the
     /// significand, as IEEE 754 lays them out.
@@ -85,6 +88,9 @@ impl f64 {
     export fn from_bits(b: u64) -> f64 ends;
 }
 
+/// `f32`: a number of IEEE 754's binary32, a sign and 24 bits of precision,
+/// from about 1.4e-45 to 3.4e38 on either side of 0, or an infinity, or a
+/// NaN. What it has beyond the operators is `Float`'s, as `f64` has it too.
 impl f32 {
     /// Its bits: the sign, then 8 of the exponent, then 23 of the
     /// significand.

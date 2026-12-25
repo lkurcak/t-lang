@@ -74,10 +74,13 @@ The language's decisions are in each step's doc, `docs/NN-*.md`, under its own
 
 ## The site
 
-T's site, `lkurcak.github.io/t-lang`, is the README, the book, `docs/reference.md` and the design
-notes as an mdBook (`site/book.toml`), built by `python3 scripts/site.py`, with the mdBook
-`pages.yml` pins on `PATH` or in `$MDBOOK`, into `target/site/book`. `pages.yml` builds it on a
-pull request that changes them and publishes it from `main`. A new design note is on it with
+T's site, `lkurcak.github.io/t-lang`, is the README, the book, `docs/reference.md`, the library
+from its doc comments and the design notes as an mdBook (`site/book.toml`), built by `python3
+scripts/site.py`, with the mdBook `pages.yml` pins on `PATH` or in `$MDBOOK` and the checkout's
+`target/quick/t`, or `$T`, whose `t doc --out` writes the library's pages, into
+`target/site/book`. `pages.yml` builds it on a pull request that changes them and publishes it
+from `main`. What core, alloc and std export has a doc comment, whose first sentence says what it
+is alone, as lists show only that (`docs/142-library-pages.md`; `tests/api.rs` asks for one). A new design note is on it with
 nothing added, as its `SUMMARY.md` is written from the notes' titles in the order of their steps,
 and a new page of the book's by its file's name, unless that's in capitals; a link to a file
 of the repo that isn't a page goes to GitHub, and one to a file or a heading that isn't there

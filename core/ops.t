@@ -321,7 +321,11 @@ export enum ControlFlow<B, C> { Continue(C), Break(B) }
 /// so `?` returns early only into a type with the same `Residual`. Neither
 /// method has effects, so neither has a `?`.
 export trait Try {
+    /// What `e?` gives where it goes on: the `T` of an `Option<T>`.
     type Output;
+
+    /// What it stops with, and hands on: the `Err` of a `Result`, whose type
+    /// says that it holds no `Ok`.
     type Residual;
 
     /// Go on with what's in it, or stop with the rest.
