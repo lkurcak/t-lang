@@ -508,7 +508,14 @@ fn resolve_in(
     };
     match &t.kind {
         TypeExprKind::Proj(inner, tr, name) => {
-            let inner = go_any(inner, lifetimes, binder)?;
+            let inner = go_any(inner, lifetimes, binder).map_err(|mut e| {
+                if let TypeExprKind::Named(start, _) = &inner.kind
+                    && e.message == format!("unknown type `{start}`")
+                {
+                    e.message = super::meant::unknown_start(start);
+                }
+                e
+            })?;
             proj(inner, tr.as_ref(), name, t, Kind::Type)
         }
         // Where a refinement can be, it's of the type it refines (see

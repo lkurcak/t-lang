@@ -487,6 +487,19 @@ impl Modules {
         self.library(name).or(dep.map(|&(_, m)| m))
     }
 
+    /// The names of the packages a path in module `from` can start with.
+    pub(crate) fn packages_named(&self, from: usize) -> Vec<&str> {
+        let deps = self
+            .deps
+            .get(&self.package_root(from))
+            .into_iter()
+            .flatten();
+        let libraries = self.libraries.iter().filter(|&&l| self.nameable(l, from));
+        (deps.map(|(name, _)| name.as_str()))
+            .chain(libraries.map(|&l| self.mods[l].path.as_str()))
+            .collect()
+    }
+
     /// The library built in whose root is `root`, if it's one that a path
     /// in module `from` can't start with, as its package doesn't list it.
     pub(crate) fn unlisted(&self, from: usize, root: usize) -> Option<&str> {
@@ -2177,6 +2190,9 @@ impl Rewrite<'_> {
                     self.pattern(&mut l.pat)?;
                 }
             }
+        }
+        if let ExprKind::As(_, t) = &mut e.kind {
+            self.ty(t)?;
         }
         // The bound a clause of an invariant hangs on.
         if let ExprKind::Where(_, g) = &mut e.kind {

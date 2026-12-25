@@ -87,7 +87,7 @@ impl Meant {
 
     /// That there are items at `paths`, if there are any.
     fn paths(paths: &[String]) -> Option<Meant> {
-        let paths: Vec<&str> = paths.iter().map(String::as_str).collect();
+        let paths: Vec<&str> = paths.iter().take(MOST).map(String::as_str).collect();
         let mut meant = Meant::one_of("there's", &paths, Span::new(0, 0))?;
         meant.fix = None;
         Some(meant)
@@ -356,10 +356,9 @@ impl Modules {
             None => None,
         };
         // Another item of the module.
-        let module_or_type = |item| ends || matches!(item, Item::Mod(_) | Item::Type(_));
         let mut names = Vec::new();
         if !ends || ns != Some(Ns::Values) {
-            names.extend(self.seen(m, from, Ns::Types, module_or_type));
+            names.extend(self.seen(m, from, Ns::Types, |_| true));
         }
         if ends && ns != Some(Ns::Types) {
             names.extend(self.seen(m, from, Ns::Values, |_| true));
@@ -415,20 +414,33 @@ fn extreme(ty: &str, name: &str) -> Option<String> {
     })
 }
 
-/// Adds to `e`, if it's that a type or trait is unknown, what was meant,
-/// where that's known: one that a library has, which isn't in the prelude,
-/// with a fix that imports it into the innermost module of the program
-/// around it, `use alloc::boxed::Box;` for `Box`; or one that's named
-/// nearly so.
-pub(super) fn type_or_trait(prog: &Program, modules: &Modules, e: &mut Error) {
-    let unknown = |what: &str| {
-        let rest = e.message.strip_prefix(&format!("unknown {what} `"))?;
-        Some(rest.strip_suffix('`')?.to_string())
-    };
-    let (name, a_trait) = match (unknown("type"), unknown("trait")) {
-        (Some(name), _) => (name, false),
-        (None, Some(name)) => (name, true),
-        (None, None) => return,
+/// The error, less its place, for the name `start`, which nothing has, where
+/// a path goes on from it: `start::f`. A type's name is no module's.
+pub(super) fn unknown_start(start: &str) -> String {
+    match start.starts_with(char::is_uppercase) {
+        true => format!("unknown type `{start}`"),
+        false => format!("unknown type or module `{start}`"),
+    }
+}
+
+/// Adds to `e`, if it's that a type, trait or module is unknown, what was
+/// meant, where that's known: one that's elsewhere, for the innermost
+/// module of the program around it to import, `use alloc::boxed::Box;` for
+/// `Box`, or if it's a module for the path to begin with, `core::mem` for
+/// `mem`; or one that's named nearly so.
+pub(super) fn unknown(prog: &Program, modules: &Modules, e: &mut Error) {
+    let kinds = [
+        ("unknown type `", [true, false, false]),
+        ("unknown trait `", [false, true, false]),
+        ("unknown module `", [false, false, true]),
+        ("unknown type or module `", [true, false, true]),
+    ];
+    let found = kinds.iter().find_map(|(start, kinds)| {
+        let name = e.message.strip_prefix(start)?.strip_suffix('`')?;
+        Some((name.to_string(), *kinds))
+    });
+    let Some((name, [types, traits, mods])) = found else {
+        return;
     };
     let around = |s: Span| s.start <= e.span.start && e.span.end <= s.end;
     let Some(m) = (0..prog.mods.len())
@@ -437,28 +449,51 @@ pub(super) fn type_or_trait(prog: &Program, modules: &Modules, e: &mut Error) {
     else {
         return;
     };
-    // A module, as the start of a path that names no type is read as one.
     let is = |item| match item {
-        Item::Trait(_) => a_trait,
-        Item::Type(_) | Item::Mod(_) => !a_trait,
+        Item::Type(_) => types,
+        Item::Trait(_) => traits,
+        Item::Mod(_) => mods,
         _ => false,
     };
-    let own = modules.paths(m, false, Ns::Types, |n, item| n == name && is(item));
-    let path = match own.as_slice() {
-        [path] => Some(path.clone()),
-        _ => modules.library_type_or_trait(&name, a_trait),
-    };
-    if let Some(path) = path {
-        *e = Meant::import(modules, m, &name, &path).said(e.clone());
-        return;
-    }
-    let names = spelled(&name, modules.in_scope(m, Ns::Types, is));
     let at = Span::new(e.span.start, e.span.start + name.len());
-    let meant = Meant::one_of("there's", &names, at).or_else(|| {
+    let named = |n: &str, item| n == name && is(item);
+    let own = modules.paths(m, false, Ns::Types, named);
+    let module = || {
+        let theirs = modules.paths(m, true, Ns::Types, named);
+        let path = match (&own[..], &theirs[..]) {
+            ([path], _) | ([], [path]) => path,
+            _ => return None,
+        };
+        let fix = Fix::new(
+            format!("write `{path}`"),
+            vec![Edit::replace(at, path.clone())],
+        );
+        Some(Meant::new(format!("it's `{path}`"), Some(fix)))
+    };
+    let import = || {
+        let path = match &own[..] {
+            [] => modules.library_type_or_trait(&name, traits)?,
+            [path] => path.clone(),
+            _ => return Meant::paths(&own),
+        };
+        Some(Meant::import(modules, m, &name, &path))
+    };
+    let near = || {
+        let mut names = modules.in_scope(m, Ns::Types, is);
+        if mods {
+            names.extend(modules.packages_named(m));
+        }
+        Meant::one_of("there's", &spelled(&name, names), at)
+    };
+    let of_rust = || {
         let of_kind = |_: &str, item| is(item) && !matches!(item, Item::Mod(_));
         let path = of_rust(&name, &modules.paths(m, true, Ns::Types, of_kind));
         Meant::paths(path.as_slice())
-    });
+    };
+    let meant = match mods {
+        true => module().or_else(near),
+        false => import().or_else(near).or_else(of_rust),
+    };
     if let Some(meant) = meant {
         *e = meant.said(e.clone());
     }
@@ -672,8 +707,6 @@ impl Checker {
         let nested = nested.map(|id| self.fns[id.0].name.name.as_str());
         let mut names: Vec<&str> = locals.chain(nested).collect();
         names.extend(self.modules.in_scope(self.module, Ns::Values, |_| true));
-        // Those a rewrite made have names that no program can write.
-        names.retain(|n| crate::rename::is_name(n));
         let at = Span::new(at.start, at.start + name.len());
         if let Some(ty) = &self.self_ty
             && names.contains(&"self")
@@ -684,10 +717,11 @@ impl Checker {
             return Some(Meant::new(says, Some(fix)));
         }
         let own = |n: &str, _: Item| n == name;
-        if let [path] = &self.modules.paths(self.module, false, Ns::Values, own)[..] {
-            return Some(Meant::import(&self.modules, self.module, name, path));
+        match &self.modules.paths(self.module, false, Ns::Values, own)[..] {
+            [] => Meant::one_of("there's", &spelled(name, names), at),
+            [path] => Some(Meant::import(&self.modules, self.module, name, path)),
+            paths => Meant::paths(paths),
         }
-        Meant::one_of("there's", &spelled(name, names), at)
     }
 
     /// What a value of type `got`, `e`, may have been meant to be, where a
@@ -831,7 +865,7 @@ impl Checker {
     }
 
     /// The methods of `ty` that take only a reference to it and say that
-    /// they have no effects, each with what it gives, if `ty` says that:
+    /// they have no effects, each with what it gives:
     /// `as_str` of a `String`, and a `&str`.
     fn gives(&self, ty: &Type) -> Vec<(&str, Type)> {
         (self.inherent(ty).into_iter())
@@ -843,7 +877,7 @@ impl Checker {
                 if !receiver || !by_ref || *sig.effects != Type::no_effects() {
                     return None;
                 }
-                Some((name, instance(d, ty, &sig.ret)?))
+                Some((name, instance(d, ty, &sig.ret)))
             })
             .collect()
     }
@@ -1029,6 +1063,10 @@ impl Checker {
         let Type::Ref(_, mutable, want) = want else {
             return None;
         };
+        // One not known yet could be any of them.
+        if matches!((from, &**want), (Type::Var(_), _) | (_, Type::Var(_))) {
+            return None;
+        }
         let gives = self.gives(from);
         // Those named so are what it is; another's `name()` is a part of it.
         let mut found = gives.iter().filter(|(name, given)| match given {
@@ -1070,7 +1108,7 @@ impl Checker {
             !receiver
                 && self.modules.in_library(f.module)
                 && *sig.ret == d.self_ty
-                && instance(d, want, param).is_some_and(|p| could_match(&p, &given, &[]))
+                && could_match(&instance(d, want, param), &given, &[])
         });
         let (_, name, ..) = found.next()?;
         if found.next().is_some() {
@@ -1102,19 +1140,12 @@ fn settled(ty: &Type) -> bool {
     settled
 }
 
-/// `t`, a type in impl `d`, as it is where the impl is for `ty`, if that
-/// says what it is.
-fn instance(d: &ImplDef, ty: &Type, t: &Type) -> Option<Type> {
+/// `t`, a type in impl `d`, as it is where the impl is for `ty`.
+fn instance(d: &ImplDef, ty: &Type, t: &Type) -> Type {
     let mut is = HashMap::new();
     bind_params(&d.self_ty, ty, &d.params, &mut is);
     let (names, types): (Vec<String>, Vec<Type>) = is.into_iter().unzip();
-    // One it's nothing but a parameter of could be anything.
-    let bare = |t: &Type| matches!(t, Type::Param(..));
-    match t {
-        Type::Ref(_, _, inner) if bare(inner) => None,
-        t if bare(t) => None,
-        t => Some(Subst::new(&names, &types).apply(t)),
-    }
+    Subst::new(&names, &types).apply(t)
 }
 
 #[cfg(test)]
@@ -1176,8 +1207,29 @@ mod tests {
             ["read_line"]
         );
         assert!(nearest("get_first", &["get_last"]).is_empty());
+        // One word is not what a long name says.
+        assert!(nearest("get", &["get_or_insert_with"]).is_empty());
         // No more than a few.
         let many = ["read_a", "read_b", "read_c", "read_d", "read_e"];
         assert_eq!(nearest("read_bytes", &many).len(), MOST);
+    }
+
+    #[test]
+    fn rusts_types() {
+        let paths = |paths: &[&str]| paths.iter().map(|p| p.to_string()).collect::<Vec<_>>();
+        let maps = paths(&["alloc::map::Map", "core::iter::Map"]);
+        assert_eq!(
+            of_rust("HashMap", &maps).as_deref(),
+            Some("alloc::map::Map")
+        );
+        // Two as near: neither is the one.
+        assert_eq!(of_rust("LinkedMap", &maps), None);
+        // The nearer of two.
+        let nearly = paths(&["a::String", "a::Strong"]);
+        assert_eq!(of_rust("Stirng", &nearly).as_deref(), Some("a::String"));
+        // What the table names, where a package hasn't got it.
+        assert_eq!(of_rust("Vec", &paths(&["core::iter::Map"])), None);
+        // Words that only start alike are another's.
+        assert_eq!(of_rust("FromStr", &paths(&["a::String"])), None);
     }
 }

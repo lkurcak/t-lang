@@ -388,7 +388,7 @@ impl Checker {
             None => {
                 return Err(self
                     .alias_as_value(ty)
-                    .unwrap_or_else(|| Error::ty(ty.span, format!("unknown type `{}`", ty.name))));
+                    .unwrap_or_else(|| Error::ty(ty.span, super::meant::unknown_start(&ty.name))));
             }
         };
         let Some(i) = variants.iter().position(|(v, _)| *v == variant.name) else {

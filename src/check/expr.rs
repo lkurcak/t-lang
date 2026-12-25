@@ -116,7 +116,7 @@ impl Checker {
                     let (want, got) = (self.solved(want), self.solved(&got));
                     let err =
                         Error::ty(result_span(e), format!("expected `{want}`, found `{got}`"));
-                    Err(self.meant_result(e, &got, &want, err))
+                    Err(Meant::or_not(self.meant_value(e, &got, &want), err))
                 }
             };
         }
@@ -153,16 +153,7 @@ impl Checker {
         let fits = self.fits(&got, want, result_span(e), |got, want| {
             format!("expected `{want}`, found `{got}`")
         });
-        fits.map_err(|err| self.meant_result(e, &got, want, err))
-    }
-
-    /// `err`, that `e` is a `got` and not a `want`, with what was meant,
-    /// unless `e` is a block, whose result is what's wrong.
-    fn meant_result(&self, e: &Expr, got: &Type, want: &Type, err: Error) -> Error {
-        match result_span(e) == e.span {
-            true => Meant::or_not(self.meant_value(e, got, want), err),
-            false => err,
-        }
+        fits.map_err(|err| Meant::or_not(self.meant_value(e, &got, want), err))
     }
 
     /// Checks that `r` has type `t`, that of `l`, as `l == r` or `l != r`

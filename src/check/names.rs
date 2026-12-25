@@ -440,6 +440,7 @@ impl Walk<'_> {
         invariant.into_iter().for_each(|p| self.expr(p));
         match &e.kind {
             ExprKind::Where(_, g) => self.ty(&g.subject),
+            ExprKind::As(_, t) => self.ty(t),
             ExprKind::Var(_, targs) | ExprKind::MethodCall(_, _, targs, _) => {
                 targs.iter().for_each(|t| self.ty(t))
             }

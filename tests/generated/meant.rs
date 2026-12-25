@@ -259,22 +259,52 @@ const GIVEN: &[Case] = &[
         "let _ = l.as_mut_slice().split_at_mut(0);",
     ),
     (
+        "use core::sync::Mutex;\nuse alloc::list::List;",
+        "let mut m = Mutex::new(List::new());\n    m.push(1u8);",
+        "`Mutex<List<_>>` has no method `push`; what `get_mut()` gives has one: `m.get_mut().push(1u8)`",
+        "m.get_mut().push(1u8);",
+    ),
+    (
+        "use core::cell::Cell;",
+        "let c = Cell::new(1u8);\n    let _ = c.wrapping_add(1);",
+        "`Cell<u8>` has no method `wrapping_add`",
+        "",
+    ),
+    (
         "use alloc::map::Map;",
         "let m: Map<u8, u8> = Map::new();\n    for _ in m.filter(|_| true) {}",
         "`Map<u8, u8>` has no method `filter`; what `iter()` gives has one: `m.iter().filter(|_| true)`",
         "for _ in m.iter().filter(|_| true) {}",
     ),
     (
-        "#[derive(Discard)]\nstruct In { n: u8 }\nimpl In { fn get(&self) -> u8 { self.n } fn set(&mut self) { self.n = 1; } }\n#[derive(Discard)]\nstruct Out { i: In }\nimpl Out { fn inner(&self) -> &In with {} { &self.i } }",
-        "let o = Out { i: In { n: 1 } };\n    let _ = o.get();",
+        "#[derive(Discard)]\nstruct In { n: u8 }\nimpl In {\n    fn get(&self) -> u8 { self.n }\n    fn set(&mut self) { self.n = 1; }\n    fn into(self) -> u8 { self.n }\n}\n#[derive(Discard)]\nstruct Out { i: In }\nimpl Out { fn inner(&self) -> &In with {} { &self.i } }",
+        "let mut o = Out { i: In { n: 1 } };\n    let _ = o.get();",
         "`Out` has no method `get`; what `inner()` gives has one: `o.inner().get()`",
         "let _ = o.inner().get();",
     ),
     (
-        "#[derive(Discard)]\nstruct In { n: u8 }\nimpl In { fn get(&self) -> u8 { self.n } fn set(&mut self) { self.n = 1; } }\n#[derive(Discard)]\nstruct Out { i: In }\nimpl Out { fn inner(&self) -> &In with {} { &self.i } }",
-        "let mut o = Out { i: In { n: 1 } };\n    o.set();",
+        "#[derive(Discard)]\nstruct In { n: u8 }\nimpl In {\n    fn get(&self) -> u8 { self.n }\n    fn set(&mut self) { self.n = 1; }\n    fn into(self) -> u8 { self.n }\n}\n#[derive(Discard)]\nstruct Out { i: In }\nimpl Out { fn inner(&self) -> &In with {} { &self.i } }",
+        "let mut o = Out { i: In { n: 1 } };\n    let _ = o.set();",
         "`Out` has no method `set`",
         "",
+    ),
+    (
+        "#[derive(Discard)]\nstruct In { n: u8 }\nimpl In {\n    fn get(&self) -> u8 { self.n }\n    fn set(&mut self) { self.n = 1; }\n    fn into(self) -> u8 { self.n }\n}\n#[derive(Discard)]\nstruct Out { i: In }\nimpl Out { fn inner(&self) -> &In with {} { &self.i } }",
+        "let mut o = Out { i: In { n: 1 } };\n    let _ = o.into();",
+        "`Out` has no method `into`",
+        "",
+    ),
+    (
+        "#[derive(Discard)]\nstruct In { n: u8 }\nimpl In {\n    fn get(&self) -> u8 { self.n }\n    fn set(&mut self) { self.n = 1; }\n    fn into(self) -> u8 { self.n }\n}\n#[derive(Discard)]\nstruct Out { i: In }\nimpl Out { fn inner(&self) -> &In { &self.i } }",
+        "let mut o = Out { i: In { n: 1 } };\n    let _ = o.get();",
+        "`Out` has no method `get`",
+        "",
+    ),
+    (
+        "#[derive(Discard)]\nstruct In { n: u8 }\nimpl In {\n    fn get(&self) -> u8 { self.n }\n    fn set(&mut self) { self.n = 1; }\n    fn into(self) -> u8 { self.n }\n}\n#[derive(Discard)]\nstruct Out { i: In }\nimpl Out { fn inner(&mut self) -> &mut In with {} { &mut self.i } }",
+        "let mut o = Out { i: In { n: 1 } };\n    let _ = o.set();",
+        "`Out` has no method `set`; what `inner()` gives has one: `o.inner().set()`",
+        "let _ = o.inner().set();",
     ),
 ];
 
@@ -350,6 +380,24 @@ const FUNCTIONS: &[Case] = &[
         "let mut a = 1u8;\n    let _ = a.replace(2);",
         "`u8` has no method `replace`; it's a function: `core::mem::replace(&mut a, 2)`",
         "let _ = core::mem::replace(&mut a, 2);",
+    ),
+    (
+        "",
+        "let _ = 1i8.abs();",
+        "`i8` has no method `abs`; it's a function: `core::num::abs(1i8)`",
+        "let _ = core::num::abs(1i8);",
+    ),
+    (
+        "",
+        "let _ = 1u8.abs();",
+        "`u8` has no method `abs`; trait `core::num::Float` has one, but `u8` doesn't implement it",
+        "",
+    ),
+    (
+        "#[derive(Discard)]\nstruct P { w: u8 }",
+        "let _ = P { w: 1 }.min(P { w: 2 });",
+        "`P` has no method `min`; trait `core::num::Float` has one, but `P` doesn't implement it",
+        "",
     ),
     (
         "",
@@ -481,6 +529,12 @@ const COPIES: &[Case] = &[
         "fn f(s: &[u8]) { let _ = alloc::list::List::from_slice(s); }",
     ),
     (
+        "use alloc::string::String;\nfn f(s: &[String]) { let _ = s.to_vec(); }",
+        "",
+        "`[String]` has no method `to_vec`",
+        "",
+    ),
+    (
         "use alloc::list::List;",
         "let l = List::from_slice(&[1u8]);\n    let _ = l.clone();",
         "`List<u8>` has no method `clone`; `List::from_slice(l.as_slice())` makes one",
@@ -596,6 +650,18 @@ const VALUES: &[Case] = &[
         r#"f("a");"#,
         r#"expected `&[u8]`, found `&'static str`; `as_bytes()` lends one: `"a".as_bytes()`"#,
         r#"f("a".as_bytes());"#,
+    ),
+    (
+        "fn f<T>(_: &T) {}",
+        r#"f("a");"#,
+        "a type parameter that isn't `unsized` can't stand for `str`, which is only ever behind a reference",
+        "",
+    ),
+    (
+        "fn f(_: &[u8]) {}",
+        "f(7);",
+        "expected `&[u8]`, found `{integer}`",
+        "",
     ),
     (
         "use alloc::string::String;",
@@ -971,6 +1037,30 @@ const ITEMS: &[Case] = &[
         "",
     ),
     (
+        "mod shapes { mod flat { pub struct Square {} } }\nfn f(s: &Square) {}",
+        "",
+        "unknown type `Square`",
+        "",
+    ),
+    (
+        "mod flat { pub struct Square {} }\nmod round { pub struct Square {} }\nfn f(s: &Square) {}",
+        "",
+        "unknown type `Square`; there's `crate::flat::Square` and `crate::round::Square`",
+        "",
+    ),
+    (
+        "mod flat { pub fn area() {} }\nmod round { pub fn area() {} }",
+        "area();",
+        "unknown variable `area`; there's `crate::flat::area` and `crate::round::area`",
+        "",
+    ),
+    (
+        "",
+        "let _ = core::cmp::Odr::cmp(&1u8, &2u8);",
+        "`cmp` has no item `Odr`; it has `Ord`",
+        "let _ = core::cmp::Ord::cmp(&1u8, &2u8);",
+    ),
+    (
         "struct Square {}\nfn f(s: &Sqaure) {}",
         "",
         "unknown type `Sqaure`; there's `Square`",
@@ -980,6 +1070,78 @@ const ITEMS: &[Case] = &[
         "fn f(v: &Vec<u8>) {}",
         "",
         "unknown type `Vec`; there's `alloc::list::List`",
+        "",
+    ),
+    (
+        "",
+        "let (mut a, mut b) = (1u8, 2u8);\n    mem::swap(&mut a, &mut b);",
+        "unknown type or module `mem`; it's `core::mem`",
+        "core::mem::swap(&mut a, &mut b);",
+    ),
+    (
+        "",
+        "let _ = cor::num::saturating_add(1u8, 2);",
+        "unknown module `cor`; there's `core`",
+        "let _ = core::num::saturating_add(1u8, 2);",
+    ),
+    (
+        "mod shapes { pub fn area() {} }",
+        "shpaes::area();",
+        "unknown type or module `shpaes`; there's `shapes`",
+        "shapes::area();",
+    ),
+    (
+        "mod shapes { pub mod flat { pub fn area() {} } }",
+        "flat::area();",
+        "unknown type or module `flat`; it's `crate::shapes::flat`",
+        "crate::shapes::flat::area();",
+    ),
+    (
+        "mod shapes { pub mod flat { pub fn area() {} } }\nuse flat::area;",
+        "",
+        "unknown module `flat`; it's `crate::shapes::flat`",
+        "use crate::shapes::flat::area;",
+    ),
+    (
+        "mod shapes { mod flat { pub fn area() {} } }",
+        "flat::area();",
+        "unknown type or module `flat`",
+        "",
+    ),
+    (
+        "mod shapes { pub struct Square {} }\nfn f(s: &shpaes::Square) {}",
+        "",
+        "unknown type or module `shpaes`; there's `shapes`",
+        "fn f(s: &shapes::Square) {}",
+    ),
+    (
+        "mod shapes { pub mod flat { pub struct Square {} } }\nfn f(s: &flat::Square) {}",
+        "",
+        "unknown type or module `flat`; it's `crate::shapes::flat`",
+        "fn f(s: &crate::shapes::flat::Square) {}",
+    ),
+    (
+        "mod shapes { pub mod flat { pub struct Square {} } }\nfn f(s: &flat) {}",
+        "",
+        "unknown type `flat`",
+        "",
+    ),
+    (
+        "use mem::swap;",
+        "",
+        "unknown module `mem`; it's `core::mem`",
+        "use core::mem::swap;",
+    ),
+    (
+        "use shpaes::area;\nmod shapes { pub fn area() {} }",
+        "",
+        "unknown module `shpaes`; there's `shapes`",
+        "use shapes::area;",
+    ),
+    (
+        "fn f(s: &nowhere::Square) {}",
+        "",
+        "unknown type or module `nowhere`",
         "",
     ),
     (
@@ -1061,7 +1223,9 @@ fn what_a_package_can_name() {
         ),
     ];
     let square = "let s = shapes::sq::Square::new(1);\n    let _ = ";
-    let cases: &[(&[(&str, &str)], &str, &str, &str)] = &[
+    // The files beside the program, then its items, `main` and the message.
+    type Packaged<'a> = (&'a [(&'a str, &'a str)], &'a str, &'a str, &'a str);
+    let cases: &[Packaged] = &[
         (
             &alone,
             "",

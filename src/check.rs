@@ -461,7 +461,7 @@ fn check_in(
         }
     }
     if let Err(e) = &mut result {
-        meant::type_or_trait(prog, &cx.modules, e);
+        meant::unknown(prog, &cx.modules, e);
     }
     cx.info.types = cx.defs.types.clone();
     let lib_types = cx.types.iter().map(|t| (&t.symbol, t.module));
