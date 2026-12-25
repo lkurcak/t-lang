@@ -78,7 +78,7 @@ type error: can't prove `i < self.len()` for argument `i` of `index`
   |                     ^^
   = note: required condition: at < s.len()
   = note: the current proof procedure could not establish this condition from the available facts; this does not show that it is false
-  = note: known here: 0 <= s.len(); s.len() <= core::num::greatest::<isize>(); 0 <= at; at <= 2 * core::num::greatest::<isize>() + 1; 0 <= i; i <= 2 * core::num::greatest::<isize>() + 1
+  = note: known here: i < s.len(); 2 <= s.len(); s.len() <= core::num::greatest::<isize>(); 0 <= at; at <= core::num::greatest::<usize>(); 0 <= i
 note: assignment in this loop may change `at`
  --> race.t:6:13
   |
@@ -144,7 +144,7 @@ type error: can't prove `at < s.len()` for the loop's invariant, as the loop sta
   |                                   ^^^^^^^^^^^^
   = note: required condition: at < s.len()
   = note: the current proof procedure could not establish this condition from the available facts; this does not show that it is false
-  = note: known here: at == 0; 0 <= at; at <= 2 * core::num::greatest::<isize>() + 1; 0 <= s.len(); s.len() <= core::num::greatest::<isize>()
+  = note: known here: at == 0; 0 <= s.len(); s.len() <= core::num::greatest::<isize>()
 ```
 
 `at == 0`, and `0 <= s.len()`. The checker wants 0 to be below the length, and what it knows is
@@ -269,7 +269,7 @@ type error: `-` may panic, but `below` doesn't say `with panic`
    |                  ^^^^^^^^^^^^^^^^
    = help: say `with panic`
    = help: or drop the `with`: it isn't exported, so it can have its body's effects
-   = note: required condition: 0 < sorted.len() && sorted.len() <= 2 * core::num::greatest::<isize>() + 2
+   = note: required condition: 0 < sorted.len() && sorted.len() <= core::num::greatest::<usize>() + 1
    = note: the current proof procedure could not establish this condition from the available facts; this does not show that it is false
    = note: known here: 0 <= sorted.len(); sorted.len() <= core::num::greatest::<isize>()
 ```

@@ -152,7 +152,7 @@ fn failed_proofs_explain_conditions_and_lost_facts() {
         (
             include_str!("t/err_soundness_measure_pop.t"),
             "required condition: 0 < l.len()",
-            "0 <= l.len()",
+            "known here: l.len() == 0",
             Some(9),
         ),
         (

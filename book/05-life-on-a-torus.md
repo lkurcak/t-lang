@@ -96,9 +96,9 @@ type error: can't prove `i < self.len()` for argument `i` of `index`
    |
 11 |     pub fn alive(&self, x: usize, y: usize) -> bool { self.cells[y * self.width + x] }
    |                                                                  ^^^^^^^^^^^^^^^^^^
-   = note: required condition: x + y * (*self).width < (*self).cells.len()
+   = note: required condition: x + y * self.width < self.cells.len()
    = note: the current proof procedure could not establish this condition from the available facts; this does not show that it is false
-   = note: known here: 0 <= x; x <= 2 * core::num::greatest::<isize>() + 1; 0 <= (*self).cells.len(); (*self).cells.len() <= core::num::greatest::<isize>()
+   = note: known here: 0 <= x; x <= core::num::greatest::<usize>(); 0 <= self.cells.len(); self.cells.len() <= core::num::greatest::<isize>()
 ```
 
 It's chapter 2's refusal: an index, and nothing that says it's inside the list. And as there,
@@ -252,9 +252,9 @@ type error: can't prove `x < self.width()` for argument `x` of `alive`
    |
 63 |         + one(board.alive(x + 1, y - 1))
    |                           ^^^^^
-   = note: required condition: x <= (*board).width - 2
+   = note: required condition: x <= board.width - 2
    = note: the current proof procedure could not establish this condition from the available facts; this does not show that it is false
-   = note: known here: (*board).cells.len() == (*board).width * (*board).height; x < (*board).width; y < (*board).height; 0 <= x; x <= 2 * core::num::greatest::<isize>() + 1; 0 <= (*board).width
+   = note: known here: board.cells.len() == board.width * board.height; x < board.width; y < board.height; 0 <= x; x <= core::num::greatest::<usize>(); 0 <= board.width
 ...
 ```
 

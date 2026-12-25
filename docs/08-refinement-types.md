@@ -256,6 +256,16 @@ the condition says which upper bound is missing, such as `i < s.len()`.
 When available, a source note points to the assignment or mutable lending
 that invalidated facts about a place's previous value.
 
+What's known of a value that has changed since is said of what's there
+now, where an equation ties the two: after `i = i + 1`, `i < n` is `i <= n`.
+Where none does, the note at the change says what was known before it. A
+`for`'s variable has the bounds of what the loop goes over, which the logic
+knows by way of the iterator's own state (`src/check/refine/logic/known.rs`). And
+if what's known proves that the condition is false, the note says that it's
+false whenever the program gets there, which is another thing to be told
+than that it couldn't be proved (`src/check/refine/logic/text.rs`, since
+0.147.2).
+
 For a place a loop may change, the notes point to both the loop and the
 assignment or mutable lending in its condition or body. This can be an
 operation later in the body than the failed proof: a fact from before the

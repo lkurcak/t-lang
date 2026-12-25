@@ -1168,6 +1168,31 @@ impl Walk<'_> {
         goal: &Disj,
         t: &Type,
     ) -> Result<(), Failure> {
+        self.implies_or(cases, goal, t, |_, reason, _, _| reason)
+    }
+
+    /// `implies`, or what to say of the first case that hasn't `goal`.
+    fn implies_or_why(
+        &mut self,
+        cases: &[(Vec<Formula>, Cand)],
+        goal: &Disj,
+        t: &Type,
+    ) -> Result<(), ProofFailure> {
+        self.implies_or(cases, goal, t, |w, reason, f, x| {
+            w.refused_there(reason, f, x, &goal.said())
+        })
+    }
+
+    /// `implies`, or what `missed` makes of the first case that hasn't
+    /// `goal`, while what the case says is known: why, what had to be
+    /// proved, if the logic can say it, and the value it's of.
+    fn implies_or<E>(
+        &mut self,
+        cases: &[(Vec<Formula>, Cand)],
+        goal: &Disj,
+        t: &Type,
+        missed: impl FnOnce(&Self, Failure, Option<&Formula>, &Val) -> E,
+    ) -> Result<(), E> {
         if goal.is_any() || !self.reachable {
             return Ok(());
         }
@@ -1186,12 +1211,14 @@ impl Walk<'_> {
                     x
                 }
             };
-            let outcome = match self.disj_formula(goal, &x, true) {
-                Some(f) => self.proves(Some(&f)),
-                None => Err(Failure::Unsupported),
-            };
+            let f = self.disj_formula(goal, &x, true);
+            let outcome = self.proves(f.as_ref());
+            if let Err(reason) = outcome {
+                let e = missed(self, reason, f.as_ref(), &x);
+                self.facts.truncate(start);
+                return Err(e);
+            }
             self.facts.truncate(start);
-            outcome?;
         }
         Ok(())
     }
@@ -1311,14 +1338,14 @@ impl Walk<'_> {
                 continue;
             };
             let cases = self.values_held(v, t, pos);
-            if let Err(reason) = self.implies(&cases, d, &pt) {
+            if let Err(failure) = self.implies_or_why(&cases, d, &pt) {
                 let text = d.condition();
                 let error = Error::ty(span, format!("can't prove {text} for {what}"));
                 // With no values there, there's nothing to find in the facts.
                 let error = match d.no_values() {
                     true => error
                         .with_note(span, "no value may be there: the call has none of its type"),
-                    false => (self.proof_failure(reason, None, None, &d.said())).attach(error),
+                    false => failure.attach(error),
                 };
                 self.failed(error);
                 // Assumed from here on, as if it had been proved.
@@ -2635,13 +2662,15 @@ impl Walk<'_> {
                         .unwrap_or_default();
                     for (src, g, c) in cases {
                         let one = [(g, c)];
-                        if self.implies(&one, want, &pt).is_err() {
+                        if let Err(failure) = self.implies_or_why(&one, want, &pt) {
                             let span = spans.get(src.arg).copied().unwrap_or(at);
-                            let msg = match src.behind {
-                                true => behind_msg.clone(),
-                                false => arg_text(&text, src.arg, src.gives),
-                            };
-                            self.failed(Error::ty(span, msg));
+                            self.failed(match src.behind {
+                                true => Error::ty(span, behind_msg.clone()),
+                                false => {
+                                    let msg = arg_text(&text, src.arg, src.gives);
+                                    failure.attach(Error::ty(span, msg))
+                                }
+                            });
                             break;
                         }
                     }

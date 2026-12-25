@@ -1,5 +1,50 @@
 # Changelog
 
+## 0.147.2 (2026-12-25)
+
+A refused proof says what's wanted and what's known in the program's own
+terms, and says when what's wanted is false.
+
+### Changed
+
+- A condition that's false whenever the program gets to it is told so, "this
+  is false whenever the program gets here: the value is 30", where every
+  refusal said that failing to prove one "does not show that it is false".
+  It's what's known that shows it: `n <= 25` after `if n > 30`. And its
+  `required condition` is the condition, `i < 26`, where it was `false`.
+- `known here` has the bounds of a `for`'s variable: `0 < i; i < n` in
+  `for i in 1..n`, where it had only the range of its type. What decides a
+  condition that others are known under is taken out of it, a bound beside a
+  tighter one is left out, and two that meet are said as `n == m`
+  (`src/check/refine/logic/known.rs`).
+- It has what was learned of a value that has changed since, said of what's
+  there now: after `i = i + 1` in a `while i < n`, `i <= n`, and after a call
+  that gives `ok == (old(self.len()) < 8)`, in a loop whose invariant is
+  `ring.len() == n - 1`, `the value == (n <= 8)`. What can't be said so is in
+  the note at the change: "mutable lending invalidated facts about the
+  previous value of `*ring`: ring.items.len() < n".
+- A refusal of a value written through a field or a reference, or given
+  where a type argument is refined, has the notes the others have: of
+  `self.hour = self.hour + 1`, `required condition: self.hour <= 22` and
+  `known here: self.hour <= 23`, where the first was `h < 24` and there was
+  no second; and `l.push(n)` to a `List<{ x: u8 | x < 9 }>`, which had none.
+- Where more is known than a note has room for, it's what's of the condition's
+  own values that stays. The range of a value's type is left out where
+  tighter bounds are known, as are how `/` rounds by the sign of what it
+  divides and another package's fields that it doesn't export.
+- A value inside another, an `Option`'s or a list's, is said to be false "of a
+  value that may be there: 99", as there may be none.
+- A loop that has an `invariant` is told that only that is assumed each time
+  round, and that it can say more, where it was told to have one.
+- `core::num::greatest::<usize>()` is said so, not
+  `2 * core::num::greatest::<isize>() + 1`; `self.width`, not `(*self).width`;
+  and a `bool` by its name, `!done`, not `done <= 0`.
+
+### Fixed
+
+- What's divided has its parentheses: `(x + 1) / 2 == x` was said as
+  `(x + 1 / 2) == x`. A quotient has them only where it's multiplied.
+
 ## 0.147.1 (2026-12-25)
 
 A name that isn't there is told what is.

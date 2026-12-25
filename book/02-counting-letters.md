@@ -57,7 +57,7 @@ type error: can't prove `i < self.len()` for argument `i` of `index_mut`
   |                ^
   = note: required condition: i <= 25
   = note: the current proof procedure could not establish this condition from the available facts; this does not show that it is false
-  = note: known here: i == c - 97; 0 <= c && c <= 1114111 && (c <= 55295 || 57344 <= c); 0 <= c; c <= 1114111; 0 <= i; i <= 2 * core::num::greatest::<isize>() + 1
+  = note: known here: i == c - 97; c <= 55295 || 57344 <= c; 0 <= c; c <= 1114111; 0 <= i; i <= core::num::greatest::<usize>()
 ```
 
 ## What the checker said
@@ -74,9 +74,9 @@ called, before the program runs.
 `required condition` is the same question about this call. The array is 26 long, so: `i <= 25`.
 
 `known here` is all the checker knows of the numbers in the question, at that line. `i == c - 97`
-is where `i` came from. `0 <= c && c <= 1114111` is all it has about `c`: it's a character, any
-character. (The gap in the middle is a stretch of numbers that aren't characters.) Nothing says
-`c` is a letter, because nothing in the program says so.
+is where `i` came from. `0 <= c; c <= 1114111` is all it has about `c`: it's a character, any
+character. (What's before it is a gap in the middle, a stretch of numbers that aren't
+characters.) Nothing says `c` is a letter, because nothing in the program says so.
 
 And the note between them is the checker being careful about its own claim, as before: it hasn't
 shown the index is out of range, only failed to show it's in. This time the index really can be

@@ -2702,6 +2702,18 @@ impl Checker {
         (!seen).then(|| self.modules.hidden_by(def.module, level))
     }
 
+    /// Is field `field` of the struct with symbol `symbol` one that its
+    /// package doesn't export, and module `from` in another?
+    fn not_exported_to(&self, from: usize, symbol: &str, field: &str) -> bool {
+        let def = self.types.iter().find(|d| d.symbol == symbol);
+        let level = def.and_then(|d| d.fields.iter().find(|(name, _)| name == field));
+        let (Some(def), Some(&(_, level))) = (def, level) else {
+            return false;
+        };
+        level != Level::Export
+            && self.modules.package_root(def.module) != self.modules.package_root(from)
+    }
+
     /// Checks that the struct with symbol `symbol`, written at `at` in a
     /// literal or pattern, isn't intrinsic: what's in one is the
     /// compiler's, so a literal would be one with nothing behind it, and a

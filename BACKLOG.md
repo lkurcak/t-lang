@@ -25,13 +25,6 @@
   pass without a read. Two of the 11 programs' runs for 0.147.1 failed so, and passed again.
 - `t check a.t b.t` prints the whole of `t --help` and ends with 2, with no line that says
   `check` takes one file.
-- A write through a refined field that isn't proved, `self.hour = self.hour + 1` of an `hour: {
-  h: u32 | h < 24 }`, has no `known here`, and its `required condition`, `h < 24`, is the first
-  line again, in the field's letter (the book's appendix B shows it).
-- `known here` leaves out the invariant of the loop it's in, and the note under it advises an
-  `invariant` on a loop that has one: of `while n <= 10 invariant ring.len() == n - 1 {
-  sure(ring.push(n)); .. }`, a push too many, the book's first reader was shown `ring.len <= 8`
-  and no more.
 - A `for`'s variable can't be named in its `invariant`, "cannot find value `i` in this
   invariant", so a claim that needs the count is a `while` with a counter of its own (the book's
   chapters 6 and 7, and its appendix B, say so).
@@ -90,11 +83,6 @@
   shorter (Next, in its details). Testing Windows on the pull requests that release alone, as
   macOS is, would leave Linux's longest, 3.6 to 4.2 on the last two runs: worth it only if those
   shrink.
-- A goal the checker can't prove is printed without the parentheses of what's divided: `(x + 1) /
-  2 == x` has the note `required condition: (x + 1 / 2) == x`, which reads as `x + 0`, and its
-  "known here" the same.
-- A condition that's false outright, `letter(30)` of an `i: { i: u8 | i < 26 }`, has the notes
-  `required condition: false` and then that failing to prove it "does not show that it is false".
 - [A drop that uses only what the drops it reaches can reach](backlog/drop-check.md): a
   `#[derive(Discard)] struct Walk<'a> { s: &'a Shared, l: List<u8> }` keeps `shared` borrowed to
   the end of its scope, as if the list's drop could use it, though it holds no reference: Rust's
@@ -279,7 +267,7 @@
   whose doc says the walk uses it; four `pub` methods and a field.
 - [Docs behind the code](backlog/stale-docs.md): README's lints (17 of 26), keywords, names of
   consts, what the checker trusts and a test command that runs nothing; four comments in `src`;
-  and of Later, MNIST's `panic` and `for` and the bound of `2 * i * (2 * i + 1)`, done already.
+  and of Later, MNIST's `panic` and `for`, done already.
 - A law's promises once a package: `law_tables` adds each law's `LawPost`s again for every
   package checked, the earlier packages' too, so after the libraries core's `Range::next` has
   its two laws' promises six times, and each package of a program adds them again: what a call
@@ -440,9 +428,9 @@
   faster text (Ryu to write, Eisel-Lemire to read past the fast path: today reading 17 digits
   takes the interpreter about 160 ms). A posit type, if machines get them, would be `Eq` and
   `Ord`, beside `Float` under a shared supertrait.
-- The logic can't bound `2 * i * (2 * i + 1)` from `i < 1000`, a product of two linear terms
-  in one variable, though it bounds `i * i`; and the message's "known here" leaves out the
-  range it did know. Found in step 102 (`sincos` in `core/float/fix.t` works around it).
+- `sincos`, in `core/float/fix.t`, works around a bound the logic has had since step 124, that of
+  `2 * i * (2 * i + 1)` from `i < 1000`: its `let i: { i: u32 | i >= 1 && i < 1000 } = if ..` can
+  go, checked against MPFR as any change to `fix.t` is (`CLAUDE.md`).
 - The math functions of `f64`, quicker still: since step 107 they're 1.1 to 5.9 times glibc's.
   `asin` and `acos` take a square root and a division in a row, where Taylor polynomials around
   a table's points, as CORE-MATH's, need neither; `pow` takes `ln_core`, the double-double
@@ -559,6 +547,11 @@
 
 ## Done
 
+- 0.147.2: a refused proof says what's wanted and known in the program's own terms, and says so
+  when what's wanted is false: `letter(30)`, "this is false whenever the program gets here: the
+  value is 30". A `for`'s `i` has its bounds, `0 < i; i < n`, where only its type's were said.
+  What was learned of a value that has changed since is said of what's there now, or in the note
+  at the change; and a write through a field, and a push, have the notes the others have.
 - t-grep's docs say what's so (t-grep#10): its way to compare with ripgrep has
   `--no-require-git`, `bench/run.py` points to no file that's gone, and the README's counts are
   what `tgrep` prints.
@@ -597,4 +590,3 @@
   `book/` and on the site, every listing and session of it run by `tests/docs.rs`. Two readers
   with only the book wrote seven programs from it, and what they tripped on is fixed in it, or
   is at the top of Later where it's `t`'s to fix.
-- A review of t-chess, with nothing in particular in mind: three findings, at the top of Later.

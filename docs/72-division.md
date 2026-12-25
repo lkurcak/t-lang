@@ -161,12 +161,12 @@ fn main(os: std::Os) -> Result<(), std::io::Error> {
 
 ## When a proof fails
 
-A quotient is named by what it divides, in parentheses:
+A quotient is named by what it divides, with the parentheses it needs:
 
 ```text
 type error: can't prove `v % 4 == 0` for argument `a` of `need`
   = note: required condition: x == 4 * (x / 4)
-  = note: known here: 3 <= (x / 4); 4 * (x / 4) <= x && x <= 4 * (x / 4) + 3; ...
+  = note: known here: 3 <= x / 4; 4 * (x / 4) <= x; x <= 4 * (x / 4) + 3; ...
 ```
 
 ## Why it's sound

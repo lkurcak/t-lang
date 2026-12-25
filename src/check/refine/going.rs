@@ -205,7 +205,7 @@ impl Walk<'_> {
             By::Said(said) => {
                 let by = text(said);
                 let at = said[0].span.to(said[said.len() - 1].span);
-                let failure = self.proof_failure(reason, goal.as_ref(), None, &by);
+                let failure = self.not_less(&now, &was, reason, goal.as_ref(), &less(&by));
                 let e = Error::ty(
                     span,
                     format!(
@@ -255,6 +255,24 @@ impl Walk<'_> {
         }
     }
 
+    /// What to say of `goal`, that `now` is less than `was`, which can't be
+    /// proved: it's `goes_down`'s, which leaves out what the logic can't say
+    /// of the later values, so that it's false doesn't show that nothing
+    /// goes down then.
+    fn not_less(
+        &self,
+        now: &[Result<Lin, Failure>],
+        was: &[Result<Lin, Failure>],
+        reason: Failure,
+        goal: Option<&Formula>,
+        fallback: &str,
+    ) -> super::ProofFailure {
+        match now.iter().chain(was).all(Result::is_ok) {
+            true => self.refused(reason, goal, None, fallback),
+            false => self.proof_failure(reason, goal, None, fallback).unproved(),
+        }
+    }
+
     /// At a call at `span` of `symbol`, of signature `sig`, given `vals`,
     /// at type arguments `targs`: whether what it ends by is less than what
     /// the function the call is in does, if both say, and are of one
@@ -280,7 +298,7 @@ impl Walk<'_> {
         let was = self.going.given.clone();
         let failed = self.proves_down(&now, &was).err().map(|(reason, goal)| {
             let by = text(&sig.ends);
-            let failure = self.proof_failure(reason, goal.as_ref(), None, &by);
+            let failure = self.not_less(&now, &was, reason, goal.as_ref(), &less(&by));
             let at = sig.ends[0].span.to(sig.ends[sig.ends.len() - 1].span);
             let what = match from == symbol {
                 true => format!("can't prove `{by}` goes down in this call of `{name}` by itself"),
@@ -299,6 +317,12 @@ impl Walk<'_> {
             failed: failed.map(Box::new),
         });
     }
+}
+
+/// What's asked of `by`, what a loop or a call ends by, where the numbers
+/// of it can't be said.
+fn less(by: &str) -> String {
+    format!("`{by}` is less than it was")
 }
 
 /// What a proof that something goes down needs.
