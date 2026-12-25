@@ -49,10 +49,11 @@ The language's decisions are in each step's doc, `docs/NN-*.md`, under its own
   `core::float::dec`'s took an empty program's check from about 100 ms to 180. The test
   `library_functions_say_their_effects` lists any that don't.
 - macOS's jobs run on the pull requests that release, those that change the version in
-  `Cargo.toml`, and on every push to `main`; the other pull requests test Linux and Windows
-  (the owner, 17 Dec 2026). GitHub had been short of macOS runners since 15 Dec, and of #242
-  to #255 one released: the rest needn't wait for macOS, and no release goes out to Homebrew
-  that no macOS ran. A problem on macOS alone shows on `main`, or holds up the next release.
+  `Cargo.toml`, on Mondays, and when a run is started by hand; the other pull requests and the
+  pushes to `main` test Linux and Windows (the owner, 17 and 25 Dec 2026). GitHub has been short
+  of macOS runners since 15 Dec: 8 of the 21 pushes that tested macOS from 17 Dec got none, and
+  turned `main` red with nothing wrong. No release goes out to Homebrew that no macOS ran. A
+  problem on macOS alone shows on Monday, or holds up the next release.
 - Until 1.0, breaking changes are fine: pick the cleanest design now, not one that stays
   compatible (the owner, 20 Oct 2026).
 - A change of style alone, in T code or in what the docs advise, is made only if it could be a

@@ -529,11 +529,6 @@
 - API docs of core, alloc and std, from their doc comments (a `t doc`), on the site beside the
   book and the reference: what a reader looks up most, and T has none.
 - Homebrew: `brew upgrade t` says there's no formula named `t`; check the tap's formula name.
-- A push's run on `main` whose macOS job gets no runner in 15 minutes fails, and since #261 no
-  pull request waits for it, so nothing re-runs it: ad277e5's `compiled` on macOS was cancelled
-  so, where its other macOS job passed. A real failure on macOS hides among those until the next
-  release's pull request: re-run them, by hand at each session's start or by something of
-  forge's, or say which failed for want of a runner.
 - A look at the process for every project, in the owner's `CLAUDE.md`, with forge reporting
   CI times across repos, if t-lang's (each retrospective, in its `CLAUDE.md`) pays.
 - Not decided, the owner's ideas for new programs: an embedded database (a B-tree over
@@ -547,6 +542,9 @@
 
 ## Done
 
+- A push to `main` tests Linux and Windows, and macOS is tested on Mondays and on the pull requests
+  that release (forge#87): `main` was red whenever GitHub had no macOS runner, 8 pushes of 21, and
+  a real failure would have hidden among those.
 - 0.147.2: a refused proof says what's wanted and known in the program's own terms, and says so
   when what's wanted is false: `letter(30)`, "this is false whenever the program gets here: the
   value is 30". A `for`'s `i` has its bounds, `0 < i; i < n`, where only its type's were said.
