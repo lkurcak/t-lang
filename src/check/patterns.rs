@@ -44,7 +44,8 @@ impl Checker {
         let mut binds = Vec::new();
         for arm in arms {
             let mut b = Vec::new();
-            pats.push(self.pattern(&arm.pat, &t, None, &mut b)?);
+            let p = self.pattern(&arm.pat, &t, None, &mut b);
+            pats.push(p.map_err(|e| self.slice_meant(e, &arm.pat, Some(scrutinee), &t))?);
             self.note_binds(&b, true);
             b.iter().for_each(|l| self.bind(l));
             binds.push(b);
@@ -192,7 +193,8 @@ impl Checker {
                 Cond::Let(l) => {
                     let t = self.synth(&l.expr)?;
                     let mut b = Vec::new();
-                    let p = self.pattern(&l.pat, &t, None, &mut b)?;
+                    let p = (self.pattern(&l.pat, &t, None, &mut b))
+                        .map_err(|e| self.slice_meant(e, &l.pat, Some(&l.expr), &t))?;
                     let t = self.solved(&t);
                     let pats = std::slice::from_ref(&l.pat);
                     for r in exhaust::redundant(&self.adts, &t, std::slice::from_ref(&p), &[]) {
@@ -615,21 +617,23 @@ impl Checker {
                     Type::Var(_) => {
                         return Err(Error::ty(
                             p.span,
-                            "the type of this array isn't known here, so neither is how many \
-                             values `..` stands for; say what it is",
+                            "the type of this array or slice isn't known here, so neither is how \
+                             many values `..` stands for; say what it is",
                         ));
                     }
                     _ => (Type::Unit, None),
                 };
                 let Some(placed) = len.and_then(|n| rest_fields(pats, n)) else {
-                    return Err(Error::ty(
-                        p.span,
-                        format!(
-                            "this pattern is for an array of at least {k}, but the value is `{}`",
-                            self.solved(ty)
-                        ),
-                    ));
+                    let message = array_wanted(&format!("at least {k}"), &self.solved(ty));
+                    return Err(Error::ty(p.span, message));
                 };
+                if let (_, Some((Some(name), _))) = slice_parts(pats) {
+                    return Err(Error::ty(
+                        name.span,
+                        "only what's left of a slice can have a name, not of an array: match on \
+                         the array's `as_slice()`, whose `..` is a slice",
+                    ));
+                }
                 let mut args = vec![Pat::Wild; len.expect("a length")];
                 for (j, q) in placed {
                     args[j] = self.pattern(q, &elem, by_ref, binds)?;
@@ -673,9 +677,8 @@ impl Checker {
                     "say what it is".into(),
                 );
                 let found = Type::Array(Box::new(elem.clone()), Box::new(Type::Nat(k as u64)));
-                self.unify_or(&found, ty, p.span, |_, ty| {
-                    format!("this pattern is for an array of {k}, but the value is `{ty}`")
-                })?;
+                let k = k.to_string();
+                self.unify_or(&found, ty, p.span, |_, ty| array_wanted(&k, ty))?;
                 let mut args = Vec::new();
                 for q in pats {
                     args.push(self.pattern(q, &elem, by_ref, binds)?);
@@ -734,6 +737,15 @@ impl Checker {
             format!("expected `{ty}`, found `{found}`")
         })
     }
+}
+
+/// That a pattern in `[..]`, of `values` of them, can't match a `found`.
+fn array_wanted(values: &str, found: &Type) -> String {
+    let what = match found {
+        Type::Array(..) => "an array",
+        _ => "an array or a slice",
+    };
+    format!("this pattern is for {what} of {values}, but the value is `{found}`")
 }
 
 /// Why an or-pattern alternative's bindings `b` don't have the same names as

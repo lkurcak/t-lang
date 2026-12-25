@@ -33,10 +33,13 @@
 
 #![cfg(target_os = "linux")]
 
+#[path = "../shared/cores.rs"]
+mod cores;
 #[path = "../shared/kept.rs"]
 mod kept;
 mod math;
 mod meant;
+mod slice_patterns;
 
 /// Each thread here checks programs one after another, allocating all the
 /// while: with the system's allocator they wait for each other.

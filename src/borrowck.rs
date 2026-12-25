@@ -967,7 +967,12 @@ fn describe(b: &Builder, place: &Place) -> String {
     for (i, p) in proj.iter().enumerate() {
         match p {
             // `(*r).x` is written `r.x`.
-            Proj::Deref if matches!(proj.get(i + 1), Some(Proj::Field(_))) => {}
+            // And `(*s)[0]`, `s[0]`.
+            Proj::Deref
+                if matches!(
+                    proj.get(i + 1),
+                    Some(Proj::Field(_) | Proj::Front(_) | Proj::Back(..) | Proj::Rest(..))
+                ) => {}
             Proj::Deref => out = format!("*{out}"),
             Proj::Field(f) if matches!(t, Type::Array(..)) => out = format!("{out}[{f}]"),
             Proj::Field(f) => {
@@ -977,9 +982,9 @@ fn describe(b: &Builder, place: &Place) -> String {
             }
             Proj::Variant(_, f) => out = format!("{out}.{f}"),
             Proj::Front(i) => out = format!("{out}[{i}]"),
-            Proj::Back(0, _) => out = format!("the last of `{out}`"),
-            Proj::Back(i, _) => out = format!("value {} from the last of `{out}`", i + 1),
-            Proj::Rest(..) => out = format!("the rest of `{out}`"),
+            Proj::Back(i, _) => out = format!("{out}[{out}.len() - {}]", i + 1),
+            Proj::Rest(front, 0) => out = format!("{out}[{front}..]"),
+            Proj::Rest(front, back) => out = format!("{out}[{front}..{out}.len() - {back}]"),
         }
         t = build::project(b.adts(), &t, *p);
     }

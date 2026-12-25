@@ -795,6 +795,31 @@ impl Checker {
         ))
     }
 
+    /// `e`, the error of pattern `p` of a `t`, the value of `x`; and, if `p`
+    /// is one of an array or a slice, where `t` is neither, or is an array of
+    /// any length, what gives a slice of it: `x.as_slice()`.
+    pub(super) fn slice_meant(&self, e: Error, p: &Pattern, x: Option<&Expr>, t: &Type) -> Error {
+        let array = |p: &Pattern| matches!(p.kind, PatternKind::Array(_)) && p.span == e.span;
+        let fits = match &p.kind {
+            PatternKind::Or(alts) => alts.iter().any(array),
+            _ => array(p),
+        };
+        let mut of = self.solved(t);
+        while let Type::Ref(_, _, inner) = of {
+            of = *inner;
+        }
+        let known = matches!(&of, Type::Array(_, n) if matches!(**n, Type::Nat(_)));
+        let Some(x) = x.filter(|_| fits && !known) else {
+            return e;
+        };
+        let slice = (self.gives(&of).into_iter()).find(|(name, given)| {
+            name.starts_with("as_")
+                && matches!(given, Type::Ref(_, false, t) if matches!(**t, Type::Slice(_)))
+        });
+        let meant = slice.and_then(|(_, slice)| self.meant_value(x, &of, &slice));
+        Meant::or_not(meant, e)
+    }
+
     /// What `l == r` may have meant, where `l` is a `t` and `r` isn't one:
     /// comparing what a method of `l` lends with `r`.
     pub(super) fn meant_compared(&self, l: &Expr, op: BinOp, r: &Expr, t: &Type) -> Option<Meant> {
