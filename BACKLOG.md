@@ -25,9 +25,10 @@
   pass without a read. Two of the 11 programs' runs for 0.147.1 failed so, and passed again.
 - `t check a.t b.t` prints the whole of `t --help` and ends with 2, with no line that says
   `check` takes one file.
-- A `for`'s variable can't be named in its `invariant`, "cannot find value `i` in this
-  invariant", so a claim that needs the count is a `while` with a counter of its own (the book's
-  chapters 6 and 7, and its appendix B, say so).
+- A `for`'s variable named in its `invariant` is told "cannot find value `i` in this invariant", and
+  not that a name for the iterator says it: `for i in it: 0..n invariant s <= it.start() * 1000`
+  (step 84) is proved. The book's chapters 6 and 7 and its appendix B write a `while` with a counter
+  of its own instead, which the next edition needn't.
 - A write that fails is known only as the program ends: `t hello.t > /dev/full` gives `Ok` from
   every `line`, then "runtime error: cannot flush stdout" and status 1 after `main` gave
   success, so a program's own answer to the `Err` runs only if it calls `flush` (the book's
@@ -87,11 +88,11 @@
   `#[derive(Discard)] struct Walk<'a> { s: &'a Shared, l: List<u8> }` keeps `shared` borrowed to
   the end of its scope, as if the list's drop could use it, though it holds no reference: Rust's
   drop check accepts it, and t-grep moved its walk into a function of its own.
-- [Waiting without spinning](backlog/waiting.md): `Mutex`, `Barrier` and t-grep's queue spin.
-  Interpreted, t-grep takes 2.1 s on one thread and 7.3 on twelve; t-life's pool takes 75 s of
-  CPU in 4.7 on a terminal; compiled, t-grep's twelve threads take 2.6 times one thread's CPU for
-  `-c PM_RESUME` on Linux's tree, and 1.5 times ripgrep's time. A wait on an atomic and a wake,
-  the system's futexes, under them.
+- t-grep's queue of files spins, where a `Condvar` (0.149.0) sleeps: in a copy, 48 threads take 2.9 s
+  of CPU where they took 23.6, and 0.44 s in all where they took 0.61. Its `FRICTION.md` and README
+  say it spins.
+- t-grep interpreted takes 8.9 s for `apple tests/tree` on twelve threads and 5.4 on one, and it
+  isn't the spinning: with its queue on a `Condvar` it takes 9.2. Find what else each thread costs.
 - Slice patterns, `[path] => ..` and `[first, rest @ ..]`: t-grep matches
   `(c.paths.len(), c.paths.first())` instead ("No slice patterns" in its `FRICTION.md`).
 - A quicker sort, once a program sorts enough for it to matter: `sort`, which allocates nothing,
@@ -214,9 +215,8 @@
 - t-metal's t-libs, 101 commits behind: `shell/t.toml` pins `b1e77f0` (t-libs#52, t 0.85.0), and
   `hashmap` has changed since (t-libs#68, t-libs#94). On t-libs' `f782a1d` with t 0.143.0,
   `tests/run.sh` passes with the same transcript, so bump the `rev`.
-- [t-life's pool keeps its cores busy on a terminal](backlog/t-life-pool-spins.md), paused or
-  not: 75 s of CPU in 4.7 s, where `one` takes 0.01 s, as its threads spin at a barrier between
-  frames. `spawn`, which took 0.04 s, could be the default on a terminal.
+- t-life's docs say its pool spins ("Waiting means spinning" in its `FRICTION.md`). On 0.149.0 it
+  sleeps, and takes 0.09 s of CPU in 4.8 paused on a terminal, where it took 119.
 - [t-life's terminal test checks the count, not the boards](backlog/t-life-terminal-test.md): it
   names no seed, so nothing compares what the engines draw, and with every engine's `load` broken
   it still passes.
@@ -546,6 +546,11 @@
 
 ## Done
 
+- 0.149.0: a thread that waits for another sleeps, at a `Mutex` and a `Barrier` too, where it kept a
+  core busy: t-life, paused on a terminal, took 119 s of CPU in 4.8 and takes 0.09. `Condvar` waits
+  until a closure finds what it wants in a mutex, `c.wait(&m, |q| q.pop_front())`, and an
+  `Atomic<u32>` has `wait`, `wake_one` and `wake_all`. Where all threads wait for each other, in any
+  of these ways, the interpreter stops and says where each does.
 - 0.148.0: slices and lists sort, `s.sort()`, `sort_by` and `sort_by_key`, in core: values that tie
   stay in the order they were in, and nothing is allocated, so `sort` has no effects and `ends`. All
   it does is swap, so it sorts what can't be copied or dropped. t-fmt, t-libs' `regex` and t-maze had
@@ -580,15 +585,3 @@
   overflow`, where a segmentation fault killed it and its last output was lost. And one thread's
   stack never goes on in the next one's: a recursion of functions given arrays stepped over the
   4 KiB between them, and safe code changed another thread's values, since threads came (0.56.0).
-- 0.145.2: a closure may be given one that's written after it. How each captures what it does is
-  worked out after that of the closures it depends on, not in the order they're written: `let id =
-  |k| k; let keep = || *s + 1; id(keep)` stopped `t` at "`{closure}: core::mem::Copy` asked before
-  the closure's captures were known", on every release tried. Where there's no such order the closure is
-  refused, as its type would have itself in it.
-- 0.145.1: a closure that holds another holds what that one borrows. Its type has the other's
-  lifetimes among its own, in its fields' types and in its signature, where they had none since
-  0.8.0: `outer = move || keep()` outlived what `keep` borrowed, and safe code read a box that
-  was freed; `run(|| keep())` stopped `t` at "region `Erased` wasn't numbered", as the book's
-  chapter 9 found. And a closure written in another has lifetimes named for it: named alike,
-  what its body needs of them was asked of the outer one's, a second hole as old. A closure whose
-  type would have itself in it is refused, and one of more than a thousand lifetimes.

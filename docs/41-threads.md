@@ -170,8 +170,9 @@ It's two fields: an `Atomic<bool>`, set while some thread has the lock,
 and a `Cell<T>`, what's in it. `lock` swaps `true` in until it swaps out
 `false`, telling the machine meanwhile that it's waiting (on the hosted
 target, letting another thread run), and stores `false` when `f` is done.
-Locking it again inside `f` waits for ever: the closure already has
-what's in it.
+Since step 141 the atomic is a `u32`, which also says whether others may
+be asleep, waiting for it (docs/141-waiting.md). Locking it again inside
+`f` waits for ever: the closure already has what's in it.
 
 ## `unsafe impl`
 
@@ -267,11 +268,12 @@ another thread could see, an atomic operation, a mutex's wait, or a
 `join` of a thread that hasn't ended, and then the next thread that can
 run has a turn, in the order they were started, round and round. So every
 run is the same, and a thread that waits for another, spinning on an
-atomic, lets it run. Between those points a thread runs alone; for a
+atomic, lets it run; one that sleeps has no turns until it's woken. Between those points a thread runs alone; for a
 program the checker accepted, that's no loss, as it has no data races
 (Z2), so nothing it does between them could be seen half done anyway. If
-every thread waits to join another, the interpreter stops with
-*deadlock*; a compiled program would wait for ever.
+every thread waits to join another, or for another to wake it, the
+interpreter stops with *deadlock*; a compiled program would wait for
+ever.
 
 ## Why it's sound
 
@@ -299,7 +301,8 @@ every thread waits to join another, the interpreter stops with
   inside a type whose `unsafe impl Sync` promises they're reached by one
   thread at a time. `Mutex` keeps that promise: `locked` is `true` from a
   successful `swap(true)` until `store(false)`, so at most one thread is
-  between them, and only there is `as_mut` called; the `&mut` it gives
+  between them (since step 141, from a change of `state` from 0 until 0 is
+  put there: docs/141-waiting.md), and only there is `as_mut` called; the `&mut` it gives
   is the closure's for that stretch only (it can't escape, as the
   closure's parameter is of any lifetime). The atomics are sequentially
   consistent, so what one holder wrote, the next sees.
@@ -344,14 +347,17 @@ every thread waits to join another, the interpreter stops with
   meanwhile, rather than asking the operating system to wake it, which
   is faster when it waits long. It's in `core`, so it works on the
   freestanding target, in statics, and in interrupt-free kernels; a mutex
-  that sleeps can come to std later, with the same interface.
+  that sleeps can come to std later, with the same interface. (Since step
+  141 this one sleeps, and it's still in `core`:
+  docs/141-waiting.md.)
 
 ## Deliberately missing (coming later)
 
 | Missing | Why it's missing | Step |
 |---|---|---|
-| channels, `Condvar`, `RwLock`, `Once` | built on `Mutex` and atomics, in libraries | — |
-| a mutex that sleeps instead of spinning | needs the operating system's wait and wake | — |
+| channels, `RwLock`, `Once` | built on `Mutex` and atomics, in libraries | — |
+| `Condvar` | needs the operating system's wait and wake | 141 ✅ |
+| a mutex that sleeps instead of spinning | needs the operating system's wait and wake | 141 ✅ |
 | a lock guard | the closure covers what's needed so far | — |
 | thread-local statics | no need yet | — |
 | threads on the freestanding target | a platform would have to provide them | — |

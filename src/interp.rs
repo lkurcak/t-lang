@@ -297,6 +297,27 @@ pub fn run_entry(program: &crate::mono::Executable, entry: &str, term: &mut dyn 
     }
 }
 
+/// `run_entry`, but for its threads: what a compiled program's may do in
+/// any order is done in an order that depends on `seed` alone. At each
+/// point where one can see what another does, any that can goes on; a
+/// `wake_one` wakes any that sleeps there; and now and then one that would
+/// sleep doesn't. So many seeds try many of the ways a program may go
+/// (docs/141-waiting.md).
+pub fn run_shuffled(
+    program: &crate::mono::Executable,
+    entry: &str,
+    term: &mut dyn Terminal,
+    seed: u64,
+) -> Ended {
+    let mut interp = Interp::new(program, term, 64, None);
+    interp.threads.chance = Some(seed);
+    let result = interp.entry(program, entry);
+    Ended {
+        result,
+        panicked: interp.panicked,
+    }
+}
+
 /// Why working out a const's value failed (`evaluate`).
 pub(crate) enum Failed {
     /// It aborted: panicked, or ran out of stack, with this error.
@@ -3595,8 +3616,14 @@ impl<'p> Interp<'p, '_> {
                 self.turn()?;
                 Ok(Value::Unit)
             }
+            Intrinsic::Sleep => self.sleep(args),
+            Intrinsic::Wake { all } => {
+                self.turn()?;
+                self.wake(all, args);
+                Ok(Value::Unit)
+            }
             Intrinsic::ThreadStart => self.start(args, span),
-            Intrinsic::ThreadJoin => self.join(args, span),
+            Intrinsic::ThreadJoin => self.join(args),
             // The machine's, as a compiled program's is: 0 if it can't say,
             // which `Threads::available` makes 1.
             Intrinsic::ThreadsAvailable => {
@@ -4291,6 +4318,22 @@ impl<'p> Interp<'p, '_> {
             if ty.split("::<").next() == Some(crate::check::UNSAFE))
     }
 
+    /// Where what's in an atomic is, `this` being the `&Atomic<T>` its method
+    /// `name` is called with: an atomic is a struct of an `Unsafe` of it.
+    fn in_atomic(&self, name: &str, this: Option<Value>) -> Ptr {
+        let Some(Value::Ref(p)) = this else {
+            unsound(&format!("`Atomic::{name}` of what isn't a reference"))
+        };
+        let cell = p.field(0);
+        if !self.is_unsafe_cell(&cell) {
+            unsound(&format!(
+                "`Atomic::{name}` of `{}`, which isn't an atomic",
+                self.memory.get(&p)
+            ));
+        }
+        cell.field(0)
+    }
+
     /// Runs `Atomic`'s intrinsic method `op` on `args`: a `&Atomic<T>`,
     /// and its `T`s. An atomic is a struct whose one field is an `Unsafe`
     /// of what's in it, written here through a `&`, which only what's in an
@@ -4300,18 +4343,7 @@ impl<'p> Interp<'p, '_> {
     fn atomic(&mut self, op: AtomicOp, args: Vec<Value>) -> Value {
         let name = Intrinsic::Atomic(op).name();
         let mut args = args.into_iter();
-        let Some(Value::Ref(p)) = args.next() else {
-            unsound(&format!("`Atomic::{name}` of what isn't a reference"))
-        };
-        // An atomic is a struct of an `Unsafe` of what's in it.
-        let cell = p.field(0);
-        if !self.is_unsafe_cell(&cell) {
-            unsound(&format!(
-                "`Atomic::{name}` of `{}`, which isn't an atomic",
-                self.memory.get(&p)
-            ));
-        }
-        let at = cell.field(0);
+        let at = self.in_atomic(name, args.next());
         let old = self.memory.get(&at).clone();
         let args: Vec<Value> = args.collect();
         let int = |v: &Value| match v {

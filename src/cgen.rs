@@ -68,6 +68,18 @@ static void t_spin(void) {
     __asm__ volatile(\"yield\");
 #endif
 }
+
+/* With no system to sleep in, a thread that waits looks again. */
+static void t_sleep(uint32_t *at, uint32_t value, uint32_t looks) {
+    (void)at;
+    (void)value;
+    (void)looks;
+    t_spin();
+}
+static void t_wake(uint32_t *at, bool all) {
+    (void)at;
+    (void)all;
+}
 ";
 
 /// What a program for the GPU has after the runtime (docs/114-kernels.md):
@@ -95,6 +107,15 @@ void t_platform_free(void *p, size_t size, size_t align) {
     (void)align;
 }
 static void t_spin(void) {}
+static void t_sleep(uint32_t *at, uint32_t value, uint32_t looks) {
+    (void)at;
+    (void)value;
+    (void)looks;
+}
+static void t_wake(uint32_t *at, bool all) {
+    (void)at;
+    (void)all;
+}
 
 /* The index of the thread running: of its block, times how many threads a
  * block has, plus its own in the block. */
@@ -1817,6 +1838,8 @@ impl<'e> Gen<'e> {
             }
             Intrinsic::Panic => "    t_panic(a0.ptr, a0.len, s);\n".to_string(),
             Intrinsic::Spin => format!("    t_spin();\n{unit}"),
+            Intrinsic::Sleep => format!("    t_sleep(&a0->f0.f0, a1, a2);\n{unit}"),
+            Intrinsic::Wake { all } => format!("    t_wake(&a0->f0.f0, {all});\n{unit}"),
             // A thread's *packet*, on the heap: the thread, how big the
             // packet is, what its closure gives back, then the closure and
             // what runs it, and what a signal's handler runs on when the

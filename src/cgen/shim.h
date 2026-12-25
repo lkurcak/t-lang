@@ -37,6 +37,13 @@ void t_platform_free(void *p, size_t size, size_t align);
  * run, on the hosted target; on the freestanding one, tells the
  * processor, if it can be. */
 static void t_spin(void);
+/* Sleeps until another thread calls `t_wake` for `at`, if what's there is
+ * `value`: first it looks `looks` times whether it still is, letting others
+ * run each time. It may also come back for no reason, so its caller looks
+ * again (docs/141-waiting.md). `t_wake` wakes one of those that sleep
+ * there, or all of them. */
+static void t_sleep(uint32_t *at, uint32_t value, uint32_t looks);
+static void t_wake(uint32_t *at, bool all);
 
 /* The symbol of C name `name`, a string literal, for an `__asm__` label:
  * with the prefix the machine's C names get, if any (`_` on macOS). */

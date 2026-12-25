@@ -44,6 +44,9 @@ const RUST: &[(&str, &str)] = &[
     ("BTreeMap", "alloc::map::Map"),
 ];
 
+/// The methods of Rust's whose names say nothing like T's.
+const RUST_METHODS: &[(&str, &str)] = &[("notify_one", "wake_one"), ("notify_all", "wake_all")];
+
 /// What was most likely meant.
 pub(super) struct Meant {
     /// What the message says after a `; `.
@@ -611,7 +614,12 @@ impl Checker {
             .or_else(|| self.meant_made(ty, name, called));
         self.or_near(missing, meant, || {
             let names = self.methods_named(ty, true);
-            Meant::one_of("it has", &closest(&name.name, names), name.span)
+            let of_rust = RUST_METHODS.iter().find(|(rusts, _)| *rusts == name.name);
+            let near = match of_rust.filter(|(_, ours)| names.contains(ours)) {
+                Some((_, ours)) => vec![*ours],
+                None => closest(&name.name, names),
+            };
+            Meant::one_of("it has", &near, name.span)
         })
     }
 

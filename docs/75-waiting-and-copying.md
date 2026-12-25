@@ -139,7 +139,8 @@ impl Barrier {
 
 It waits by spinning, so it's for threads that each have a core, working
 in short rounds. A thread that waits long would better sleep, which needs
-the operating system's help: a `Condvar`, later.
+the operating system's help: a `Condvar`, later. (Since step 141 it
+sleeps, once it has looked a hundred times: docs/141-waiting.md.)
 
 ## Copying slices
 
@@ -208,7 +209,8 @@ The adversarial tests are `tests/t/err_soundness_copy_from_slice_*.t`,
 
 - **Sleeping.** A thread that waits spins: there's no `Condvar`, no
   parking, and no sleeping barrier, which need the operating system's
-  futexes (or the like) in the runtime.
+  futexes (or the like) in the runtime. (Step 141 has them all:
+  docs/141-waiting.md.)
 - **Copies of values that aren't `Copy`.** A `clone_from_slice` needs a
   `Clone`, which T doesn't have.
 - **Overlapping copies.** Within one slice, as Rust's `copy_within` does:

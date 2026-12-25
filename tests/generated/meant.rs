@@ -496,6 +496,34 @@ fn methods_that_are_functions() {
     all_said(FUNCTIONS);
 }
 
+/// Rust's names for waking who waits.
+const WAKES: &[Case] = &[
+    (
+        "use core::sync::Condvar;",
+        "let c = Condvar::new();\n    c.notify_one();",
+        "`Condvar` has no method `notify_one`; it has `wake_one`",
+        "c.wake_one();",
+    ),
+    (
+        "use core::sync::Atomic;",
+        "let a = Atomic::new(0u32);\n    a.notify_all();",
+        "`Atomic<u32>` has no method `notify_all`; it has `wake_all`",
+        "a.wake_all();",
+    ),
+    // Of what has no such method, nothing is said.
+    (
+        "use core::sync::Atomic;",
+        "let a = Atomic::new(0u8);\n    a.notify_all();",
+        "`Atomic<u8>` has no method `notify_all`",
+        "",
+    ),
+];
+
+#[test]
+fn wakes() {
+    all_said(WAKES);
+}
+
 /// Rust's `clone`, `to_string`, `to_owned` and `to_vec`.
 const COPIES: &[Case] = &[
     (

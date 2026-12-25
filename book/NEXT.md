@@ -27,3 +27,11 @@ The next edition takes them in and empties this (`CLAUDE.md`, The book).
   way". Since 0.148.0 a slice and a list have `sort`, `sort_by` and
   `sort_by_key`. Chapter 6's own is there for its proofs, and its programs
   could go on with the library's; appendix D's list could be sorted.
+- Chapter 9 has threads that share a count and a list of files, and none that waits for what
+  another makes. Since 0.149.0 there's a `Condvar`, `more.wait(&jobs, |q| q.pop_front())`, and a
+  thread that waits for a `Mutex` sleeps. Appendix D's "The rest of `os`" names the `Mutex` and
+  the `Atomic` alone. And where all threads wait for each other, `t run --interp` stops and says
+  where each does, which chapter 9 could show.
+- Chapters 6 and 7 and appendix B count with a `while` where a `for`'s `invariant` needs its
+  variable. A name for the iterator says it, and did before the book: `for i in it: 0..n invariant
+  s <= it.start() * 1000`.

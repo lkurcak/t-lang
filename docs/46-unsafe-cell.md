@@ -126,7 +126,7 @@ The library's own cells are written the same way:
   `unsafe impl<T: Atom + Send> Sync`: each change is one atomic step,
   which is the promise. Its methods stay intrinsics.
 - `Mutex<T> { locked: Atomic<bool>, value: Unsafe<T> }`, as before but
-  for the `Unsafe`.
+  for the `Unsafe`. (`state: Atomic<u32>` since step 141.)
 - `Volatile<T> { value: Unsafe<T> }`, neither `Send` nor `Sync`, as it
   says neither.
 - `Arena<T> { slots: Unsafe<Slots<T>> }`, where `Slots<T>` is a private

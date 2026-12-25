@@ -18,7 +18,8 @@
 //!
 //! Here too is what a program does as it runs out of a machine's stack
 //! (C5 of docs/33-c-backend.md), which the interpreter's isn't:
-//! `extern/stack/runs_out.t`.
+//! `extern/stack/runs_out.t`. And how its threads wait (docs/141-waiting.md),
+//! asleep, on each of the two things they sleep on: `extern/waiting/waits.t`.
 
 #[path = "shared/platform.rs"]
 mod platform;
@@ -201,11 +202,11 @@ fn what_needs_the_machine_runs_on_one() {
     assert!(failures.is_empty(), "{}", failures.join("\n\n"));
 }
 
-/// `tests/extern/stack/runs_out.t`, compiled with the C compiler's flags
-/// `more` too, as `exe`.
+/// The program at `file`, compiled with the C compiler's flags `more` too,
+/// as `exe`.
 #[cfg(unix)]
-fn runs_out(exe: &Path, more: &[&str]) {
-    let p = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/extern/stack/runs_out.t");
+fn build(file: &str, exe: &Path, more: &[&str]) {
+    let p = Path::new(env!("CARGO_MANIFEST_DIR")).join(file);
     let src = fs::read_to_string(&p).unwrap();
     let options = t_lang::cgen::Options {
         lines: true,
@@ -233,8 +234,9 @@ fn a_stack_that_runs_out_says_so() {
     let dir = std::env::temp_dir().join(format!("t-lang-stack-{}", std::process::id()));
     fs::create_dir_all(&dir).unwrap();
     let (exe, untouched) = (dir.join("runs-out"), dir.join("untouched"));
-    runs_out(&exe, &[]);
-    runs_out(&untouched, &["-fno-stack-clash-protection"]);
+    let file = "tests/extern/stack/runs_out.t";
+    build(file, &exe, &[]);
+    build(file, &untouched, &["-fno-stack-clash-protection"]);
     let said = |exe: &Path, args: &[&str]| {
         let out = std::process::Command::new(exe).args(args).output().unwrap();
         let err = String::from_utf8_lossy(&out.stderr).into_owned();
@@ -288,6 +290,63 @@ fn a_stack_that_runs_out_says_so() {
         "{out:?}"
     );
     assert_eq!(out.stderr, b"");
+    let _ = fs::remove_dir_all(&dir);
+}
+
+/// Runs `exe` with `arg`: what it wrote, and how much of a processor's time
+/// it took. One that hasn't ended in a minute is stopped, and fails.
+#[cfg(unix)]
+#[allow(clippy::zombie_processes)] // `wait4` waits for it, which says the time
+fn timed(exe: &Path, arg: &str) -> (String, std::time::Duration) {
+    use std::io::Read;
+    use std::time::{Duration, Instant};
+    let mut child = std::process::Command::new(exe)
+        .arg(arg)
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let pid = child.id() as libc::pid_t;
+    let deadline = Instant::now() + Duration::from_secs(60);
+    let (mut status, mut used) = (0, unsafe { std::mem::zeroed::<libc::rusage>() });
+    // SAFETY: `wait4` writes to the two, which are there; the child is this
+    // process's, and nothing else waits for it.
+    while unsafe { libc::wait4(pid, &mut status, libc::WNOHANG, &mut used) } == 0 {
+        if Instant::now() > deadline {
+            let _ = child.kill();
+            panic!("`{} {arg}` waits for ever", exe.display());
+        }
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    assert_eq!(status, 0, "`{} {arg}`", exe.display());
+    let mut wrote = String::new();
+    (child.stdout.take().unwrap())
+        .read_to_string(&mut wrote)
+        .unwrap();
+    let of = |t: libc::timeval| Duration::new(t.tv_sec as u64, t.tv_usec as u32 * 1000);
+    (wrote, of(used.ru_utime) + of(used.ru_stime))
+}
+
+/// A thread that waits is asleep, in every way there is to wait, and none
+/// is left asleep: on what this system has to sleep on, and on what any has
+/// (`T_NO_FUTEX` in `src/cgen/hosted.h`), which is macOS's.
+#[cfg(unix)]
+#[test]
+fn threads_that_wait_sleep_and_are_woken() {
+    let dir = std::env::temp_dir().join(format!("t-lang-waits-{}", std::process::id()));
+    fs::create_dir_all(&dir).unwrap();
+    for (name, more) in [("own", &[][..]), ("any", &["-DT_NO_FUTEX"][..])] {
+        let exe = dir.join(name);
+        build("tests/extern/waiting/waits.t", &exe, more);
+        // Twelve threads wait half a second each. Spinning, on two
+        // processors, they'd take one second of them.
+        let (wrote, used) = timed(&exe, "long");
+        assert_eq!(wrote, "4\n", "{name}");
+        assert!(used.as_millis() < 250, "{name}: waiting took {used:?}");
+        for _ in 0..20 {
+            let (wrote, _) = timed(&exe, "often");
+            assert_eq!(wrote, "24000\n300 0\n1503000\n20000\n100\n", "{name}");
+        }
+    }
     let _ = fs::remove_dir_all(&dir);
 }
 

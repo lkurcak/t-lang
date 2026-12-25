@@ -26,6 +26,11 @@ pub enum Intrinsic {
     UnsafeAsRef,
     /// `core::sync::spin`.
     Spin,
+    /// `core::sync::Atomic::<u32>::sleep`: rests until it's woken, if what's
+    /// in it is still what it's told (docs/141-waiting.md).
+    Sleep,
+    /// `core::sync::Atomic::<u32>::wake_one`, and `wake_all`.
+    Wake { all: bool },
     /// A method of `core::sync::Atomic`.
     Atomic(AtomicOp),
     /// A method of `core::volatile::Volatile`.
@@ -297,6 +302,9 @@ impl Intrinsic {
             UnsafeAsMut,
             UnsafeAsRef,
             Spin,
+            Sleep,
+            Wake { all: false },
+            Wake { all: true },
             Atomic(AtomicOp::Load),
             Atomic(AtomicOp::Swap),
             Atomic(AtomicOp::CompareSwap),
@@ -419,6 +427,9 @@ impl Intrinsic {
             UnsafeAsMut => "core::cell::Unsafe::as_mut",
             UnsafeAsRef => "core::cell::Unsafe::as_ref",
             Spin => "core::sync::spin",
+            Sleep => "core::sync::Atomic::sleep",
+            Wake { all: false } => "core::sync::Atomic::wake_one",
+            Wake { all: true } => "core::sync::Atomic::wake_all",
             Atomic(op) => match op {
                 AtomicOp::Load => "core::sync::Atomic::load",
                 AtomicOp::Swap => "core::sync::Atomic::swap",
