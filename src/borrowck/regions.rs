@@ -945,6 +945,8 @@ fn live_before(body: &Body, live: &mut Set, s: &Statement, point: Point) {
         | StmtKind::Enters(_)
         | StmtKind::Down(_)
         | StmtKind::Kept(_)
+        | StmtKind::By(_)
+        | StmtKind::Done(_)
         | StmtKind::Drop(..)
         | StmtKind::Free(_) => {}
         StmtKind::Dead(l) => live.set(l.0, body.drop_uses.contains(&point)),
@@ -1051,6 +1053,8 @@ fn liveness_by_point(body: &Body) -> HashMap<Point, Vec<bool>> {
                 | StmtKind::Enters(_)
                 | StmtKind::Down(_)
                 | StmtKind::Kept(_)
+                | StmtKind::By(_)
+                | StmtKind::Done(_)
                 | StmtKind::Drop(..)
                 | StmtKind::Free(_) => {}
                 StmtKind::Dead(l) => live[l.0] = body.drop_uses.contains(&point),

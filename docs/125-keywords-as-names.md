@@ -66,7 +66,7 @@ the word where it's a keyword:
 | `ensures` | it follows a function's signature; or a `,` in its `where`, unless `:`, `<` or `::` follows |
 | `invariant` | it follows a loop's head |
 | `ends` | it follows a function's signature and effects, or a loop's head and `invariant`s (step 138) |
-| `by` | it follows an `ends` |
+| `by` | it follows an `ends`; or it starts a statement, followed by a name, `crate` or `super` (step 139) |
 | `export` | it's where a visibility can be, followed by a name or an item's keyword (`fn`, `struct`, ..) |
 | `unless` | it follows an effect |
 
@@ -139,7 +139,9 @@ over four thousand failed.
 - **New syntax can't start with one of the words where a name can be.**
   An `invariant p;` statement in a function's body, say, would be read
   as the variable `invariant`. A keyword Rust has, or a mark, `#[..]`,
-  would have to say it.
+  would have to say it. (`by f(x);`, since step 139, is one that starts with
+  a word where a name can be: it asks for a name after it, which no name has.
+  `invariant p;` could do the same, but not `invariant (p);`.)
 - **No raw names, Rust's `r#type`.** Rust's keywords stay keywords; a
   field that would be `type` is `kind` or `ty`, as in Rust.
 

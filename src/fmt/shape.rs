@@ -185,7 +185,7 @@ enums! {
         Unary(op, expr), As(expr, ty), Where(pred, guard), Clauses(clauses), Ends(by), Binary(op, left, right), Call(callee, args),
         MethodCall(receiver, name, types, args), If(cond, then, otherwise),
         IfLet(cond, then, otherwise), Array(elems), Tuple(elems),
-        Repeat(value, len), Block(stmts, tail), Unsafe(block), StructLit(name, types, fields),
+        Repeat(value, len), Block(stmts, tail), Unsafe(block), By(call), StructLit(name, types, fields),
         Field(expr, name), Variant(ty, types, name, args, called), Match(expr, arms), Lambda(lambda),
         Assign(op, place, value), While(label, cond, invariant, body),
         WhileLet(label, cond, invariant, body), Loop(label, invariant, body), For(loop_),

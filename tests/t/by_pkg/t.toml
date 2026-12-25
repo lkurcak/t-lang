@@ -1,0 +1,4 @@
+libraries = ["std"]
+
+[dependencies]
+sums = { path = "sums" }

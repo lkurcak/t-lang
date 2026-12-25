@@ -595,6 +595,7 @@ impl Checker {
             refinements: Vec::new(),
             unsafe_blocks: Vec::new(),
             guesses: Vec::new(),
+            unrun: Vec::new(),
         };
         let mut notes = Notes {
             ids,

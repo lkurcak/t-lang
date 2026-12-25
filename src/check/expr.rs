@@ -1154,6 +1154,10 @@ impl Checker {
             // so its sites don't have the effect `unsafe` (see `effects`).
             ExprKind::Unsafe(block) => self.unsafe_block(e, block, None),
 
+            // What it gives is dropped, and what's proved of it, or by it,
+            // is all that's left.
+            ExprKind::By(call) => self.by(call),
+
             //   struct S { f1: T1, .., fn: Tn }    Γ ⊢ e1 : T1  ..  Γ ⊢ en : Tn
             //  ---------------------------------------------------------------- (T-Struct)
             //               Γ ⊢ S { f1: e1, .., fn: en } : S

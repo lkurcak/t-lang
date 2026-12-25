@@ -82,6 +82,10 @@ pub(crate) struct Body {
     /// and kept (`Body::guessed`): what `StmtKind::Starts` and
     /// `StmtKind::Guessed` are of.
     pub(crate) guesses: Vec<Guess>,
+    /// The calls made only for what they prove, `by f(x);`, by the number
+    /// their `StmtKind::By` has: the locals each has of its own, which are
+    /// named nowhere else (docs/139-by.md).
+    pub(crate) unrun: Vec<std::ops::Range<usize>>,
 }
 
 /// An invariant the refinement checker guessed of a loop, and kept: what
@@ -358,6 +362,13 @@ pub(crate) enum StmtKind {
     /// be `Discard`. Only the interpreter looks: it checks that it is, at
     /// the type it turned out to be.
     Kept(Place),
+    /// What's from here to `Done(k)` is call `k` of `Body::unrun`, `by f(x);`:
+    /// made for what it proves, and never run (docs/139-by.md). The borrow
+    /// checker and the refinement checker go through it as if it were run,
+    /// and copies are made without it (`Body::without_unrun`).
+    By(usize),
+    /// The end of the call `.0` of `Body::unrun`: what it made is dropped.
+    Done(usize),
     /// Drops the value at the place, all of it, which must be there, by
     /// the *drop glue* of its type, `.1`: its own `discard`, or its parts,
     /// each by theirs. Then nothing's there. Only drop elaboration makes
@@ -610,6 +621,7 @@ impl Body {
             refinements: self.refinements.clone(),
             unsafe_blocks: self.unsafe_blocks.clone(),
             guesses: self.guesses.clone(),
+            unrun: self.unrun.clone(),
         }
     }
 
@@ -696,6 +708,102 @@ impl Body {
         stmts.insert(at, Statement { kind, span });
     }
 
+    /// The closures it makes, each by its lambda's node.
+    pub(crate) fn closures_made(&self) -> impl Iterator<Item = NodeId> {
+        (self.blocks.iter().flat_map(|b| &b.stmts)).filter_map(|s| match &s.kind {
+            StmtKind::Assign {
+                value: Rvalue::Aggregate(Agg::Closure(id), ..),
+                ..
+            } => Some(*id),
+            _ => None,
+        })
+    }
+
+    /// Empties each block that control can't get to, and says which it can:
+    /// a block keeps its number.
+    pub(crate) fn blank_unreached(&mut self) -> Vec<bool> {
+        let mut reached = vec![false; self.blocks.len()];
+        let mut next = vec![Bb(0)];
+        while let Some(b) = next.pop() {
+            if !std::mem::replace(&mut reached[b.0], true) {
+                next.extend(self.successors(b));
+            }
+        }
+        for (block, reached) in self.blocks.iter_mut().zip(&reached) {
+            if !reached {
+                *block = Block::default();
+            }
+        }
+        reached
+    }
+
+    /// Each call in the body that's never run, `by f(x);`, by its number in
+    /// `unrun`: where it starts, its `By`, and where every statement of it
+    /// is, its `Done` last. One that control can't get to has none.
+    pub(crate) fn unrun_calls(&self) -> Vec<(usize, Point, Vec<Point>)> {
+        let mut out = Vec::new();
+        if self.unrun.is_empty() {
+            return out;
+        }
+        for (b, block) in self.blocks.iter().enumerate() {
+            for (index, s) in block.stmts.iter().enumerate() {
+                let StmtKind::By(k) = s.kind else { continue };
+                let from = Point {
+                    block: Bb(b),
+                    index,
+                };
+                let (mut points, mut done) = (Vec::new(), None);
+                let mut seen = vec![false; self.blocks.len()];
+                let mut next = vec![(from.block, index + 1)];
+                while let Some((block, first)) = next.pop() {
+                    let stmts = &self.blocks[block.0].stmts;
+                    let end = (first..stmts.len())
+                        .find(|&i| matches!(stmts[i].kind, StmtKind::Done(d) if d == k));
+                    let last = end.unwrap_or(stmts.len());
+                    points.extend((first..last).map(|index| Point { block, index }));
+                    match end {
+                        Some(index) => done = Some(Point { block, index }),
+                        None => next.extend(
+                            (self.successors(block).into_iter())
+                                .filter(|s| !std::mem::replace(&mut seen[s.0], true))
+                                .map(|s| (s, 0)),
+                        ),
+                    }
+                }
+                points.push(done.expect("a call after `by` ends"));
+                out.push((k, from, points));
+            }
+        }
+        out
+    }
+
+    /// The body as it runs: without the calls it makes only for what they
+    /// prove, whose own locals are left as `()`s nothing names, and whose
+    /// blocks as ones nothing goes to.
+    pub(crate) fn without_unrun(&self) -> Body {
+        let mut out = self.clone();
+        for (_, from, points) in self.unrun_calls() {
+            // What's after it goes where it starts: into its block, or, if
+            // it's in blocks of its own, into the one it ends in, which
+            // nothing else goes to.
+            let done = *points.last().expect("its `Done`");
+            for p in &points {
+                out.blocks[p.block.0].stmts[p.index].kind = StmtKind::Done(0);
+            }
+            out.blocks[from.block.0].stmts[from.index].kind = StmtKind::Done(0);
+            if done.block != from.block {
+                out.blocks[from.block.0].term = Some(Term::Goto(done.block));
+            }
+        }
+        for block in &mut out.blocks {
+            (block.stmts).retain(|s| !matches!(s.kind, StmtKind::By(_) | StmtKind::Done(_)));
+        }
+        for l in std::mem::take(&mut out.unrun).into_iter().flatten() {
+            out.locals[l].ty = Type::Unit;
+        }
+        out
+    }
+
     /// The blocks control can go to after `b`.
     pub(crate) fn successors(&self, b: Bb) -> Vec<Bb> {
         match &self.blocks[b.0].term {
@@ -766,6 +874,8 @@ impl fmt::Display for Body {
                     StmtKind::Enters(r) => writeln!(f, "    enters {r}")?,
                     StmtKind::Down(r) => writeln!(f, "    down {r}")?,
                     StmtKind::Kept(p) => writeln!(f, "    kept {p:?}")?,
+                    StmtKind::By(k) => writeln!(f, "    by {k}")?,
+                    StmtKind::Done(k) => writeln!(f, "    done {k}")?,
                     StmtKind::Drop(p, t) => writeln!(f, "    drop {p:?}: {t}")?,
                     StmtKind::Free(p) => writeln!(f, "    free {p:?}")?,
                 }
@@ -841,6 +951,8 @@ impl Body {
                     StmtKind::Dead(l) => format!("dead _{}", l.0),
                     StmtKind::Consume(p, _) => format!("consume {}", show_place(p)),
                     StmtKind::Kept(p) => format!("kept {}", show_place(p)),
+                    StmtKind::By(k) => format!("by {k}"),
+                    StmtKind::Done(k) => format!("done {k}"),
                     StmtKind::Drop(p, _) => format!("drop {}", show_place(p)),
                     StmtKind::Free(p) => format!("free {}", show_place(p)),
                     StmtKind::Holds(r) => {

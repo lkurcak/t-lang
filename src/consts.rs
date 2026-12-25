@@ -23,6 +23,7 @@ use crate::mir::{
     self, Agg, Bb, Block, Body, Key, Local, LocalDecl, LocalKind, Operand, Place, Rvalue,
     Statement, StmtKind, Term,
 };
+use crate::mono::Unrun;
 use crate::types::{Adts, Type, struct_fields, variant_fields};
 use std::fmt;
 use std::sync::Arc;
@@ -152,7 +153,7 @@ impl Cx<'_> {
         }
         self.working.push(symbol.to_string());
         let exe = loop {
-            let (exe, missing) = crate::mono::rooted(self.prog, info, symbol);
+            let (exe, missing) = crate::mono::rooted(self.prog, info, symbol, Unrun::Kept);
             if !missing.unchecked.is_empty() {
                 self.unchecked = missing.unchecked;
                 return Ok(());
@@ -184,6 +185,12 @@ impl Cx<'_> {
         if let Err(e) = crate::size::too_big(&exe) {
             return Err(e.with_note(c.span, format!("as `{}` is worked out", c.name)));
         }
+        // What's run is without what's made only for what it proves, and
+        // needs nothing that wasn't needed with it.
+        let exe = match exe.has_unrun() {
+            true => crate::mono::rooted(self.prog, info, symbol, Unrun::Left).0,
+            false => exe,
+        };
         let at = |bits: u32| match crate::interp::evaluate(&exe, symbol, bits, BUDGET) {
             Ok(v) => Ok(v),
             Err(Failed::Budget) => Err(Error::ty(
@@ -287,6 +294,7 @@ fn value_body(v: &Value, ty: &Type, adts: &Adts, span: Span) -> Body {
         refinements: Vec::new(),
         unsafe_blocks: Vec::new(),
         guesses: Vec::new(),
+        unrun: Vec::new(),
     }
 }
 

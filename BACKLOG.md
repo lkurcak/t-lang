@@ -49,16 +49,15 @@
 - Small gaps in the library the book met: no `Iterator::take`; no `to_ascii_lowercase` of a
   `str`, which a `char` has; `zip` takes an iterator and not a `List`; and a `let n: Result<u32,
   _> = s.parse()` can't leave the error's type out.
-- A call made for what it proves, and not run: `let _s = gauss(n);` proves that `n * (n + 1) / 2`
-  is the sum, and costs `n` calls. Only of a function with `with {}` that says it `ends` (0.146.0):
-  `let _r = f(5);`, of a `fn f(n: u64) -> { r: u64 | r < n && r > n } { f(n) }`, proves `a[1000]`
-  in range of any `a`, which is sound only as the call never returns.
 - Deep: [Claims that call T's functions](backlog/claims-in-t.md): `sorted(a)`, a recursive T
   function, in a refinement, which can call only measures. Of functions that say they `end`.
 - Deep: [What's in an array, known to the checker](backlog/claims-in-t.md): `a[0] <= a[1]` in a
   refinement, and which values `a.swap(i, j)` or `a[i] = v` moved and which it left.
 - Deep: [Claims T can't prove, proved in Lean](backlog/lean-claims.md): how a function says one,
   and its MIR written out as Lean. After the four above, for what they leave out of reach.
+- What `by` leaves out (`docs/139-by.md`), each once a proof wants it: a block of proof, `by { .. }`;
+  a claim in the middle of a function, `prove p by f(x);`; and a lemma of a type parameter's methods
+  called in a function that's generic too, whose callers would be asked that the impls they give end.
 - What `ends` leaves out (`docs/138-ends.md`), each once a proof or a program wants it: `Fn` bounds
   and closures that end, so `map`, `fold` and `for_each`; a measure that's how deep a value is, so
   `fn sum(t: &Tree)` with no `#[measure]`; a written `eq` or `discard` that leads back to itself by a
@@ -566,6 +565,10 @@
 
 ## Done
 
+- 0.147.0: a call made only for what it proves, `by even(n);`: checked as any call, and never run,
+  so a proof costs nothing as the program runs. It's refused if it couldn't be left out, as it has
+  effects, may not end, or moves or changes something. The second of the four things that proving
+  T's claims in T takes.
 - 0.146.0: a function that says it `ends` is checked to: `ends by n`, what's less in each call that
   leads back to it, and a loop's `ends by hi - lo`, each time round. It calls only what ends, and
   whoever gives it an impl is asked that of the impl; core and alloc say it of 392 functions.
@@ -607,7 +610,3 @@
   linux`), so no platform's test job builds the crate again for them, and the generated families
   in three binaries of a job each: Windows's job 6.0 to 6.5 minutes to 4.2, Ubuntu's 6.2 to 2.6.
   Defender's scanning off and a Dev Drive, tried on Windows's runners, made its build no quicker.
-- The interpreter's run-time refinements worked out once, not at every call, its maps and the
-  measures' hashed with `Fx`, and `math` checking each program once and keeping the C compiler's
-  work: `generated`'s job 2.7 to 3.6 minutes on CI, where `main`'s last five took 4.1 to 6.8.
-  And what `compiled`'s cache keeps, copied by `cp`: a copy the test wrote was "Text file busy".

@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.147.0 (2026-12-25)
+
+A call made only for what it proves.
+
+### Added
+
+- `by f(x);`: `f` is checked as in any call, what it ensures and what its
+  result's type says is known after it, and it isn't run. So a lemma costs
+  nothing: `by even(n);` proves that `n * (n + 1) / 2` leaves nothing over,
+  where `even(n);` calls itself `n` times for it. It can have no effects,
+  calls only what says it `ends`, and moves or changes nothing that's there
+  after it: whatever can't be left out is refused, with why
+  (`docs/139-by.md`). `by` is still a name wherever a name can be.
+
 ## 0.146.0 (2026-12-24)
 
 A function that says it `ends` is checked to.

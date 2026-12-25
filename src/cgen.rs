@@ -1148,6 +1148,9 @@ impl<'e> Gen<'e> {
             | StmtKind::Enters(_)
             | StmtKind::Down(_)
             | StmtKind::Kept(_) => {}
+            StmtKind::By(_) | StmtKind::Done(_) => {
+                unreachable!("lowered without what's never run")
+            }
         }
     }
 

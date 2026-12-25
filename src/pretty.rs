@@ -1388,6 +1388,7 @@ impl Printer<'_> {
             }
             ExprKind::Block(stmts, tail) => group(self.block(stmts, tail.as_deref(), e.span)),
             ExprKind::Unsafe(block) => group(text("unsafe ") + self.block_or_expr(block)),
+            ExprKind::By(call) => text("by ") + self.expr(call, 0, ctx.inner()),
             ExprKind::StructLit(name, targs, inits) => {
                 let close = e.span.end - 1;
                 let fields = self.list(

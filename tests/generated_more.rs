@@ -4,6 +4,8 @@
 
 #![cfg(target_os = "linux")]
 
+#[path = "generated/by.rs"]
+mod by;
 #[path = "generated/captures.rs"]
 mod captures;
 #[path = "generated/ends.rs"]

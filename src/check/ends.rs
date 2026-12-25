@@ -20,7 +20,7 @@ use super::traits::fields;
 use super::*;
 use crate::error::Edit;
 use crate::intrinsic::{held, is_intrinsic_type};
-use crate::mir::{Bb, Const, Key, Operand, Rvalue, StmtKind};
+use crate::mir::{Bb, Const, Key, Operand, Point, Rvalue, StmtKind};
 use crate::traits::{COPY, DISCARD, DISCARD_WHEN, EQ, MARKERS, ORD, SEALED_TRAITS, SEND, SYNC};
 use crate::types::Subst;
 use std::collections::{HashMap, HashSet};
@@ -51,8 +51,7 @@ struct Edge {
 type Given = Vec<(Type, String)>;
 
 /// The body being looked at.
-struct Body<'a> {
-    name: &'a str,
+struct Body {
     /// What its own bounds say, that its callers were asked of.
     given: Given,
     edges: Vec<Edge>,
@@ -119,13 +118,18 @@ impl Checker {
     pub(super) fn endings(&mut self) {
         let descents = std::mem::take(&mut self.descents);
         let own = &self.fns[self.from.all_fns..];
-        if self.typing_libraries || own.iter().all(|f| f.ends.is_none()) {
+        if self.typing_libraries {
             return;
         }
         let mut errors = Vec::new();
         let mut edges: HashMap<&str, Vec<Edge>> = HashMap::new();
-        for f in own.iter().filter(|f| f.ends.is_some()) {
-            edges.insert(&f.symbol, self.ending_body(f, &mut errors));
+        for f in own {
+            let by = self.unrun_ends(f, &mut errors);
+            if f.ends.is_some() {
+                let mut all = self.ending_body(f, &mut errors);
+                all.extend(by);
+                edges.insert(&f.symbol, all);
+            }
         }
         let found: HashMap<(&str, &str, Span), Option<&Error>> = {
             let mut found: HashMap<_, Option<&Error>> = HashMap::new();
@@ -227,15 +231,11 @@ impl Checker {
             // An intrinsic, or one that didn't check.
             return Vec::new();
         };
-        let mut b = Body {
-            name: &f.name.name,
-            given: self.given(&f.scheme.preds),
-            edges: Vec::new(),
-            impls: Vec::new(),
-            at: HashMap::new(),
-            span: Span::new(0, 0),
-        };
-        let mut said = HashSet::new();
+        // What's made only for what it proves is asked more, on its own.
+        let unrun: HashSet<Point> = (body.unrun_calls().into_iter())
+            .flat_map(|(_, _, points)| points)
+            .collect();
+        let mut run = Vec::new();
         let mut seen = HashSet::new();
         let mut next = vec![Bb(0)];
         while let Some(at) = next.pop() {
@@ -243,54 +243,109 @@ impl Checker {
                 continue;
             }
             next.extend(body.successors(at));
-            for s in &body.blocks[at.0].stmts {
-                b.span = s.span;
-                let done = match &s.kind {
-                    StmtKind::Assign { value, .. } => match value {
-                        Rvalue::Call(Operand::Const(Const::Fn(to, targs)), _) => {
-                            self.call_ends(&mut b, to, targs)
-                        }
-                        Rvalue::Call(..) => Err(Why::new(
-                            "calls a function it's given, or a closure, of which nothing says \
-                             that it ends"
-                                .into(),
-                        )),
-                        // `a < b` of what isn't an integer is `Ord`'s method.
-                        Rvalue::Binary(_, _, _, id) if self.info.ord_calls.contains(id) => {
-                            match self.info.instances.get(id) {
-                                Some(Instance::Fn(to, targs)) => self.call_ends(&mut b, to, targs),
-                                _ => unreachable!("a comparison calls an `Ord` method"),
-                            }
-                        }
-                        Rvalue::Binary(BinOp::Eq | BinOp::Ne, x, y, _) => {
-                            match x.place().or(y.place()) {
-                                Some(p) => {
-                                    let mut t = body.locals[p.local.0].ty.clone();
-                                    for step in &p.proj {
-                                        t = crate::borrowck::project(&self.adts, &t, *step);
-                                    }
-                                    self.impl_ends(&mut b, EQ, &t, None)
-                                }
-                                None => Ok(()),
-                            }
-                        }
-                        _ => Ok(()),
-                    },
-                    StmtKind::Drop(_, t) => self.impl_ends(&mut b, DISCARD, t, None),
-                    _ => Ok(()),
-                };
-                let Err(Why(what, fix)) = done else {
-                    continue;
-                };
-                if said.insert((s.span, what.clone())) {
-                    let mut e =
-                        Error::ty(s.span, format!("`{}` says it `ends`, but {what}", b.name));
-                    if let Some(fix) = fix {
-                        let (at, fix) = *fix;
-                        e = e.with_note(at, "declared here").with_fix(fix);
-                    }
-                    errors.push(e);
+            run.extend(
+                (0..body.blocks[at.0].stmts.len())
+                    .map(|index| Point { block: at, index })
+                    .filter(|p| !unrun.contains(p)),
+            );
+        }
+        let given = self.given(&f.scheme.preds);
+        let says = format!("`{}` says it `ends`, but", f.name.name);
+        self.points_end(body, &run, given, &says, errors)
+    }
+
+    /// That each call `f`'s body, and its closures', make only for what it
+    /// proves, `by g(x);`, ends, whether `f` says that it does or not: else
+    /// what `g` says it gives back, it may never (docs/139-by.md). In
+    /// `errors`, what may not; and the functions that end that `f` itself,
+    /// not a closure of its, may call there.
+    ///
+    /// Nothing is given there: only a caller that says it ends is asked
+    /// whether the impls it gives do (lemma B3).
+    fn unrun_ends(&self, f: &FnDef, errors: &mut Vec<Error>) -> Vec<Edge> {
+        let mir = self.mir.borrow();
+        let mut out = Vec::new();
+        let mut next = vec![Key::Fn(f.symbol.clone())];
+        while let Some(key) = next.pop() {
+            let Some(body) = mir.get(&key) else { continue };
+            for (_, _, points) in body.unrun_calls() {
+                let says = "what's after `by` must end, but it";
+                let edges = self.points_end(body, &points, Vec::new(), says, errors);
+                if matches!(key, Key::Fn(_)) {
+                    out.extend(edges);
                 }
+            }
+            next.extend(body.closures_made().map(Key::Closure));
+        }
+        out
+    }
+
+    /// The functions that end that the statements of `body` at `points` may
+    /// call, given `given`; and in `errors`, what there may not end, which
+    /// `says` starts to say.
+    fn points_end(
+        &self,
+        body: &crate::mir::Body,
+        points: &[Point],
+        given: Given,
+        says: &str,
+        errors: &mut Vec<Error>,
+    ) -> Vec<Edge> {
+        let mut b = Body {
+            given,
+            edges: Vec::new(),
+            impls: Vec::new(),
+            at: HashMap::new(),
+            span: Span::new(0, 0),
+        };
+        let mut said = HashSet::new();
+        for p in points {
+            let s = &body.blocks[p.block.0].stmts[p.index];
+            b.span = s.span;
+            let done = match &s.kind {
+                StmtKind::Assign { value, .. } => match value {
+                    Rvalue::Call(Operand::Const(Const::Fn(to, targs)), _) => {
+                        self.call_ends(&mut b, to, targs)
+                    }
+                    Rvalue::Call(..) => Err(Why::new(
+                        "calls a function it's given, or a closure, of which nothing says \
+                         that it ends"
+                            .into(),
+                    )),
+                    // `a < b` of what isn't an integer is `Ord`'s method.
+                    Rvalue::Binary(_, _, _, id) if self.info.ord_calls.contains(id) => {
+                        match self.info.instances.get(id) {
+                            Some(Instance::Fn(to, targs)) => self.call_ends(&mut b, to, targs),
+                            _ => unreachable!("a comparison calls an `Ord` method"),
+                        }
+                    }
+                    Rvalue::Binary(BinOp::Eq | BinOp::Ne, x, y, _) => {
+                        match x.place().or(y.place()) {
+                            Some(p) => {
+                                let mut t = body.locals[p.local.0].ty.clone();
+                                for step in &p.proj {
+                                    t = crate::borrowck::project(&self.adts, &t, *step);
+                                }
+                                self.impl_ends(&mut b, EQ, &t, None)
+                            }
+                            None => Ok(()),
+                        }
+                    }
+                    _ => Ok(()),
+                },
+                StmtKind::Drop(_, t) => self.impl_ends(&mut b, DISCARD, t, None),
+                _ => Ok(()),
+            };
+            let Err(Why(what, fix)) = done else {
+                continue;
+            };
+            if said.insert((s.span, what.clone())) {
+                let mut e = Error::ty(s.span, format!("{says} {what}"));
+                if let Some(fix) = fix {
+                    let (at, fix) = *fix;
+                    e = e.with_note(at, "declared here").with_fix(fix);
+                }
+                errors.push(e);
             }
         }
         for (i, used) in b.impls.iter().enumerate() {
@@ -309,7 +364,7 @@ impl Checker {
             };
             errors.push(Error::ty(
                 used.span,
-                format!("`{}` says it `ends`, but {does} a `{ty}`, {why}", b.name),
+                format!("{says} {does} a `{ty}`, {why}"),
             ));
         }
         b.edges
@@ -678,7 +733,7 @@ fn does(tr: &str) -> String {
     }
 }
 
-impl Body<'_> {
+impl Body {
     /// Notes that it may call `to`, which ends, where it's looked at now;
     /// and how, if not by its name.
     fn leads(&mut self, to: &str, through: Option<String>) {

@@ -90,6 +90,7 @@ pub use scope::source_name;
 
 use crate::ast::*;
 use crate::error::{Error, Fix, Span, Warning};
+use crate::mono::Unrun;
 use crate::traits::{DEBUG, EQ, ORD};
 use crate::traits::{Pred, Traits};
 use crate::types::{Adts, Params, Region, Scheme, Type};
@@ -335,17 +336,28 @@ pub fn check_lowered(
                 unreachable!("a library's const fails: {}", e.message);
             }
         };
-        let exe = crate::mono::lowered(&lifted, &mut cx, |cx| &cx.info, &mut finish, None);
-        // A type too big for memory may be made only at a copy's types.
-        crate::size::too_big(&exe)?;
+        // A type too big for memory may be made only at a copy's types, of
+        // what's called only for what it proves too: that a slice's length
+        // fits an `isize` rests on it (lemma B4 of docs/139-by.md). What
+        // runs is then lowered without those.
+        let mut lower = |roots: Option<Vec<String>>| {
+            let mut made = |unrun| {
+                let roots = roots.clone();
+                crate::mono::lowered(&lifted, &mut cx, |cx| &cx.info, &mut finish, roots, unrun)
+            };
+            let exe = made(Unrun::Kept);
+            crate::size::too_big(&exe)?;
+            Ok::<_, Error>(match exe.has_unrun() {
+                true => made(Unrun::Left),
+                false => exe,
+            })
+        };
+        let exe = lower(None)?;
         // The kernels of each package whose PTX it wants are lowered on
         // their own as it's built (`crate::gpu::ptx`), and may reach what
         // the rest doesn't: what they reach is checked in full here.
         for package in crate::gpu::wanted(&exe).into_keys() {
-            let kernels = crate::gpu::kernels_of(prog, &lifted, package);
-            let gpu =
-                crate::mono::lowered(&lifted, &mut cx, |cx| &cx.info, &mut finish, Some(kernels));
-            crate::size::too_big(&gpu)?;
+            lower(Some(crate::gpu::kernels_of(prog, &lifted, package)))?;
         }
         Ok(exe)
     });

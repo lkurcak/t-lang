@@ -236,6 +236,25 @@ fn parses_nested_functions() {
     assert_eq!(function, Some("function"));
 }
 
+/// `by` before a name is the word, and before anything else a name.
+#[test]
+fn reads_a_call_after_by() {
+    let src = "fn main() { by a::f(x); by(x); by - 1; by; by x.m() }";
+    let tree = parser().parse(src, None).unwrap();
+    assert!(first_error(tree.root_node()).is_none());
+    let mut found = Vec::new();
+    let mut next = vec![tree.root_node()];
+    while let Some(node) = next.pop() {
+        if node.kind() == "by_call" {
+            found.push(&src[node.byte_range()]);
+        }
+        let mut cursor = node.walk();
+        next.extend(node.children(&mut cursor));
+    }
+    found.sort();
+    assert_eq!(found, ["by a::f(x)", "by x.m()"]);
+}
+
 #[test]
 fn parses_local_types() {
     let src = "fn main() {\n    /// Doc.\n    struct P { x: i64 }\n    enum E<T> { A(T) }\n    P { x: 1 }.x\n}\n";

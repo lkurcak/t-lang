@@ -112,6 +112,9 @@ pub(super) struct Within {
 pub(super) enum Why {
     /// A site in a closure's body, whose effects must be the closure's.
     Closure(String),
+    /// A site in a call made only for what it proves, `by f(x);`, which can
+    /// have none (docs/139-by.md).
+    By(String),
     /// What's called meeting an `Fn` bound of `who`'s, which says calls
     /// are `sig`.
     Bound { who: String, sig: Type },
@@ -407,6 +410,38 @@ impl Checker {
         }
     }
 
+    /// Checks `call`, made only for what it proves, `by f(x);`
+    /// (docs/139-by.md). It isn't run, so it can have no effect: those it
+    /// has aren't its function's, and no `unsafe` block or `with` allows
+    /// them. The walk of the body goes through it as through any call, so
+    /// what it proves can't panic, or can't happen, doesn't.
+    pub(super) fn by(&mut self, call: &Expr) -> Result<Type, Error> {
+        // `Some(x)` is written like a call.
+        if let ExprKind::Variant(ty, _, name, ..) = &call.kind
+            && self.is_variant(ty, name)
+        {
+            return Err(super::modules::not_a_call(call.span));
+        }
+        let start = self.effect_sites.len();
+        let before = self.diverges.take();
+        self.synth(call)?;
+        if self.diverges.is_some() {
+            return Err(Error::ty(
+                call.span,
+                "what's after `by` never gives anything back, so it proves nothing: code after \
+                 it would never run, if it were run",
+            ));
+        }
+        self.diverges = before;
+        for s in self.effect_sites.split_off(start) {
+            self.within(s.effects, Type::no_effects(), s.span, Why::By(s.what));
+            let w = self.withins.last_mut().expect("pushed");
+            w.node = s.node;
+            w.at = s.at;
+        }
+        Ok(Type::Unit)
+    }
+
     /// Checks `unsafe` block `e`, of `block`, wanted as `want` if that's
     /// known. Each site in it that's not in an `unsafe` block inside it is
     /// in this one, which keeps its obligations: its effect `unsafe` is
@@ -618,6 +653,10 @@ impl Checker {
         let shown = |t: &Type| self.with_inferred(t);
         let message = match &d.why {
             Why::Closure(what) => format!("{what} {does}, but this closure can't"),
+            Why::By(what) => format!(
+                "{}, but what's after `by` isn't run, so it can have no effects",
+                says(what, &missing)
+            ),
             Why::Bound { who, sig } => {
                 // Of an associated effect that's only itself there, what it
                 // has isn't known, not that it's none.

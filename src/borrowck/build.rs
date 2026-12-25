@@ -194,6 +194,7 @@ impl<'a> Builder<'a> {
                 refinements: Vec::new(),
                 unsafe_blocks: Vec::new(),
                 guesses: Vec::new(),
+                unrun: Vec::new(),
             },
             regions,
             loans: Vec::new(),
@@ -293,18 +294,7 @@ impl<'a> Builder<'a> {
     /// in them: what's left of an expression that a jump in it leaves, like
     /// the `&x` of `f(return 1, &x)`.
     fn prune(&mut self) {
-        let mut reached = vec![false; self.body.blocks.len()];
-        let mut todo = vec![Bb(0)];
-        while let Some(b) = todo.pop() {
-            if !std::mem::replace(&mut reached[b.0], true) {
-                todo.extend(self.body.successors(b));
-            }
-        }
-        for (block, reached) in self.body.blocks.iter_mut().zip(&reached) {
-            if !reached {
-                *block = Block::default();
-            }
-        }
+        let reached = self.body.blank_unreached();
         self.loans.retain(|l| reached[l.point.block.0]);
     }
 
@@ -803,6 +793,21 @@ impl<'a> Builder<'a> {
             ExprKind::Unsafe(block) => {
                 self.body.unsafe_blocks.push(span);
                 self.expr_into_uncoerced(block, dest)
+            }
+            // Lowered as it would be if it were run, its temporaries gone
+            // before its end, so that nothing outside it names one.
+            ExprKind::By(call) => {
+                let (k, first) = (self.body.unrun.len(), self.body.locals.len());
+                self.push(StmtKind::By(k), span);
+                self.temps.push(Vec::new());
+                let t = self.ty(call);
+                let value = self.temp(t, call.span);
+                self.expr_into(call, &Place::local(value));
+                self.end_temps(call.span);
+                self.push(StmtKind::Done(k), span);
+                self.body.unrun.push(first..self.body.locals.len());
+                let unit = Rvalue::Use(Operand::Const(Const::Unit));
+                self.assign(dest, unit, &Type::Unit, span, false);
             }
             ExprKind::StructLit(_, _, inits) => {
                 let t = self.ty(e);

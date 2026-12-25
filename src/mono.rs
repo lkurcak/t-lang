@@ -107,6 +107,20 @@ pub struct Executable {
     /// declaration, at the copy's types (docs/88-iterator-laws.md), for
     /// the interpreter to check.
     laws: HashMap<String, Vec<FnDecl>>,
+    /// Whether any body copied makes a call only for what it proves
+    /// (`mir::Body::unrun`), whether it was left out or not.
+    unrun: bool,
+}
+
+/// Whether copies are made with the calls their bodies make only for what
+/// they prove, `by f(x);` (docs/139-by.md), which aren't run.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Unrun {
+    /// Without them: what runs.
+    Left,
+    /// With them, and copies of what they call: to look at, as
+    /// `size::too_big` does, and not to run.
+    Kept,
 }
 
 /// What a struct, enum or closure type holds, at a copy's types, for a
@@ -129,6 +143,11 @@ impl Executable {
 
     pub fn into_program(self) -> Program {
         self.program
+    }
+
+    /// Whether any body copied makes a call only for what it proves.
+    pub(crate) fn has_unrun(&self) -> bool {
+        self.unrun
     }
 
     /// The MIR body of copy `name`, of a function or a closure.
@@ -342,19 +361,22 @@ pub fn monomorphise(prog: crate::lift::Lifted<'_>) -> Executable {
 /// predicates name are seen (`Mono::consts_read`).
 ///
 /// From `roots`, by symbol, if it's given, as `kernels` makes the GPU's
-/// code, rather than from all that isn't generic.
+/// code, rather than from all that isn't generic. With what's made only
+/// for what it proves if `unrun` says so, which isn't to be run.
 pub(crate) fn lowered<S>(
     prog: &Program,
     s: &mut S,
     info: impl Fn(&S) -> &Info,
     mut finish: impl FnMut(&mut S, &Needs),
     roots: Option<Vec<String>>,
+    unrun: Unrun,
 ) -> Executable {
     let none = Info::default();
     loop {
         let mut mono = Mono::new(prog, info(s));
         mono.blocks = true;
         mono.roots = roots.clone();
+        mono.unrun = unrun;
         let mut run = mono.start();
         while mono.drain(&mut run) && mono.missing.borrow().is_empty() {
             let needs = std::mem::take(&mut mono.needs);
@@ -441,6 +463,7 @@ fn executable_of(mut mono: Mono<'_, '_>, program: Program) -> Result<Executable,
         ends_alone: mono.ends_alone,
         inherited: mono.inherited,
         laws: mono.laws,
+        unrun: mono.has_unrun,
     })
 }
 
@@ -450,8 +473,14 @@ fn executable_of(mut mono: Mono<'_, '_>, program: Program) -> Result<Executable,
 /// known yet, as lengths or by calls, and the functions it needs whose
 /// bodies were only typed (`Mono::unchecked`): if there are any, what this
 /// makes doesn't do what it would, and is only for finding them.
-pub(crate) fn rooted(prog: &Program, info: &Info, root: &str) -> (Executable, Rooted) {
+pub(crate) fn rooted(
+    prog: &Program,
+    info: &Info,
+    root: &str,
+    unrun: Unrun,
+) -> (Executable, Rooted) {
     let mut mono = Mono::new(prog, info);
+    mono.unrun = unrun;
     mono.roots = Some(vec![root.to_string()]);
     let program = mono.run();
     let (shapes, types) = mono.shapes();
@@ -473,6 +502,7 @@ pub(crate) fn rooted(prog: &Program, info: &Info, root: &str) -> (Executable, Ro
         ends_alone: mono.ends_alone,
         inherited: mono.inherited,
         laws: mono.laws,
+        unrun: mono.has_unrun,
     };
     (exe, missing)
 }
@@ -618,6 +648,10 @@ struct Mono<'p, 'i> {
     blocks: bool,
     /// What the copy it stopped at needs, if it `blocks`.
     needs: Needs,
+    /// Whether copies are made with what's made only for what it proves.
+    unrun: Unrun,
+    /// `Executable::unrun`.
+    has_unrun: bool,
 }
 
 /// What `Mono::start` started, which `drain` adds to and `end` puts
@@ -760,6 +794,8 @@ impl<'p, 'i> Mono<'p, 'i> {
             unchecked: Default::default(),
             blocks: false,
             needs: Needs::default(),
+            unrun: Unrun::Left,
+            has_unrun: false,
             measure_calls: HashMap::new(),
             measure_bodies: HashMap::new(),
             measure_behind_mut: HashSet::new(),
@@ -810,6 +846,8 @@ impl<'p, 'i> Mono<'p, 'i> {
             unchecked: self.unchecked,
             blocks: self.blocks,
             needs: self.needs,
+            unrun: self.unrun,
+            has_unrun: self.has_unrun,
         }
     }
 
@@ -2265,6 +2303,18 @@ impl Cx<'_, '_, '_, '_> {
     fn body(&mut self, b: &crate::mir::Body, root: &str) -> crate::mir::Body {
         use crate::mir::{Agg, Block, Local, LocalDecl, LocalKind, Operand, Place, Rvalue};
         use crate::mir::{Statement, StmtKind};
+        let run;
+        let b = match b.unrun.is_empty() {
+            true => b,
+            false => {
+                self.m.has_unrun = true;
+                run = match self.m.unrun {
+                    Unrun::Left => b.without_unrun(),
+                    Unrun::Kept => b.clone(),
+                };
+                &run
+            }
+        };
         let mut out = b.clone();
         for l in &mut out.locals {
             l.ty = self.subst_inferred(&l.ty).erased();
@@ -2746,18 +2796,7 @@ fn tidy(body: &mut crate::mir::Body) {
             }
         }
     }
-    let mut seen = vec![false; body.blocks.len()];
-    let mut todo = vec![0];
-    while let Some(b) = todo.pop() {
-        if !std::mem::replace(&mut seen[b], true) {
-            todo.extend(body.successors(Bb(b)).iter().map(|s| s.0));
-        }
-    }
-    for (b, seen) in seen.iter().enumerate() {
-        if !seen {
-            body.blocks[b] = Default::default();
-        }
-    }
+    body.blank_unreached();
     // The locals read: by an operand, a borrow, a `match` or a branch.
     let mut read = vec![false; body.locals.len()];
     for block in &body.blocks {
@@ -2956,6 +2995,26 @@ mod tests {
         );
     }
 
+    /// A call made only for what it proves leaves nothing where it was
+    /// (docs/139-by.md): not what it called, nor a variable of the types it
+    /// was given, which would take their room on the stack.
+    #[test]
+    fn what_is_never_run_leaves_nothing() {
+        let c = |by: &str| {
+            let src = format!(
+                "fn low(_a: [u64; 4321], _b: bool) with {{}} ends {{}}\nfn main() with {{}} {{\n    \
+                 let n: u32 = 3;\n    {by}low([7; 4321], (n < 7 && n > 1) || n == 4);\n}}\n"
+            );
+            made(&crate::check_source(&src)).expect("it checks")[1].clone()
+        };
+        let (run, unrun) = (c(""), c("by "));
+        assert!(run.contains("4321") && run.contains("f_low"), "{run}");
+        assert!(
+            !unrun.contains("4321") && !unrun.contains("f_low"),
+            "{unrun}"
+        );
+    }
+
     /// Every program of the tests, and every example, lowered as it's
     /// checked (`crate::check_files`), with only the libraries' bodies it
     /// reaches checked in full, as lowering comes to them, and only the
@@ -3080,12 +3139,19 @@ mod tests {
             Ok(program) => program,
             Err(e) => return Err(e.render_in(&checked.sources)),
         };
-        let exe = program.lower();
         // What `check_lowered` refuses as it lowers, a type of a copy too
-        // big for memory, of the program checked in full too.
-        if let Err(e) = crate::size::too_big(&exe) {
-            return Err(e.render_in(&checked.sources));
+        // big for memory, of the program checked in full too: with what's
+        // made only for what it proves.
+        if !program.reached {
+            let lifted = crate::lift::lift(program);
+            let mut mono = super::Mono::new(&lifted.program, lifted.info);
+            mono.unrun = super::Unrun::Kept;
+            let kept = mono.run();
+            if let Err(e) = crate::size::too_big(&super::executable(mono, kept)) {
+                return Err(e.render_in(&checked.sources));
+            }
         }
+        let exe = program.lower();
         // What the kernels are compiled to is another check's.
         let ptx = (crate::gpu::wanted(&exe).into_keys())
             .map(|p| (p, b"kernels\0".to_vec()))
