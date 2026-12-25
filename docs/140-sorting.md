@@ -64,9 +64,10 @@ thing and then by another sorts by both.
 as it does for all that the libraries order:
 
 ```rust
+use alloc::list::List;
 use alloc::string::String;
 
-/// Its values in order, each once: how many there are.
+/// Puts `s` in order, and counts its values, those that are equal as one.
 fn distinct(s: &mut [String]) -> usize with {} ends {
     s.sort();
     let mut n = 0usize;
@@ -78,7 +79,13 @@ fn distinct(s: &mut [String]) -> usize with {} ends {
     n
 }
 
-fn main() {}
+fn main(os: std::Os) -> Result<(), std::io::Error> {
+    let mut out = os.stdout;
+    let mut colors: List<String> = "red blue red green blue".split(" ").map(
+        |w: &str| String::from(w),
+    ).collect();
+    out.line(&distinct(colors.as_mut_slice())) // expect: 3
+}
 ```
 
 `sort_by` and `sort_by_key` do what their closures do, and no more, so they
