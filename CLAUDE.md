@@ -348,6 +348,9 @@ What to ask, and of what:
 - Oracles catch the checker and a run disagreeing, not a rule that both have wrong. Write the
   same thing two ways that should be equal (`c` and `c + 0`, moved and copied) and compare.
 - For concurrent code, ask what each thread's death does to the one that waits for it.
+  And run it in orders drawn at random, `interp::run_shuffled` (`tests/generated/waiting.rs`),
+  where a missed wake is a deadlock that's found, in a program where no later wake makes up for it:
+  a queue's last `wake_all` hid every `wake_one` that was missed (0.149.0).
 
 And the traps in probing itself:
 
