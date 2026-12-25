@@ -61,9 +61,11 @@ jobs:
       CC: ${{ matrix.cc }}
       T_LANG_CFLAGS: ${{ matrix.cflags }}
     steps:
-      - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
+        with:
+          toolchain: stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       # ThreadSanitizer's shadow memory needs the kernel's address
       # randomization turned down.
       - if: matrix.name == 'thread'
@@ -83,7 +85,7 @@ jobs:
         run: |
           echo "FORGE_TEST_CACHE=$RUNNER_TEMP/test-cache" >>"$GITHUB_ENV"
           echo "key=test-cache-sanitizers-$PASS-$ImageOS-$ImageVersion" >>"$GITHUB_OUTPUT"
-      - uses: actions/cache/restore@v6
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/test-cache
           key: ${{ steps.cache.outputs.key }}-${{ github.run_id }}
@@ -107,7 +109,7 @@ jobs:
             echo "save=true" >>"$GITHUB_OUTPUT"
           fi
       - if: steps.used.outputs.save == 'true'
-        uses: actions/cache/save@v6
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/test-cache
           key: ${{ steps.cache.outputs.key }}-${{ github.run_id }}
