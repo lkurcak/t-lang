@@ -2,7 +2,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use t_lang::error::Warning;
 
-const USAGE: &str = "usage: t [run] [--release] <file.t> [args...]\n       t check [<file.t>|<dir>]\n       t mono <file.t>\n       t build [--release] [-o <out>] [--emit-c] [--target hosted|freestanding] <file.t>\n       t test [--release] [--bless] [<file.t>|<dir> [filter]]\n       t fmt [--check] <file.t>...\n       t lsp\n       t tree-sitter [--helix] <dir>";
+const USAGE: &str = "usage: t [run] [--release] <file.t> [args...]\n       t check [<file.t>|<dir>]\n       t mono <file.t>\n       t build [--release] [-o <out>] [--emit-c] [--target hosted|freestanding] <file.t>\n       t test [--release] [--bless] [<file.t>|<dir> [filter]]\n       t fmt [--check] <file.t>...\n       t doc [<file.t>|<dir>] [<name>]\n       t doc --out <dir> [--source <url>] [<file.t>|<dir>]\n       t lsp\n       t tree-sitter [--helix] <dir>";
 
 const HELP: &str = "\
 T: like C, but a different letter.
@@ -13,6 +13,8 @@ usage: t [run] [--release] <file.t> [args...]
        t build [--release] [-o <out>] [--emit-c] [--target hosted|freestanding] <file.t>
        t test [--release] [--bless] [<file.t>|<dir> [filter]]
        t fmt [--check] <file.t>...
+       t doc [<file.t>|<dir>] [<name>]
+       t doc --out <dir> [--source <url>] [<file.t>|<dir>]
        t lsp
        t tree-sitter [--helix] <dir>
 
@@ -50,6 +52,16 @@ usage: t [run] [--release] <file.t> [args...]
                       file with `.o`; see docs/39-freestanding.md)
   --deny-warnings     with `check` or `test`: fail if there are warnings
   t fmt <file.t>...   format the files in place (--check: just print a diff)
+  t doc <name>        print what the libraries' doc comments say of
+                      `Option`, `List::push` or `core::iter`: of each thing
+                      called that, or, with no name, of the libraries and
+                      their modules; with a file or directory first, as in
+                      `t doc shapes/ Side`, of its library and of what it
+                      depends on too
+  t doc --out <dir>   write a page of Markdown for each module of the
+                      libraries, or of the library in the file or
+                      directory, into <dir> (--source: where the
+                      libraries' files are, to link each thing's to)
   t lsp               language server, over stdio
   t tree-sitter <dir> install T's tree-sitter parser and highlight queries
                       into <dir>/parser and <dir>/queries/t, as Neovim
@@ -66,6 +78,7 @@ const COMMANDS: &[&str] = &[
     "mono",
     "test",
     "fmt",
+    "doc",
     "build",
     "lsp",
     "tree-sitter",
@@ -164,6 +177,11 @@ fn run() -> ExitCode {
         && cmd == "fmt"
     {
         return fmt(rest);
+    }
+    if let [cmd, rest @ ..] = args.as_slice()
+        && cmd == "doc"
+    {
+        return doc(rest);
     }
     if let [cmd, rest @ ..] = args.as_slice()
         && cmd == "build"
@@ -343,6 +361,100 @@ fn ended(status: std::process::ExitStatus) -> ExitCode {
         }
     }
     ExitCode::FAILURE
+}
+
+/// `t doc [<file.t>|<dir>] [<name>]`, or `t doc --out <dir> [--source <url>]
+/// [<file.t>|<dir>]`.
+fn doc(args: &[String]) -> ExitCode {
+    let usage = || {
+        eprintln!("{USAGE}");
+        ExitCode::from(2)
+    };
+    let (mut out, mut source, mut said) = (None, None, Vec::new());
+    let mut args = args.iter();
+    while let Some(a) = args.next() {
+        match a.as_str() {
+            "--out" | "--source" => {
+                let Some(value) = args.next().filter(|v| !v.starts_with('-')) else {
+                    return usage();
+                };
+                match a.as_str() {
+                    "--out" => out = Some(value),
+                    _ => source = Some(value),
+                }
+            }
+            a if !a.starts_with('-') => said.push(a),
+            _ => return usage(),
+        }
+    }
+    // No name has a `.` or a `/`, so `core` is the library, in a directory
+    // that has one called that too.
+    let (file, name) = match said[..] {
+        [] => (None, None),
+        [a] if a.contains(['.', '/', '\\']) => (Some(a), None),
+        [name] => (None, Some(name)),
+        [file, name] => (Some(file), Some(name)),
+        _ => return usage(),
+    };
+    if out.is_some() && name.is_some() || out.is_none() && source.is_some() {
+        return usage();
+    }
+    let docs = match file {
+        None => t_lang::api::Docs::of_libraries(),
+        Some(file) => {
+            let mut path = PathBuf::from(file);
+            if path.is_dir() {
+                let first = if path.join("lib.t").exists() {
+                    "lib.t"
+                } else {
+                    "main.t"
+                };
+                path.push(first);
+            }
+            let src = match std::fs::read_to_string(&path) {
+                Ok(src) => src,
+                Err(e) => {
+                    eprintln!("error: cannot read `{}`: {e}", path.display());
+                    return ExitCode::from(2);
+                }
+            };
+            let read = &t_lang::load::read_file;
+            let (sources, docs) = t_lang::api::Docs::of_program(&path, &src, read);
+            match docs {
+                Ok(docs) => docs,
+                Err(e) => {
+                    eprintln!("{}", e.render_in(&sources));
+                    return ExitCode::FAILURE;
+                }
+            }
+        }
+    };
+    let Some(out) = out else {
+        return match docs.show(name) {
+            Ok(text) => {
+                print_out(&text);
+                ExitCode::SUCCESS
+            }
+            Err(why) => {
+                eprintln!("error: {why}");
+                ExitCode::FAILURE
+            }
+        };
+    };
+    let pages = docs.pages(source.map(|s| s.trim_end_matches('/')));
+    if pages.is_empty() {
+        eprintln!("error: a program exports nothing: `t doc --out` is for a library, in `lib.t`");
+        return ExitCode::FAILURE;
+    }
+    for (path, text) in pages {
+        let path = Path::new(out).join(path);
+        let dir = path.parent().unwrap_or(Path::new("."));
+        if let Err(e) = std::fs::create_dir_all(dir).and_then(|()| std::fs::write(&path, text)) {
+            eprintln!("error: cannot write `{}`: {e}", path.display());
+            return ExitCode::FAILURE;
+        }
+    }
+    ExitCode::SUCCESS
 }
 
 /// `t build [--release] [-o <out>] [--emit-c] [--target hosted|freestanding]

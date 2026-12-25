@@ -23,7 +23,7 @@
 //! (see docs/09-unsafe.md).
 
 use crate::Target;
-use crate::ast::{Ident, Manifest, ModDecl, Package, Program, ROOT, Vis};
+use crate::ast::{Counts, Ident, Manifest, ModDecl, Package, Program, ROOT, Vis};
 use crate::error::{Error, Span};
 use crate::lexer;
 use crate::parser;
@@ -158,19 +158,38 @@ pub fn load_for(
     let libraries = crate::check::libraries();
     let (mut sources, mut prog) = (libraries.sources.clone(), libraries.prog.clone());
     prog.target = target;
-    let mut loader = Loader {
-        target,
-        prog: &mut prog,
-        sources: &mut sources,
-        read,
-        top: path.parent().unwrap_or(Path::new("")).to_path_buf(),
-        loaded: Vec::new(),
-        loading: Vec::new(),
-        cache: git::cache_dir(),
-        checkouts: Vec::new(),
-    };
+    let mut loader = Loader::new(path, &mut prog, &mut sources, read, target);
     let result = loader.program(path, src);
     (sources, result.map(|()| prog))
+}
+
+/// The libraries, and the program that starts at `path`, whose text is
+/// `src`, if there's one, with its packages, all parsed and nothing more:
+/// with their names as they're written, where `load`'s libraries have
+/// theirs resolved. With each package's root module, and how many items
+/// there were before its own, in the order they're checked.
+#[allow(clippy::type_complexity)]
+pub(crate) fn as_written(
+    first: Option<(&Path, &str)>,
+    read: Read,
+) -> (Sources, Result<(Program, Vec<(usize, Counts)>), Error>) {
+    let (mut sources, mut prog) = empty();
+    let mut packages = Vec::new();
+    for l in LIBRARIES {
+        let from = prog.counts();
+        match library(&mut prog, &mut sources, l) {
+            Ok(root) => packages.push((root, from)),
+            Err(e) => return (sources, Err(e)),
+        }
+    }
+    if let Some((path, src)) = first {
+        let mut loader = Loader::new(path, &mut prog, &mut sources, read, Target::Hosted);
+        if let Err(e) = loader.program(path, src) {
+            return (sources, Err(e));
+        }
+        packages.extend(prog.packages.iter().map(|p| (p.root, p.from)));
+    }
+    (sources, Ok((prog, packages)))
 }
 
 /// No files, and a program of nothing but an empty crate root, which a
@@ -633,7 +652,28 @@ enum Source {
     },
 }
 
-impl Loader<'_> {
+impl<'l> Loader<'l> {
+    /// One for the program that starts at `path`.
+    fn new(
+        path: &Path,
+        prog: &'l mut Program,
+        sources: &'l mut Sources,
+        read: Read<'l>,
+        target: Target,
+    ) -> Loader<'l> {
+        Loader {
+            target,
+            prog,
+            sources,
+            read,
+            top: path.parent().unwrap_or(Path::new("")).to_path_buf(),
+            loaded: Vec::new(),
+            loading: Vec::new(),
+            cache: git::cache_dir(),
+            checkouts: Vec::new(),
+        }
+    }
+
     /// Reads the program's packages, its own last.
     fn program(&mut self, path: &Path, src: &str) -> Result<(), Error> {
         let dir = path.parent().unwrap_or(Path::new("")).to_path_buf();

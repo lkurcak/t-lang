@@ -63,7 +63,7 @@ mod info;
 mod ints;
 mod kernels;
 mod lints;
-mod meant;
+pub(crate) mod meant;
 pub(crate) mod modules;
 mod names;
 mod opaque;

@@ -10,3 +10,6 @@
 editors/tree-sitter-t/src/parser.c          linguist-generated -diff
 editors/tree-sitter-t/src/grammar.json      linguist-generated -diff
 editors/tree-sitter-t/src/node-types.json   linguist-generated -diff
+
+# What `t doc` shows and writes, compared byte for byte too (tests/api.rs).
+tests/api/** text eol=lf

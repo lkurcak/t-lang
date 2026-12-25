@@ -1,0 +1,256 @@
+$ t doc shapes/ 
+shapes
+
+    Shapes, and what they cover. `area` has the sums.
+
+    # Units
+
+    None: a `Side` is a number.
+
+    ```rust
+    let s = Side::new(3); // `Side`, in code
+    ```
+
+/// Areas.
+mod shapes::area
+/// Where two `Side`s meet.
+struct Corner
+/// How many `corners` there are: a `Corner` each.
+fn count() -> usize
+/// The most sides anything here has.
+const MOST: usize = 8;
+/// How many shapes were made: a `static`, which `area::total` reads.
+static MADE: core::sync::Atomic<u64>
+/// A side, `n` long.
+struct Side
+/// Sides, some of them.
+type Sides<T> = (T, Side);
+/// What's drawn. e.g. a square: it's one of `Kind::Dot`, .. `Kind::Square`.
+enum Kind
+/// A box of `T`s.
+struct Bag<T>
+/// Sides in a dependency's `Meters`: `units::Meters`, which has no page here.
+fn meters(s: Side) -> units::Meters
+/// The longer of `a` and `b`.
+fn max(a: Side, b: Side) -> Side
+fn undocumented(_p: Side) with {}
+use shapes::area::Area
+use core::cmp::Ordering
+
+$ t doc shapes/ Side
+shapes::Side
+
+#[derive(Copy, Discard, Eq)]
+struct Side {
+    /// How long it is.
+    n: u64,
+    ..
+}
+
+    A side, `n` long. `Side::new(3)` makes one, and `new` is in `Side`, not in
+    `Square`; `Sides<T>` has many, `Vec` is nothing here, and `n` is its own.
+
+    # Invariant
+
+    It's at least 1.
+
+/// One `n` long.
+fn new(n: { n: u64 | n > 0 }) -> Side
+/// Twice it, as `Side::new` of twice `n` is.
+fn twice(self) -> Side with panic
+
+impl units::Count for Side
+impl Area for Side
+
+$ t doc shapes/ Side::twice
+shapes::Side::twice
+
+fn twice(self) -> Side with panic
+
+    Twice it, as `Side::new` of twice `n` is.
+
+$ t doc shapes/ shapes::Side::new
+shapes::Side::new
+
+fn new(n: { n: u64 | n > 0 }) -> Side
+
+    One `n` long. Its `n` is the parameter; `twice` is a method.
+
+$ t doc shapes/ Kind
+std::fs::Kind
+    /// What a path names: a file, a directory, a symbolic link, or something else.
+    enum Kind
+shapes::Kind
+    /// What's drawn. e.g. a square: it's one of `Kind::Dot`, .. `Kind::Square`.
+    enum Kind
+
+$ t doc shapes/ Kind::Dot
+shapes::Kind
+
+#[derive(Copy, Discard)]
+enum Kind {
+    /// No size at all.
+    Dot,
+    /// Four of the same.
+    Square(Side),
+}
+
+    What's drawn. e.g. a square: it's one of `Kind::Dot`, .. `Kind::Square`.
+    A second sentence.
+
+impl Area for Kind
+
+$ t doc shapes/ Bag
+shapes::Bag
+
+#[derive(Discard where T: Discard)]
+struct Bag<T> { .. }
+
+    A box of `T`s.
+
+/// A bag of `v`.
+fn new(v: T) -> Bag<T>
+/// What's in it.
+impl<T: Copy> Bag<T>
+fn get(&self) -> T
+
+impl<T: Eq> Eq for Bag<T>
+
+$ t doc shapes/ area
+shapes::area
+    /// Areas.
+    mod shapes::area
+shapes::area::Area::area
+    /// How much, in its `Unit`s: `is_flat` asks it.
+    fn area(self) -> Self::Unit with Self::e
+
+$ t doc shapes/ area::Area
+shapes::area::Area
+
+trait Area: Copy
+
+    What covers something.
+
+    An impl writes `Unit`, `e` and `area`, and has the rest from them.
+
+/// What it's counted in.
+type Unit: Discard
+/// What counting may do.
+effect e
+/// How much, in its `Unit`s: `is_flat` asks it.
+fn area(self) -> Self::Unit with Self::e
+/// Whether it covers nothing.
+fn is_flat(self) -> bool
+
+impl Area for Side
+impl Area for Kind
+impl<'a, T: Area> Area for &'a T
+
+$ t doc shapes/ Flat
+shapes::area::Flat
+
+trait Flat: Area
+
+    What `is_flat` knows.
+
+/// Never.
+law fn is_flat(self) -> { r: bool | !r }
+
+$ t doc shapes/ Unit
+shapes::area::Area::Unit
+    /// What it's counted in.
+    type Unit: Discard
+shapes::area::Unit
+    /// Closed to others.
+    sealed trait Unit: Discard
+
+$ t doc shapes/ count
+core::iter::Iterator::count
+    /// How many values there are, throwing each away.
+    fn count(self) -> usize
+    with {Self::e, panic unless Self: BoundedIterator}
+    where
+        Self: Discard,
+        Self::Item: Discard
+units::Count::count
+    /// How many.
+    fn count(&self) -> u64
+shapes::count
+    /// How many `corners` there are: a `Corner` each.
+    fn count() -> usize
+
+$ t doc shapes/ corners
+error: nothing is called `corners` in `core`, `alloc`, `std`, `units` or `shapes`
+
+$ t doc shapes/ MADE
+shapes::MADE
+
+static MADE: core::sync::Atomic<u64>
+
+    How many shapes were made: a `static`, which `area::total` reads.
+
+$ t doc shapes/ shapes::Ordering
+core::cmp::Ordering
+
+#[derive(Discard, Copy, Debug, Eq, Send, Sync)]
+enum Ordering { Less, Equal, Greater }
+
+    How one value compares with another.
+
+$ t doc shapes/ units::Meters
+units::Meters
+
+#[derive(Copy, Discard)]
+struct Meters { n: u64 }
+
+    Meters. A `Meters` is a number of them.
+
+$ t doc shapes/ Private
+error: nothing is called `Private` in `core`, `alloc`, `std`, `units` or `shapes`
+
+$ t doc shapes/ Side::secret
+error: nothing is called `Side::secret` in `core`, `alloc`, `std`, `units` or `shapes`
+
+$ t doc shapes/ inside::seen
+error: nothing is called `inside::seen` in `core`, `alloc`, `std`, `units` or `shapes`
+
+$ t doc enumerate
+core::iter::Iterator::enumerate
+    /// Each value with its index, counting from 0: `(0, a)`, `(1, b)`, ..
+    fn enumerate(self) -> { e: Enumerate<Self> | e.index() == 0 } ends
+core::iter::BoundedIterator::enumerate
+    /// Each with its index: as many.
+    law fn enumerate(self) -> { e: Enumerate<Self> | e.most() == self.most() }
+
+$ t doc Ordering
+core::cmp::Ordering
+
+#[derive(Discard, Copy, Debug, Eq, Send, Sync)]
+enum Ordering { Less, Equal, Greater }
+
+    How one value compares with another.
+
+$ t doc str::len
+core::str::str::len
+
+#[measure]
+fn len(&self) -> { n: usize | n <= core::num::greatest::<isize>() }
+
+    How many bytes it has: not how many characters. It's a measure, of
+    the reference, as a slice's is, and at most the greatest `isize`.
+
+$ t doc HashMap
+error: nothing is called `HashMap` in `core`, `alloc` or `std`; there's `alloc::map::Map`
+
+$ t doc notify_one
+error: nothing is called `notify_one` in `core`, `alloc` or `std`; there's `core::sync::Atomic::wake_one`, `core::sync::Condvar::wake_one`
+
+$ t doc tirm
+error: nothing is called `tirm` in `core`, `alloc` or `std`; there's `core::str::str::trim`
+
+$ t doc list::Map
+error: nothing is called `list::Map` in `core`, `alloc` or `std`; there's `core::iter::Map`, `alloc::map::Map`
+
+$ t doc nothing::like_it
+error: nothing is called `nothing::like_it` in `core`, `alloc` or `std`
+

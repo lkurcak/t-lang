@@ -52,6 +52,104 @@ pub(crate) fn fn_text(f: &FnDecl) -> String {
     render(&Printer::default().fn_decl(f))
 }
 
+/// What `t doc` shows of function `f`: its signature, or a const with its
+/// value, without its doc comment and `export`, and with those of its
+/// attributes that say how it can be used. A `mut` parameter is its body's
+/// business, so it isn't said.
+pub(crate) fn fn_shown(f: &FnDecl) -> String {
+    let mut params = f.params.clone();
+    params.iter_mut().for_each(|p| p.mutable = None);
+    let bare = FnDecl {
+        params,
+        doc: None,
+        allows: Vec::new(),
+        vis: Vis::Private,
+        intrinsic: None,
+        blame_caller: None,
+        ..f.clone()
+    };
+    match f.is_const() && !f.is_static {
+        true => fn_text(&bare).trim_end().to_string(),
+        false => {
+            let head = fn_head(&bare);
+            let head = head.trim_end();
+            head.strip_suffix(" =").unwrap_or(head).to_string()
+        }
+    }
+}
+
+/// What `t doc` shows of type `d`: its declaration without its doc comment
+/// and `export`, with the doc comments of its variants and fields. Fields
+/// other packages can't see are left out, for a `..`.
+pub(crate) fn type_shown(d: &TypeDecl) -> String {
+    let mut p = Printer::default();
+    let mut d = d.clone();
+    let s = match &mut d {
+        TypeDecl::Struct(s) => s,
+        TypeDecl::Enum(EnumDecl {
+            doc, allows, vis, ..
+        })
+        | TypeDecl::Alias(AliasDecl {
+            doc, allows, vis, ..
+        }) => {
+            (*doc, *allows, *vis) = (None, Vec::new(), Vis::Private);
+            return render(&p.type_decl(&d)).trim_end().to_string();
+        }
+    };
+    let all = s.fields.len();
+    s.fields.retain(|f| f.vis.is_export());
+    let hidden = s.fields.len() < all || s.intrinsic.is_some();
+    let doc = p.lead_derives(None, &[], &s.derives, 0)
+        + "struct "
+        + &s.name.name
+        + p.generics(0, &s.generics)
+        + " "
+        + p.list(
+            BRACES,
+            0,
+            &s.fields,
+            |_| (0, 0),
+            hidden.then_some((0, "..")),
+            |p, f| p.lead(f.doc.as_ref(), &[], 0) + p.param(f),
+        );
+    render(&doc).trim_end().to_string()
+}
+
+/// `sealed trait Int: Copy + Eq + Ord`: a trait up to its `{`, without
+/// `export`.
+pub(crate) fn trait_head(t: &TraitDecl) -> String {
+    let sealed = if t.sealed.is_some() { "sealed " } else { "" };
+    format!("{sealed}trait {}{}", t.name.name, bounded_by(&t.supers))
+}
+
+/// `impl<T: Eq> Eq for List<T>`: an impl up to its `{`, all on one line if
+/// `one_line`.
+pub(crate) fn impl_head(d: &ImplDecl, one_line: bool) -> String {
+    let mut p = Printer::default();
+    let head = p.impl_generics(d) + p.impl_of(d) + p.wheres(None, None, &d.generics, &[], false);
+    let flat = if one_line { flat(&head) } else { None };
+    render(&flat.unwrap_or(head)).trim_end().to_string()
+}
+
+/// `type Item: Discard` in a trait.
+pub(crate) fn assoc_head(a: &AssocDecl) -> String {
+    format!("type {}{}", a.name.name, bounded_by(&a.bounds))
+}
+
+/// `t` as written.
+pub(crate) fn type_text(t: &TypeExpr) -> String {
+    render(&Printer::default().ty(t)).trim_end().to_string()
+}
+
+/// `: Copy + Eq` after a trait's or an associated type's name, or nothing.
+fn bounded_by(traits: &[Ident]) -> String {
+    let names: Vec<&str> = traits.iter().map(|t| t.name.as_str()).collect();
+    match names.is_empty() {
+        true => String::new(),
+        false => format!(": {}", names.join(" + ")),
+    }
+}
+
 /// `e` as source, on one line if it fits, for messages.
 pub fn expr_text(e: &Expr) -> String {
     render(&Printer::default().expr(e, 0, Ctx::default()))
@@ -669,11 +767,7 @@ impl Printer<'_> {
             doc = doc + "#[intrinsic]" + self.trailing(at.end) + Doc::HardLine;
             doc = doc + self.element(self.before(t.span.start), true);
         }
-        let supers: Vec<&str> = t.supers.iter().map(|s| s.name.as_str()).collect();
-        let supers = match supers.is_empty() {
-            true => String::new(),
-            false => format!(": {}", supers.join(" + ")),
-        };
+        let supers = bounded_by(&t.supers);
         let open = self.find(t.name.span.end, &Tok::LBrace);
         let mut items: Vec<BodyItem> = t.assoc.iter().map(BodyItem::Decl).collect();
         items.extend(t.effects.iter().map(BodyItem::EffectDecl));
@@ -687,28 +781,39 @@ impl Printer<'_> {
     /// `impl<T: Show> Show for Option<T> { .. }` or `impl Point { .. }`
     fn impl_decl(&mut self, d: &ImplDecl) -> Doc {
         let doc = self.lead(d.doc.as_ref(), &d.allows, d.span.start);
-        let (unsafe_, at) = match d.unsafe_ {
-            Some(u) => ("unsafe ", self.find(u.end, &Tok::Impl)),
-            None => ("", d.span.start),
-        };
-        let generics = self.generics(at + 4, &d.generics);
-        let header = match &d.trait_name {
-            Some(t) => text(format!(" {} for ", t.name)),
-            None => text(" "),
-        };
+        let generics = self.impl_generics(d);
         let open = self.find(d.self_ty.span.end, &Tok::LBrace);
         let mut items: Vec<BodyItem> = d.assoc.iter().map(BodyItem::Def).collect();
         items.extend(d.effects.iter().map(BodyItem::EffectDef));
         items.extend(d.methods.iter().map(|f| BodyItem::Fn(f, true)));
         let body = self.methods(open, d.span.end - 1, items);
+        let of = self.impl_of(d);
+        let wheres = self.wheres(None, None, &d.generics, &[], true);
+        doc + generics + of + wheres + body
+    }
+
+    /// `impl<T: Show>`, or `unsafe impl`.
+    fn impl_generics(&mut self, d: &ImplDecl) -> Doc {
+        let (unsafe_, at) = match d.unsafe_ {
+            Some(u) => ("unsafe ", self.find(u.end, &Tok::Impl)),
+            None => ("", d.span.start),
+        };
+        text(unsafe_) + "impl" + self.generics(at + 4, &d.generics)
+    }
+
+    /// What's after them: ` Show for Option<T>`, or ` Point`.
+    fn impl_of(&mut self, d: &ImplDecl) -> Doc {
+        let of = match &d.trait_name {
+            Some(t) => text(format!(" {} for ", t.name)),
+            None => text(" "),
+        };
         // A type short enough stays on the line, so a long header breaks
         // its `<..>` instead, as a function breaks its parameters before
         // its result.
         let ty = self.ty(&d.self_ty);
         let short = |f: &Doc| flat_width(f).is_some_and(|w| w <= WIDTH / 2);
         let ty = flat(&ty).filter(short).unwrap_or(ty);
-        let wheres = self.wheres(None, None, &d.generics, &[], true);
-        doc + unsafe_ + "impl" + generics + header + ty + wheres + body
+        of + ty
     }
 
     /// The `{ .. }` of a trait or impl, with the `{` at `open` and the `}`
@@ -772,13 +877,7 @@ impl Printer<'_> {
                         + ";"
                 }
                 BodyItem::Decl(a) => {
-                    let lead = self.lead(a.doc.as_ref(), &[], a.span.start);
-                    let bounds: Vec<&str> = a.bounds.iter().map(|b| b.name.as_str()).collect();
-                    let bounds = match bounds.is_empty() {
-                        true => String::new(),
-                        false => format!(": {}", bounds.join(" + ")),
-                    };
-                    lead + "type " + &a.name.name + bounds + ";"
+                    self.lead(a.doc.as_ref(), &[], a.span.start) + assoc_head(a) + ";"
                 }
                 BodyItem::Def(a) => {
                     let lead = self.lead(a.doc.as_ref(), &[], a.span.start);

@@ -9,6 +9,7 @@
 //! docs/14-packages.md).
 
 mod allow;
+pub mod api;
 pub mod ast;
 mod borrowck;
 pub mod cgen;

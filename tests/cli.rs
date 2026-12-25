@@ -1,6 +1,7 @@
 //! The `t` command line: what it prints and how it exits, outside of what
 //! a program does (`golden.rs`) and `t fmt` (`fmt.rs`).
 
+use std::path::Path;
 use std::process::{Command, Output};
 
 fn t(args: &[&str]) -> Output {
@@ -71,6 +72,11 @@ fn bad_arguments_print_usage() {
         &["build", "--release"],
         &["--release"],
         &["check", "--release", "a.t"],
+        &["doc", "--nope"],
+        &["doc", "--out"],
+        &["doc", "--source", "https://example.com"],
+        &["doc", "--out", "dir", "a.t", "List"],
+        &["doc", "a.t", "List", "push"],
     ] {
         let out = t(args);
         assert_eq!(out.status.code(), Some(2), "{args:?}");
@@ -1258,4 +1264,71 @@ fn main(os: std::Os) -> ExitCode {
         }
     }
     std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// `t doc` finds a name in the libraries, and in the library in a directory:
+/// what has a `.` or a `/` is one, and what hasn't is a name.
+#[test]
+fn doc_shows_a_name() {
+    let out = t(&["doc", "alloc::list::List::push"]);
+    assert_eq!(out.status.code(), Some(0));
+    let stdout = String::from_utf8(out.stdout).unwrap();
+    assert!(
+        stdout.starts_with("alloc::list::List::push\n\nfn push(&mut self, v: T)"),
+        "{stdout}"
+    );
+
+    let shapes = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/api/shapes");
+    let file = format!("{shapes}/lib.t");
+    for args in [
+        &["doc", shapes, "shapes::Side"][..],
+        &["doc", &file, "shapes::Side"],
+    ] {
+        let out = t(args);
+        assert_eq!(out.status.code(), Some(0), "{args:?}");
+        let stdout = String::from_utf8(out.stdout).unwrap();
+        assert!(stdout.starts_with("shapes::Side\n"), "{args:?}: {stdout}");
+    }
+
+    let out = t(&["doc", "HashMap"]);
+    assert_eq!(out.status.code(), Some(1));
+    assert!(out.stdout.is_empty());
+    assert_eq!(
+        String::from_utf8(out.stderr).unwrap(),
+        "error: nothing is called `HashMap` in `core`, `alloc` or `std`; \
+         there's `alloc::map::Map`\n"
+    );
+
+    let out = t(&["doc", "nowhere/lib.t"]);
+    assert_eq!(out.status.code(), Some(2));
+    let stderr = String::from_utf8(out.stderr).unwrap();
+    assert!(
+        stderr.starts_with("error: cannot read `nowhere/lib.t`"),
+        "{stderr}"
+    );
+}
+
+/// `t doc --out` writes a library's pages, and a program has none.
+#[test]
+fn doc_writes_pages() {
+    let tests = concat!(env!("CARGO_MANIFEST_DIR"), "/tests");
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("doc_writes_pages");
+    let dir = dir.to_str().unwrap();
+    let out = t(&["doc", "--out", dir, &format!("{tests}/api/shapes")]);
+    assert_eq!(out.status.code(), Some(0));
+    assert!(out.stdout.is_empty());
+    for page in ["shapes.md", "shapes/area.md"] {
+        let text = std::fs::read_to_string(Path::new(dir).join(page)).unwrap();
+        assert!(text.starts_with("# shapes"), "{page}: {text}");
+        // With no `--source`, no links to one.
+        assert!(!text.contains("[source]"), "{page}: {text}");
+    }
+
+    let program = format!("{tests}/t/module_files");
+    let out = t(&["doc", "--out", dir, &program]);
+    assert_eq!(out.status.code(), Some(1));
+    assert_eq!(
+        String::from_utf8(out.stderr).unwrap(),
+        "error: a program exports nothing: `t doc --out` is for a library, in `lib.t`\n"
+    );
 }

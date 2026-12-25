@@ -264,6 +264,30 @@ fn of_rust(asked: &str, paths: &[String]) -> Option<String> {
     }
 }
 
+/// Those of `paths` that `asked`, a name that none of them ends in, most
+/// likely meant: what's there for a name of Rust's, or what ends in a name
+/// near it. For `t doc`, whose names are of all kinds at once.
+pub(crate) fn nearest_paths<'a>(asked: &str, paths: &'a [String]) -> Vec<&'a str> {
+    if let Some(path) = (RUST.iter().find(|(name, _)| *name == asked))
+        .and_then(|(_, here)| paths.iter().find(|p| p == here))
+    {
+        return vec![path];
+    }
+    let last = |p: &'a String| p.rsplit("::").next().unwrap_or(p);
+    let names = match RUST_METHODS.iter().find(|(name, _)| *name == asked) {
+        Some((_, here)) => vec![*here],
+        None => closest(asked, paths.iter().map(last)),
+    };
+    let of = |name: &'a str| paths.iter().filter(move |p| last(p) == name);
+    let mut found: Vec<&str> = names
+        .iter()
+        .flat_map(|n| of(n))
+        .map(String::as_str)
+        .collect();
+    found.truncate(MOST);
+    found
+}
+
 impl Modules {
     /// The paths of the items in namespace `ns` that can be named from
     /// module `from`, declared by the libraries built in if they're to be
