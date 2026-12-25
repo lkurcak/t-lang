@@ -84,10 +84,6 @@
   reach it, and `tests/run.sh` interprets only those on `tests/tree`, as `CLAUDE.md` says the
   others take a minute each. The three take 42 s together on 0.145.0, where all of
   `tests/run.sh` takes 2.4 minutes: run them there too, and correct `CLAUDE.md`.
-- Light: t-grep's docs. `CLAUDE.md`'s way to compare with ripgrep lacks `--no-require-git`,
-  without which ripgrep reads no `.gitignore` outside a git repository, as in `git archive`'s
-  tree. `bench/run.py` points to `backlog/grep.md`, gone since #277. The README's `-c` example
-  says `search.t:14`, which is 13 now.
 - [The test suite's speed](backlog/test-speed.md), what's left: #289 waited 4.8 minutes from its
   opening to its merge, where #224 to #227 waited 15.5 to 19.7, and the longest job is Windows's,
   4.0 to 4.1, two-thirds of it the build, the crate compiled, which nothing tried made much
@@ -563,6 +559,9 @@
 
 ## Done
 
+- t-grep's docs say what's so (t-grep#10): its way to compare with ripgrep has
+  `--no-require-git`, `bench/run.py` points to no file that's gone, and the README's counts are
+  what `tgrep` prints.
 - 0.147.1: a name that isn't there is told what is. A method that a type hasn't: what's spelled
   nearly so or in the same words, `text.as_str().trim()`, `core::cmp::min(a, b)` for `a.min(b)`, and
   what's instead of `clone` and `to_string`. An item: `core::sync::Atomic` for `AtomicUsize`,
@@ -599,5 +598,3 @@
   with only the book wrote seven programs from it, and what they tripped on is fixed in it, or
   is at the top of Later where it's `t`'s to fix.
 - A review of t-chess, with nothing in particular in mind: three findings, at the top of Later.
-- A review of t-grep, with nothing in particular in mind: four findings, at the top of
-  Later.
