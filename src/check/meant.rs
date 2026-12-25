@@ -818,10 +818,9 @@ impl Checker {
                 .filter(|d| !matches!(d.self_ty, Type::Param(..)))
                 .any(|d| could_match(&d.self_ty, ty, &d.params))
         };
-        let holds = |tr: &String| match ty {
-            Type::Param(..) | Type::Proj(..) => true,
-            _ if settled(ty) => self.has_impl(ty, tr),
-            _ => written(tr),
+        let holds = |tr: &String| match settled(ty) {
+            true => self.has_impl(ty, tr),
+            false => written(tr),
         };
         let (seen, _) = self.traits_of(ty);
         seen.into_iter().filter(holds).collect()
@@ -1011,7 +1010,7 @@ impl Checker {
         let copies = |t: &Type| self.has_impl(t, crate::traits::COPY);
         // What makes it, of what `x` lends by this method.
         let (of, f, lent) = match (name.name.as_str(), ty) {
-            ("clone", t) if !t.is_unsized() && copies(t) => {
+            ("clone", t) if copies(t) => {
                 let (stars, x) = ("*".repeat(called.derefs), text(called.x)?);
                 let (x_at, end) = (called.x.span, called.call.span.end);
                 let mut edits = vec![Edit::delete(Span::new(x_at.end, end))];

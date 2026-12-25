@@ -388,6 +388,24 @@ const FUNCTIONS: &[Case] = &[
         "let _ = core::num::abs(1i8);",
     ),
     (
+        "use alloc::list::List;\ntrait Small {}\ntrait Show { fn shown(&self) -> u8; }\nimpl<T: Small> Show for T { fn shown(&self) -> u8 { 1 } }",
+        "let l = List::new();\n    let _ = l.shwon();",
+        "`List<_>` has no method `shwon`",
+        "",
+    ),
+    (
+        "use alloc::list::List;\ntrait Show { fn shown(&self) -> u8; }\nimpl<T> Show for List<T> { fn shown(&self) -> u8 { 1 } }",
+        "let mut l = List::new();\n    let _ = l.shwon();\n    l.push(1u8);",
+        "`List<_>` has no method `shwon`; it has `shown`",
+        "let _ = l.shown();",
+    ),
+    (
+        "trait Show { fn shown(&self) -> u8; }\nfn f<T: Show>(t: &T) -> u8 { t.shwon() }",
+        "",
+        "`T` has no method `shwon`; it has `shown`",
+        "fn f<T: Show>(t: &T) -> u8 { t.shown() }",
+    ),
+    (
         "",
         "let _ = 1u8.abs();",
         "`u8` has no method `abs`; trait `core::num::Float` has one, but `u8` doesn't implement it",
@@ -527,6 +545,18 @@ const COPIES: &[Case] = &[
         "",
         "`[u8]` has no method `to_vec`; `alloc::list::List::from_slice(s)` makes one",
         "fn f(s: &[u8]) { let _ = alloc::list::List::from_slice(s); }",
+    ),
+    (
+        "fn f(s: &[u8]) { let _ = s.clone(); }",
+        "",
+        "`[u8]` has no method `clone`; `alloc::list::List::from_slice(s)` makes one",
+        "fn f(s: &[u8]) { let _ = alloc::list::List::from_slice(s); }",
+    ),
+    (
+        "",
+        r#"let _ = "a".clone();"#,
+        r#"`str` has no method `clone`; `alloc::string::String::from("a")` makes one"#,
+        r#"let _ = alloc::string::String::from("a");"#,
     ),
     (
         "use alloc::string::String;\nfn f(s: &[String]) { let _ = s.to_vec(); }",
