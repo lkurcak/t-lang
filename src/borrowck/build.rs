@@ -2200,9 +2200,8 @@ impl<'a> Builder<'a> {
                 }
             }
             PatternKind::Array(pats) | PatternKind::Tuple(pats) => {
-                let t = self.place_ty(&place);
-                for (j, q) in self.placed(pats, &t, None) {
-                    self.guard_views(q, &place.project(Proj::Field(j)));
+                for (q, at) in self.values(pats, &place) {
+                    self.guard_views(q, &at);
                 }
             }
             PatternKind::Ref(inner, _) => self.guard_views(inner, &place.project(Proj::Deref)),
@@ -2244,7 +2243,7 @@ impl<'a> Builder<'a> {
             | PatternKind::Str(_)
             | PatternKind::Const(_)
             | PatternKind::Unit => self.push(StmtKind::Inspect(place), p.span),
-            PatternKind::Rest => unreachable!("only among a tuple's, variant's or array's values"),
+            PatternKind::Rest(_) => unreachable!("only among others, which `values` places"),
             PatternKind::Variant(_, _, v, pats) => {
                 self.push(StmtKind::Inspect(place.clone()), p.span);
                 let t = self.place_ty(&place);
@@ -2261,12 +2260,17 @@ impl<'a> Builder<'a> {
                 }
             }
             PatternKind::Array(pats) | PatternKind::Tuple(pats) => {
-                let t = self.place_ty(&place);
-                for (j, q) in self.placed(pats, &t, None) {
-                    self.inspect(q, &place.project(Proj::Field(j)));
+                // How long a slice is.
+                if let Type::Slice(_) = self.place_ty(&place) {
+                    self.push(StmtKind::Inspect(place.clone()), p.span);
+                }
+                for (q, at) in self.values(pats, &place) {
+                    self.inspect(q, &at);
                 }
             }
-            PatternKind::Or(alts) => alts.iter().for_each(|a| self.inspect(a, &place)),
+            PatternKind::Or(alts) => {
+                (self.reached(alts).iter()).for_each(|a| self.inspect(a, &place));
+            }
             PatternKind::Ref(inner, _) => self.inspect(inner, &place.project(Proj::Deref)),
             PatternKind::Wild | PatternKind::Bind(..) => {}
         }
@@ -2282,7 +2286,7 @@ impl<'a> Builder<'a> {
         let pat = match &p.kind {
             PatternKind::Path(..) => unreachable!("resolved into a variant (`check::modules`)"),
             PatternKind::Wild | PatternKind::Bind(..) | PatternKind::Unit => Pat::Any,
-            PatternKind::Rest => unreachable!("only among a tuple's, variant's or array's values"),
+            PatternKind::Rest(_) => unreachable!("only among others, which `values` places"),
             PatternKind::Const(_) => Pat::Eq(self.consts[&p.id]),
             PatternKind::Int(n, _) => Pat::Range(Some(*n), Some(*n)),
             PatternKind::Range(lo, hi, ..) => Pat::Range(*lo, *hi),
@@ -2307,6 +2311,19 @@ impl<'a> Builder<'a> {
                     .collect();
                 Pat::Struct(fields)
             }
+            PatternKind::Array(pats) if let Type::Slice(_) = self.place_ty(&place) => {
+                let mut front = Vec::new();
+                let mut back = has_rest(pats).then(Vec::new);
+                for (q, at) in self.values(pats, &place) {
+                    match (at.proj.last(), &mut back) {
+                        (Some(Proj::Front(_)), _) => front.push(self.pat(q, &at)),
+                        (Some(Proj::Back(..)), Some(back)) => back.push(self.pat(q, &at)),
+                        // The rest's name.
+                        _ => {}
+                    }
+                }
+                Pat::Slice(front, back)
+            }
             PatternKind::Array(pats) => {
                 let t = self.place_ty(&place);
                 let placed = self.placed(pats, &t, None);
@@ -2326,7 +2343,11 @@ impl<'a> Builder<'a> {
                         .collect(),
                 )
             }
-            PatternKind::Or(alts) => Pat::Or(alts.iter().map(|a| self.pat(a, &place)).collect()),
+            PatternKind::Or(alts) => Pat::Or(
+                (self.reached(alts).iter())
+                    .map(|a| self.pat(a, &place))
+                    .collect(),
+            ),
             PatternKind::Ref(inner, _) => {
                 Pat::Deref(Box::new(self.pat(inner, &place.project(Proj::Deref))))
             }
@@ -2348,7 +2369,7 @@ impl<'a> Builder<'a> {
             }
             // Each alternative binds the same variables.
             PatternKind::Or(alts) => self.declare(&alts[0]),
-            PatternKind::Ref(inner, _) => self.declare(inner),
+            PatternKind::Ref(inner, _) | PatternKind::Rest(Some(inner)) => self.declare(inner),
             _ => {}
         }
     }
@@ -2425,9 +2446,8 @@ impl<'a> Builder<'a> {
                 self.consume(&place, None, p);
             }
             PatternKind::Array(pats) | PatternKind::Tuple(pats) => {
-                let t = self.place_ty(&place);
-                for (j, q) in self.placed(pats, &t, None) {
-                    self.bind(q, &place.project(Proj::Field(j)));
+                for (q, at) in self.values(pats, &place) {
+                    self.bind(q, &at);
                 }
                 self.consume(&place, None, p);
             }
@@ -2439,6 +2459,7 @@ impl<'a> Builder<'a> {
             PatternKind::Or(alts)
                 if !alts.is_empty() && (has_binds(p) || self.consumes(p, &place)) =>
             {
+                let alts = self.reached(alts);
                 let blocks: Vec<Bb> = alts.iter().map(|_| self.new_block()).collect();
                 let join = self.new_block();
                 let pats = alts.iter().map(|alt| self.pat(alt, &place)).collect();
@@ -2481,6 +2502,37 @@ impl<'a> Builder<'a> {
         variant: Option<usize>,
     ) -> Vec<(usize, &'p Pattern)> {
         rest_fields(pats, self.arity(t, variant)).expect("as many as the checker saw")
+    }
+
+    /// The patterns `pats` of the values of the tuple, array or slice at
+    /// `place`, each with where its value is there: a slice's from its first,
+    /// or, after a `..`, from its last, and what `rest @ ..` names, what's
+    /// between them (docs/143-slice-patterns.md).
+    fn values<'p>(&self, pats: &'p [Pattern], place: &Place) -> Vec<(&'p Pattern, Place)> {
+        let t = self.place_ty(place);
+        let Type::Slice(_) = t else {
+            return (self.placed(pats, &t, None).into_iter())
+                .map(|(j, q)| (q, place.project(Proj::Field(j))))
+                .collect();
+        };
+        let (front, rest) = slice_parts(pats);
+        let mut out: Vec<(&Pattern, Place)> = (front.iter().enumerate())
+            .map(|(i, q)| (q, place.project(Proj::Front(i))))
+            .collect();
+        if let Some((name, back)) = rest {
+            let (f, b) = (front.len(), back.len());
+            out.extend(name.map(|q| (q, place.project(Proj::Rest(f, b)))));
+            let last = |i: usize| place.project(Proj::Back(b - 1 - i, f + b));
+            out.extend(back.iter().enumerate().map(|(i, q)| (q, last(i))));
+        }
+        out
+    }
+
+    /// Those of the alternatives `alts` that a value may get to: all but the
+    /// ones the checker made up and found none does (`Typed::unreached`).
+    fn reached<'p>(&self, alts: &'p [Pattern]) -> Vec<&'p Pattern> {
+        let not = &self.cx.typed().unreached;
+        alts.iter().filter(|a| !not.contains(&a.id)).collect()
     }
 
     /// Works out the value each const pattern in `p` compares with, into
@@ -2561,12 +2613,12 @@ impl Builder<'_> {
                     })
             }
             PatternKind::Array(pats) => {
-                let t = self.place_ty(&place);
                 self.consumes_at(&place)
-                    || (self.placed(pats, &t, None).into_iter())
-                        .any(|(j, q)| self.consumes(q, &place.project(Proj::Field(j))))
+                    || (self.values(pats, &place).into_iter()).any(|(q, at)| self.consumes(q, &at))
             }
-            PatternKind::Or(alts) => alts.iter().any(|a| self.consumes(a, &place)),
+            PatternKind::Or(alts) => {
+                (self.reached(alts).into_iter()).any(|a| self.consumes(a, &place))
+            }
             PatternKind::Ref(inner, _) => self.consumes(inner, &place.project(Proj::Deref)),
             _ => false,
         }
@@ -2596,6 +2648,9 @@ pub(crate) fn project(adts: &Adts, t: &Type, p: Proj) -> Type {
         // An array's values are its fields, in order, in a pattern: one of
         // a known length (`Type::Nat`), which only a pattern takes apart.
         (Proj::Field(_), Type::Array(elem, _)) => (**elem).clone(),
+        // A slice's too, and the rest of one is a slice.
+        (Proj::Front(_) | Proj::Back(..), Type::Slice(elem)) => (**elem).clone(),
+        (Proj::Rest(..), t @ Type::Slice(_)) => t.clone(),
         (Proj::Field(i), t) => struct_fields(adts, t).expect("a struct")[i].1.clone(),
         (Proj::Variant(v, i), t) => variant_fields(adts, t, v)[i].clone(),
         (p, t) => unreachable!("{p:?} of `{t}`"),

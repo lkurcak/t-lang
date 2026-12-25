@@ -95,6 +95,8 @@ pub enum Tok {
     Hash,
     /// `?`, after an expression: return early (step 15).
     Question,
+    /// `@`, which names a pattern's `..`: `[first, rest @ ..]` (step 143).
+    At,
     Comma,
     Colon,
     ColonColon,
@@ -211,6 +213,7 @@ impl Tok {
             Tok::RBracket => "]",
             Tok::Hash => "#",
             Tok::Question => "?",
+            Tok::At => "@",
             Tok::Comma => ",",
             Tok::Colon => ":",
             Tok::ColonColon => "::",
@@ -1224,6 +1227,7 @@ fn lex_between(src: &str, from: usize, to: usize) -> Result<(Vec<Token>, Vec<Com
                 (b']', _) => (Tok::RBracket, 1),
                 (b'#', _) => (Tok::Hash, 1),
                 (b'?', _) => (Tok::Question, 1),
+                (b'@', _) => (Tok::At, 1),
                 (b',', _) => (Tok::Comma, 1),
                 (b':', _) => (Tok::Colon, 1),
                 (b';', _) => (Tok::Semi, 1),

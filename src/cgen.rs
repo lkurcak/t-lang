@@ -756,6 +756,22 @@ impl<'e> Gen<'e> {
                     }
                 }
                 (Proj::Field(i), Type::Array(elem, _)) => (format!("{e}.a[{i}]"), elem.erased()),
+                // A slice is the reference to it, above.
+                (Proj::Front(i), Type::Slice(elem)) => (format!("{e}.ptr[{i}]"), elem.erased()),
+                (Proj::Back(i, _), Type::Slice(elem)) => {
+                    (format!("{e}.ptr[{e}.len - {}]", i + 1), elem.erased())
+                }
+                (Proj::Rest(front, back), t @ Type::Slice(_)) => {
+                    let c = self.cty(&ref_to(t.clone()));
+                    let ptr = match front {
+                        0 => format!("{e}.ptr"),
+                        _ => format!("{e}.ptr + {front}"),
+                    };
+                    (
+                        format!("(({c}){{{ptr}, {e}.len - {}}})", front + back),
+                        t.clone(),
+                    )
+                }
                 (Proj::Field(i), _) => {
                     let f = self.fields(&t)[*i].clone();
                     (format!("{e}.f{i}"), f)
@@ -1710,6 +1726,33 @@ impl<'e> Gen<'e> {
                     .collect();
                 all(conds)
             }
+            // `e` is the reference to it (`place`).
+            Pat::Slice(front, back) => {
+                let Type::Slice(elem) = t else {
+                    panic!("a slice's pattern of `{t}`")
+                };
+                let mut conds = match (front.len(), back) {
+                    (n, None) => vec![format!("{e}.len == {n}")],
+                    (n, Some(back)) if n + back.len() > 0 => {
+                        vec![format!("{e}.len >= {}", n + back.len())]
+                    }
+                    _ => Vec::new(),
+                };
+                let last = back.iter().flat_map(|back| {
+                    (back.iter().enumerate())
+                        .map(|(i, p)| (format!("{e}.ptr[{e}.len - {}]", back.len() - i), p))
+                });
+                let values: Vec<(String, &Pat)> = (front.iter().enumerate())
+                    .map(|(i, p)| (format!("{e}.ptr[{i}]"), p))
+                    .chain(last)
+                    .collect();
+                for (at, p) in values {
+                    if !matches!(p, Pat::Any) {
+                        conds.push(self.pat(p, &at, elem));
+                    }
+                }
+                all(conds)
+            }
             Pat::Or(alts) => {
                 let alts: Vec<String> = alts.iter().map(|p| self.pat(p, e, t)).collect();
                 format!("({})", alts.join(" || "))
@@ -1718,7 +1761,11 @@ impl<'e> Gen<'e> {
                 let Type::Ref(_, _, inner) = t else {
                     panic!("a `&` pattern of `{t}`")
                 };
-                self.pat(p, &format!("(*{e})"), &inner.erased())
+                let inner = inner.erased();
+                match unsized_ty(&inner) {
+                    true => self.pat(p, e, &inner),
+                    false => self.pat(p, &format!("(*{e})"), &inner),
+                }
             }
         }
     }

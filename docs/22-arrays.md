@@ -252,7 +252,10 @@ fn one<const N: usize>(a: [i64; N]) -> i64 {
 
 And so a `match` must cover each combination of the values, as for a
 struct with that many fields, by the same exhaustiveness checking
-(docs/02-adts.md). There's no `[first, ..]` yet.
+(docs/02-adts.md). Since step 100 a `..` stands for the values that the
+others don't name, `[first, ..]`, of an array whose length is a number
+(docs/100-patterns.md); and since step 143 a slice has patterns too, by
+its length, which may be any (docs/143-slice-patterns.md).
 
 ## What an array is
 
@@ -410,7 +413,8 @@ given none (retrospective 24).
 - **Only `usize`.** A const parameter is a length; its type is written,
   so others can come later without breaking any.
 - **Patterns, of an exact length.** The one way to take apart an array of
-  linear values; `..` waits for a way to say what's left.
+  linear values. `..` stands for what's left, with no name, as its length
+  would be worked out from the array's.
 - **One limit on every machine, 2 GiB (owner's, 0.132.4).** A type
   bigger than a 32-bit machine's greatest `isize` is refused on a 64-bit
   one too, as a `usize` literal must fit in 32 bits there: a program
@@ -423,7 +427,7 @@ given none (retrospective 24).
 
 | Missing | Why it's missing | Step |
 |---|---|---|
-| `[first, .., last]`, `[x, rest @ ..]` | a pattern whose rest is an array of a length computed from another | — |
+| `[x, rest @ ..]` of an array | a pattern whose rest is an array of a length computed from another; a slice's has it, `a.as_slice()` | 143, of a slice |
 | `[T; N + 1]`, `[T; 2 * N]` | arithmetic on lengths, so type equality modulo it | — |
 | refined const parameters, `const N: { n: usize \| n > 0 }` | what an instantiation must prove, at each use | — |
 | `fn cap(&self) -> usize { N }` as a measure | a measure's body that names a const parameter, instantiated at each call | — |

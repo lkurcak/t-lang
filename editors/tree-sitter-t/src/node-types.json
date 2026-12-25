@@ -357,6 +357,10 @@
           "named": true
         },
         {
+          "type": "named_rest_pattern",
+          "named": true
+        },
+        {
           "type": "rest_pattern",
           "named": true
         }
@@ -2930,6 +2934,36 @@
     }
   },
   {
+    "type": "named_rest_pattern",
+    "named": true,
+    "fields": {
+      "name": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "identifier",
+            "named": true
+          }
+        ]
+      }
+    },
+    "children": {
+      "multiple": true,
+      "required": true,
+      "types": [
+        {
+          "type": "mutable_specifier",
+          "named": true
+        },
+        {
+          "type": "rest_pattern",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
     "type": "never_type",
     "named": true,
     "fields": {}
@@ -4695,6 +4729,10 @@
   },
   {
     "type": "?",
+    "named": false
+  },
+  {
+    "type": "@",
     "named": false
   },
   {

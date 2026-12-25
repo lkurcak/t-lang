@@ -419,6 +419,9 @@ pub(crate) enum Pat {
     Struct(Vec<(usize, Pat)>),
     /// Patterns for each of an array's values.
     Array(Vec<Pat>),
+    /// Patterns for a slice's first values, and for its last if it may have
+    /// more between them, or `None` if it has no others.
+    Slice(Vec<Pat>, Option<Vec<Pat>>),
     Or(Vec<Pat>),
     /// What the reference there points to matches (match ergonomics).
     Deref(Box<Pat>),
@@ -439,6 +442,17 @@ pub(crate) enum Proj {
     Field(usize),
     /// Field `.1` of variant `.0` of an enum.
     Variant(usize, usize),
+    /// Value `.0` of a slice, from its first, in a pattern, which is only
+    /// taken apart where it has one (docs/143-slice-patterns.md).
+    Front(usize),
+    /// Value `.0` of a slice from its last, which is 0, in a pattern that
+    /// only a slice of `.1` values or more matches: so it's none of the
+    /// first `.1 - .0 - 1`.
+    Back(usize, usize),
+    /// A slice's values but its first `.0` and its last `.1`: what a
+    /// pattern's `rest @ ..` names, a slice too, and always the last
+    /// projection of a place.
+    Rest(usize, usize),
 }
 
 impl Place {
@@ -1031,6 +1045,9 @@ fn show_place(p: &Place) -> String {
             Proj::Deref => format!("(*{s})"),
             Proj::Field(i) => format!("{s}.{i}"),
             Proj::Variant(v, i) => format!("({s} as #{v}).{i}"),
+            Proj::Front(i) => format!("{s}[{i}]"),
+            Proj::Back(i, _) => format!("{s}[-{}]", i + 1),
+            Proj::Rest(front, back) => format!("{s}[{front}..-{back}]"),
         };
     }
     s
@@ -1122,6 +1139,9 @@ impl Pat {
                 pats.iter().flat_map(Pat::locals).collect()
             }
             Pat::Struct(fields) => fields.iter().flat_map(|(_, p)| p.locals()).collect(),
+            Pat::Slice(front, back) => (front.iter().chain(back.iter().flatten()))
+                .flat_map(Pat::locals)
+                .collect(),
             Pat::Deref(p) => p.locals(),
             Pat::Any | Pat::Range(..) | Pat::Bool(_) | Pat::Str(_) => Vec::new(),
         }
@@ -1148,7 +1168,15 @@ fn show_pat(p: &Pat) -> String {
                 .collect();
             format!("{{ {} }}", fields.join(", "))
         }
-        Pat::Array(pats) => format!("[{}]", show_pats(pats)),
+        Pat::Array(pats) | Pat::Slice(pats, None) => format!("[{}]", show_pats(pats)),
+        Pat::Slice(front, Some(back)) => {
+            let front: String = front.iter().map(|p| show_pat(p) + ", ").collect();
+            let back: String = back
+                .iter()
+                .map(|p| ", ".to_string() + &show_pat(p))
+                .collect();
+            format!("[{front}..{back}]")
+        }
         Pat::Or(alts) => alts.iter().map(show_pat).collect::<Vec<_>>().join(" | "),
         Pat::Deref(p) => format!("&{}", show_pat(p)),
     }

@@ -195,7 +195,7 @@ enums! {
     PatternKind {
         Wild, Bind(name, mutable), Int(n, kind), Range(start, end, inclusive, kind), Bool(b), Unit, Str(s),
         Variant(ty, types, name, fields), Path(name, fields, called), Struct(ty, types, fields, rest), Array(elems), Tuple(elems), Or(alts), Ref(pat, mutable),
-        Rest, Const(value),
+        Rest(name), Const(value),
     };
     Cond { Let(cond), Bool(cond) };
 }

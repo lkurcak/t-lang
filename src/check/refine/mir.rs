@@ -1419,6 +1419,20 @@ impl Walk<'_> {
                 }
             }
         };
+        // What's left of a slice: as `let rest = &s[1..];` of a variable, a
+        // loan of the slice.
+        if let Some(r) = self.borrow_rest(fr, q) {
+            widen(self, &r);
+            if m {
+                self.spend(fr, q, span);
+                if let Some(p) = self.lent_place(fr, q) {
+                    self.invalidate(&p, span, "mutable lending");
+                    self.kill(&p);
+                }
+            }
+            self.bind(id, Some(r));
+            return Ok(());
+        }
         match (m, self.locate(fr, q)) {
             (false, Loc::Place(p)) => {
                 self.bind(id, None);
@@ -2131,7 +2145,7 @@ impl Walk<'_> {
                         return Some(why);
                     }
                 }
-                P::Field(_) => {}
+                P::Field(_) | P::Front(_) | P::Back(..) | P::Rest(..) => {}
                 P::Deref if matches!(self.mir_ty(fr, &e), Type::Box(_)) => {}
                 P::Deref => return None,
             }
@@ -2193,7 +2207,7 @@ impl Walk<'_> {
                     }
                     k -= 1;
                 }
-                P::Field(_) => k -= 1,
+                P::Field(_) | P::Front(_) | P::Back(..) | P::Rest(..) => k -= 1,
             }
         }
         None
@@ -2213,7 +2227,7 @@ impl Walk<'_> {
         let mut out = Vec::new();
         let mut n = 0;
         for (e, step) in self.levels(fr, q) {
-            if let crate::mir::Proj::Field(_) = step {
+            if !matches!(step, crate::mir::Proj::Deref) {
                 n += 1;
             }
             let (_, decl, _) = self.lvalue_mir(fr, &e);
@@ -2242,7 +2256,10 @@ impl Walk<'_> {
             };
             let step = q.proj[k - 1];
             let on = match step {
-                crate::mir::Proj::Field(_) => true,
+                crate::mir::Proj::Field(_)
+                | crate::mir::Proj::Front(_)
+                | crate::mir::Proj::Back(..)
+                | crate::mir::Proj::Rest(..) => true,
                 crate::mir::Proj::Deref => matches!(self.mir_ty(fr, &e), Type::Box(_)),
                 crate::mir::Proj::Variant(..) => false,
             };
@@ -2314,7 +2331,12 @@ impl Walk<'_> {
                         None => Val::Other,
                     }
                 }
-                _ => Val::Ref(self.new_obj(), Pointee::Val(Box::new(part))),
+                crate::mir::Proj::Deref => Val::Ref(self.new_obj(), Pointee::Val(Box::new(part))),
+                // A slice's value: what's in one isn't followed.
+                _ => {
+                    n += 1;
+                    Val::Other
+                }
             };
             if !whole.is_empty() {
                 let what = match self.level_text(fr, &e, text, n) {
@@ -2403,7 +2425,11 @@ impl Walk<'_> {
                     first = false;
                     k -= 1;
                 }
-                crate::mir::Proj::Variant(..) => return None,
+                // A slice's is always behind a reference.
+                crate::mir::Proj::Variant(..)
+                | crate::mir::Proj::Front(_)
+                | crate::mir::Proj::Back(..)
+                | crate::mir::Proj::Rest(..) => return None,
             }
         }
         None
@@ -2417,6 +2443,9 @@ impl Walk<'_> {
     /// at no place (what a reference or a box a call gave points to, a
     /// field of that), what `lvalue_mir` says.
     fn borrow_mir(&mut self, fr: &Frame, q: &crate::mir::Place) -> Val {
+        if let Some(rest) = self.borrow_rest(fr, q) {
+            return rest;
+        }
         match self.locate(fr, q) {
             Loc::Place(p) => {
                 if p.path.last() == Some(&Proj::Deref) {
@@ -2454,6 +2483,38 @@ impl Walk<'_> {
                 Val::Ref(o, Pointee::Val(Box::new(v)))
             }
         }
+    }
+
+    /// A `&` or `&mut` of `q`, if it's what's left of a slice without the
+    /// values its pattern has patterns for, as `rest @ ..` binds it: a slice
+    /// as long as what's left, whose values are what's declared of the
+    /// slice's (lemma R1 of docs/143-slice-patterns.md).
+    fn borrow_rest(&mut self, fr: &Frame, q: &crate::mir::Place) -> Option<Val> {
+        let Some((&crate::mir::Proj::Rest(front, back), prefix)) = q.proj.split_last() else {
+            return None;
+        };
+        let slice = crate::mir::Place {
+            local: q.local,
+            proj: prefix.to_vec(),
+        };
+        let (_, decl, _) = self.lvalue_mir(fr, &slice);
+        let whole = self.borrow_mir(fr, &slice);
+        let o = self.new_obj();
+        let tree = targs::under(&decl, 0);
+        if !tree.is_empty() {
+            self.trees.insert(o, tree);
+        }
+        let rest = Val::Ref(o, Pointee::Unknown);
+        if self.cx.measures.contains_key(SLICE_LEN)
+            && let Ok(named) = i128::try_from(front + back)
+            && let Val::Int(all) = self.measure(SLICE_LEN, whole)
+            && let Val::Int(left) = self.measure(SLICE_LEN, rest.clone())
+            && let Some(sum) = left.add(&Lin::constant(named))
+            && let Some(f) = Formula::eq(&sum, &all)
+        {
+            self.fact(f);
+        }
+        Some(rest)
     }
 
     /// The value at `q`, what's declared of it there, and its type: what
@@ -2495,6 +2556,16 @@ impl Walk<'_> {
                 let (_, decl, _) = self.lvalue_mir(fr, &outer);
                 let v = self.read_mir(fr, q);
                 (v, targs::below(&decl, 0), t)
+            }
+            // A slice's, the same; and what's left of one is as it is.
+            crate::mir::Proj::Front(_) | crate::mir::Proj::Back(..) => {
+                let (_, decl, _) = self.lvalue_mir(fr, &outer);
+                let v = self.read_mir(fr, q);
+                (v, targs::below(&decl, 0), t)
+            }
+            crate::mir::Proj::Rest(..) => {
+                let (_, decl, _) = self.lvalue_mir(fr, &outer);
+                (Val::Other, decl, t)
             }
             crate::mir::Proj::Field(i) => {
                 let (v, decl, st) = self.lvalue_mir(fr, &outer);
@@ -2964,6 +3035,16 @@ impl Walk<'_> {
                 }
                 Some(Formula::and(all))
             }
+            // A slice's length is all it's by where its values' patterns
+            // match any. Otherwise, it's more than the logic can say, as it
+            // follows no slice's values (`pat_implies`).
+            (Pat::Deref(p), _) if let Pat::Slice(front, back) = &**p => {
+                let mut values = front.iter().chain(back.iter().flatten());
+                let any = Some(Formula::True);
+                values
+                    .all(|p| self.pat_formula(p, &Val::Other) == any)
+                    .then(|| self.slice_as_long(front, back, s))?
+            }
             (Pat::Deref(p), _) => {
                 let inner = self.pointee(s.clone());
                 self.pat_formula(p, &inner)
@@ -3011,11 +3092,37 @@ impl Walk<'_> {
                 let each = alts.iter().map(|a| self.pat_implies(a, s));
                 Some(Formula::or(each.collect::<Option<Vec<_>>>()?))
             }
+            (Pat::Deref(p), _) if let Pat::Slice(front, back) = &**p => {
+                self.slice_as_long(front, back, s)
+            }
             (Pat::Deref(p), _) => {
                 let inner = self.pointee(s.clone());
                 self.pat_implies(p, &inner)
             }
             _ => None,
+        }
+    }
+
+    /// That the slice `s` is a reference to is as long as a pattern with
+    /// patterns for its `front` first values and, after a `..`, its `back`
+    /// last, says (lemma R1 of docs/143-slice-patterns.md).
+    fn slice_as_long(
+        &mut self,
+        front: &[Pat],
+        back: &Option<Vec<Pat>>,
+        s: &Val,
+    ) -> Option<Formula> {
+        if !self.cx.measures.contains_key(SLICE_LEN) {
+            return None;
+        }
+        let Val::Int(len) = self.measure(SLICE_LEN, s.clone()) else {
+            return None;
+        };
+        let named = front.len() + back.as_ref().map_or(0, Vec::len);
+        let named = Lin::constant(i128::try_from(named).ok()?);
+        match back {
+            None => Formula::eq(&len, &named),
+            Some(_) => Formula::le(&named, &len),
         }
     }
 
@@ -3113,7 +3220,11 @@ impl Walk<'_> {
                 (crate::mir::Proj::Deref, Type::Ref(_, _, inner) | Type::Box(inner)) => {
                     self.cx.solved(inner)
                 }
-                (crate::mir::Proj::Field(_), Type::Array(elem, _)) => self.cx.solved(elem),
+                (crate::mir::Proj::Field(_), Type::Array(elem, _))
+                | (crate::mir::Proj::Front(_) | crate::mir::Proj::Back(..), Type::Slice(elem)) => {
+                    self.cx.solved(elem)
+                }
+                (crate::mir::Proj::Rest(..), Type::Slice(_)) => t,
                 (crate::mir::Proj::Field(i), t) => match struct_fields(&self.cx.adts, t) {
                     Some(fields) if *i < fields.len() => self.cx.solved(&fields[*i].1),
                     _ => Type::Unit,
@@ -3145,7 +3256,10 @@ impl Walk<'_> {
                     }
                     p.then(Proj::Field(*i))
                 }
-                crate::mir::Proj::Variant(..) => return None,
+                crate::mir::Proj::Variant(..)
+                | crate::mir::Proj::Front(_)
+                | crate::mir::Proj::Back(..)
+                | crate::mir::Proj::Rest(..) => return None,
             };
         }
         Some(p)
@@ -3153,7 +3267,8 @@ impl Walk<'_> {
 
     /// The place a loan of `mp` can change, as the walk names places: the
     /// place it is (`static_place`), or, if it's in a variant's field or an
-    /// array's element, which the walk doesn't name, the place that's in
+    /// array's or a slice's element, which the walk doesn't name, the place
+    /// that's in
     /// (lemma S4 of docs/69-loans.md).
     fn lent_place(&self, fr: &Frame, mp: &crate::mir::Place) -> Option<Place> {
         let (mut p, from) = self.root_place(fr, mp)?;
@@ -3166,7 +3281,10 @@ impl Walk<'_> {
                     }
                     p.then(Proj::Field(*i))
                 }
-                crate::mir::Proj::Variant(..) => return Some(p),
+                crate::mir::Proj::Variant(..)
+                | crate::mir::Proj::Front(_)
+                | crate::mir::Proj::Back(..)
+                | crate::mir::Proj::Rest(..) => return Some(p),
             };
         }
         Some(p)
@@ -3247,7 +3365,10 @@ impl Walk<'_> {
                             && self.place_decl(&behind).iter().all(|(_, d)| d.is_any());
                         p = behind;
                     }
-                    crate::mir::Proj::Variant(..) => apart = false,
+                    crate::mir::Proj::Variant(..)
+                    | crate::mir::Proj::Front(_)
+                    | crate::mir::Proj::Back(..)
+                    | crate::mir::Proj::Rest(..) => apart = false,
                 }
                 if !apart {
                     break;
@@ -3278,6 +3399,9 @@ impl Walk<'_> {
                 crate::mir::Proj::Deref => self.deref(p),
                 crate::mir::Proj::Field(i) => p.then(Proj::Field(*i)),
                 crate::mir::Proj::Variant(..) => unreachable!("a capture is never in a variant"),
+                crate::mir::Proj::Front(_)
+                | crate::mir::Proj::Back(..)
+                | crate::mir::Proj::Rest(..) => unreachable!("a capture is never in a slice"),
             };
         }
         p
@@ -3437,6 +3561,29 @@ impl Walk<'_> {
                 }
                 _ => Loc::Place(q.then(Proj::Field(i))),
             },
+            // A slice's value: as an array's. What's left of one, which only
+            // `borrow_rest` makes a reference to, is a slice nothing more is
+            // known of here.
+            (Loc::Place(q), P::Front(_) | P::Back(..)) => {
+                let elem = match self.place_ty(&q) {
+                    Type::Slice(elem) => self.cx.solved(&elem),
+                    _ => Type::Unit,
+                };
+                let mut said = self.place_read(&q);
+                let whole = self.read_place(&q);
+                said.extend(self.said_of(&whole));
+                self.element(&said, &elem)
+            }
+            (Loc::Val(v, t), P::Front(_) | P::Back(..)) => {
+                let elem = match &t {
+                    Type::Slice(elem) => self.cx.solved(elem),
+                    _ => Type::Unit,
+                };
+                let said = self.said_of(&v);
+                self.element(&said, &elem)
+            }
+            (Loc::Place(q), P::Rest(..)) => Loc::Val(Val::Other, self.place_ty(&q)),
+            (Loc::Val(_, t), P::Rest(..)) => Loc::Val(Val::Other, t),
             (Loc::Place(q), P::Variant(v, j)) => {
                 let t = self.place_ty(&q);
                 let whole = self.read_place(&q);

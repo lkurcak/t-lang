@@ -2641,7 +2641,9 @@ impl Cx<'_, '_, '_, '_> {
         for p in &place.proj {
             t = match (p, &t) {
                 (Proj::Deref, Type::Ref(_, _, inner) | Type::Box(inner)) => (**inner).clone(),
-                (Proj::Field(_), Type::Array(elem, _)) => (**elem).clone(),
+                (Proj::Field(_), Type::Array(elem, _))
+                | (Proj::Front(_) | Proj::Back(..), Type::Slice(elem)) => (**elem).clone(),
+                (Proj::Rest(..), t @ Type::Slice(_)) => t.clone(),
                 (Proj::Field(i), Type::Adt(symbol, ..)) if crate::types::is_closure(symbol) => {
                     self.m.info.traits.closures[symbol].fields_at(&t)[*i].clone()
                 }

@@ -44,7 +44,8 @@ impl Checker {
         let mut binds = Vec::new();
         for arm in arms {
             let mut b = Vec::new();
-            pats.push(self.pattern(&arm.pat, &t, None, &mut b)?);
+            let p = self.pattern(&arm.pat, &t, None, &mut b);
+            pats.push(p.map_err(|e| self.slice_meant(e, &arm.pat, Some(scrutinee), &t))?);
             self.note_binds(&b, true);
             b.iter().for_each(|l| self.bind(l));
             binds.push(b);
@@ -53,6 +54,9 @@ impl Checker {
         let t = self.solved(&t);
         let written: Vec<Pattern> = arms.iter().map(|a| a.pat.clone()).collect();
         let guarded: Vec<bool> = arms.iter().map(|a| a.guard.is_some()).collect();
+        if made.is_some() {
+            self.unreached(&t, &pats, arms);
+        }
         for r in exhaust::redundant(&self.adts, &t, &pats, &guarded) {
             self.warnings.push(match r {
                 // A `let` of a chain that always matches is worth one only
@@ -158,6 +162,27 @@ impl Checker {
         Ok(result.expect("an arm, or none and `!`"))
     }
 
+    /// Notes which alternatives of the made-up `else` pattern of an `if
+    /// let`, its second arm, no value gets to: it was made with no types to
+    /// go by, so it may have one too many, `Some(_)` after `Some([a, b])`,
+    /// which matches every array of two but not every slice. Building that
+    /// one would throw away what no value has (lemma E2 of
+    /// docs/143-slice-patterns.md). Where none is got to, the `let` always
+    /// matches, and they stay: that's a warning.
+    fn unreached(&mut self, t: &Type, pats: &[Pat], arms: &[Arm]) {
+        let ([first, Pat::Or(alts)], [Arm { guard: None, .. }, other]) = (pats, arms) else {
+            return;
+        };
+        let PatternKind::Or(written) = &other.pat.kind else {
+            return;
+        };
+        let reached = exhaust::reached(&self.adts, t, first, alts);
+        if reached.contains(&true) {
+            let not = written.iter().zip(reached).filter(|(_, reached)| !reached);
+            self.typed.unreached.extend(not.map(|(p, _)| p.id));
+        }
+    }
+
     /// Checks guard `g` of a `match` arm, a chain of conditions, each a
     /// `bool` or a `let`, whose variables it adds to the scope for the
     /// conditions after it, and the arm (docs/129-guards.md).
@@ -168,7 +193,8 @@ impl Checker {
                 Cond::Let(l) => {
                     let t = self.synth(&l.expr)?;
                     let mut b = Vec::new();
-                    let p = self.pattern(&l.pat, &t, None, &mut b)?;
+                    let p = (self.pattern(&l.pat, &t, None, &mut b))
+                        .map_err(|e| self.slice_meant(e, &l.pat, Some(&l.expr), &t))?;
                     let t = self.solved(&t);
                     let pats = std::slice::from_ref(&l.pat);
                     for r in exhaust::redundant(&self.adts, &t, std::slice::from_ref(&p), &[]) {
@@ -244,7 +270,9 @@ impl Checker {
         let ty = &ty;
         Ok(match &p.kind {
             PatternKind::Path(..) => unreachable!("resolved into a variant (`check::modules`)"),
-            PatternKind::Rest => unreachable!("only among a tuple's, variant's or array's values"),
+            PatternKind::Rest(_) => {
+                unreachable!("only among a tuple's, variant's, array's or slice's values")
+            }
             PatternKind::Wild => Pat::Wild,
             // A const, compared with what it's matched against as a literal
             // of its value would be: of a type a literal can be, where `==`
@@ -546,6 +574,37 @@ impl Checker {
                 }
                 Pat::Ctor(Ctor::Struct, args)
             }
+            // A slice, always behind a reference: of exactly as many values
+            // as there are patterns, or, with a `..` among them, of at least
+            // as many (docs/143-slice-patterns.md).
+            PatternKind::Array(pats) if let Type::Slice(elem) = self.shallow(ty) => {
+                let (front, rest) = slice_parts(pats);
+                let mut args = Vec::new();
+                for q in front {
+                    args.push(self.pattern(q, &elem, by_ref, binds)?);
+                }
+                let Some((name, back)) = rest else {
+                    return Ok(Pat::Ctor(Ctor::Len(args.len()), args));
+                };
+                if let Some(name) = name {
+                    if by_ref.is_none() {
+                        return Err(Error::ty(
+                            name.span,
+                            format!(
+                                "what `..` stands for here is a `{}`, which can only be behind a \
+                                 reference: leave out the `&` before the `[`, and what the \
+                                 pattern binds is borrowed",
+                                self.solved(ty)
+                            ),
+                        ));
+                    }
+                    self.pattern(name, ty, by_ref, binds)?;
+                }
+                for q in back {
+                    args.push(self.pattern(q, &elem, by_ref, binds)?);
+                }
+                Pat::Ctor(Ctor::AtLeast(front.len(), back.len()), args)
+            }
             // The same of an array's, whose length must be a number (lemma
             // A6 of docs/22-arrays.md).
             PatternKind::Array(pats) if has_rest(pats) => {
@@ -558,21 +617,23 @@ impl Checker {
                     Type::Var(_) => {
                         return Err(Error::ty(
                             p.span,
-                            "the type of this array isn't known here, so neither is how many \
-                             values `..` stands for; say what it is",
+                            "the type of this array or slice isn't known here, so neither is how \
+                             many values `..` stands for; say what it is",
                         ));
                     }
                     _ => (Type::Unit, None),
                 };
                 let Some(placed) = len.and_then(|n| rest_fields(pats, n)) else {
-                    return Err(Error::ty(
-                        p.span,
-                        format!(
-                            "this pattern is for an array of at least {k}, but the value is `{}`",
-                            self.solved(ty)
-                        ),
-                    ));
+                    let message = array_wanted(&format!("at least {k}"), &self.solved(ty));
+                    return Err(Error::ty(p.span, message));
                 };
+                if let (_, Some((Some(name), _))) = slice_parts(pats) {
+                    return Err(Error::ty(
+                        name.span,
+                        "only what's left of a slice can have a name, not of an array: match on \
+                         the array's `as_slice()`, whose `..` is a slice",
+                    ));
+                }
                 let mut args = vec![Pat::Wild; len.expect("a length")];
                 for (j, q) in placed {
                     args[j] = self.pattern(q, &elem, by_ref, binds)?;
@@ -616,9 +677,8 @@ impl Checker {
                     "say what it is".into(),
                 );
                 let found = Type::Array(Box::new(elem.clone()), Box::new(Type::Nat(k as u64)));
-                self.unify_or(&found, ty, p.span, |_, ty| {
-                    format!("this pattern is for an array of {k}, but the value is `{ty}`")
-                })?;
+                let k = k.to_string();
+                self.unify_or(&found, ty, p.span, |_, ty| array_wanted(&k, ty))?;
                 let mut args = Vec::new();
                 for q in pats {
                     args.push(self.pattern(q, &elem, by_ref, binds)?);
@@ -677,6 +737,15 @@ impl Checker {
             format!("expected `{ty}`, found `{found}`")
         })
     }
+}
+
+/// That a pattern in `[..]`, of `values` of them, can't match a `found`.
+fn array_wanted(values: &str, found: &Type) -> String {
+    let what = match found {
+        Type::Array(..) => "an array",
+        _ => "an array or a slice",
+    };
+    format!("this pattern is for {what} of {values}, but the value is `{found}`")
 }
 
 /// Why an or-pattern alternative's bindings `b` don't have the same names as

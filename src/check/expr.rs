@@ -2143,7 +2143,8 @@ impl Checker {
                         }
                     };
                     let mut binds = Vec::new();
-                    let p = self.pattern(pat, &t, None, &mut binds)?;
+                    let p = (self.pattern(pat, &t, None, &mut binds))
+                        .map_err(|e| self.slice_meant(e, pat, init.as_deref(), &t))?;
                     self.note_binds(&binds, ty.is_none());
                     binds.iter().for_each(|l| self.bind(l));
                     let t = self.solved(&t);

@@ -310,7 +310,8 @@ const's arm is never reached, whatever its value.
   logic can tell.
 - **A range of consts**, `LO..=HI`, isn't a pattern.
 - **`let .. else` takes no chain.**
-- **`..` in a slice's pattern**: T has no slice patterns.
+- **`..` in a slice's pattern**: T had no slice patterns until step 143
+  (docs/143-slice-patterns.md), where `rest @ ..` names what's left.
 
 ## Decisions
 

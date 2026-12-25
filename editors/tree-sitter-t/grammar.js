@@ -1233,7 +1233,20 @@ module.exports = grammar({
       seq(field('variant', $._name), '(', commaSep($._element), ')'),
     ),
 
-    array_pattern: $ => seq('[', commaSep($._element), ']'),
+    // An array's or a slice's: a slice's `..` can have a name, `[first,
+    // rest @ ..]`.
+    array_pattern: $ => seq(
+      '[',
+      commaSep(choice($._element, $.named_rest_pattern)),
+      ']',
+    ),
+
+    named_rest_pattern: $ => seq(
+      optional($.mutable_specifier),
+      field('name', $._name),
+      '@',
+      $.rest_pattern,
+    ),
 
     struct_pattern: $ => seq(
       field('type', $._path_type),

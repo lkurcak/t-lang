@@ -651,6 +651,34 @@ fn part<'v>(v: &'v Value, way: &[(String, usize)]) -> Option<&'v Value> {
     Some(v)
 }
 
+/// The part `proj` of the slice of `len` values from `lo` that `p` points
+/// to, which a pattern that matched it says it has: a value, or what's left
+/// without some.
+fn slice_part(p: &Ptr, (lo, len): (usize, usize), proj: crate::mir::Proj) -> Option<Ptr> {
+    use crate::mir::Proj;
+    let value = |i: Option<usize>| match i.filter(|i| *i < len) {
+        Some(i) => Ptr {
+            range: None,
+            ..p.field(lo + i)
+        },
+        None => unsound(&format!("{proj:?} of a slice of {len}")),
+    };
+    match proj {
+        Proj::Front(i) => Some(value(Some(i))),
+        Proj::Back(i, least) => {
+            if len < least {
+                unsound(&format!("{proj:?} of a slice of {len}"));
+            }
+            Some(value(len.checked_sub(i + 1)))
+        }
+        Proj::Rest(front, back) => match len.checked_sub(front + back) {
+            Some(left) => Some(p.slice(lo + front, left)),
+            None => unsound(&format!("{proj:?} of a slice of {len}")),
+        },
+        _ => None,
+    }
+}
+
 #[track_caller]
 fn unsound(what: &str) -> ! {
     unreachable!("type soundness violated: {what}. This is a bug in the type checker.")
@@ -2806,6 +2834,13 @@ impl<'p> Interp<'p, '_> {
             r.check(self, self.memory.get(&p), &"a refined variable used");
         }
         for proj in &place.proj {
+            // A slice's, which `p` points to the values of.
+            if let Some(range) = p.range
+                && let Some(q) = slice_part(&p, range, *proj)
+            {
+                p = q;
+                continue;
+            }
             p = match (proj, self.memory.get(&p)) {
                 (Proj::Deref, Value::Ref(q) | Value::Box(q)) => q.clone(),
                 (Proj::Deref, other) => unsound(&format!("`*` on `{other}`")),
@@ -3371,6 +3406,12 @@ impl<'p> Interp<'p, '_> {
         use crate::mir::Proj;
         let mut p = fr.slots[place.local.0].clone()?;
         for proj in &place.proj {
+            if let Some(range) = p.range
+                && let Some(q) = slice_part(&p, range, *proj)
+            {
+                p = q;
+                continue;
+            }
             p = match (proj, self.memory.get(&p)) {
                 (Proj::Deref, Value::Ref(q) | Value::Box(q)) => q.clone(),
                 (Proj::Field(i), Value::Struct(..) | Value::Closure(_) | Value::Slots(_)) => {
@@ -3467,6 +3508,24 @@ impl<'p> Interp<'p, '_> {
                     unsound("an array pattern of another length");
                 }
                 (pats.iter().enumerate()).all(|(j, p)| self.matches(fr, p, &v.field(j)))
+            }
+            (Pat::Slice(front, back), Value::Slots(_)) => {
+                let Some((lo, len)) = v.range else {
+                    unsound("a slice's pattern of what isn't a slice")
+                };
+                let last = back.as_ref().map_or(&[][..], |back| &back[..]);
+                let named = front.len() + last.len();
+                let long = match back {
+                    None => len == named,
+                    Some(_) => len >= named,
+                };
+                let at = |i: usize| Ptr {
+                    range: None,
+                    ..v.field(lo + i)
+                };
+                long && (front.iter().enumerate()).all(|(i, p)| self.matches(fr, p, &at(i)))
+                    && (last.iter().enumerate())
+                        .all(|(i, p)| self.matches(fr, p, &at(len - last.len() + i)))
             }
             (Pat::Or(alts), _) => alts.iter().any(|alt| self.matches(fr, alt, v)),
             (_, Value::Moved) => unsound("matching a value that was moved"),

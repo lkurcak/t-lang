@@ -1069,6 +1069,9 @@ impl Checker {
                     }
                 }
                 Proj::Variant(..) => unreachable!("a capture is never in a variant"),
+                Proj::Front(_) | Proj::Back(..) | Proj::Rest(..) => {
+                    unreachable!("a capture is never in a slice")
+                }
             }
         }
         // Not just what a parameter points to: that's the parameter,
@@ -1151,6 +1154,9 @@ impl Checker {
                 }
                 Proj::Deref => derefs += 1,
                 Proj::Variant(..) => unreachable!("a capture is never in a variant"),
+                Proj::Front(_) | Proj::Back(..) | Proj::Rest(..) => {
+                    unreachable!("a capture is never in a slice")
+                }
             }
             t = self.solved(&crate::borrowck::project(&self.adts, &t, *p));
         }
@@ -1602,6 +1608,7 @@ fn pattern_sites(p: &Pattern, f: &mut impl FnMut(NodeId)) {
         PatternKind::Struct(_, _, fields, _) => {
             fields.iter().for_each(|fp| pattern_sites(&fp.pat, f))
         }
+        PatternKind::Rest(Some(p)) => pattern_sites(p, f),
         _ => {}
     }
 }
