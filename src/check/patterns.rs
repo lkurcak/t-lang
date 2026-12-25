@@ -4,6 +4,7 @@
 use super::lints::{
     chain_irrefutable, irrefutable_let, mergeable, narrowable, unreachable_alt, unreachable_arm,
 };
+use super::meant::Meant;
 use super::modules::ElseOf;
 use super::{Checker, Local, plural, result_span};
 use crate::ast::*;
@@ -467,10 +468,13 @@ impl Checker {
                 let mut given = vec![false; fields.len()];
                 for fp in field_pats {
                     let Some(i) = fields.iter().position(|(f, _)| *f == fp.name.name) else {
-                        return Err(Error::ty(
+                        let e = Error::ty(
                             fp.name.span,
                             format!("`{}` has no field `{}`", name.name, fp.name.name),
-                        ));
+                        );
+                        let struct_ty = self.typed.struct_pats[&p.id].clone();
+                        let meant = self.meant_name_of(&struct_ty, &fp.name, None);
+                        return Err(Meant::or_not(meant, e));
                     };
                     if given[i] {
                         return Err(Error::ty(

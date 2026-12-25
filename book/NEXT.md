@@ -18,3 +18,7 @@ The next edition takes them in and empties this (`CLAUDE.md`, The book).
 - Chapter 7, "T has no way yet to call a function only for what it proves", and what `gauss`'s
   proof costs. Since 0.147.0 `by sum_to(n);` calls it for that and doesn't run it, and a lemma's
   own induction, `by even(n - 1);`, isn't run either. `sum_to` has to say that it `ends by n`.
+- Appendix B, "A `String` asked what a `&str` knows", says what the message didn't. Since 0.147.1
+  `t` says it itself, `text.as_str().trim()`, and of a `String` where a `&str` is wanted. It also
+  says what's there for a name of Rust's that isn't (`HashMap`, `usize::MAX`, `a.min(b)`), so
+  appendix A can lean on that for the ones it doesn't list.

@@ -53,6 +53,7 @@
 //! `core::ops::RangeInclusive::new(a, b)`, and a `for` loop is a `loop`
 //! (see `Rewrite::for_loop`).
 
+use super::meant::Meant;
 use crate::ast::*;
 use crate::error::{Edit, Error, Fix, Lint, Span, Warning};
 use crate::traits::DERIVABLE;
@@ -99,6 +100,16 @@ pub(crate) struct Module {
     pub(crate) path: String,
     pub(crate) types: HashMap<String, Binding>,
     pub(crate) values: HashMap<String, Binding>,
+}
+
+impl Module {
+    /// What each name in its namespace `ns` is.
+    pub(crate) fn names(&self, ns: Ns) -> &HashMap<String, Binding> {
+        match ns {
+            Ns::Types => &self.types,
+            Ns::Values => &self.values,
+        }
+    }
 }
 
 /// What a path in a pattern names (`Rewrite::pattern_path`).
@@ -274,21 +285,58 @@ pub(crate) struct Modules {
     states: Vec<State>,
 }
 
+/// A path written in the program, for resolving it and for what it may have
+/// meant if it names nothing.
+#[derive(Clone, Copy)]
+pub(super) struct Asked<'a> {
+    /// The module it's written in.
+    pub(super) from: usize,
+    pub(super) path: &'a [Ident],
+    /// The namespace its last segment is looked up in, if only in one.
+    pub(super) ns: Option<Ns>,
+    /// Is it written whole, not as part of a `use` with a group, whose
+    /// start is other paths' too?
+    pub(super) alone: bool,
+}
+
 /// Which namespace a name is looked up in.
 #[derive(Debug, Clone, Copy, PartialEq)]
-enum Ns {
+pub(crate) enum Ns {
     Types,
     Values,
 }
 
+impl Ns {
+    pub(super) fn other(self) -> Ns {
+        match self {
+            Ns::Types => Ns::Values,
+            Ns::Values => Ns::Types,
+        }
+    }
+}
+
 impl Modules {
+    /// Can a path written in module `from` name module `m`: is each module
+    /// it's in seen from there, and its package one that `from`'s lists, or
+    /// its own?
+    pub(crate) fn nameable(&self, mut m: usize, from: usize) -> bool {
+        while let Some(parent) = self.mods[m].parent {
+            let (_, level) = self.decls[&Item::Mod(m)];
+            if !self.visible(parent, level, from) {
+                return false;
+            }
+            m = parent;
+        }
+        m == self.package_root(from)
+            || self.package_named(from, &self.mods[m].path) == Some(m)
+                && self.unlisted(from, m).is_none()
+                && (!self.libraries.contains(&m) || self.target.has(&self.mods[m].path))
+    }
+
     /// The binding of `name` in module `m`'s namespace `ns`, noting that
     /// its `use`, if it has one, is used.
     fn get(&self, m: usize, name: &str, ns: Ns) -> Option<&Binding> {
-        let table = |m: usize| match ns {
-            Ns::Types => &self.mods[m].types,
-            Ns::Values => &self.mods[m].values,
-        };
+        let table = |m: usize| self.mods[m].names(ns);
         let b = table(m)
             .get(name)
             .or_else(|| table(self.prelude?).get(name))?;
@@ -377,10 +425,11 @@ impl Modules {
         }
     }
 
-    /// The path of the public struct or enum `name` of a library built into
-    /// the compiler, if there's exactly one, declared where it is:
-    /// `alloc::boxed::Box` for `Box`, `std::Os` for `Os`.
-    pub(crate) fn library_type(&self, name: &str) -> Option<String> {
+    /// The path of the public struct or enum `name`, or trait if it's
+    /// `a_trait`, of a library built into the compiler, if there's exactly
+    /// one, declared where it is: `alloc::boxed::Box` for `Box`, `std::Os`
+    /// for `Os`, `core::fmt::Display` for `Display`.
+    pub(crate) fn library_type_or_trait(&self, name: &str, a_trait: bool) -> Option<String> {
         let found: Vec<&Module> = (self.mods.iter().enumerate())
             .filter(|&(m, _)| self.in_library(m))
             .map(|(_, module)| module)
@@ -388,7 +437,11 @@ impl Modules {
                 module.types.get(name).is_some_and(|b| {
                     b.level == Level::Export
                         && b.import.is_none()
-                        && matches!(b.item, Item::Type(_))
+                        && match b.item {
+                            Item::Type(_) => !a_trait,
+                            Item::Trait(_) => a_trait,
+                            _ => false,
+                        }
                 })
             })
             .collect();
@@ -919,6 +972,14 @@ impl Resolver {
         self.m.states[i] = State::Doing;
         let leaf = &self.m.leaves[i];
         let (from, path, module_only) = (leaf.module, leaf.path.clone(), leaf.module_only);
+        let decl = leaf.decl;
+        let alone = self.m.leaves.iter().filter(|l| l.decl == decl).count() == 1;
+        let asked = Asked {
+            from,
+            path: &path,
+            ns: None,
+            alone,
+        };
         let (last, init) = path.split_last().expect("a path has a segment");
         if module_only && matches!(last.name.as_str(), "crate" | "super" | "self") {
             let what = match last.name.as_str() {
@@ -948,9 +1009,9 @@ impl Resolver {
                     ),
                 ));
             }
-            false => match self.enum_at(from, init)? {
+            false => match self.enum_at(asked)? {
                 Some(k) => return self.variant_leaf(i, k, last),
-                None => self.modules(from, init)?,
+                None => self.modules(asked, init.len())?,
             },
         };
         if last.name == "self" {
@@ -1000,7 +1061,7 @@ impl Resolver {
                     last.span,
                     format!("`{}` isn't a module or an enum", last.name),
                 ),
-                None => no_item(&self.m, module, last),
+                None => no_item(&self.m, asked, module, init.len()),
             });
         }
         let seen = |b: &Option<Binding>| {
@@ -1013,7 +1074,7 @@ impl Resolver {
             (false, true) => (None, values),
             (false, false) => {
                 let Some(b) = types.as_ref().or(values.as_ref()) else {
-                    return Err(no_item(&self.m, module, last));
+                    return Err(no_item(&self.m, asked, module, init.len()));
                 };
                 return Err(private(&self.m, &last.name, b, last.span));
             }
@@ -1051,18 +1112,19 @@ impl Resolver {
         Ok((types, values))
     }
 
-    /// The enum that `init`, the start of `use` path in module `from`
-    /// before its last segment, names, if it names one: then the last
+    /// The enum that the start of `asked`, the path of a `use`, before its
+    /// last segment, names, if it names one: then the last
     /// segment is one of its variants (step 45). Not if it names a module,
     /// or nothing, which `modules` says what's wrong with.
-    fn enum_at(&mut self, from: usize, init: &[Ident]) -> Result<Option<usize>, Error> {
-        let (ty, before) = init.split_last().expect("a path has a segment");
+    fn enum_at(&mut self, asked: Asked) -> Result<Option<usize>, Error> {
+        let (_, init) = asked.path.split_last().expect("a path has a segment");
+        let (ty, before) = init.split_last().expect("it has another");
         if matches!(ty.name.as_str(), "crate" | "super" | "self") {
             return Ok(None);
         }
         let m = match before.is_empty() {
-            true => from,
-            false => self.modules(from, before)?,
+            true => asked.from,
+            false => self.modules(asked, before.len())?,
         };
         let Some(b) = self.lookup(m, &ty.name, Ns::Types)? else {
             return Ok(None);
@@ -1070,7 +1132,7 @@ impl Resolver {
         let Item::Type(k) = b.item else {
             return Ok(None);
         };
-        if !before.is_empty() && !self.m.visible(b.module, b.level, from) {
+        if !before.is_empty() && !self.m.visible(b.module, b.level, asked.from) {
             return Err(private(&self.m, &ty.name, &b, ty.span));
         }
         match &self.m.enums[k].1 {
@@ -1102,9 +1164,14 @@ impl Resolver {
         let (name, variants) = &self.m.enums[k];
         let variants = variants.as_ref().expect("an enum");
         let Some(v) = variants.iter().position(|v| *v == last.name) else {
-            return Err(Error::ty(
+            let names = variants.iter().map(String::as_str);
+            let e = Error::ty(
                 last.span,
                 format!("enum `{name}` has no variant `{}`", last.name),
+            );
+            return Err(Meant::or_not(
+                Meant::nearest(&last.name, names, last.span),
+                e,
             ));
         };
         if self.m.leaves[i].module_only {
@@ -1194,15 +1261,16 @@ impl Resolver {
         Ok(None)
     }
 
-    /// The module that `segs`, the start of a path written in module
-    /// `from`, names. Each segment after the first must be visible there.
-    fn modules(&mut self, from: usize, segs: &[Ident]) -> Result<usize, Error> {
+    /// The module that the first `n` segments of `asked` name. Each after
+    /// the first must be visible where it's written.
+    fn modules(&mut self, asked: Asked, n: usize) -> Result<usize, Error> {
+        let from = asked.from;
         let mut m = from;
-        for (i, seg) in segs.iter().enumerate() {
+        for (i, seg) in asked.path[..n].iter().enumerate() {
             m = match seg.name.as_str() {
                 "crate" if i == 0 => self.m.package_root(from),
                 "self" if i == 0 => from,
-                "super" if i == 0 || segs[..i].iter().all(|s| s.name == "super") => {
+                "super" if i == 0 || asked.path[..i].iter().all(|s| s.name == "super") => {
                     match self.m.mods[m].parent {
                         Some(p) => p,
                         None => {
@@ -1241,7 +1309,7 @@ impl Resolver {
                     let Some(b) = found else {
                         return Err(match i {
                             0 => Error::ty(seg.span, format!("unknown module `{name}`")),
-                            _ => no_item(&self.m, m, seg),
+                            _ => no_item(&self.m, asked, m, i),
                         });
                     };
                     if i > 0 && !self.m.visible(b.module, b.level, from) {
@@ -1304,8 +1372,31 @@ pub(crate) fn unlisted(name: &str, at: Span, manifest: Option<&crate::ast::Manif
     e
 }
 
-/// The error for module `m` having no item `name`.
-fn no_item(mods: &Modules, m: usize, name: &Ident) -> Error {
+/// The error for `asked`, whose first `i` segments name module `m`, which
+/// has no item by the name of the next.
+fn no_item(mods: &Modules, asked: Asked, m: usize, i: usize) -> Error {
+    let name = &asked.path[i];
+    // What's there by that name, where the other namespace's is wanted.
+    if i + 1 == asked.path.len()
+        && let Some(ns) = asked.ns
+        && let Some(b) = mods.mods[m].names(ns.other()).get(&name.name)
+        && mods.visible(b.module, b.level, asked.from)
+    {
+        let is = match b.item {
+            Item::Mod(_) => "a module",
+            Item::Type(_) => "a type",
+            Item::Trait(_) => "a trait",
+            Item::Fn(f) if mods.consts.contains(&f) => "a const",
+            Item::Fn(_) => "a function",
+            Item::Variant(..) => "a variant",
+        };
+        let wanted = match ns {
+            Ns::Types => "a type",
+            Ns::Values => "a value",
+        };
+        let what = format!("`{}` is {is}, not {wanted}", name.name);
+        return Error::ty(name.span, what);
+    }
     let what = match m {
         ROOT => "the crate root".to_string(),
         m => format!(
@@ -1313,7 +1404,8 @@ fn no_item(mods: &Modules, m: usize, name: &Ident) -> Error {
             mods.mods[m].path.rsplit("::").next().unwrap_or_default()
         ),
     };
-    Error::ty(name.span, format!("{what} has no item `{}`", name.name))
+    let e = Error::ty(name.span, format!("{what} has no item `{}`", name.name));
+    Meant::or_not(mods.meant_item(asked, m, i), e)
 }
 
 /// The error for naming `name`, bound as `b`, at `at`, where it can't be
@@ -1484,10 +1576,16 @@ impl Rewrite<'_> {
         let segs = segments(name);
         let (last, init) = segs.split_last().expect("a path has a segment");
         let from = self.module;
-        let m = self.r.modules(from, init)?;
+        let asked = Asked {
+            from,
+            path: &segs,
+            ns: Some(ns),
+            alone: true,
+        };
+        let m = self.r.modules(asked, init.len())?;
         let b = match self.r.m.get(m, &last.name, ns) {
             Some(b) => b.clone(),
-            None => return Err(no_item(&self.r.m, m, last)),
+            None => return Err(no_item(&self.r.m, asked, m, init.len())),
         };
         if !self.r.m.visible(b.module, b.level, from) {
             return Err(private(&self.r.m, &last.name, &b, name.span));

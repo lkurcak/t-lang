@@ -3,7 +3,9 @@
 
 use super::info::{Instance, Resolved};
 use super::lints::{Unwrap, narrowable, unreachable_alt, unreachable_code, unused_label};
+use super::meant::{Called, Meant};
 use super::scope::{Binding, FnScope, to_closure};
+use super::traits::Refused;
 use super::typed::Res;
 use super::{Checker, effects, generics, plural, source_name, traits, unify};
 use crate::ast::*;
@@ -83,8 +85,11 @@ impl Checker {
                             if let (Type::Array(..), Type::Slice(_)) = (st, si) {
                                 Type::Ref(Region::Erased, m, Box::new(t))
                             } else {
-                                self.unify_or(&t, &inner, x.span, |a, b| {
+                                let clash = self.unify_or(&t, &inner, x.span, |a, b| {
                                     format!("expected `{b}`, found `{a}`")
+                                });
+                                clash.map_err(|err| {
+                                    Meant::or_not(self.meant_value(e, &t, want), err)
                                 })?;
                                 Type::Ref(Region::Erased, m, inner)
                             }
@@ -107,14 +112,12 @@ impl Checker {
             return match self.unify(&target, want) {
                 Ok(()) => Ok(()),
                 Err(unify::Clash::Unsized(v, t)) => Err(self.unsized_var(v, &t, result_span(e))),
-                Err(_) => Err(Error::ty(
-                    result_span(e),
-                    format!(
-                        "expected `{}`, found `{}`",
-                        self.solved(want),
-                        self.solved(&got)
-                    ),
-                )),
+                Err(_) => {
+                    let (want, got) = (self.solved(want), self.solved(&got));
+                    let err =
+                        Error::ty(result_span(e), format!("expected `{want}`, found `{got}`"));
+                    Err(self.meant_result(e, &got, &want, err))
+                }
             };
         }
         // A function gains effects: one that can't panic will do where
@@ -147,8 +150,33 @@ impl Checker {
             self.within(ge, we, result_span(e), why);
             return Ok(());
         }
-        self.fits(&got, want, result_span(e), |got, want| {
+        let fits = self.fits(&got, want, result_span(e), |got, want| {
             format!("expected `{want}`, found `{got}`")
+        });
+        fits.map_err(|err| self.meant_result(e, &got, want, err))
+    }
+
+    /// `err`, that `e` is a `got` and not a `want`, with what was meant,
+    /// unless `e` is a block, whose result is what's wrong.
+    fn meant_result(&self, e: &Expr, got: &Type, want: &Type, err: Error) -> Error {
+        match result_span(e) == e.span {
+            true => Meant::or_not(self.meant_value(e, got, want), err),
+            false => err,
+        }
+    }
+
+    /// Checks that `r` has type `t`, that of `l`, as `l == r` or `l != r`
+    /// wants.
+    fn compared(&mut self, l: &Expr, op: BinOp, r: &Expr, t: &Type) -> Result<(), Error> {
+        self.check(r, t).map_err(|err| {
+            // `r`'s type is known if that's what was wrong.
+            let expected = || {
+                let found = self.solved(self.typed.exprs.get(&r.id)?);
+                let want = self.solved(t);
+                let e = Error::ty(err.span, format!("expected `{want}`, found `{found}`"));
+                Some(self.meant_compared(l, op, r, t)?.said(e))
+            };
+            expected().unwrap_or(err)
         })
     }
 
@@ -774,7 +802,8 @@ impl Checker {
                     // `replace`, which isn't in the prelude: say where it is.
                     let path = self.modules.core_fn(name).filter(|_| !name.contains("::"));
                     let Some(path) = path else {
-                        return Err(Error::ty(e.span, unknown));
+                        let meant = self.meant_variable(name, e.span);
+                        return Err(Meant::or_not(meant, Error::ty(e.span, unknown)));
                     };
                     let fix = Fix::new(
                         format!("import `{path}`"),
@@ -1178,10 +1207,11 @@ impl Checker {
                 let mut given = vec![false; fields.len()];
                 for init in inits {
                     let Some(i) = fields.iter().position(|(f, _)| *f == init.name.name) else {
-                        return Err(Error::ty(
+                        let e = Error::ty(
                             init.name.span,
                             format!("`{}` has no field `{}`", name.name, init.name.name),
-                        ));
+                        );
+                        return Err(Meant::or_not(self.meant_name_of(&ty, &init.name, None), e));
                     };
                     if given[i] {
                         return Err(Error::ty(
@@ -1243,16 +1273,19 @@ impl Checker {
                 {
                     Some((i, (_, ft))) => {
                         if let Type::Adt(s, ..) = &t {
-                            self.field_visible(s, field)?;
+                            self.field_visible(s, field).map_err(|err| {
+                                Meant::or_not(self.meant_call_of(&t, field, x), err)
+                            })?;
                             self.note_field(&s.clone(), field, &ft);
                         }
                         self.typed.fields.insert(e.id, (derefs, i));
                         Ok(ft)
                     }
-                    None => Err(Error::ty(
-                        field.span,
-                        format!("`{t}` has no field `{}`", field.name),
-                    )),
+                    None => {
+                        let e =
+                            Error::ty(field.span, format!("`{t}` has no field `{}`", field.name));
+                        Err(Meant::or_not(self.meant_name_of(&t, field, Some(x)), e))
+                    }
                 }
             }
 
@@ -1454,7 +1487,7 @@ impl Checker {
             // dropped (`prove_all`), and so is the use of `eq`.
             BinOp::Eq | BinOp::Ne => {
                 let t = self.synth(l)?;
-                self.check(r, &t)?;
+                self.compared(l, *op, r, &t)?;
                 if self.float_like(&self.solved(&t)) {
                     return Ok(Type::Bool);
                 }
@@ -1754,8 +1787,9 @@ impl Checker {
         }
         let found = match self.method_of(&base, name, targs) {
             Ok(found) => found,
+            Err(Refused::Other(err)) => return Err(err),
             // `s.f(1)` for a field `f` that holds a function.
-            Err(err) => match struct_fields(&self.adts, &base)
+            Err(Refused::Missing(missing)) => match struct_fields(&self.adts, &base)
                 .and_then(|fs| fs.into_iter().find(|(f, _)| *f == name.name))
             {
                 Some((_, Type::Fn(_))) => {
@@ -1774,7 +1808,16 @@ impl Checker {
                         vec![Edit::insert(field.start, "("), Edit::insert(field.end, ")")],
                     )));
                 }
-                _ => return Err(err),
+                _ => {
+                    let called = Called {
+                        call: e,
+                        x,
+                        derefs,
+                        targs,
+                        args,
+                    };
+                    return Err(self.meant_method(missing, &base, name, &called));
+                }
             },
         };
         if !found.receiver {

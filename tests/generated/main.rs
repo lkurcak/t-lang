@@ -1,5 +1,5 @@
 //! The generated families, a module each, in three test binaries: this
-//! one, which has `math` alone, `tests/generated_more.rs` and
+//! one, which has `math` and little else, `tests/generated_more.rs` and
 //! `tests/generated_rest.rs`, each about a third of their time, and each a
 //! job of CI's. Cargo runs test binaries one after another but a binary's
 //! tests side by side, and most families are a test or two, each checking
@@ -36,6 +36,7 @@
 #[path = "../shared/kept.rs"]
 mod kept;
 mod math;
+mod meant;
 
 /// Each thread here checks programs one after another, allocating all the
 /// while: with the system's allocator they wait for each other.

@@ -40,7 +40,8 @@
 //! This file has the passes over the program and the checker's state; the
 //! rest is in `check/`:
 //!
-//! - `modules.rs`, `names.rs`, `scope.rs`: what names refer to
+//! - `modules.rs`, `names.rs`, `scope.rs`: what names refer to; `meant.rs`:
+//!   what one that isn't there may have meant
 //! - `adts.rs`: structs and enums; `traits.rs` and `traits/`: traits and impls
 //! - `generics.rs`: written types, type parameters, polymorphic recursion
 //! - `opaque.rs`: `impl Trait` return types
@@ -62,6 +63,7 @@ mod info;
 mod ints;
 mod kernels;
 mod lints;
+mod meant;
 pub(crate) mod modules;
 mod names;
 mod opaque;
@@ -459,7 +461,7 @@ fn check_in(
         }
     }
     if let Err(e) = &mut result {
-        import_fix(prog, &cx.modules, e);
+        meant::type_or_trait(prog, &cx.modules, e);
     }
     cx.info.types = cx.defs.types.clone();
     let lib_types = cx.types.iter().map(|t| (&t.symbol, t.module));
@@ -516,37 +518,6 @@ type LibraryConsts =
     std::collections::BTreeMap<String, (crate::consts::Value, std::sync::Arc<crate::mir::Body>)>;
 static LIBRARY_CONSTS: std::sync::Mutex<LibraryConsts> =
     std::sync::Mutex::new(std::collections::BTreeMap::new());
-
-/// Adds to `e`, if it's that a type is unknown that a library has, a fix
-/// that imports it, into the innermost module of the program around it:
-/// `use alloc::boxed::Box;` for `Box`, which isn't in the prelude.
-fn import_fix(prog: &Program, modules: &modules::Modules, e: &mut Error) {
-    let Some(name) = (e.message.strip_prefix("unknown type `"))
-        .and_then(|rest| rest.strip_suffix('`'))
-        .map(str::to_string)
-    else {
-        return;
-    };
-    let Some(path) = modules.library_type(&name) else {
-        return;
-    };
-    let around = |s: Span| s.start <= e.span.start && e.span.end <= s.end;
-    let Some(m) = (0..prog.mods.len())
-        .filter(|&m| !modules.in_library(m) && around(prog.mods[m].span))
-        .min_by_key(|&m| prog.mods[m].span.end - prog.mods[m].span.start)
-    else {
-        return;
-    };
-    e.message
-        .push_str(&format!("; import it with `use {path};`"));
-    e.fixes.push(Fix::new(
-        format!("import `{name}`"),
-        vec![crate::error::Edit::insert(
-            modules.ends[m],
-            format!("\nuse {path};\n"),
-        )],
-    ));
-}
 
 /// Checks that there's a `main`, and that it takes at most one parameter,
 /// which `Checker::main_signature` checks is the `std::Os`.
@@ -2713,24 +2684,22 @@ impl Checker {
     /// Checks that `field` of the struct with symbol `symbol` can be seen
     /// here, as its `pub` or `export` says.
     fn field_visible(&self, symbol: &str, field: &Ident) -> Result<(), Error> {
-        let Some(def) = self.types.iter().find(|d| d.symbol == symbol) else {
+        let Some(why) = self.field_hidden(symbol, &field.name) else {
             return Ok(());
         };
-        let Some(&(_, level)) = def.fields.iter().find(|(name, _)| *name == field.name) else {
-            return Ok(());
-        };
-        if self.modules.visible(def.module, level, self.module) {
-            return Ok(());
-        }
         Err(Error::ty(
             field.span,
-            format!(
-                "field `{}` of `{}` {}",
-                field.name,
-                source_name(symbol),
-                self.modules.hidden_by(def.module, level)
-            ),
+            format!("field `{}` of `{}` {why}", field.name, source_name(symbol)),
         ))
+    }
+
+    /// Why field `field` of the struct with symbol `symbol` can't be seen
+    /// here, if it can't: "is private to `a::b`".
+    fn field_hidden(&self, symbol: &str, field: &str) -> Option<String> {
+        let def = self.types.iter().find(|d| d.symbol == symbol)?;
+        let &(_, level) = def.fields.iter().find(|(name, _)| name == field)?;
+        let seen = self.modules.visible(def.module, level, self.module);
+        (!seen).then(|| self.modules.hidden_by(def.module, level))
     }
 
     /// Checks that the struct with symbol `symbol`, written at `at` in a
