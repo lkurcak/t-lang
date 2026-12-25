@@ -23,7 +23,7 @@ Three repos say three things about t-chess:
 And nothing runs t-chess's tests when T changes. A step times its check, which says nothing of
 what the game prints. Its 11 games are a transcript written before the port, played compiled
 and then interpreted: a test of T's C and of its interpreter. They pass on 0.145.0 in 20 s.
-t-chess#9, its last pull request, ran them on 0.142.0.
+t-chess#10, of its docs and spelling, ran them with 0.147.0.
 
 ## What to do
 
