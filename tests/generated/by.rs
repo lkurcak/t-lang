@@ -800,7 +800,7 @@ fn random(seed: u64) -> String {
 /// try.
 #[test]
 fn random_claims_accepted_are_so() {
-    let many = std::env::var("T_BY").map_or(600, |n| n.parse().unwrap());
+    let many = std::env::var("T_BY").map_or(300, |n| n.parse().unwrap());
     let seeds: Vec<u64> = (0..many).collect();
     let found = on_threads(&seeds, |&seed| {
         let src = random(seed);

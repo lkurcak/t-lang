@@ -8,6 +8,8 @@
 mod assoc_unless;
 #[path = "generated/bounds.rs"]
 mod bounds;
+#[path = "generated/by.rs"]
+mod by;
 #[path = "generated/cond_effects.rs"]
 mod cond_effects;
 #[path = "generated/contracts.rs"]
