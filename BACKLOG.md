@@ -4,6 +4,14 @@
 
 ## Later
 
+- `core::cmp::min(n, xs.len())` tells the checker no bound, as a refinement can't say `<=` of any
+  `Ord`. So t-mnist (twice) and the matmul benchmark each write a `min` of `usize`s, and t-aoc26's
+  day 3 spells out the `if`. A `min` and a `max` of `T: Int` in `core::num`, `-> { m: T | m <= a &&
+  m <= b && (m == a || m == b) }`, check and run on 0.152.0 as written; then those four use them.
+- [t-aoc26's CI, a copy of forge's](backlog/t-aoc26-ci.md): it runs `t test` alone, where every
+  other T program's checks warnings and formatting too, and its pin is moved by hand, 13 times in
+  the week to 25 Dec. Forge has managed the repo since 24 Dec: with a `t.yml` that calls
+  `t-ci.yml`, `forge bump` moves it, once that waits for a private repo's checks.
 - [What t-libs' `regex` reads otherwise than Rust's](backlog/t-libs-regex-syntax.md), with no error:
   `\<foo\>` is the chars `<foo>`, so `tgrep '\<foo\>'` misses what ripgrep and GNU grep find, and
   `[a-z&&b]`, `[a-z--b]` and `[ab~~bc]` are other sets. It refuses `a**`, and says Rust's does.
@@ -197,16 +205,14 @@
 - [t-fmt behind T](backlog/t-fmt-behind-t.md): 45 of its 64 calls of `text::item` and
   `text::byte`, which panic where the checker couldn't prove an index, check as indexing on
   0.143.0; four tuple matches stand in for guards; FRICTION.md still says T has no guards.
-- t-aoc26's CI runs `t test` alone, where every other T program's `tests/run.sh` runs `t check
-  --deny-warnings` and `t fmt --check` too, and 12 of its 18 files aren't as `t fmt` writes them
-  (155 lines it makes 341). Formatted, every day checks so and the 49 cases pass: then
-  `tests/run.sh` with no case list runs all three, and CI runs it.
 - [t-aoc26 behind T](backlog/t-aoc26-behind-t.md): FRICTION.md says `i128` waits on the owner,
-  who decided it on 12 Dec, and links `tests/examples.tsv`, gone; days 7 and 12 keep workarounds
-  for `values_mut` and `map_or`, and days 5 and 6 keep sets as `Map<u64, ()>`, each tried in a copy.
-- [What t-aoc26's examples never reach](backlog/t-aoc26-untested.md): day 9's second try at an
-  undecided edge, which a `panic` can take the place of with every case passing; day 11's count
-  past 10^19; and every day's errors. Each is right today, against brute force and a count of 2^64.
+  who decided it on 12 Dec, and links `tests/examples.tsv`, gone; day 1 ranks by hand what `sort_by`
+  and a slice pattern do; days 7 and 12 keep workarounds for `values_mut` and `map_or`, and days 5
+  and 6 keep sets as `Map<u64, ()>`. Each was tried in a copy.
+- [What t-aoc26's examples never reach](backlog/t-aoc26-untested.md): seven solvers of days 7, 10
+  and 12, each wrong by one operator, pass every case, and three small examples and a test catch
+  them; day 9's second try at an undecided edge; day 11's count past 10^19; and every day's errors.
+  All are right today, against brute force.
 - tcalc's evaluator can't panic, and the README says "its type says so", but nothing holds it to
   that: tcalc writes no `with`, so `eval`'s is inferred, and a `checked_add(*n, 0).expect(..)` put
   in it passes `tests/run.sh`. `eval` saying `with {}` checks today, and refuses a `+` added to it.
@@ -592,6 +598,9 @@
 
 ## Done
 
+- A review of t-aoc26, whose code hasn't changed since 18 Dec: two findings, first under Later, and
+  more in the last review's `t-aoc26-behind-t.md` and `t-aoc26-untested.md`. Eleven days' answers
+  match brute force.
 - A review of t-libs, of what changed since 18 Dec, `regex` and `memchr` above all: five findings,
   first under Later, and four more in the last review's `t-libs-docs.md`.
 - A review of t-lang, of what changed since 18 Dec: six findings, first under Later, and two more in
@@ -621,8 +630,3 @@
 - A push to `main` tests Linux and Windows, and macOS is tested on Mondays and on the pull requests
   that release (forge#87): `main` was red whenever GitHub had no macOS runner, 8 pushes of 21, and
   a real failure would have hidden among those.
-- 0.147.2: a refused proof says what's wanted and known in the program's own terms, and says so
-  when what's wanted is false: `letter(30)`, "this is false whenever the program gets here: the
-  value is 30". A `for`'s `i` has its bounds, `0 < i; i < n`, where only its type's were said.
-  What was learned of a value that has changed since is said of what's there now, or in the note
-  at the change; and a write through a field, and a push, have the notes the others have.

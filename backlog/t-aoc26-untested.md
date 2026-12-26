@@ -62,3 +62,58 @@ on input it refuses, though a transcript holds what goes to stderr and the statu
 
 One of each in every day's transcript, and one input each day refuses, with what its `Display`
 says.
+
+## Since: solvers that are wrong, and pass
+
+Found by the review of 26 Dec 2026, with t 0.152.0. 367 copies of the solvers, each with one
+operator changed: 59 didn't check, the examples caught 228, and 80 passed. Read one by one, most of
+the 80 do what the original does, differ only in what they refuse, or are day 9's and day 11's,
+above. The 13 that looked wrong were run against brute force, which the solvers as they are always
+matched, and seven gave wrong answers:
+
+| Where | Changed | Caught by |
+| --- | --- | --- |
+| `day-10/flow.t:70` | a tile whose cost falls again isn't looked at again | reroute |
+| `day-10/flow.t:71` | the search stops at the first way to a shelter | reroute |
+| `day-10/main.t:92` | no way between the first two rows' first tiles | reroute |
+| `day-10/broadcast.t:23` | a robot leaves a row's right end for the next row | edges |
+| `day-10/broadcast.t:25` | a robot leaves a row's left end for the row before | edges |
+| `day-07/main.t:352` | an instruction that adds nothing is a contradiction | redundant |
+| `day-12/paths.t:143` | the search ends at the first outdated entry of its heap | the test |
+
+Three examples and a test catch them all. Each was tried: it passes on the solver as it is and fails
+on each it's to catch.
+
+- `day-10/example-reroute.txt`, `aoc 1` gives 3:
+
+  ```
+  @S@S
+  SS.@
+  ```
+
+- `day-10/example-edges.txt`, `aoc 2` gives 2:
+
+  ```
+  S.@
+  S@S
+  ```
+
+- `day-07/example-redundant.txt`, `aoc 2` gives 3,4:
+
+  ```
+  X is at 3,4
+  A is +1,0 from X
+  A is at 4,4
+  ```
+
+- Day 12's needs one expansion, not the puzzle's eight, so it's a `#[test]` in its `main.t`, as
+  day 6's is:
+
+  ```rust
+  #[test]
+  fn a_shorter_way_found_later() {
+      let Ok(rooms) = parse("Room \"T\":\n\nTTT\nTTT\nTTT\n\n..\n#.\n") else { panic("rooms") };
+      let Ok(steps) = paths::shortest_crossing(&rooms, 1) else { panic("no way") };
+      assert_eq(&steps, &17);
+  }
+  ```
