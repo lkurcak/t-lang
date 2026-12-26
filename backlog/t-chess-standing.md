@@ -16,9 +16,9 @@ Three repos say three things about t-chess:
   and t-chess pins no `t`. The list of T's repos leaves t-chess out, which t-lang's review
   (#263) took to be on purpose. It leaves t-lang.nvim out too, which almanac's `projects.toml`
   has.
-- **forge-config's backlog**: "Manage the active repos the manifest leaves out: t-aoc26, logic,
-  city, circuits, t-chess and games". Managed, t-chess would get a pin and CI. Its `CLAUDE.md`
-  says it deliberately has neither, as t-lang's says of t-aoc26.
+- **forge-config's backlog**: "register a runner on the server for each of city, circuits and
+  t-chess", and then "an agent gives each its callers (`ci.yml` or `t.yml`, and `pr.yml`) and its
+  entry". So t-chess would get a pin and CI. Its `CLAUDE.md` says it deliberately has neither.
 
 And nothing runs t-chess's tests when T changes. A step times its check, which says nothing of
 what the game prints. Its 11 games are a transcript written before the port, played compiled
