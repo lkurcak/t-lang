@@ -1,0 +1,71 @@
+diff --git a/main.run b/main.run
+index 12223cf..61d90c7 100644
+--- a/main.run
++++ b/main.run
+@@ -65,4 +65,40 @@ terminal would. `t test --bless main.t` writes what it prints now.
+           ^ division by zero
+   > x
+   -4
++  > 	1	+ 2
++  3
++  > Total_2 = 3
++  Total_2 = 3
++  > _t = Total_2
++  _t = 3
++  > + 1
++    ^ unexpected `+`
++  > 1 + * 2
++        ^ unexpected `*`
++  > 1 + / 2
++        ^ unexpected `/`
++  > 1 + % 2
++        ^ unexpected `%`
++  > 1 (2)
++      ^ unexpected `(`
++  > 1 2
++      ^ unexpected `2`
++  > x)
++     ^ unexpected `)`
++  > -(0 - long_name_2 - 1)
++    ^ overflow: the value doesn't fit in an `i64`
++  > least = -long_name_2 - 1
++  least = -9223372036854775808
++  > least / -1
++          ^ overflow: the value doesn't fit in an `i64`
++  > least - 1
++          ^ overflow: the value doesn't fit in an `i64`
++  > long_name_2 * 2
++                ^ overflow: the value doesn't fit in an `i64`
++  > z + 1 / 0
++    ^ unknown variable `z`
++  > -z
++     ^ unknown variable `z`
++  > 9223372036854775808
++    ^ overflow: the value doesn't fit in an `i64`
+   > 
+diff --git a/tests/input.txt b/tests/input.txt
+index 5394cf2..8e80141 100644
+--- a/tests/input.txt
++++ b/tests/input.txt
+@@ -29,3 +29,21 @@ long_name_2 + 1
+ 99999999999999999999
+ x = 1 / 0
+ x
++	1	+ 2
++Total_2 = 3
++_t = Total_2
+++ 1
++1 + * 2
++1 + / 2
++1 + % 2
++1 (2)
++1 2
++x)
++-(0 - long_name_2 - 1)
++least = -long_name_2 - 1
++least / -1
++least - 1
++long_name_2 * 2
++z + 1 / 0
++-z
++9223372036854775808

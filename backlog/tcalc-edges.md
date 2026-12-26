@@ -24,7 +24,9 @@ any of them:
   `^` is at column 6, where the line ends at 11; for `1\t+ 2 $` it's under the `+`, not the `$`
   (drawn by `expand`). A tab in the `^`'s line for each tab in the line puts it right, as the
   prompt and that line's indent are both two wide. No other character before an error needs
-  this: they're all ASCII, as the first that isn't is the error.
+  this: they're all ASCII, as the first that isn't is the error. So `report` needs no `split_at`,
+  no `expect` and no count of characters either. Tried on 26 Dec, with every line above drawn right:
+  `for (c, _) in line.chars().zip(0..e.at) { out.push(if c == '\t' { '\t' } else { ' ' }); }`.
 
 ## The tests
 
@@ -34,5 +36,6 @@ Each of these goes in `tests/input.txt`, and `t test --bless main.t` writes what
 The five `#[test]`s that call `answers` check 22 lines, and 21 of them are in `main.run`, with
 the same answers. The 22nd is `x` after `x = 1 / 0` where no `x` is bound, which `main.run`
 checks where one is (it stays `-4`). So each message is written twice, once blessed and once by
-hand. They can go, with `answers`. `a_session_reads_as_at_a_terminal` stays: it's the only test
-of a last line with no line break.
+hand. They can go, with `answers`, once the transcript has the lines of
+[What tcalc's tests miss](tcalc-tests.md). `a_session_reads_as_at_a_terminal` stays: it's the only
+test of a last line with no line break.

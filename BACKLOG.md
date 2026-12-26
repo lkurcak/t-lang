@@ -4,6 +4,13 @@
 
 ## Later
 
+- [Two lines that end tcalc's session](backlog/tcalc-ends.md), where the scope says the next goes on:
+  one that isn't UTF-8, and one nested too deep, as 11,200 `(`s are ("stack overflow"). A fix for
+  each was tried, a few lines in `session` and a count of tokens in the parser.
+- Light: [What tcalc's tests miss](backlog/tcalc-tests.md): an unexpected `*` or number's name,
+  capitals, a tab, `*` overflowing. Broken in 29 ways, it passes with 21. A patch of 18 lines for its
+  transcript is there to apply, and with it they catch 25, without the five `#[test]`s that
+  `main.run` repeats.
 - [What t-nonograms says that isn't so](backlog/t-nonograms-messages.md): `solve` with no answer from
   where you are says "try `undo`", and has ended the puzzle, so `undo` is refused. "So there are no
   hints" where `hint` gives them, and "something must be guessed" of a board with a mistake on it.
@@ -294,23 +301,18 @@
 - tcalc's evaluator can't panic, and the README says "its type says so", but nothing holds it to
   that: tcalc writes no `with`, so `eval`'s is inferred, and a `checked_add(*n, 0).expect(..)` put
   in it passes `tests/run.sh`. `eval` saying `with {}` checks today, and refuses a `+` added to it.
-- A line of tcalc's input that isn't UTF-8 ends the session:
-  `printf '1+1\n\xff\n2+2\n' | t main.t` says "error: stream did not contain valid UTF-8" and
-  exits 1, `2+2` never read, where every other bad line is reported in its place and the next
-  goes on. `read_line` has read the whole line when it gives `InvalidData`, so `session` can say
-  so and go on.
 - [tcalc at the least `i64`, and after a tab](backlog/tcalc-edges.md): `m % -1` of the least says
   overflow where it's 0, the least, which tcalc prints, can't be typed back, and a `^` after a tab
-  is in the wrong column. No test has them, where 21 of the 22 lines its `#[test]`s check are in
-  `main.run` too.
-- tcalc's one dependency, t-libs' `hashmap`, pinned 119 commits behind (t-libs#34, 9 Nov), can go:
+  is in the wrong column. No test has them.
+- tcalc's one dependency, t-libs' `hashmap`, pinned 136 commits behind (t-libs#34, 9 Nov), can go:
   `alloc::map::Map` (step 111) is looked up by a `&str` too, and with `use alloc::map::Map;` in
   `eval.t` and no `[dependencies]` in `t.toml`, `tests/run.sh` passes with the same transcript.
   Five other programs try T's packages. The README's paragraph on t-libs goes.
 - [tcalc behind T](backlog/tcalc-behind-t.md): the README's `Box`es and `cargo install t-lang
   --version 0.32.0`, `CLAUDE.md`'s "`t` is an interpreter" and "no `std` yet", and four entries
   of FRICTION.md T has overtaken. Its messages are built a `push` at a time, where `Display` and
-  `f".."` take `main.t` from 195 lines to 149.
+  `f".."` take `main.t` from 195 lines to 149, and `ok_or`, `parse` and a guard take 33 more off
+  `eval.t` and `lexer.t`.
 - [t-nonograms' solver, which can freeze the game](backlog/t-nonograms-solver.md): its budget
   counts guesses, and each guess solves every line again. Of sixty random 30x30 puzzles `load`ed,
   three wait 15 to 36 s for "more than one solution" and three 91 to 94 s for "gave up", in
@@ -669,6 +671,9 @@
 
 ## Done
 
+- A review of tcalc, whose code hasn't changed since 18 Dec, on the T that has: two findings, first
+  under Later, one in place of the last review's on a line that isn't UTF-8, and more in that review's
+  `tcalc-edges.md` and `tcalc-behind-t.md`. A million lines took it 1.4 s and 2 MB.
 - A review of t-nonograms, whose code has changed by one pattern since 18 Dec, on the T that has: four
   findings, first under Later, one in place of the last review's on its transcript, and more in that
   review's `t-nonograms-docs.md`. A thousand random puzzles took 41 ms or less each.
@@ -698,6 +703,3 @@
   first under Later, and four more in the last review's `t-libs-docs.md`.
 - A review of t-lang, of what changed since 18 Dec: six findings, first under Later, and two more in
   the last review's `stale-docs.md` and `weak-checks.md`. Nothing it tried broke a type.
-- 0.152.0: the examples in a library's doc comments are checked and run by `t test`, each a program
-  that depends on the library, so it shows its `use`s, and core, alloc and std have 90 that work.
-  All eleven of t-libs' had been wrong. One that takes the `Os` is checked and not run.
