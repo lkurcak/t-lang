@@ -4,6 +4,18 @@
 
 ## Later
 
+- [What t-nonograms says that isn't so](backlog/t-nonograms-messages.md): `solve` with no answer from
+  where you are says "try `undo`", and has ended the puzzle, so `undo` is refused. "So there are no
+  hints" where `hint` gives them, and "something must be guessed" of a board with a mistake on it.
+- [t-nonograms' `keys` on a terminal smaller than its board](backlog/t-nonograms-terminal-fit.md): on
+  80 by 24, a random puzzle of 15 by 15 or more scrolls its column clues off the top after each key
+  (59 of 60), and at 30 by 30 the cursor isn't on the screen.
+- Light: [What t-nonograms' tests miss](backlog/t-nonograms-tests.md): most of `keys`' keys, a board
+  ten cells wide, a mistake past row 1, a column's hint, the command line. Broken in 54 ways, it
+  passes with 49. A patch with the tests is there to apply, and with it they catch 50.
+- Light: [t-nonograms behind T](backlog/t-nonograms-behind-t.md), 158 lines fewer, tried in a copy that
+  passes its tests: counts kept by hand, lists filled by a loop, and `join`, `max` and `pad` written
+  out.
 - Light: t-mnist's trainer shows nothing until it ends when its output isn't a terminal, and killed,
   loses it all: `t-mnist resnet | tee log` is silent for two minutes, as T writes to a pipe or a file
   only when its buffer fills. An `out.flush()?` after each epoch's line fixes it, tried. `gpu/main.t`
@@ -306,15 +318,12 @@
 - t-nonograms stops on a block within its line's length of the greatest `usize`: `load` of rows
   `18446744073709551615` and columns `1` ends the game, "integer overflow" at `line.t:118`,
   `i + block(clue, j)`, status 101. A block longer than its line can't fit: say so before adding.
-- [t-nonograms' docs behind T](backlog/t-nonograms-docs.md): the README and `CLAUDE.md` say
-  `t main.t` interprets, which it hasn't since 0.60.0; FRICTION.md's `into_ok`, and a `for` that
-  told the checker nothing of its range; `CLAUDE.md`'s modules, `.gitignore`, a usage message.
-- t-nonograms' transcript never gives the game a command line: `nonograms play 3`, the example
-  in `main.t`'s doc and FRICTION.md, runs in no test (`main.t:118`). Nor do `undo` with nothing
-  to undo, `new 0 3`, `new`'s and `play`'s usage, `hint` with no line to go on, or `solve` in a
-  puzzle with more than one solution.
-- t-nonograms' t-libs, 113 commits behind: `t.toml` pins `4bb7e6d` (t-libs#40, 10 Nov), and
-  `grid` and `term` have changed since. On t-libs' `f782a1d` with t 0.143.0, `tests/run.sh`
+- [t-nonograms' docs behind T](backlog/t-nonograms-docs.md): the README says it needs
+  `t` 0.140.0, and it needs 0.151.0; it and `CLAUDE.md` say `t main.t` interprets, which it hasn't
+  since 0.60.0; FRICTION.md's `into_ok`, and a `for` that told the checker nothing of its range;
+  `CLAUDE.md`'s modules, `.gitignore`, a usage message.
+- Light: t-nonograms' t-libs, 130 commits behind: `t.toml` pins `4bb7e6d` (t-libs#40, 10 Nov), and
+  `grid` and `term` have changed since. On t-libs' `9e20e3c` with t 0.152.0, `tests/run.sh`
   passes with the same transcript, so bump the `rev`.
 - [t-metal's timer, which nothing checks](backlog/t-metal-timer.md): `tests/run.sh` blanks every
   `uptime`, so it passes with no interrupt counted, `sleep` giving back at once and `uptime` in
@@ -660,6 +669,9 @@
 
 ## Done
 
+- A review of t-nonograms, whose code has changed by one pattern since 18 Dec, on the T that has: four
+  findings, first under Later, one in place of the last review's on its transcript, and more in that
+  review's `t-nonograms-docs.md`. A thousand random puzzles took 41 ms or less each.
 - A review of t-mnist, whose code hasn't changed since 19 Dec, on the T that has: two findings, first
   under Later, and more in the last review's `t-mnist-idx.md` and `t-mnist-smaller.md`. T makes the
   same GPU kernels as when they last ran, to the byte.
@@ -689,7 +701,3 @@
 - 0.152.0: the examples in a library's doc comments are checked and run by `t test`, each a program
   that depends on the library, so it shows its `use`s, and core, alloc and std have 90 that work.
   All eleven of t-libs' had been wrong. One that takes the `Os` is checked and not run.
-- 0.151.0: slices have patterns, `[path]`, `["play", ..]`, `[a, .., z]` and `[x, rest @ ..]`, by
-  their length and by values from either end. The arm knows how long the slice and what's left of it
-  are, and writes to all the parts of a `&mut` one at once. A model of it in Rust, beside thousands of
-  random `match`es, found nothing.

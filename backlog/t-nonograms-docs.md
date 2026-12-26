@@ -32,3 +32,15 @@ Found by the review of t-nonograms, 18 Dec 2026.
 - **British spelling, where the owner asks for American:** "labelled" in FRICTION.md and
   "colours" in `tests/terminal.py`. The third T repo the reviews found it in, after t-maze and
   t-life (their smaller ones): a forge check.
+
+## Since: found by the review of 26 Dec 2026
+
+- **The README's "It needs `t` 0.140.0 or later, for its transcript".** It needs 0.151.0: since
+  t-nonograms#134, `obey` in `main.t` has a slice pattern, `[first, args @ ..]`, which is a syntax
+  error to 0.150.0. The four other READMEs that name a least `t` (tcalc's, t-chess', t-life's and
+  t-aoc26's) still check with the one they name.
+- **`t run --interp` is quicker**: 19 s for `new 20 20 7` then `solve`, on 0.152.0, where it took
+  56 on 0.143.0. Still not the README's "seconds" beside `t build`'s milliseconds, nor FRICTION.md's
+  11.
+- **FRICTION.md's "(No match guards in T, so `Load` checks `args.first()` inside its arm: fine.)"** T
+  has them since step 129.
