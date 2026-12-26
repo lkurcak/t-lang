@@ -4,6 +4,25 @@
 
 ## Later
 
+- `by` before a call whose type is found to be `!` only later crashes `t check` (0.152.0): with
+  `fn give<T>(o: Option<T>) -> T`, `let mut o = None; by give(o); o = Some(panic("x"));`, and
+  `by five.join();` of a thread that panics. `Checker::by` asks whether the call returns before its
+  type is known, so `unrun_calls` (`src/mir.rs`) finds no end to it: "a call after `by` ends".
+- Deep: [Retrospective 31](backlog/retrospective-31.md), of steps 132 to 144: the last was thirteen
+  steps ago, and nothing has asked for one since. `book/NEXT.md` waits for it, with eleven entries.
+  Speed and 11,030 mutants are measured there already; what brings the next one is to be settled.
+- [One `verdict` for the generated families](backlog/families-verdict.md): it's written 35 times in
+  15 versions, and some count a program that doesn't parse as refused, or one that stops with an
+  error as run. One program in `sources` is refused for its field's type, and so tests nothing.
+- [References to what isn't there](backlog/dead-references.md): three design notes, seven lemmas and
+  decisions, and four functions that comments name, one of them in a soundness argument. Then a
+  test that looks them up; for paths to a repo's own files, it could be a check of forge's.
+- The README's roadmap to a page of its own, `docs/roadmap.md`: a row a step, it's 109 of the
+  README's 131 KB, which is the site's first page and crates.io's. The README and
+  `docs/reference.md` link to it as `#roadmap`, and each step's pull request adds its row there.
+- Light: `t doc` lists what's exported by its comment's first sentence, and if the comment starts
+  with an example, by the example's fence and code, run into one line (`first_sentence`,
+  `src/api.rs`).
 - A chain of closures, each holding a pair of the last (`let p1 = (c0, c0); let c1 = move || {
   let _ = (p1.0)(); (p1.1)() };` and so on), takes `t check` twice as long a link: 27 seconds
   for 16 on 0.145.0. Since 0.145.1 it's refused at ten, for its lifetimes, but only once every
@@ -268,13 +287,14 @@
   read twice, so a name listed twice is checked twice and each error said twice.
 - [Checks weaker than they say](backlog/weak-checks.md): `bench/float/run.py` compares nbody's
   and spectral's answers to 9 digits, not the bit; an error's fix passes where its error comes
-  back moved; `tests/extern.rs` takes more output than said; the docs' fragments are only parsed.
+  back moved; `tests/extern.rs` takes more output than said; the docs' fragments are only parsed;
+  and the site isn't built for a change to `src/examples.rs`.
 - [What nothing reads](backlog/unread-code.md): five of `Info`'s maps, which every thread fills
   and `parallel.rs` takes in and compares, unread since step 32; `exhaust::variant_inhabited`,
   whose doc says the walk uses it; four `pub` methods and a field.
-- [Docs behind the code](backlog/stale-docs.md): README's lints (17 of 26), keywords, names of
-  consts, what the checker trusts and a test command that runs nothing; four comments in `src`;
-  and of Later, MNIST's `panic` and `for`, done already.
+- [Docs behind the code](backlog/stale-docs.md): README's lints (17 of 26), names of consts and what
+  the checker trusts, which core's front page has wrong too; four comments in `src`; and of Later,
+  MNIST's `panic` and `for`, done already.
 - A law's promises once a package: `law_tables` adds each law's `LawPost`s again for every
   package checked, the earlier packages' too, so after the libraries core's `Range::next` has
   its two laws' promises six times, and each package of a program adds them again: what a call
@@ -555,6 +575,8 @@
 
 ## Done
 
+- A review of t-lang, of what changed since 18 Dec: six findings, first under Later, and two more in
+  the last review's `stale-docs.md` and `weak-checks.md`. Nothing it tried broke a type.
 - 0.152.0: the examples in a library's doc comments are checked and run by `t test`, each a program
   that depends on the library, so it shows its `use`s, and core, alloc and std have 90 that work.
   All eleven of t-libs' had been wrong. One that takes the `Os` is checked and not run.
@@ -588,8 +610,3 @@
 - t-grep's docs say what's so (t-grep#10): its way to compare with ripgrep has
   `--no-require-git`, `bench/run.py` points to no file that's gone, and the README's counts are
   what `tgrep` prints.
-- 0.147.1: a name that isn't there is told what is. A method that a type hasn't: what's spelled
-  nearly so or in the same words, `text.as_str().trim()`, `core::cmp::min(a, b)` for `a.min(b)`, and
-  what's instead of `clone` and `to_string`. An item: `core::sync::Atomic` for `AtomicUsize`,
-  `alloc::map::Map` for `HashMap`. And a `String` where a `&str` is wanted, its `as_str()`. Nearly
-  every one comes with a fix, which a test makes and checks. And `n as Byte` takes an alias.
