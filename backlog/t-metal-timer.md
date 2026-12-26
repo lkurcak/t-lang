@@ -23,3 +23,9 @@ caught, as `sleep 50` then waits for the 60 s timeout.
   already. What the hosted target can test is `sleep`'s arithmetic, the ticks it waits for `ms`, as
   a function of its own: 0, 10 and 25 ms wait 1, 2 and 4 ticks. FRICTION.md's second entry says the
   kernel's modules have no tests. With that test, it can say which one they have.
+
+Added on 26 Dec 2026: with QEMU's `-icount shift=10,sleep=off` ([What t-metal's tests
+miss](t-metal-tests.md)), the two `uptime`s are 21 ms with 2 interrupts and 83 ms with 8, the same
+in each run of one kernel, so a busy machine can't fail the check. The numbers still change with
+each `t`, as the instructions do, so they stay blanked. On 0.152.0 a timer at 50 Hz passes
+`tests/run.sh` too.

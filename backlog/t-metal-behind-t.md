@@ -47,3 +47,27 @@ evidence for the Later item that names `(a..=b).step_by(s)`.
 
 Last, FRICTION.md's head, "Entries say what 0.86.0 (t-lang step 71) and 0.87.0 (step 72) fixed",
 should say up to which `t` the entries are noted.
+
+## Added on 26 Dec 2026
+
+By the second review, with t 0.152.0, all tried in one copy with the sieve above and `alloc`'s `Map`
+(an item of its own): 44 lines fewer, `--deny-warnings` passes, and in the transcript only `mem`'s
+numbers change, by the `Map`.
+
+- **`command.t` says "the first word, and what's after it" twice**, for the command's name and for
+  `set`'s key, each with a `None` that can't be, and `one_word` is a third way round it. One
+  function does for all three, and `get` and `del` match it with `Some((key, ""))`.
+
+  ```rust
+  fn word(s: &str) -> Option<(&str, &str)> {
+      let word = s.split_whitespace().next()?;
+      Some((word, s.strip_prefix(word)?.trim_start()))
+  }
+  ```
+
+- **`shell/tests.t` spells out five times** a `match` of an `Outcome` that gives `true` for one and
+  `false` for the rest. With `Eq` and `Debug` derived for it, that's `assert_eq(&last,
+  &Outcome::Read)`, which also says what it was.
+- **`CLAUDE.md` says no other program uses** what it's there to try. t-life's pool uses `Atomic`
+  now, and t-libs' `cuda` is made of `extern fn`s. The freestanding target, `Volatile` and statics
+  are still t-metal's alone.
