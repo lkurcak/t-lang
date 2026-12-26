@@ -4,6 +4,21 @@
 
 ## Later
 
+- [A `.gitignore` line that hangs t-grep](backlog/t-grep-globs.md): `*a*a*a*a*a*a*a*a*b` beside a
+  file named by 60 `a`s takes it over a minute, where git and ripgrep take milliseconds, as `glob`
+  tries every place each `*` could end. Going back only to the last `*` and the last `**/` takes 2
+  ms, tried in a copy, and agrees with today's on 173 million pairs.
+- [What t-grep's tests miss](backlog/t-grep-tests.md): one `.gitignore` under another, whose rules can
+  go against each other or outlive their directory; six of the long options, which no run has; and
+  the start of a line longer than the buffer. Broken in 69 ways, it passes with 35 that change what
+  it prints. A script that compares it with git on random trees is there to use.
+- Light: [t-grep's docs behind its code](backlog/t-grep-docs.md): the README's first example, stale for
+  the second time, as it searches t-grep's own source; FRICTION.md's queue and globs from before
+  t-grep#14 and t-grep#16; and four things "Where it isn't ripgrep" leaves out, UTF-16 among them.
+- Light: t-grep behind T, 20 lines fewer, tried in a copy that passes its tests: `args.t`'s `wrong`
+  and `text`, one function twice, are `String::of`; `-j4`'s letters are read by an index, which
+  `Chars::as_str` does without; `main.t` and `shift` count by hand what a `for` does; and
+  `into_printer` binds `jobs` only to drop it.
 - [Comments `t fmt` moves, or can't keep](backlog/fmt-comments.md): it moves one before the `}` of a
   struct with a refined field out of the struct, without a word, and one after `type A = u8;` to the
   next line. One in a function's result type, or in an empty `mod`, it refuses as "a bug in
@@ -144,8 +159,8 @@
 - t-grep's buffer (`make_room`, `shift`, a line across two reads) never runs in the interpreter,
   which checks what the checker proved as it goes. Only the transcript's runs on `tests/big`
   reach it, and `tests/run.sh` interprets only those on `tests/tree`, as `CLAUDE.md` says the
-  others take a minute each. The three take 42 s together on 0.145.0, where all of
-  `tests/run.sh` takes 2.4 minutes: run them there too, and correct `CLAUDE.md`.
+  others take a minute each. The three take 30 s together on 0.152.0, where all of
+  `tests/run.sh` takes 1.7 minutes: run them there too, and correct `CLAUDE.md`.
 - [The test suite's speed](backlog/test-speed.md), what's left: #289 waited 4.8 minutes from its
   opening to its merge, where #224 to #227 waited 15.5 to 19.7, and the longest job is Windows's,
   4.0 to 4.1, two-thirds of it the build, the crate compiled, which nothing tried made much
@@ -202,7 +217,9 @@
   ripgrep's time, looked for by `u` or `U`.
 - `-w` as ripgrep's: t-libs' `regex` has no half word boundaries (Rust's `\b{start-half}` and
   `\b{end-half}`), so t-grep's `-w` looks at each match's sides, and `-w 'ab|abc'` doesn't match
-  `abc`, where ripgrep's does. In `regex`, then t-grep.
+  `abc`, where ripgrep's does. It searches again from each byte of a line, too: `-w '.*fooba'` on a
+  minified line of 140 KB takes 33 s, and ripgrep 3 ms (GNU grep, over a minute). In `regex`, then
+  t-grep.
 - [t-mnist's IDX reader on a bad file](backlog/t-mnist-idx.md): a header of 16 bytes whose count
   times its rows and columns passes 2^64 stops it with "integer overflow" (`idx/lib.t:87`, status
   101), where every other bad file is an `Error`. Labels of the wrong length are blamed on the
@@ -620,6 +637,9 @@
 
 ## Done
 
+- A review of t-grep, of what changed since 21 Dec, its queue and its globs above all: four findings,
+  first under Later, and more in the last review's `t-grep-whole-file.md` and in the `-w` item. It
+  reads `.gitignore`s as git does on 4,000 random trees.
 - A review of t-fmt, of what changed since 18 Dec, and of `t fmt` itself, which it ports: three
   findings, first under Later, and more in the last review's `t-fmt-errors.md` and
   `t-fmt-behind-t.md`. It still formats all of t-lang's files as `t fmt` does.
@@ -651,7 +671,3 @@
   until a closure finds what it wants in a mutex, `c.wait(&m, |q| q.pop_front())`, and an
   `Atomic<u32>` has `wait`, `wake_one` and `wake_all`. Where all threads wait for each other, in any
   of these ways, the interpreter stops and says where each does.
-- 0.148.0: slices and lists sort, `s.sort()`, `sort_by` and `sort_by_key`, in core: values that tie
-  stay in the order they were in, and nothing is allocated, so `sort` has no effects and `ends`. All
-  it does is swap, so it sorts what can't be copied or dropped. t-fmt, t-libs' `regex` and t-maze had
-  each written a quadratic one.
