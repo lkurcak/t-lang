@@ -4,6 +4,13 @@
 
 ## Later
 
+- Light: t-mnist's trainer shows nothing until it ends when its output isn't a terminal, and killed,
+  loses it all: `t-mnist resnet | tee log` is silent for two minutes, as T writes to a pipe or a file
+  only when its buffer fills. An `out.flush()?` after each epoch's line fixes it, tried. `gpu/main.t`
+  wants the same, and t-maze's `maze learn`, for its line every 500 lessons.
+- [What t-mnist's tests miss](backlog/t-mnist-tests.md): how a program ends, as a pipe hides its
+  status (a `panic` at the end of `main` passes), its defaults, and `idx/`'s warnings. Its eight runs
+  go one after another: at once, `tests/run.sh` took 1 min 13 s in place of 2 min 19, tried.
 - [What t-metal's tests miss](backlog/t-metal-tests.md): an interrupt that leaves another `ra` in
   what it interrupted, an allocator whose blocks are up to 8 bytes too small, and lines with no
   carriage return all pass. QEMU's `-icount` catches the first, the same way each run, and a test of
@@ -248,14 +255,10 @@
   times its rows and columns passes 2^64 stops it with "integer overflow" (`idx/lib.t:87`, status
   101), where every other bad file is an `Error`. Labels of the wrong length are blamed on the
   images file, and no test reads a bad file.
-- t-mnist's `tests/run.sh` checks `main.t` and `gpu/main.t` with `--deny-warnings`, but a
-  dependency's warnings are its own (`tests/t/pkg_dep_warnings`), so `idx/`'s fail nothing: an
-  unused import and an unused variable put in `idx/lib.t` pass. `t check --deny-warnings` of the
-  directory checks all three, in the same 18 s.
 - [Smaller ones in t-mnist](backlog/t-mnist-smaller.md): `CLAUDE.md`'s `backlog/ml-path.md`, gone
   since 5 Dec; FRICTION.md's wait for a manifest of several programs, which came in 0.141.0 and
   doesn't help; `gpu/main.t`'s "no model called" on stdout, and its write errors dropped; `Set`'s
-  `side * side`.
+  `side * side`; exit 0 on a command line it can't use, and `EPOCHS` of `1O` taken for five.
 - [t-fmt's syntax errors](backlog/t-fmt-errors.md): `tests/run.sh` checks only that t-fmt fails
   where `t fmt` does, and 6 of the 141 errors in t-lang's files give another message or place. Two
   messages of steps 100 and 101 never came over, and two of `ends`'s came over wrong. The README
@@ -657,6 +660,9 @@
 
 ## Done
 
+- A review of t-mnist, whose code hasn't changed since 19 Dec, on the T that has: two findings, first
+  under Later, and more in the last review's `t-mnist-idx.md` and `t-mnist-smaller.md`. T makes the
+  same GPU kernels as when they last ran, to the byte.
 - A review of t-metal, whose code hasn't changed since 18 Dec, on the T that has: four findings,
   first under Later, one in place of the last review's on its t-libs, and more in that review's
   `t-metal-behind-t.md` and `t-metal-timer.md`. Nothing its shell runs comes near the end of its
@@ -687,6 +693,3 @@
   their length and by values from either end. The arm knows how long the slice and what's left of it
   are, and writes to all the parts of a `&mut` one at once. A model of it in Rust, beside thousands of
   random `match`es, found nothing.
-- 0.150.0: `t doc List::push` says what anything in core, alloc and std is, from its doc comment,
-  and in a library of one's own; and T's site has a page for each of their modules, where the names
-  in a comment are links. What's exported with no doc comment fails a test.

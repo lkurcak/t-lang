@@ -20,3 +20,12 @@ No pull request since t-libs#135 (6 Dec, on 0.135.0) says they ran. Since then t
 checked. `nn_gpu`'s tests compare its kernels, which `t` compiles to PTX, with `nn` compiled to C,
 to the bit, so a release that changes either could fail them. Running them needs the PC: the next
 session there runs `tests/run.sh`, and its pull request says it did, as t-libs#116 and #135 did.
+
+## Since: found by the review of t-mnist, 26 Dec 2026
+
+What T makes of the kernels can be compared with no GPU: `t build --release --emit-c gpu/main.t`, in
+t-mnist, takes 20 s and has their PTX in it, as one string. From 0.135.0, the last release known to
+have run on the GPU, and from 0.152.0, it's the same to the byte, all 22 kernels (590,499 bytes, by
+clang 18), at t-mnist's pin and at t-libs' `9e20e3c` alike. So nothing in those releases changed what
+the kernels work out. What's left to run on the PC is the host's side, which copies and launches, and
+t-libs#149's change to it. t-mnist's own `tests/run.sh` trains on the GPU there, so run it too.
