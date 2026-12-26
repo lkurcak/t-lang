@@ -4,6 +4,18 @@
 
 ## Later
 
+- [Comments `t fmt` moves, or can't keep](backlog/fmt-comments.md): it moves one before the `}` of a
+  struct with a refined field out of the struct, without a word, and one after `type A = u8;` to the
+  next line. One in a function's result type, or in an empty `mod`, it refuses as "a bug in
+  `t fmt`". Three small fixes, tried in t-lang and in t-fmt, which has the same bugs.
+- A lint for a count kept by hand beside a `for`, which `enumerate` would keep: a `let mut i = 0;`,
+  an `i = i + 1;` at the end of the body, and no `i` after it. t-fmt has 23, one written on 24 Dec,
+  and t-nonograms 5. In a copy of t-fmt, 22 were made `enumerate`s, and it checks and prints the
+  same. Rust's clippy has this lint, `explicit_counter_loop`.
+- `t fmt` refuses programs that check, as "a different program; this is a bug in `t fmt`": empty
+  generics, `fn f<>() {}` or `type A<> = u8;`, and `None()` as a pattern, though it formats
+  `Option::None()`. It leaves out the `<>` and the `()`, but `shape` compares them
+  (`Generics::span`, and the `bool` of `PatternKind::Path`). t-fmt leaves them out.
 - [`Raw::wait` misses a key once its deadline is past](backlog/raw-wait-past.md): when a frame of
   t-life's takes over 50 ms, no key stops it, not even Ctrl-C, and t-maze's "q: quit" was answered
   after 23 s while its agent learned. One `poll` fixes both, tried in the C.
@@ -204,15 +216,17 @@
   doesn't help; `gpu/main.t`'s "no model called" on stdout, and its write errors dropped; `Set`'s
   `side * side`.
 - [t-fmt's syntax errors](backlog/t-fmt-errors.md): `tests/run.sh` checks only that t-fmt fails
-  where `t fmt` does, and 5 of the 130 errors in t-lang's files give another message: two
-  messages of steps 100 and 101 never came over. The README says they're t-lang's.
+  where `t fmt` does, and 6 of the 141 errors in t-lang's files give another message or place. Two
+  messages of steps 100 and 101 never came over, and two of `ends`'s came over wrong. The README
+  says they're t-lang's.
 - A repeated `#[test]`, `#[intrinsic]`, `#[measure]`, `#[blame_caller]` or `#[kernel]` is taken as
   one, and `t fmt` drops the second. With a `///` between the two (`/// a`, `#[test]`, `/// b`,
   `#[test]`, `fn f() {}`), `t fmt` refuses: "the output is a different program; this is a bug in
   `t fmt`", and t-fmt prints the `/// b` moved. A syntax error in the parser's `head`, ported.
-- [t-fmt behind T](backlog/t-fmt-behind-t.md): 45 of its 64 calls of `text::item` and
+- [t-fmt behind T](backlog/t-fmt-behind-t.md): 51 of its 76 calls of `text::item` and
   `text::byte`, which panic where the checker couldn't prove an index, check as indexing on
-  0.143.0; four tuple matches stand in for guards; FRICTION.md still says T has no guards.
+  0.152.0; 31 loops that count by hand can be `for`s, 69 lines fewer; four tuple matches stand in
+  for guards; FRICTION.md still says T has no guards.
 - [t-aoc26 behind T](backlog/t-aoc26-behind-t.md): FRICTION.md says `i128` waits on the owner,
   who decided it on 12 Dec, and links `tests/examples.tsv`, gone; day 1 ranks by hand what `sort_by`
   and a slice pattern do; days 7 and 12 keep workarounds for `values_mut` and `map_or`, and days 5
@@ -606,6 +620,9 @@
 
 ## Done
 
+- A review of t-fmt, of what changed since 18 Dec, and of `t fmt` itself, which it ports: three
+  findings, first under Later, and more in the last review's `t-fmt-errors.md` and
+  `t-fmt-behind-t.md`. It still formats all of t-lang's files as `t fmt` does.
 - A review of t-life, whose code hasn't changed since 18 Dec, on the T that has: three findings, first
   under Later, and more in the last review's `t-life-smaller.md` and `t-life-terminal-fit.md`. Its
   engines match a solver in Python.
