@@ -34,6 +34,9 @@ If it is, the printer writes `out` and clears it. If the output has failed (`clo
 stops reading, as the walk and the threads already stop.
 
 On one thread, every file is next when it's searched, so tgrep writes as it goes, as ripgrep does.
+But one thread walks the whole tree before it searches the first file (`search` in `main.t`): on
+Linux's tree, `-j1 'static int' | head -1` takes 0.44 s, where ripgrep takes 0.005. On twelve it's
+0.05 (0.152.0). One thread could search each file as the walk finds it.
 On several, the files after the one being written are still kept whole until their turn, as
 ripgrep's are. What `CLAUDE.md` promises of the order still holds, and `main.run` checks it.
 
