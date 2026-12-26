@@ -4,6 +4,23 @@
 
 ## Later
 
+- [What t-libs' `regex` reads otherwise than Rust's](backlog/t-libs-regex-syntax.md), with no error:
+  `\<foo\>` is the chars `<foo>`, so `tgrep '\<foo\>'` misses what ripgrep and GNU grep find, and
+  `[a-z&&b]`, `[a-z--b]` and `[ab~~bc]` are other sets. It refuses `a**`, and says Rust's does.
+- t-libs' `regex` would take two hours to compile `(?:(?:(?:(?:){1000}){1000}){1000}){1000}` (7 s
+  with three counts), and so would tgrep: a copy of nothing adds no instruction, so `LIMIT` never
+  stops `repeat` (`regex/compile.t`). Rust's had the same (RUSTSEC-2022-0013). Stopping at the first
+  copy that adds none was tried: it takes no time, and 8,000 random cases still match Rust's.
+- [What t-libs' `regex`'s tests miss](backlog/t-libs-regex-tests.md): a run cut to 64 chars taken
+  for the whole pattern, and one `Cache` used for a pattern in either case, pass every test. Nothing
+  runs the differential test but a rule in `CLAUDE.md`; `tests/run.sh` could, where `cargo` is.
+- [`Regex::find` makes two DFAs it never uses](backlog/t-libs-regex-methods.md), 8 KB filled in at
+  every call: 373 ns to find a word in 31 bytes, and 44 without them. The same change parts `vm.t`
+  from `dfa.t`, which import each other, and takes out what they have twice.
+- Light: t-libs' `memchr::count` looks for each byte anew, so lines of 32 bytes take it 0.43 ns a
+  byte; adding up each word's marks, `(z >> 7) * ONES >> 56`, took 0.14 in a trial, whose result was
+  a plain `u64`: that it's at most `hay.len()`, as `count` says, is still to be proved. tgrep numbers
+  its lines by it.
 - `by` before a call whose type is found to be `!` only later crashes `t check` (0.152.0): with
   `fn give<T>(o: Option<T>) -> T`, `let mut o = None; by give(o); o = Some(panic("x"));`, and
   `by five.join();` of a thread that panics. `Checker::by` asks whether the call returns before its
@@ -274,7 +291,7 @@
 - [t-libs' docs behind its code](backlog/t-libs-docs.md): the README says nothing in `cuda` is
   `unsafe` and a kernel never reaches the host, which t-libs#112 found false; also the grid's
   methods, `nn`'s `Seq<f32, ..>`, and FRICTION.md's formatted `panic` and `for` with an
-  `invariant`, both in T already.
+  `invariant`, both in T already; and four since, in `CLAUDE.md` and `regex`'s.
 - [Copies in t-libs' `nn`](backlog/t-libs-copies.md): a row's softmax in both losses, and a
   convolution's weights' gradients in `backward` and `learn`, where the order of every sum is what
   t-mnist and `nn_gpu` follow to the bit.
@@ -575,6 +592,8 @@
 
 ## Done
 
+- A review of t-libs, of what changed since 18 Dec, `regex` and `memchr` above all: five findings,
+  first under Later, and four more in the last review's `t-libs-docs.md`.
 - A review of t-lang, of what changed since 18 Dec: six findings, first under Later, and two more in
   the last review's `stale-docs.md` and `weak-checks.md`. Nothing it tried broke a type.
 - 0.152.0: the examples in a library's doc comments are checked and run by `t test`, each a program
@@ -607,6 +626,3 @@
   value is 30". A `for`'s `i` has its bounds, `0 < i; i < n`, where only its type's were said.
   What was learned of a value that has changed since is said of what's there now, or in the note
   at the change; and a write through a field, and a push, have the notes the others have.
-- t-grep's docs say what's so (t-grep#10): its way to compare with ripgrep has
-  `--no-require-git`, `bench/run.py` points to no file that's gone, and the README's counts are
-  what `tgrep` prints.
