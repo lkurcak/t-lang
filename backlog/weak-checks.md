@@ -24,3 +24,8 @@ hold.
   fragment is checked as the body of a `fn main`. It's only parsed and formatted: `check`
   returns `Ok(())` for it. The `// warning:` of the fragment in `docs/02-adts.md` is never
   compared (it holds today). Check them, or say what's done: 16 blocks.
+- **The site's build on a pull request.** `pages.yml` says that only changes to what the site is
+  built from run it. The library's pages are made by `t doc`, and of its code the list has
+  `src/api.rs` and `src/pretty.rs`, but not `src/examples.rs`, which marks the pages' code blocks
+  since 0.152.0. A change to it alone is first built with the next change to something on the list.
+  Added by the review of 26 Dec 2026.

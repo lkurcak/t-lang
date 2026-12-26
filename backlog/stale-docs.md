@@ -10,7 +10,6 @@ Found by the review of 18 Dec 2026, each checked against the code or a run of `t
   `unused_unsafe`, `missing_safety_comments`, `unwrap_infallible`, `unused_results` and
   `unused_dependencies`. It also leaves out three that are off unless turned on:
   `format_hole_expressions`, `format_hole_effects` and `implicit_panics`.
-- T's own keywords leave out `unless`, which is in `lexer::WORDS`.
 - The naming rules name only `non_camel_case_types` and `non_snake_case`, and keep all capitals
   "for globals, should T get them". T has `const` and `static`, whose names `naming.rs` wants in
   upper case (`non_upper_case_globals`). That lint's own doc, in `src/error.rs`, says it's for a
@@ -27,6 +26,10 @@ Found by the review of 18 Dec 2026, each checked against the code or a run of `t
 
 ## Comments
 
+- `core/lib.t`'s first comment, which `t doc core` and the site show as core's front page since
+  0.150.0, lists what the checker takes on trust. It has "a cell's `replace`", which isn't an
+  intrinsic any more (`cell::Unsafe`'s `as_mut` and `as_ref` are), and "a string's two", of three.
+  It leaves out `cmp`, `ops` and `mem`'s other three. (Added by the review of 26 Dec 2026.)
 - `src/borrowck.rs`'s first lines say nothing changes through a `&` but what's in a `Cell`, "by
   its intrinsic `replace`" (docs/37). Since step 46 the primitive is `cell::Unsafe`, by
   `as_mut` and `as_ref`, and `Cell::replace` is T over it (`docs/46-unsafe-cell.md`).
