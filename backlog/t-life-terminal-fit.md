@@ -10,7 +10,8 @@ With no `--size`, `play::fit` makes the board fill the terminal, and each frame 
 - `life --size 200x100` on 80 by 24 draws frames of 51 lines, each 200 characters wide. Each line
   wraps, the screen scrolls each frame, and the board can't be read.
 - The status line is cut at the board's width (`line.truncate(w)`), not the terminal's, so on a
-  board wider than the terminal it wraps too.
+  board wider than the terminal it wraps too. On a narrower one, most of it is lost: `--size 20x10`
+  on 80 by 24 says "gen 1  pop 52  B3/S2", with no "paused" and none of the keys.
 - The terminal's size is read once, at the start. A terminal made smaller while it plays does
   the same.
 

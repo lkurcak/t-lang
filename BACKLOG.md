@@ -4,6 +4,14 @@
 
 ## Later
 
+- [`Raw::wait` misses a key once its deadline is past](backlog/raw-wait-past.md): when a frame of
+  t-life's takes over 50 ms, no key stops it, not even Ctrl-C, and t-maze's "q: quit" was answered
+  after 23 s while its agent learned. One `poll` fixes both, tried in the C.
+- `if i < h % n { h / n + 1 }` in `for i in 0..n`, of `usize`s, isn't proved not to overflow ("the
+  proof exceeded the solver's checked integer arithmetic range"), and it is in a `while i < n`, or
+  of `u32`s. t-life's `pool::run` starts its threads in such a loop.
+- [t-life behind T](backlog/t-life-behind-t.md): 14 of its 17 loops that count by hand are `for`s
+  now, 28 lines fewer at the same speed, and FRICTION.md names a gap that closed in 0.145.0.
 - `core::cmp::min(n, xs.len())` tells the checker no bound, as a refinement can't say `<=` of any
   `Ord`. So t-mnist (twice) and the matmul benchmark each write a `min` of `usize`s, and t-aoc26's
   day 3 spells out the `if`. A `min` and a `max` of `T: Int` in `core::num`, `-> { m: T | m <= a &&
@@ -272,7 +280,7 @@
   give a wrong board, or a hang.
 - [Smaller ones in t-life](backlog/t-life-smaller.md): a `sync` module `CLAUDE.md` names that went
   in 0.90.0, its ThreadSanitizer line, `play`'s doc, the status line's thread count, the bench's
-  error on stdout, "neighbour", and exit 0 on a bad command line.
+  error on stdout, "neighbour", and exit 0 on a bad command line, which can be 2 since 0.144.0.
 - [t-maze's agent, never run in the interpreter](backlog/t-maze-interpreter.md): `learn.t`'s
   test, `tests/run.sh` and FRICTION.md say `t test` interprets a lesson. It has compiled tests
   since step 44, and CI interprets only the transcript, which never reaches the agent.
@@ -598,6 +606,9 @@
 
 ## Done
 
+- A review of t-life, whose code hasn't changed since 18 Dec, on the T that has: three findings, first
+  under Later, and more in the last review's `t-life-smaller.md` and `t-life-terminal-fit.md`. Its
+  engines match a solver in Python.
 - A review of t-aoc26, whose code hasn't changed since 18 Dec: two findings, first under Later, and
   more in the last review's `t-aoc26-behind-t.md` and `t-aoc26-untested.md`. Eleven days' answers
   match brute force.
@@ -627,6 +638,3 @@
   stay in the order they were in, and nothing is allocated, so `sort` has no effects and `ends`. All
   it does is swap, so it sorts what can't be copied or dropped. t-fmt, t-libs' `regex` and t-maze had
   each written a quadratic one.
-- A push to `main` tests Linux and Windows, and macOS is tested on Mondays and on the pull requests
-  that release (forge#87): `main` was red whenever GitHub had no macOS runner, 8 pushes of 21, and
-  a real failure would have hidden among those.
