@@ -4,6 +4,22 @@
 
 ## Later
 
+- [What t-metal's tests miss](backlog/t-metal-tests.md): an interrupt that leaves another `ra` in
+  what it interrupted, an allocator whose blocks are up to 8 bytes too small, and lines with no
+  carriage return all pass. QEMU's `-icount` catches the first, the same way each run, and a test of
+  the allocator by itself, there to use, the second.
+- [t-metal's stack, with nothing below it to stop it](backlog/t-metal-stack.md): below it is the
+  heap, so a recursion too deep changes the heap's values and goes on, or hangs. Since 0.145.3 T
+  asks its platforms for a guard there. One of 17 lines, by the CPU's memory protection, was tried:
+  it ends with a trap's message and exit 1.
+- t-metal's one dependency, t-libs' `hashmap`, pinned 118 commits behind, can go: with
+  `alloc::map::Map` every test passes, and `keys` is a `for`, as a `Map` is in order, with no heap
+  to sort by. The transcript's `mem` numbers change, the kernel goes from 43 to 53 KB, and the
+  README, `CLAUDE.md` and FRICTION.md name `hashmap`.
+- Light: F1 to F4, which send `ESC O` and a letter, type that letter at t-metal's shell, and an
+  Enter or a Ctrl-C right after Esc is lost. In `Editor::feed`, `O` starts a sequence as `[` does,
+  and a byte below 0x20 ends one and is taken as typed: tried, with two lines more in the test
+  `edits`.
 - [What t-maze's tests miss](backlog/t-maze-tests.md): the game's picture, and where its keys take
   you. Broken in 37 ways, it passes with 25: `b` and `d` swapped, up and down swapped, no way drawn,
   `q` ignored in a search, and `maze learn` ignoring its seed. A script that reads the colors and
@@ -306,9 +322,6 @@
 - t-metal spins a host core while it waits for a key (`uart::get` polls the UART) or a `sleep`
   (which polls the ticks): 5.0 s of CPU in 5 s idle at the prompt. Tried in a copy, a `wfi` in both
   loops, an import from start.S, takes 0.02 s, and the timer's interrupt wakes it within 10 ms.
-- t-metal's t-libs, 101 commits behind: `shell/t.toml` pins `b1e77f0` (t-libs#52, t 0.85.0), and
-  `hashmap` has changed since (t-libs#68, t-libs#94). On t-libs' `f782a1d` with t 0.143.0,
-  `tests/run.sh` passes with the same transcript, so bump the `rev`.
 - [t-life's terminal test checks the count, not the boards](backlog/t-life-terminal-test.md): it
   names no seed, so nothing compares what the engines draw, and with every engine's `load` broken
   it still passes.
@@ -644,6 +657,10 @@
 
 ## Done
 
+- A review of t-metal, whose code hasn't changed since 18 Dec, on the T that has: four findings,
+  first under Later, one in place of the last review's on its t-libs, and more in that review's
+  `t-metal-behind-t.md` and `t-metal-timer.md`. Nothing its shell runs comes near the end of its
+  stack.
 - A review of t-maze, whose code has changed by one sort since 18 Dec, on the T that has: two
   findings, first under Later, and more in the last review's four details files. Its game shows on a
   terminal just what it writes as text.
@@ -673,6 +690,3 @@
 - 0.150.0: `t doc List::push` says what anything in core, alloc and std is, from its doc comment,
   and in a library of one's own; and T's site has a page for each of their modules, where the names
   in a comment are links. What's exported with no doc comment fails a test.
-- t-grep's queue of files is a `Condvar`'s (t-grep#14): twelve threads take half the CPU they did, and
-  48 a twelfth. What was there to get right by hand, a count beside the queue and an order to read
-  things in, is gone.
