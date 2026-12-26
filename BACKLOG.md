@@ -4,6 +4,25 @@
 
 ## Later
 
+- [A format string's check time](backlog/format-string-time.md) grows as the fifth power of its
+  holes: `out.line(&f"{a} | {b} | ..")` with 16 takes `t check` 2.5 s, with 20, 6.8 and with 24, 16,
+  as its type is nested as deep as it has pieces. Joining them two by two, a dozen lines in
+  `Rewrite::format`, was tried: 0.4 s for 24, and the tests pass.
+- Light: [What the libraries' tests miss](backlog/library-tests.md): 46 wrong versions of core and
+  alloc pass them all, as one where `'9'` is no digit; and the floats' arithmetic family tries no NaN,
+  infinity, -0 or negative number, all cut from its list since step 101. A patch with the tests is
+  there to apply, and catches them. The code is right today.
+- `out.line(a)` without its `&`, the first slip of anyone who writes T, is told "expected `&_`, found
+  `u32`" and no more; of a format string, "found `Cat<&'a u32, Cat<&'static str, ..>>`". "lend it:
+  `&a`", with its fix, was tried in `meant_value` (`src/check/meant.rs`), and golden passes: of `a + 1`,
+  the fix wants the parentheses the words have. And call a format string's type that.
+- `t` runs on the main thread's stack, 8 MiB on Linux and 1 on Windows, where the threads that check
+  bodies have 64: with 1 MiB, a sum of 222 terms or 167 `||`s in a row ends it, "has overflowed its
+  stack", with no line, and with 8, 1,366 `(`s do, and `t lsp` with it, for every open file. `run`
+  on a thread of 64 MiB (`src/main.rs`) was tried under 1: it takes 11,000 `(`s.
+- Light: group Later by whose an item is, under `###` headings: T, t-libs, each program. It's 190 items
+  in one list, 81 of them the programs' and t-libs', in the order of the reviews that found them, so
+  `by`'s crash comes after 36 others, and a session reads all 59 KB to pick one.
 - [Two lines that end tcalc's session](backlog/tcalc-ends.md), where the scope says the next goes on:
   one that isn't UTF-8, and one nested too deep, as 11,200 `(`s are ("stack overflow"). A fix for
   each was tried, a few lines in `session` and a count of tokens in the parser.
@@ -671,6 +690,8 @@
 
 ## Done
 
+- A review of t-lang, whose code hadn't changed since the last one that morning, so of what those two
+  left out, its libraries' tests above all: five findings, first under Later.
 - A review of tcalc, whose code hasn't changed since 18 Dec, on the T that has: two findings, first
   under Later, one in place of the last review's on a line that isn't UTF-8, and more in that review's
   `tcalc-edges.md` and `tcalc-behind-t.md`. A million lines took it 1.4 s and 2 MB.
@@ -701,5 +722,3 @@
   match brute force.
 - A review of t-libs, of what changed since 18 Dec, `regex` and `memchr` above all: five findings,
   first under Later, and four more in the last review's `t-libs-docs.md`.
-- A review of t-lang, of what changed since 18 Dec: six findings, first under Later, and two more in
-  the last review's `stale-docs.md` and `weak-checks.md`. Nothing it tried broke a type.
