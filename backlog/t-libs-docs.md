@@ -44,3 +44,14 @@ Found by the review of t-libs, 18 Dec 2026, each checked against the code or a r
 
 - It lists `tests/actual.txt`, which nothing has written since t-libs#4 replaced the hash map's
   demo with `t test`.
+
+## Since: found by the review of 26 Dec 2026
+
+- `CLAUDE.md`: "Their tests need `libcuda` and a GPU" is about `cuda` and `nn_gpu`, but `regex`,
+  t-grep and `memchr` were put in before it, so it reads as theirs.
+- `CLAUDE.md`'s last point, that `git` over ssh doesn't work and what to pass it instead: `origin`
+  is HTTPS, and plain `git push` works.
+- `regex/literal.t`'s doc says literals are looked for "before the VM is run". Since t-libs#157
+  it's the lazy DFA they mostly save.
+- `regex/lib.t` and the README say a `Cache`'s states take up to 4 MB. Each of its two DFAs' do, as
+  `Cache::new` says.
