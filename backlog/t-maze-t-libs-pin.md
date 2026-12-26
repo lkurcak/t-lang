@@ -24,3 +24,6 @@ It's 35 commits behind now. In the packages t-maze uses, they change only the ex
 comments (t-libs#170), beside t-libs#144. On t-libs' `9e20e3c` with t 0.152.0 it's as it was: it
 checks, the agent learns the same, and `maze 20 8 5`'s quickest way is drawn as another of 34
 steps, still taking 61.
+
+t-mnist's pin is the same `4d9e9c3`. On `9e20e3c` with t 0.152.0 it checks, and `linear`, `mlp` and
+`cnn` give the same bits.
