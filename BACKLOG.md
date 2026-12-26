@@ -4,6 +4,14 @@
 
 ## Later
 
+- [What t-maze's tests miss](backlog/t-maze-tests.md): the game's picture, and where its keys take
+  you. Broken in 37 ways, it passes with 25: `b` and `d` swapped, up and down swapped, no way drawn,
+  `q` ignored in a search, and `maze learn` ignoring its seed. A script that reads the colors and
+  compares them with the maze's text is there to use, and catches the 22 on a terminal.
+- Light: [t-maze behind T](backlog/t-maze-behind-t.md), 40 lines fewer, tried in a copy that passes
+  its tests: nine `panic`s that can't happen, seven of them known since 18 Dec, two shapes said
+  twice, and eight places that count or look up by hand. FRICTION.md says a `for` can't have an
+  `invariant`.
 - [A `.gitignore` line that hangs t-grep](backlog/t-grep-globs.md): `*a*a*a*a*a*a*a*a*b` beside a
   file named by 60 `a`s takes it over a minute, where git and ripgrep take milliseconds, as `glob`
   tries every place each `*` could end. Going back only to the last `*` and the last `**/` takes 2
@@ -318,14 +326,13 @@
 - [t-maze on a terminal it doesn't fit](backlog/t-maze-terminal.md): narrower than the help line,
   with an odd number of rows, the screen scrolls each frame and the maze's top wall is lost; a
   size bigger than the terminal can't be read. No test plays the size that fills the terminal.
-- [t-maze's t-libs, 18 commits behind](backlog/t-maze-t-libs-pin.md), from before the graph moved
+- [t-maze's t-libs, 35 commits behind](backlog/t-maze-t-libs-pin.md), from before the graph moved
   to alloc's heap (t-libs#144). On main, one case of `main.run` needs blessing again. Every T
   repo's pin drifts, as `forge bump` moves only `t`: that's a forge check.
-- Seven `panic`s in t-maze's agent that the checker now proves can't happen: five "a network for
-  another view" and two "a walk past the last". Without them it checks with `--deny-warnings`.
 - [Smaller ones in t-maze](backlog/t-maze-smaller.md): the limit on a walk's steps spelled four
-  ways, `around` twice, "colour" where the owner writes "color", and `main.t`'s doc without the
-  agent.
+  ways, `around` twice, "colour" where the owner writes "color", `main.t`'s doc and its usage
+  line without the agent, exit 0 on a bad command line, and a note on ssh in six repos' `CLAUDE.md`
+  that's no longer so.
 - [t-libs' GPU tests, checked where they can't run](backlog/t-libs-gpu-tests.md): without
   `libcuda`, `tests/run.sh` skips `cuda`'s and `nn_gpu`'s tests whole, so CI never checks them,
   though both check without a GPU. No pull request since t-libs#135 (6 Dec) says they ran, and
@@ -637,6 +644,9 @@
 
 ## Done
 
+- A review of t-maze, whose code has changed by one sort since 18 Dec, on the T that has: two
+  findings, first under Later, and more in the last review's four details files. Its game shows on a
+  terminal just what it writes as text.
 - A review of t-grep, of what changed since 21 Dec, its queue and its globs above all: four findings,
   first under Later, and more in the last review's `t-grep-whole-file.md` and in the `-w` item. It
   reads `.gitignore`s as git does on 4,000 random trees.
@@ -666,8 +676,3 @@
 - t-grep's queue of files is a `Condvar`'s (t-grep#14): twelve threads take half the CPU they did, and
   48 a twelfth. What was there to get right by hand, a count beside the queue and an order to read
   things in, is gone.
-- 0.149.0: a thread that waits for another sleeps, at a `Mutex` and a `Barrier` too, where it kept a
-  core busy: t-life, paused on a terminal, took 119 s of CPU in 4.8 and takes 0.09. `Condvar` waits
-  until a closure finds what it wants in a mutex, `c.wait(&m, |q| q.pop_front())`, and an
-  `Atomic<u32>` has `wait`, `wake_one` and `wake_all`. Where all threads wait for each other, in any
-  of these ways, the interpreter stops and says where each does.

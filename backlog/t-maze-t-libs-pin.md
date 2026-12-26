@@ -1,6 +1,6 @@
 [← Backlog](../BACKLOG.md)
 
-# t-maze's t-libs, 18 commits behind
+# t-maze's t-libs, 35 commits behind
 
 Found by the review of t-maze, 18 Dec 2026.
 
@@ -17,3 +17,10 @@ check that the new way takes the same, and bless it (`BLESS=1 tests/run.sh`).
 Every T repo's pin drifts, as `forge bump` moves only `t-version`: tcalc's is 119 commits
 behind, t-nonograms' 113, t-life's 94, t-mnist's 18. That's a forge check, or a bump of
 `t.toml`'s t-libs `rev` beside `t`'s.
+
+## Since: found by the review of 26 Dec 2026
+
+It's 35 commits behind now. In the packages t-maze uses, they change only the examples in doc
+comments (t-libs#170), beside t-libs#144. On t-libs' `9e20e3c` with t 0.152.0 it's as it was: it
+checks, the agent learns the same, and `maze 20 8 5`'s quickest way is drawn as another of 34
+steps, still taking 61.

@@ -19,3 +19,16 @@ Found by the review of t-maze, 18 Dec 2026.
 - **`main.t`'s doc is the game of two searches.** It names neither `a` nor `maze learn`.
   `CLAUDE.md` calls `main.t` "the command line, and text output when it isn't on a terminal",
   and leaves out `teach`, which is `maze learn`.
+
+## Since: found by the review of 26 Dec 2026
+
+- **A command line it can't use exits 0**, and FRICTION.md says there's no exit code. There is
+  since 0.144.0, as the same item in [Smaller ones in t-life](t-life-smaller.md) says. `maze 0 4`
+  and a maze too big are errors too, and are written to stdout.
+- **The usage line doesn't name `maze learn`**, so `maze --help` doesn't either.
+- **The README doesn't say how big the maze is as text with no size**: 20 by 10. `main.t` writes
+  those as numbers of its own, beside `trial.t`'s `WIDTH` and `HEIGHT`, which say they're the same.
+- **`Walk`'s `visits`** says "How often it's been on each square", but stops at `OFTEN`, 8.
+- **`CLAUDE.md`'s last point**, that `git` over ssh doesn't work and what to pass it instead:
+  `origin` is HTTPS, and plain `git push` works. tcalc, t-life, t-mnist, t-metal and t-libs have the
+  same lines, so it's a forge check, or one change to the six.
