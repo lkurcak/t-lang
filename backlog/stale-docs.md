@@ -47,4 +47,5 @@ Found by the review of 18 Dec 2026, each checked against the code or a run of `t
     allocates nothing (since step 31, before MNIST found it missing);
   - `for x in it: a.iter() invariant ..` checks, and the loop's note suggests an `invariant`.
 
-  What's left is its strings, and t-maze's matrix lent in a `for`.
+  What's left is its strings. t-maze's matrix lent in a `for` is proved since 0.147.2 or a little
+  before ([t-maze behind T](t-maze-behind-t.md)).

@@ -29,3 +29,11 @@ wider than the terminal wraps, and a line past the bottom scrolls the whole scre
 - `maze 0 4` on a terminal says what text output says.
 - A play with no size, on a terminal narrower than the help and with an odd number of rows,
   checking that each frame's first line is the top wall.
+
+## Since: found by the review of 26 Dec 2026
+
+- **A size too big to count** ends the game at once, with no word and status 0: `maze 9999999999
+  9999999999` on a terminal, as `play` returns when `Maze::new` gives `None`. Text output says "That
+  maze is too big."
+- [picture.py](t-maze-tests/picture.py) plays `maze` with no size on three terminals, 80 columns
+  wide or more, and checks that the maze fills each and no more. A narrower one goes there.
