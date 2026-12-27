@@ -1,0 +1,706 @@
+diff --git a/FRICTION.md b/FRICTION.md
+index 66803c9..f01327e 100644
+--- a/FRICTION.md
++++ b/FRICTION.md
+@@ -474,6 +474,46 @@ t-lang's backlog (Later):** a checked multiply-then-divide whose quotient
+ fits where the product doesn't.
+ [Workaround](day-08/main.t) · [Limit fixture](day-08/example-limit.txt)
+ 
++## Day 9 · Peaceful Parlor · t 0.138.0
++
++### Indexing by what a list holds
++
++The repair keeps the indices of the tiles still to look at in a list:
++
++```rust
++use alloc::list::List;
++
++fn sum(tiles: &[u8]) -> u64 with alloc {
++    let mut pending = List::new();
++    for index in 0..tiles.len() { pending.push(index); }
++    let mut most = 0u64;
++    while let Some(index) = pending.pop() {
++        let tile = tiles[index];
++        if tile as u64 > most { most = tile as u64; }
++    }
++    most
++}
++```
++
++`t check` reports “can't prove `i < self.len()`” at `tiles[index]`. The
++solver, and day 10's after it, read each such tile with `.get(index)`
++and an error for what can't happen, 30 times in all. If one ever did,
++it would blame the input: “traces cannot form a single closed loop”.
++
++**Removed with t 0.152.4:** what's known of a list's element is its type,
++which can carry the bound. With `let mut pending: List<{ i: usize | i <
++tiles.len() }> = List::new();`, each `push` proves it and `tiles[index]`
++checks. `Circuit` starts with a `count` that its lists' types name, and
++its methods that take `&mut self` say `ensures self.count ==
++old(self.count)`. The message doesn't point to the list's type; that it
++should is on t-lang's backlog.
++[Repair](day-09/main.t) · [Circuit](day-09/circuit.t) · [Day 10's Part 2](day-10/broadcast.t)
++
++An edge's reverse was `id ^ 1`, which isn't proved below the number of
++edges, though that number is even. Day 10's flow graph keeps each arc
++beside its reverse instead, as `arcs[id / 2][id % 2]`.
++[Flow graph](day-10/flow.t)
++
+ ## Day 10 · Icy Expanse · t 0.138.0 and 0.138.1
+ 
+ ### A FIFO queue for shortest-path searches
+diff --git a/day-09/circuit.t b/day-09/circuit.t
+index d058e72..2097e03 100644
+--- a/day-09/circuit.t
++++ b/day-09/circuit.t
+@@ -6,7 +6,6 @@ use super::{DIRECTIONS, neighboring_tiles};
+ struct Tile {
+     available: u8,
+     chosen: u8,
+-    other_end: usize,
+ }
+ 
+ #[derive(Copy, Discard)]
+@@ -17,55 +16,63 @@ struct Edge {
+     inward: u8,
+ }
+ 
+-impl Edge {
+-    fn new(from: usize, to: usize, slot: { s: usize | s < 4 }) -> Edge {
+-        let (outward, inward) = DIRECTIONS[slot];
+-        Edge { from, to, outward, inward }
+-    }
+-}
+-
+ #[derive(Discard)]
+ struct Circuit {
+-    tiles: List<Tile>,
++    count: usize,
+     width: { w: usize | w > 0 },
++    tiles: { t: List<Tile> | t.len() == count },
++    // Where the path that reaches each tile ends. An isolated tile is a
++    // path whose two ends are that tile itself.
++    other_ends: { e: List<{ i: usize | i < count }> | e.len() == count },
+     trace_count: usize,
+     edge_count: usize,
+-    pending: List<usize>,
++    pending: List<{ i: usize | i < count }>,
+ }
+ 
+ pub fn repair(tiles: &mut [u8], width: { w: usize | w > 0 }) -> Option<()> with alloc {
+-    let mut circuit = Circuit {
+-        tiles: List::with_capacity(tiles.len()),
+-        width,
+-        trace_count: 0,
+-        edge_count: 0,
+-        pending: List::new(),
+-    };
+-    for (index, tile) in tiles.iter().enumerate() {
++    let count = tiles.len();
++    let mut states: List<Tile> = List::with_capacity(count);
++    let mut other_ends: List<{ i: usize | i < count }> = List::with_capacity(count);
++    let mut pending: List<{ i: usize | i < count }> = List::new();
++    let mut trace_count = 0usize;
++    for index in it: 0..count invariant states.len() == it.start() && other_ends.len() == it.start() && it.start() <= count {
++        let tile = tiles[index];
+         let mut available = 0u8;
+-        if *tile != 0 {
+-            let neighbors = neighboring_tiles(index, width, tiles.len());
++        if tile != 0 {
++            let neighbors = neighboring_tiles(count, index, width);
+             for (slot, (outward, inward)) in DIRECTIONS.iter().enumerate() {
+                 if let Some(neighbor) = neighbors[slot] {
+-                    if (*tile & *outward) != 0 && (*tiles.get(neighbor)? & *inward) != 0 {
++                    if (tile & *outward) != 0 && (tiles[neighbor] & *inward) != 0 {
+                         available = available | *outward;
+                     }
+                 }
+             }
+-            circuit.trace_count = checked_add(circuit.trace_count, 1)?;
+-            circuit.pending.push(index);
++            trace_count += 1;
++            pending.push(index);
+         }
+-        circuit.tiles.push(Tile { available, chosen: 0, other_end: index });
++        states.push(Tile { available, chosen: 0 });
++        other_ends.push(index);
+     }
+-    if circuit.trace_count == 0 { return None; }
++    if trace_count == 0 { return None; }
++    let circuit = Circuit { count, width, tiles: states, other_ends, trace_count, edge_count: 0, pending };
+     let repaired = circuit.finish()?;
+-    for (index, tile) in tiles.iter_mut().enumerate() {
+-        *tile = repaired.tiles.get(index)?.chosen;
++    for (tile, state) in tiles.iter_mut().zip(repaired.tiles.iter()) {
++        *tile = state.chosen;
+     }
+     Some(())
+ }
+ 
+ impl Circuit {
++    fn edge(
++        &self,
++        from: { i: usize | i < self.count },
++        slot: { s: usize | s < 4 },
++    ) -> Option<{ e: Edge | e.from < self.count && e.to < self.count }> {
++        let (outward, inward) = DIRECTIONS[slot];
++        let to = neighboring_tiles(self.count, from, self.width)[slot]?;
++        Some(Edge { from, to, outward, inward })
++    }
++
+     fn finish(mut self) -> Option<Circuit> with alloc {
+         self.propagate()?;
+         if self.edge_count == self.trace_count { return Some(self); }
+@@ -74,15 +81,14 @@ impl Circuit {
+         // The puzzle boards resolve by propagation. If a board still has a
+         // choice, try both ways of setting one edge.
+         let mut without = Circuit {
+-            tiles: List::with_capacity(self.tiles.len()),
++            count: self.count,
+             width: self.width,
++            tiles: List::from_slice(self.tiles.as_slice()),
++            other_ends: List::from_slice(self.other_ends.as_slice()),
+             trace_count: self.trace_count,
+             edge_count: self.edge_count,
+             pending: List::new(),
+         };
+-        for tile in self.tiles.iter() {
+-            without.tiles.push(*tile);
+-        }
+         if self.connect(edge).is_some() {
+             if let Some(repaired) = self.finish() { return Some(repaired); }
+         }
+@@ -92,17 +98,16 @@ impl Circuit {
+ 
+     fn propagate(&mut self) -> Option<()> with alloc {
+         while let Some(index) = self.pending.pop() {
+-            let tile = *self.tiles.get(index)?;
++            let tile = self.tiles[index];
+             let chosen = degree(tile.chosen);
+             let available = degree(tile.available);
+             if chosen > 2 || available < 2 { return None; }
+             if chosen < 2 && available > 2 { continue; }
+ 
+             let undecided = tile.available ^ tile.chosen;
+-            let neighbors = neighboring_tiles(index, self.width, self.tiles.len());
+             for (slot, (outward, _)) in DIRECTIONS.iter().enumerate() {
+                 if (undecided & *outward) == 0 { continue; }
+-                let edge = Edge::new(index, neighbors[slot]?, slot);
++                let edge = self.edge(index, slot)?;
+                 if chosen == 2 { self.exclude(edge)?; }
+                 else { self.connect(edge)?; }
+             }
+@@ -110,65 +115,64 @@ impl Circuit {
+         Some(())
+     }
+ 
+-    fn undecided_edge(&self) -> Option<Edge> {
++    fn undecided_edge(&self) -> Option<{ e: Edge | e.from < self.count && e.to < self.count }> {
+         for (index, tile) in self.tiles.iter().enumerate() {
+             let undecided = tile.available ^ tile.chosen;
+             if undecided == 0 { continue; }
+-            let neighbors = neighboring_tiles(index, self.width, self.tiles.len());
+             for (slot, (outward, _)) in DIRECTIONS.iter().enumerate() {
+-                if (undecided & *outward) != 0 {
+-                    return Some(Edge::new(index, neighbors[slot]?, slot));
+-                }
++                if (undecided & *outward) != 0 { return self.edge(index, slot); }
+             }
+         }
+         None
+     }
+ 
+-    fn exclude(&mut self, edge: Edge) -> Option<()> with alloc {
+-        let from = self.tiles.get_mut(edge.from)?;
++    fn exclude(&mut self, edge: { e: Edge | e.from < self.count && e.to < self.count }) -> Option<()> with alloc
++        ensures self.count == old(self.count)
++    {
++        let from = self.tiles[edge.from];
+         if (from.chosen & edge.outward) != 0 { return None; }
+         if (from.available & edge.outward) == 0 { return Some(()); }
+-        from.available = from.available ^ edge.outward;
+-        let to = self.tiles.get_mut(edge.to)?;
+-        to.available = to.available ^ edge.inward;
++        self.tiles[edge.from].available = from.available ^ edge.outward;
++        self.tiles[edge.to].available = self.tiles[edge.to].available ^ edge.inward;
+         self.pending.push(edge.from);
+         self.pending.push(edge.to);
+         Some(())
+     }
+ 
+-    fn connect(&mut self, edge: Edge) -> Option<()> with alloc {
+-        let from = *self.tiles.get(edge.from)?;
+-        let to = *self.tiles.get(edge.to)?;
++    fn connect(&mut self, edge: { e: Edge | e.from < self.count && e.to < self.count }) -> Option<()> with alloc
++        ensures self.count == old(self.count)
++    {
++        let from = self.tiles[edge.from];
++        let to = self.tiles[edge.to];
+         if (from.chosen & edge.outward) != 0 { return Some(()); }
+         if (from.available & edge.outward) == 0 || degree(from.chosen) == 2 || degree(to.chosen) == 2 {
+             return None;
+         }
+ 
+         let next_count = checked_add(self.edge_count, 1)?;
+-        let closes_loop = from.other_end == edge.to;
++        let first = self.other_ends[edge.from];
++        let last = self.other_ends[edge.to];
++        let closes_loop = first == edge.to;
+         if closes_loop && next_count != self.trace_count { return None; }
+ 
+-        self.tiles.get_mut(edge.from)?.chosen = from.chosen | edge.outward;
+-        self.tiles.get_mut(edge.to)?.chosen = to.chosen | edge.inward;
++        self.tiles[edge.from].chosen = from.chosen | edge.outward;
++        self.tiles[edge.to].chosen = to.chosen | edge.inward;
+         self.edge_count = next_count;
+         self.pending.push(edge.from);
+         self.pending.push(edge.to);
+ 
+         if !closes_loop {
+-            // Until the last edge, the chosen edges form disjoint paths. An
+-            // isolated tile is a path whose two ends are that tile itself.
+-            let first = from.other_end;
+-            let last = to.other_end;
+-            self.tiles.get_mut(first)?.other_end = last;
+-            self.tiles.get_mut(last)?.other_end = first;
++            // Until the last edge, the chosen edges form disjoint paths.
++            self.other_ends[first] = last;
++            self.other_ends[last] = first;
+             if checked_add(next_count, 1)? < self.trace_count {
+-                let neighbors = neighboring_tiles(first, self.width, self.tiles.len());
++                let neighbors = neighboring_tiles(self.count, first, self.width);
+                 for (slot, neighbor) in neighbors.iter().enumerate() {
+                     if *neighbor == Some(last) {
+-                        let closing = Edge::new(first, last, slot);
++                        let (outward, inward) = DIRECTIONS[slot];
+                         // On a one-edge path these ends are already connected.
+-                        if (self.tiles.get(first)?.chosen & closing.outward) == 0 {
+-                            self.exclude(closing)?;
++                        if (self.tiles[first].chosen & outward) == 0 {
++                            self.exclude(Edge { from: first, to: last, outward, inward })?;
+                         }
+                         break;
+                     }
+diff --git a/day-09/main.t b/day-09/main.t
+index dbcad64..2445309 100644
+--- a/day-09/main.t
++++ b/day-09/main.t
+@@ -74,20 +74,20 @@ fn solve(input: &str, full_repair: bool) -> Result<u64, SolveError> with alloc {
+ }
+ 
+ fn repair_local(tiles: &mut [u8], width: { w: usize | w > 0 }) -> Result<(), SolveError> with alloc {
+-    let mut pending = List::new();
+     let count = tiles.len();
++    let mut pending: List<{ i: usize | i < count }> = List::new();
+     for index in 0..count {
+         pending.push(index);
+     }
+     while let Some(index) = pending.pop() {
+-        let tile = *tiles.get(index).ok_or(SolveError::InvalidGrid)?;
+-        let neighbors = neighboring_tiles(index, width, count);
++        let tile = tiles[index];
++        let neighbors = neighboring_tiles(count, index, width);
+         // A known neighbor requires a connection if it points toward this tile.
+         let mut required = 0u8;
+         let mut allowed = 0u8;
+         for (i, (outward, inward)) in DIRECTIONS.iter().enumerate() {
+             if let Some(neighbor) = neighbors[i] {
+-                let other = *tiles.get(neighbor).ok_or(SolveError::InvalidGrid)?;
++                let other = tiles[neighbor];
+                 if (other & *inward) != 0 {
+                     allowed = allowed | *outward;
+                     if other != DAMAGED { required = required | *outward; }
+@@ -112,11 +112,11 @@ fn repair_local(tiles: &mut [u8], width: { w: usize | w > 0 }) -> Result<(), Sol
+         }
+         if match_count == 0 { return Err(SolveError::ConflictingTraces); }
+         if match_count == 1 {
+-            *tiles.get_mut(index).ok_or(SolveError::InvalidGrid)? = replacement;
++            tiles[index] = replacement;
+             // Only adjacent damaged tiles gain information from this repair.
+             for entry in neighbors.iter() {
+                 if let Some(neighbor) = *entry {
+-                    if tiles.get(neighbor) == Some(&DAMAGED) { pending.push(neighbor); }
++                    if tiles[neighbor] == DAMAGED { pending.push(neighbor); }
+                 }
+             }
+         }
+@@ -156,19 +156,15 @@ fn parse_tile(byte: u8) -> Result<u8, SolveError> {
+ }
+ 
+ fn neighboring_tiles(
+-    index: usize,
+-    width: { w: usize | w > 0 },
+     count: usize,
+-) -> [Option<usize>; 4] {
++    index: { i: usize | i < count },
++    width: { w: usize | w > 0 },
++) -> [Option<{ n: usize | n < count }>; 4] {
+     let column = index % width;
+     [
+-        checked_sub(index, width),
+-        if column + 1 < width { checked_add(index, 1) } else { None },
+-        if width < checked_sub(count, index).unwrap_or(0) {
+-            checked_add(index, width)
+-        } else {
+-            None
+-        },
+-        if column > 0 { checked_sub(index, 1) } else { None },
++        if index >= width { Some(index - width) } else { None },
++        if column + 1 < width && index + 1 < count { Some(index + 1) } else { None },
++        if width < count - index { Some(index + width) } else { None },
++        if column > 0 { Some(index - 1) } else { None },
+     ]
+ }
+diff --git a/day-10/broadcast.t b/day-10/broadcast.t
+index ba815c5..99fe012 100644
+--- a/day-10/broadcast.t
++++ b/day-10/broadcast.t
+@@ -5,59 +5,53 @@ use alloc::map::Map;
+ 
+ use super::SolveError;
+ 
+-#[derive(Discard)]
+-struct Tile {
+-    moves: [usize; 4],
+-    distance: Option<u64>,
+-}
+-
+ pub fn minimum_steps(grid: &[u8], width: { w: usize | w > 0 }) -> Result<u64, SolveError> with alloc {
+-    let mut tiles = List::with_capacity(grid.len());
+-    let mut robots = List::new();
+-    let mut queue = Deque::new();
++    let count = grid.len();
++    // Where each direction leads from each tile: the tile itself, at a wall.
++    let mut moves: List<[{ m: usize | m < count }; 4]> = List::with_capacity(count);
++    let mut distances: List<Option<u64>> = List::with_capacity(count);
++    let mut robots: List<{ r: usize | r < count }> = List::new();
++    let mut queue: Deque<{ q: usize | q < count }> = Deque::new();
+ 
+-    for (index, kind) in grid.iter().enumerate() {
++    for index in it: 0..count
++        invariant moves.len() == it.start() && distances.len() == it.start() && it.start() <= count
++    {
++        let kind = grid[index];
+         let column = index % width;
+-        let neighbors = [
+-            checked_sub(index, width),
+-            if column + 1 < width { checked_add(index, 1) } else { None },
+-            checked_add(index, width),
+-            if column > 0 { checked_sub(index, 1) } else { None },
+-        ];
+-        let mut moves = [index; 4];
+-        for (direction, neighbor) in neighbors.iter().enumerate() {
+-            if let Some(target) = *neighbor {
+-                if let Some(&symbol) = grid.get(target) {
+-                    if symbol != b'#' { moves[direction] = target; }
+-                }
+-            }
+-        }
+-        if *kind == b'@' { robots.push(index); }
+-        if *kind == b'S' { queue.push_back(index); }
+-        tiles.push(Tile { moves, distance: if *kind == b'S' { Some(0) } else { None } });
++        let mut tile: [{ m: usize | m < count }; 4] = [index; 4];
++        if index >= width && grid[index - width] != b'#' { tile[0] = index - width; }
++        if column + 1 < width && index + 1 < count && grid[index + 1] != b'#' { tile[1] = index + 1; }
++        if width < count - index && grid[index + width] != b'#' { tile[2] = index + width; }
++        if column > 0 && grid[index - 1] != b'#' { tile[3] = index - 1; }
++        if kind == b'@' { robots.push(index); }
++        if kind == b'S' { queue.push_back(index); }
++        moves.push(tile);
++        distances.push(if kind == b'S' { Some(0) } else { None });
+     }
+ 
+     // Measure the distance to the nearest shelter with the other robots absent.
+-    while let Some(at) = queue.pop_front() {
+-        let current = tiles.get(at).ok_or(SolveError::InvalidGrid)?;
+-        let distance = current.distance.ok_or(SolveError::InvalidGrid)?;
+-        let neighbors = current.moves;
+-        for target in neighbors.iter() {
+-            let tile = tiles.get_mut(*target).ok_or(SolveError::InvalidGrid)?;
+-            if tile.distance.is_none() {
+-                tile.distance = Some(checked_add(distance, 1).ok_or(SolveError::StepsOverflow)?);
++    while let Some(at) = queue.pop_front() invariant moves.len() == count && distances.len() == count {
++        let distance = distances[at].ok_or(SolveError::InvalidGrid)?;
++        for target in moves[at].iter() {
++            if distances[*target].is_none() {
++                distances[*target] = Some(checked_add(distance, 1).ok_or(SolveError::StepsOverflow)?);
+                 queue.push_back(*target);
+             }
+         }
+     }
+ 
+-    search(tiles.as_slice(), robots)
++    search(count, moves.as_slice(), distances.as_slice(), robots)
+ }
+ 
+-fn search(tiles: &[Tile], start: List<usize>) -> Result<u64, SolveError> with alloc {
+-    let mut best = Map::new();
+-    let mut pending = Heap::new();
+-    let remaining = lower_bound(tiles, start.as_slice())?;
++fn search(
++    count: usize,
++    moves: { m: &[[{ m: usize | m < count }; 4]] | m.len() == count },
++    distances: { d: &[Option<u64>] | d.len() == count },
++    start: List<{ r: usize | r < count }>,
++) -> Result<u64, SolveError> with alloc {
++    let mut best: Map<List<{ r: usize | r < count }>, u64> = Map::new();
++    let mut pending: Heap<(u64, u64), List<{ r: usize | r < count }>> = Heap::new();
++    let remaining = lower_bound(count, distances, start.as_slice())?;
+     best.insert(List::from_slice(start.as_slice()), 0u64);
+     pending.push((remaining, remaining), start);
+ 
+@@ -69,14 +63,14 @@ fn search(tiles: &[Tile], start: List<usize>) -> Result<u64, SolveError> with al
+         let next_sent = checked_add(sent, 1).ok_or(SolveError::StepsOverflow)?;
+ 
+         for direction in 0usize..4 {
+-            let mut next = List::with_capacity(positions.len());
++            let mut next: List<{ r: usize | r < count }> = List::with_capacity(positions.len());
+             for position in positions.iter() {
+-                next.push(move_robot(tiles, positions.as_slice(), *position, direction)?);
++                next.push(move_robot(count, moves, positions.as_slice(), *position, direction));
+             }
+             if let Some(&previous) = best.get(&next) {
+                 if previous <= next_sent { continue; }
+             }
+-            let remaining = lower_bound(tiles, next.as_slice())?;
++            let remaining = lower_bound(count, distances, next.as_slice())?;
+             let estimate = checked_add(next_sent, remaining).ok_or(SolveError::StepsOverflow)?;
+             best.insert(List::from_slice(next.as_slice()), next_sent);
+             pending.push((estimate, remaining), next);
+@@ -85,29 +79,33 @@ fn search(tiles: &[Tile], start: List<usize>) -> Result<u64, SolveError> with al
+     Err(SolveError::UnreachableShelter)
+ }
+ 
+-fn lower_bound(tiles: &[Tile], positions: &[usize]) -> Result<u64, SolveError> {
++fn lower_bound(
++    count: usize,
++    distances: { d: &[Option<u64>] | d.len() == count },
++    positions: &[{ r: usize | r < count }],
++) -> Result<u64, SolveError> {
+     let mut longest = 0u64;
+     for position in positions.iter() {
+-        let tile = tiles.get(*position).ok_or(SolveError::InvalidGrid)?;
+-        let distance = tile.distance.ok_or(SolveError::UnreachableShelter)?;
++        let distance = distances[*position].ok_or(SolveError::UnreachableShelter)?;
+         if distance > longest { longest = distance; }
+     }
+     Ok(longest)
+ }
+ 
+ fn move_robot(
+-    tiles: &[Tile],
+-    positions: &[usize],
+-    position: usize,
++    count: usize,
++    moves: { m: &[[{ m: usize | m < count }; 4]] | m.len() == count },
++    positions: &[{ r: usize | r < count }],
++    position: { p: usize | p < count },
+     direction: { d: usize | d < 4 },
+-) -> Result<usize, SolveError> {
+-    let first = tiles.get(position).ok_or(SolveError::InvalidGrid)?.moves[direction];
+-    let mut target = first;
++) -> { r: usize | r < count } {
++    let first = moves[position][direction];
++    let mut target: { t: usize | t < count } = first;
+     // A line of adjacent robots can move together when its leading tile is free.
+     while positions.contains(&target) {
+-        let ahead = tiles.get(target).ok_or(SolveError::InvalidGrid)?.moves[direction];
+-        if ahead == target { return Ok(position); }
++        let ahead = moves[target][direction];
++        if ahead == target { return position; }
+         target = ahead;
+     }
+-    Ok(first)
++    first
+ }
+diff --git a/day-10/flow.t b/day-10/flow.t
+index 53f07a7..abb2f3a 100644
+--- a/day-10/flow.t
++++ b/day-10/flow.t
+@@ -9,96 +9,105 @@ struct Edge {
+     cost: i64,
+ }
+ 
+-#[derive(Discard)]
++#[derive(Copy, Discard)]
+ struct SearchNode {
+     distance: Option<i64>,
+-    predecessor: usize,
+     queued: bool,
+ }
+ 
+ #[derive(Discard)]
+ pub struct Graph {
+-    outgoing: List<List<usize>>,
+-    edges: List<Edge>,
++    count: usize,
++    // Each arc beside its reverse, which lets later paths cancel moves or
++    // reassign a shelter: edge `id` is `arcs[id / 2][id % 2]`.
++    arcs: List<[{ e: Edge | e.to < count }; 2]>,
++    outgoing: { o: List<List<{ id: usize | id / 2 < arcs.len() }>> | o.len() == count },
+ }
+ 
+ impl Graph {
+-    pub fn new(node_count: usize) -> Graph with alloc {
+-        let mut outgoing = List::with_capacity(node_count);
+-        for _ in 0..node_count { outgoing.push(List::new()); }
+-        Graph { outgoing, edges: List::new() }
++    #[measure]
++    pub fn nodes(&self) -> usize { self.count }
++
++    pub fn new(count: usize) -> { g: Graph | g.nodes() == count } with alloc {
++        // No arcs yet, so no id either.
++        let mut outgoing: List<List<{ id: usize | id < 0 }>> = List::with_capacity(count);
++        for _ in it: 0..count
++            invariant outgoing.len() == it.start() && it.start() <= count
++        {
++            outgoing.push(List::new());
++        }
++        Graph { count, arcs: List::new(), outgoing }
+     }
+ 
+-    pub fn hallway(&mut self, a: usize, b: usize, capacity: usize) -> Result<(), SolveError> with alloc {
+-        self.connect(a, b, capacity, 1)?;
+-        self.connect(b, a, capacity, 1)
++    pub fn hallway(&mut self, a: { a: usize | a < self.nodes() }, b: { b: usize | b < self.nodes() }, capacity: usize) with alloc
++        ensures self.nodes() == old(self.nodes())
++    {
++        self.connect(a, b, capacity, 1);
++        self.connect(b, a, capacity, 1);
+     }
+ 
+     pub fn connect(
+         &mut self,
+-        from: usize,
+-        to: usize,
++        from: { f: usize | f < self.nodes() },
++        to: { t: usize | t < self.nodes() },
+         capacity: usize,
+         cost: { c: i64 | c == 0 || c == 1 },
+-    ) -> Result<(), SolveError> with alloc {
+-        // The reverse arc lets later paths cancel moves or reassign a shelter.
+-        let forward = self.edges.len();
+-        self.edges.push(Edge { to, capacity, cost });
+-        self.outgoing.get_mut(from).ok_or(SolveError::InvalidGrid)?.push(forward);
+-        let reverse = self.edges.len();
+-        self.edges.push(Edge { to: from, capacity: 0, cost: 0 - cost });
+-        self.outgoing.get_mut(to).ok_or(SolveError::InvalidGrid)?.push(reverse);
+-        Ok(())
++    ) with alloc
++        ensures self.nodes() == old(self.nodes())
++    {
++        let id = self.arcs.len() * 2;
++        self.arcs.push([Edge { to, capacity, cost }, Edge { to: from, capacity: 0, cost: 0 - cost }]);
++        self.outgoing[from].push(id);
++        self.outgoing[to].push(id + 1);
+     }
+ 
+-    pub fn augment(&mut self, source: usize, sink: usize) -> Result<u64, SolveError> with alloc {
+-        let count = self.outgoing.len();
+-        let mut search = List::with_capacity(count);
+-        for node in 0..count {
+-            search.push(SearchNode {
+-                distance: if node == source { Some(0) } else { None },
+-                predecessor: 0,
+-                queued: node == source,
+-            });
+-        }
++    pub fn augment(
++        &mut self,
++        source: { s: usize | s < self.nodes() },
++        sink: { s: usize | s < self.nodes() },
++    ) -> Result<u64, SolveError> with alloc
++        ensures self.nodes() == old(self.nodes())
++    {
++        let count = self.count;
++        let mut search = List::filled(count, SearchNode { distance: None, queued: false });
++        let pairs = self.arcs.len();
++        let mut into: List<Option<{ id: usize | id / 2 < pairs }>> = List::filled(count, None);
++        search[source] = SearchNode { distance: Some(0), queued: true };
+ 
+         // Queue-based Bellman–Ford allows the negative costs of reverse arcs.
+-        let mut queue = Deque::new();
++        let mut queue: Deque<{ q: usize | q < count }> = Deque::new();
+         queue.push_back(source);
+-        while let Some(node) = queue.pop_front() {
+-            let current = search.get_mut(node).ok_or(SolveError::InvalidGrid)?;
+-            current.queued = false;
++        while let Some(node) = queue.pop_front() invariant search.len() == count && into.len() == count {
++            search[node].queued = false;
+             if node == sink { continue; }
+-            let cost = current.distance.ok_or(SolveError::InvalidGrid)?;
+-            for entry in self.outgoing.get(node).ok_or(SolveError::InvalidGrid)?.iter() {
+-                let id = *entry;
+-                let edge = *self.edges.get(id).ok_or(SolveError::InvalidGrid)?;
++            let cost = search[node].distance.ok_or(SolveError::InvalidGrid)?;
++            for entry in self.outgoing[node].iter() {
++                let edge = self.arcs[*entry / 2][*entry % 2];
+                 if edge.capacity == 0 { continue; }
+-                let next = search.get_mut(edge.to).ok_or(SolveError::InvalidGrid)?;
+                 let candidate = checked_add(cost, edge.cost).ok_or(SolveError::StepsOverflow)?;
+-                if let Some(previous) = next.distance {
++                if let Some(previous) = search[edge.to].distance {
+                     if previous <= candidate { continue; }
+                 }
+-                next.distance = Some(candidate);
+-                next.predecessor = id;
+-                if !next.queued {
++                search[edge.to].distance = Some(candidate);
++                into[edge.to] = Some(*entry);
++                if !search[edge.to].queued {
+                     queue.push_back(edge.to);
+-                    next.queued = true;
++                    search[edge.to].queued = true;
+                 }
+             }
+         }
+ 
+-        let goal = search.get(sink).ok_or(SolveError::InvalidGrid)?;
+-        let additional = goal.distance.ok_or(SolveError::UnreachableShelter)?;
++        let additional = search[sink].distance.ok_or(SolveError::UnreachableShelter)?;
+         if additional < 0 { return Err(SolveError::InvalidGrid); }
+-        let mut node = sink;
++        let mut node: { n: usize | n < count } = sink;
+         while node != source {
+-            let id = search.get(node).ok_or(SolveError::InvalidGrid)?.predecessor;
+-            let edge = self.edges.get_mut(id).ok_or(SolveError::InvalidGrid)?;
+-            edge.capacity = checked_sub(edge.capacity, 1).ok_or(SolveError::InvalidGrid)?;
+-            let reverse = self.edges.get_mut(id ^ 1).ok_or(SolveError::InvalidGrid)?;
+-            reverse.capacity = checked_add(reverse.capacity, 1).ok_or(SolveError::StepsOverflow)?;
+-            node = reverse.to;
++            let id = into[node].ok_or(SolveError::InvalidGrid)?;
++            let [there, back] = [id % 2, 1 - id % 2];
++            let left = self.arcs[id / 2][there].capacity;
++            self.arcs[id / 2][there].capacity = checked_sub(left, 1).ok_or(SolveError::InvalidGrid)?;
++            let used = self.arcs[id / 2][back].capacity;
++            self.arcs[id / 2][back].capacity = checked_add(used, 1).ok_or(SolveError::StepsOverflow)?;
++            node = self.arcs[id / 2][back].to;
+         }
+         Ok(additional as u64)
+     }
+diff --git a/day-10/main.t b/day-10/main.t
+index e875772..82e23e4 100644
+--- a/day-10/main.t
++++ b/day-10/main.t
+@@ -83,17 +83,17 @@ fn minimum_steps(tiles: &[u8], width: { w: usize | w > 0 }) -> Result<u64, Solve
+     for (tile, kind) in tiles.iter().enumerate() {
+         if *kind == b'#' { continue; }
+         if *kind == b'@' {
+-            graph.connect(source, tile, 1, 0)?;
++            graph.connect(source, tile, 1, 0);
+             robots = robots + 1;
+         }
+-        if *kind == b'S' { graph.connect(tile, sink, 1, 0)?; }
++        if *kind == b'S' { graph.connect(tile, sink, 1, 0); }
+ 
+         // A hallway can be reused by every robot, one move at a time.
+         if tile >= width && tiles[tile - width] != b'#' {
+-            graph.hallway(tile, tile - width, tiles.len())?;
++            graph.hallway(tile, tile - width, tiles.len());
+         }
+         if tile % width > 0 && tiles[tile - 1] != b'#' {
+-            graph.hallway(tile, tile - 1, tiles.len())?;
++            graph.hallway(tile, tile - 1, tiles.len());
+         }
+     }
+ 
