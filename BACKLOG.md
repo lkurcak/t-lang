@@ -4,9 +4,10 @@
 
 ## Later
 
-- [`t lsp` falls behind who types, and one crash ends it](backlog/lsp-behind.md): it checks every change
-  in full, one typed over since too. After two seconds of typing in t-fmt's `main.t`, the last is checked
-  17 s later; with a patch of 27 lines, tried, 1 s.
+- `t lsp` finishes a check that's been typed over, so what's typed last waits for that one and its own,
+  up to 1.8 s in t-fmt's `main.t`. Since 0.152.4 a crash is caught round each check (`caught`,
+  `src/lsp.rs`), so one could be given up the same way: before each body, ask whether a change is
+  waiting, and unwind if so. Not tried.
 - Light: [What the checker's tests don't reach](backlog/checker-tests.md): broken in 16,599 ways, it has
   1,550 that no test reaches, and five of 60 that take a wrong program get past all of `tests/t`. Two
   patches are there to apply: five tests, and 84 lines fewer of code that nothing can reach.
@@ -712,6 +713,9 @@
 
 ## Done
 
+- `t lsp` checks what's there once a check ends, not each key's text in turn: 1.0 to 1.2 s behind who
+  types in t-fmt's `main.t`, where it was 17 to 21. And a crash of the checker is said at the top of
+  the program's open files, where it ended the server (0.152.4).
 - `t run`, `t build` and `t test` make their temporary directories new, for their user alone: another
   user of the machine could make them first, and have `t` write over any file of yours (0.152.3).
 - An array of values whose `discard` reads what they borrow can't outlive it: `t check` took one that
@@ -735,7 +739,3 @@
 - A review of t-mnist, whose code hasn't changed since 19 Dec, on the T that has: two findings, first
   under Later, and more in the last review's `t-mnist-idx.md` and `t-mnist-smaller.md`. T makes the
   same GPU kernels as when they last ran, to the byte.
-- A review of t-metal, whose code hasn't changed since 18 Dec, on the T that has: four findings,
-  first under Later, one in place of the last review's on its t-libs, and more in that review's
-  `t-metal-behind-t.md` and `t-metal-timer.md`. Nothing its shell runs comes near the end of its
-  stack.

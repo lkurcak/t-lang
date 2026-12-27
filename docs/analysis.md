@@ -43,6 +43,31 @@ Every open document's program is resolved before stale diagnostics are
 cleared, so detaching or attaching a module cannot erase its new program's
 diagnostics. Cached programs with no open documents are released.
 
+A check of a big program takes longer than a key. So the server reads every
+message that's waiting before it checks anything, and a change is only noted
+as it's read: what's open is checked for a request that needs it, or once
+nothing has come for 5 ms (`serve` in `src/lsp.rs`). Typing 20 characters into
+t-fmt's `main.t` in 1.9 s, a check of 0.9 s each, had the last checked after
+17 to 21 s, and each of the 20; it's checked after 1.0 to 1.2 s now, and three
+of them are. The changes of several files, as a rename's, are checked together,
+not each with the others still to come.
+
+Editors ask for hints, and some for more, after each change, so to check the
+text each request was made of would be to check each change. A request for
+hints whose file has a change waiting is put behind the last of them, and gets
+the newest text's. Any other that takes a check is of a place in the text as it
+was, where the new text may have something else, to rename, say: it's answered
+if that text has been checked already, and otherwise with the error
+`ContentModified`. LSP would have a server answer of the older text, a check
+for each, and not send this for a change that's only waiting; Neovim shows
+nothing for it, and VS Code's client takes it for an empty answer. Formatting
+and the outline are of the text alone, and wait for no check.
+
+A panic while a program is checked is caught, and shown at the top of each of
+its files that's open; the analysis is kept like any other, so it isn't
+checked again till something changes. A panic at a request is that request's
+error. A stack that overflows still ends the server.
+
 Library navigation uses read-only copies of the binary's embedded T sources
 in a private temporary directory per LSP server. The compiler keeps its
 `<core>`, `<alloc>` and `<std>` source identities and spans; only the editor

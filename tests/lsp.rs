@@ -49,7 +49,8 @@ impl Client {
     }
 
     /// Collects the latest diagnostics for each file until a following
-    /// request is answered. A missing publication is a failure, not a hang.
+    /// request is answered, one that takes a check, as a hover does and an
+    /// outline doesn't. A missing publication is a failure, not a hang.
     fn diagnostics_before_response(&mut self, id: i64) -> std::collections::HashMap<String, Value> {
         let mut out = std::collections::HashMap::new();
         loop {
@@ -301,6 +302,97 @@ fn reports_and_clears_diagnostics() {
     );
     assert_eq!(c.diagnostics(), Vec::<Value>::new());
 
+    stop(child, c);
+}
+
+/// What's typed while the server checks is checked once, as it is by then,
+/// and so where the editor asks something after each change: a hover of a
+/// text that's gone is told so. The first may be checked before the last comes.
+/// The file is big enough that each message takes the server time to read.
+#[test]
+fn changes_typed_over_are_not_checked() {
+    let (child, mut c) = start();
+    let uri = "file:///tmp/typed.t";
+    c.send(
+        json!({"jsonrpc": "2.0", "method": "textDocument/didOpen", "params": {
+            "textDocument": {"uri": uri, "languageId": "t", "version": 0, "text": "fn main() {}\n"}
+        }}),
+    );
+    for version in 1..=20 {
+        let long = "x".repeat(100_000);
+        let text = format!("fn main() {{ let _x: bool = {version}; }}\n// {long}\n");
+        c.send(
+            json!({"jsonrpc": "2.0", "method": "textDocument/didChange", "params": {
+                "textDocument": {"uri": uri, "version": version},
+                "contentChanges": [{"text": text}]
+            }}),
+        );
+        c.send(
+            json!({"jsonrpc": "2.0", "id": 100 + version, "method": "textDocument/hover", "params": {
+                "textDocument": {"uri": uri}, "position": {"line": 0, "character": 3}
+            }}),
+        );
+    }
+    let (mut versions, mut answered, mut last) = (Vec::new(), 0, Value::Null);
+    while answered < 20 {
+        last = c.recv();
+        if last["method"] == "textDocument/publishDiagnostics" {
+            versions.push(last["params"]["version"].as_i64().unwrap());
+        } else {
+            answered += 1;
+            assert_eq!(last["id"], 100 + answered, "{last}");
+            let stale = last["error"]["code"] == -32801;
+            assert!(stale || last["error"].is_null(), "{last}");
+        }
+    }
+    assert!(last["error"].is_null(), "{last}");
+    assert_eq!(versions.last(), Some(&20));
+    assert!(versions.len() < 10, "{versions:?}");
+    stop(child, c);
+}
+
+/// The changes of a rename in two files come a moment apart, and between them
+/// the program has an error. The server waits for the second: not always long
+/// enough on a busy machine, so once will do, but without the wait it's never.
+#[test]
+fn changes_that_come_together_are_checked_together() {
+    let (child, mut c) = start();
+    let dir = std::env::temp_dir().join(format!("t-lsp-together-{}", std::process::id()));
+    let (main, util) = (file_uri(&dir.join("main.t")), file_uri(&dir.join("util.t")));
+    let mut together = 0;
+    for version in 0..=10 {
+        let texts = [
+            (
+                &main,
+                format!("mod util;\nfn main() {{ util::f{version}(); }}\n"),
+            ),
+            (&util, format!("pub fn f{version}() {{}}\n")),
+        ];
+        for (uri, text) in texts {
+            let document = json!({"uri": uri, "languageId": "t", "version": version, "text": text});
+            let (method, params) = match version {
+                0 => ("textDocument/didOpen", json!({"textDocument": document})),
+                _ => (
+                    "textDocument/didChange",
+                    json!({"textDocument": document, "contentChanges": [{"text": text}]}),
+                ),
+            };
+            c.send(json!({"jsonrpc": "2.0", "method": method, "params": params}));
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+        // Both files' diagnostics are published at each check.
+        let (mut done, mut whole) = (Vec::new(), true);
+        while done.len() < 2 {
+            let params = c.recv()["params"].clone();
+            if params["diagnostics"] != json!([]) || params["version"] != version {
+                whole = false;
+            } else if !done.contains(&params["uri"]) {
+                done.push(params["uri"].clone());
+            }
+        }
+        together += i32::from(whole);
+    }
+    assert!(together > 0);
     stop(child, c);
 }
 
@@ -2247,8 +2339,8 @@ fn recovered_syntax_diagnostics_and_fixes_stay_in_the_module_file() {
         }}),
     );
     c.send(
-        json!({"jsonrpc": "2.0", "id": 2, "method": "textDocument/documentSymbol", "params": {
-            "textDocument": {"uri": module_uri}
+        json!({"jsonrpc": "2.0", "id": 2, "method": "textDocument/hover", "params": {
+            "textDocument": {"uri": module_uri}, "position": {"line": 0, "character": 0}
         }}),
     );
     let diags = c.diagnostics_before_response(2);
@@ -2811,8 +2903,8 @@ fn closing_unsaved_files_refreshes_the_programs_diagnostics() {
             }}),
         );
         c.send(
-            json!({"jsonrpc": "2.0", "id": 2, "method": "textDocument/documentSymbol", "params": {
-                "textDocument": {"uri": main_uri}
+            json!({"jsonrpc": "2.0", "id": 2, "method": "textDocument/hover", "params": {
+                "textDocument": {"uri": main_uri}, "position": {"line": 0, "character": 0}
             }}),
         );
         let diags = c.diagnostics_before_response(2);
@@ -2865,8 +2957,8 @@ fn closing_an_unsaved_root_can_detach_an_open_module() {
         }}),
     );
     c.send(
-        json!({"jsonrpc": "2.0", "id": 2, "method": "textDocument/documentSymbol", "params": {
-            "textDocument": {"uri": util_uri}
+        json!({"jsonrpc": "2.0", "id": 2, "method": "textDocument/hover", "params": {
+            "textDocument": {"uri": util_uri}, "position": {"line": 0, "character": 0}
         }}),
     );
     let diags = c.diagnostics_before_response(2);

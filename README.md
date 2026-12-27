@@ -127,6 +127,9 @@ borrows. Running a program and `t mono` then lower it for execution. The
 warnings as you type, and offers their fixes as quick fixes (code actions).
 Semantic requests share the program's analysis until an open document or a
 disk dependency changes; closing an unsaved file restores its disk contents.
+What's typed while it checks is checked once, as it is by then. If `t` crashes
+on a program, that's said at the top of its open files, and the others keep
+their help.
 Hovering shows types, and the doc comment of a function, struct, enum,
 field or variant: a `///` comment just before it, written in Markdown.
 Go to definition works for variables, functions, types, fields,
