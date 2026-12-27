@@ -19,7 +19,8 @@ fn f(n: u64) ends with {} {}
 A `;` ends an item the same way, so a body whose `{` is missing gives such an error for each of its
 statements after an `if` or a `match`.
 
-One token in five was left out of a third of `tests/t`'s programs that check, one at a time:
+One token in five was left out of a third of `tests/t`'s programs that aren't of an error, one at a
+time:
 
 | | not a program any more | more than one error |
 |---|---|---|
@@ -31,8 +32,8 @@ One token in five was left out of a third of `tests/t`'s programs that check, on
 ## What was tried
 
 [The patch](second-errors/recover.patch) goes on past a `}` or a `;` to where an item can start, `const`
-and `static` too, which it didn't know. The outline keeps as much as before: 112,098 items over all
-those programs, where it was 112,178. Its test has five such mistakes, each before an item with a
+and `static` too, which it didn't know. The outline keeps 112,098 items over
+all those programs, where it kept 112,178. Its test has five such mistakes, each before an item with a
 mistake of its own that's still said, and fails without the fix.
 
 Of the 104 left, 40 are a method's `self` where the `{` of its `impl` is missing.

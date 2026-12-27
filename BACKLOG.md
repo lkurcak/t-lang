@@ -726,7 +726,7 @@
 
 ## Done
 
-- A review of t-lang, of the five fixes since the last one above all, which hold: four findings, first
+- A review of t-lang, of the five changes since the last one above all, which hold: four findings, first
   under Later.
 - The checker's tests catch all five breakages, of 60, that had it take a wrong program while
   `tests/t` passed: six new programs, and 84 lines that no program reaches are gone.
