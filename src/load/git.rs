@@ -17,6 +17,27 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 /// The transports git may use: not `ext::`, which runs a command.
 const PROTOCOLS: &str = "https:http:ssh:git:file";
 
+/// The variables that say which repository git works on, and how it reads
+/// that one: those `git rev-parse --local-env-vars` lists, but the
+/// `GIT_CONFIG*`, by which a login may come, and `GIT_NAMESPACE` and
+/// `GIT_QUARANTINE_PATH`, which a server's hooks are given.
+const LOCAL: [&str; 14] = [
+    "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+    "GIT_COMMON_DIR",
+    "GIT_DIR",
+    "GIT_GRAFT_FILE",
+    "GIT_IMPLICIT_WORK_TREE",
+    "GIT_INDEX_FILE",
+    "GIT_NAMESPACE",
+    "GIT_NO_REPLACE_OBJECTS",
+    "GIT_OBJECT_DIRECTORY",
+    "GIT_PREFIX",
+    "GIT_QUARANTINE_PATH",
+    "GIT_REPLACE_REF_BASE",
+    "GIT_SHALLOW_FILE",
+    "GIT_WORK_TREE",
+];
+
 /// The URL prefixes T fetches from, as messages list them.
 pub(crate) const URLS: &str = "`https://`, `http://`, `ssh://`, `git://`, `file://` and \
                                `user@host:path`";
@@ -162,7 +183,13 @@ fn git(dir: &Path, args: &[&str]) -> Result<String, String> {
         "core.hooksPath={}",
         dir.join(".git").join("no-hooks").display()
     );
-    let out = Command::new("git")
+    let mut command = Command::new("git");
+    // A hook, or a `git rebase --exec`, is run with the user's repository
+    // in these, which git goes by before the directory it's in.
+    for var in LOCAL {
+        command.env_remove(var);
+    }
+    let out = command
         .current_dir(dir)
         .env("GIT_ALLOW_PROTOCOL", PROTOCOLS)
         .args(["-c", &hooks])

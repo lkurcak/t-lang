@@ -14,9 +14,6 @@
 - Light: [What the checker's tests don't reach](backlog/checker-tests.md): broken in 16,599 ways, it has
   1,550 that no test reaches, and five of 60 that take a wrong program get past all of `tests/t`. Two
   patches are there to apply: five tests, and 84 lines fewer of code that nothing can reach.
-- Light: [`t` in a git hook can move the user's own `HEAD`](backlog/git-in-hooks.md), in a linked
-  worktree, where git says by variables which repository it's in: fetching a package checks it out over
-  the user's branch. A patch with its test is there to apply.
 - A `match` arm that ends in `}` with no comma, before one whose pattern starts with `(`, `[`, `&` or
   `-`, is a syntax error in the next, "expected `,` or `}`, found `=>`", as the `{}` is read on:
   `{}(1, _)` is a call. Before other patterns it's fine, no doc says so, and `t fmt` adds the commas.
@@ -722,6 +719,8 @@
 
 ## Done
 
+- `t` in a git hook no longer moves the hook's repository, and can fetch in a server's `pre-receive`
+  (0.152.1). Nor do `cargo test`'s own commits, run from one.
 - A review of t-lang, whose code hadn't changed since the last one, so of what its tests can't see: the
   checker broken in 16,599 ways, `t lsp` as one types, `t` in git's hooks. Six findings, first under
   Later.
@@ -748,6 +747,3 @@
 - A review of t-grep, of what changed since 21 Dec, its queue and its globs above all: four findings,
   first under Later, and more in the last review's `t-grep-whole-file.md` and in the `-w` item. It
   reads `.gitignore`s as git does on 4,000 random trees.
-- A review of t-fmt, of what changed since 18 Dec, and of `t fmt` itself, which it ports: three
-  findings, first under Later, and more in the last review's `t-fmt-errors.md` and
-  `t-fmt-behind-t.md`. It still formats all of t-lang's files as `t fmt` does.
