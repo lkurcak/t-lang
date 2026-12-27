@@ -492,9 +492,9 @@ counts the work of one and two enumerated loops.
   forgot it has a new value after, which that branch says nothing of. But
   every write to the variable proved its refinement (`keep_declared`), so
   every value it has had has it, on every branch, and so has the one
-  after: `join_with` says so of it. Not of a `let x;` declared with no
-  value (`Walk::unset`): on a branch where it still has none, nothing has
-  its refinement, which might even say what no value can, and saying it
+  after: `join_with` says so of it. A `let` with a refinement always has a
+  value, as `let_refinement` refuses one without: on a branch where it had
+  none, its refinement might even say what no value can, and saying it
   there would make the branch, which is taken, look as if it can't be.
   Found in step 102, where a loop with a `break` lost the refinement of a
   variable it changed (docs/102-math.md).

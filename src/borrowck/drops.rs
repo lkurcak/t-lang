@@ -414,8 +414,9 @@ impl<'b, 'a> Elaborator<'b, 'a> {
                 let behind = self.behind(place);
                 let drops = !self.is_copy(&self.place_ty(place))
                     && (behind || self.maybe_there(after, self.path(place)));
-                // A call's result is a temporary's first (`expr_into`), so what
-                // can be seen of the call comes before the old value's drop.
+                // A call writes only where nothing is: the call in `x = f()`
+                // is an operand, so its result is a temporary's first, and
+                // what can be seen of it comes before the old value's drop.
                 debug_assert!(!drops || !matches!(value, Rvalue::Call(..)));
                 if drops {
                     self.drop_at(out, after, place, behind, span);

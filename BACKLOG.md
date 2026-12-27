@@ -8,9 +8,6 @@
   up to 1.8 s in t-fmt's `main.t`. Since 0.152.4 a crash is caught round each check (`caught`,
   `src/lsp.rs`), so one could be given up the same way: before each body, ask whether a change is
   waiting, and unwind if so. Not tried.
-- Light: [What the checker's tests don't reach](backlog/checker-tests.md): broken in 16,599 ways, it has
-  1,550 that no test reaches, and five of 60 that take a wrong program get past all of `tests/t`. Two
-  patches are there to apply: five tests, and 84 lines fewer of code that nothing can reach.
 - A `match` arm that ends in `}` with no comma, before one whose pattern starts with `(`, `[`, `&` or
   `-`, is a syntax error in the next, "expected `,` or `}`, found `=>`", as the `{}` is read on:
   `{}(1, _)` is a call. Before other patterns it's fine, no doc says so, and `t fmt` adds the commas.
@@ -713,6 +710,8 @@
 
 ## Done
 
+- The checker's tests catch all five breakages, of 60, that had it take a wrong program while
+  `tests/t` passed: six new programs, and 84 lines that no program reaches are gone.
 - `t lsp` checks what's there once a check ends, not each key's text in turn: 1.0 to 1.2 s behind who
   types in t-fmt's `main.t`, where it was 17 to 21. And a crash of the checker is said at the top of
   the program's open files, where it ended the server (0.152.4).
@@ -736,6 +735,3 @@
 - A review of t-nonograms, whose code has changed by one pattern since 18 Dec, on the T that has: four
   findings, first under Later, one in place of the last review's on its transcript, and more in that
   review's `t-nonograms-docs.md`. A thousand random puzzles took 41 ms or less each.
-- A review of t-mnist, whose code hasn't changed since 19 Dec, on the T that has: two findings, first
-  under Later, and more in the last review's `t-mnist-idx.md` and `t-mnist-smaller.md`. T makes the
-  same GPU kernels as when they last ran, to the byte.
