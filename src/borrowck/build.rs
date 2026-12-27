@@ -131,6 +131,8 @@ pub(crate) struct Builder<'a> {
     /// Each temporary that holds a value used as a place, `get(p)` of
     /// `get(p).x`, and the expression, which messages write it as.
     pub(crate) held: HashMap<Local, &'a Expr>,
+    /// Each temporary that `lent` made, and the expression it's of.
+    pub(crate) lent_as: HashMap<Local, &'a Expr>,
     /// Whether control can get to each block, as far as is known: a block
     /// is lowered after every block that jumps to it but those that jump
     /// back to the start of a loop, which control gets to anyway.
@@ -215,6 +217,7 @@ impl<'a> Builder<'a> {
             captured: HashMap::new(),
             loops: Vec::new(),
             held: HashMap::new(),
+            lent_as: HashMap::new(),
             live: vec![true],
             notes: Notes::default(),
         }
@@ -452,8 +455,7 @@ impl<'a> Builder<'a> {
         if !self.reachable() {
             return;
         }
-        let typed = self.cx.typed();
-        if typed.coerced.contains_key(&e.id) || typed.reified.contains_key(&e.id) {
+        if self.is_coerced(e) {
             let (o, t) = self.operand(e);
             self.assign(dest, Rvalue::Use(o), &t, e.span, false);
             return;
@@ -516,7 +518,7 @@ impl<'a> Builder<'a> {
                 self.assign(dest, Rvalue::Use(o), &t, span, false);
             }
             ExprKind::Unary(op @ (UnOp::Ref | UnOp::RefMut), x) => {
-                let p = self.place(x);
+                let p = self.lent(x);
                 let (r, t) = self.borrow(&p, *op == UnOp::RefMut, span);
                 if *op == UnOp::RefMut {
                     let text = crate::pretty::expr_text(x);
@@ -587,7 +589,10 @@ impl<'a> Builder<'a> {
                         }
                     };
                 }
-                let r = self.place(r);
+                // As what the left side is, which it may be coerced to.
+                let r = self.lent(r);
+                let (lt, rt) = (self.place_ty(&l), self.place_ty(&r));
+                self.regions.same(self.info, &lt, &rt, span);
                 let value = Rvalue::Binary(*op, Operand::Copy(l), Operand::Copy(r), e.id);
                 self.assign(dest, value, &Type::Bool, span, false);
             }
@@ -1101,7 +1106,7 @@ impl<'a> Builder<'a> {
                 (ExprKind::Unary(op @ (UnOp::Ref | UnOp::RefMut), x), _) => {
                     let m = *op == UnOp::RefMut;
                     let text = m.then(|| crate::pretty::expr_text(x));
-                    Arg::Borrow(self.place(x), m, coerced, a.span, text)
+                    Arg::Borrow(self.lent(x), m, coerced, a.span, text)
                 }
                 (_, Some((derefs, m))) => {
                     let mut p = self.place(a);
@@ -1779,9 +1784,35 @@ impl<'a> Builder<'a> {
         p
     }
 
+    /// Did the checker make another value of `e`: a reference used as
+    /// another, or a closure as a function?
+    fn is_coerced(&self, e: &Expr) -> bool {
+        let typed = self.cx.typed();
+        typed.coerced.contains_key(&e.id) || typed.reified.contains_key(&e.id)
+    }
+
+    /// The place that `&x` or `&mut x` borrows: `x`'s own, unless the
+    /// checker coerced `x`, as the `&mut` variable `m` in `&m` where a
+    /// `&&T` is wanted. Then it's what `x` is as that, `&*m`, a value of its
+    /// own: `m` itself, lent as a `&&'b T`, would give a `&'b T` for as long
+    /// as `m`'s `'b`, with nothing lent of what it points to (lemma U1 of
+    /// docs/05-ownership.md). And the place a pattern or a comparison looks
+    /// at, where a type is wanted of it.
+    fn lent(&mut self, x: &'a Expr) -> Place {
+        if !self.is_coerced(x) {
+            return self.place(x);
+        }
+        let (o, t) = self.operand(x);
+        let tmp = self.temp(t.clone(), x.span);
+        self.lent_as.insert(tmp, x);
+        self.assign(&Place::local(tmp), Rvalue::Use(o), &t, x.span, false);
+        Place::local(tmp)
+    }
+
     /// Where the value of place expression `e` is: a variable, with any
     /// fields and `*`s, and those of any references and boxes a field
-    /// looks through. Anything else is lowered into a temporary.
+    /// looks through. Anything else is lowered into a temporary. It's `e` as
+    /// it is, before anything it's coerced to: `lent` is what it is as that.
     fn place(&mut self, e: &'a Expr) -> Place {
         let typed = self.cx.typed();
         // In a closure's body, a place in a variable it captured.
@@ -1830,7 +1861,7 @@ impl<'a> Builder<'a> {
         let t = self.ty(e);
         let tmp = self.temp(t, e.span);
         self.held.insert(tmp, e);
-        self.expr_into(e, &Place::local(tmp));
+        self.expr_into_uncoerced(e, &Place::local(tmp));
         Place::local(tmp)
     }
 
@@ -1887,13 +1918,21 @@ impl<'a> Builder<'a> {
             return;
         };
         if let ExprKind::Unary(op @ (UnOp::Ref | UnOp::RefMut), x) = &init.kind
-            && !self.cx.typed().is_place(x)
+            && (!self.cx.typed().is_place(x) || self.is_coerced(x))
         {
-            let t = self.ty(x);
+            self.temps.push(Vec::new());
+            let coerced = self.is_coerced(x).then(|| self.operand(x));
+            let t = coerced
+                .as_ref()
+                .map_or_else(|| self.ty(x), |(_, t)| t.clone());
             let kept = self.new_local(t, LocalKind::Temp, None, x.span);
             self.scope().push(kept);
-            self.temps.push(Vec::new());
-            self.expr_into(x, &Place::local(kept));
+            match coerced {
+                Some((o, t)) => {
+                    self.assign(&Place::local(kept), Rvalue::Use(o), &t, x.span, false);
+                }
+                None => self.expr_into(x, &Place::local(kept)),
+            }
             self.end_temps(x.span);
             self.temps.push(Vec::new());
             let mutable = *op == UnOp::RefMut;
@@ -1901,9 +1940,13 @@ impl<'a> Builder<'a> {
             let tmp = self.temp(t.clone(), init.span);
             let value = Rvalue::Ref(r, mutable, Place::local(kept));
             self.assign(&Place::local(tmp), value, &t, init.span, false);
-            // `&[a, b]` where a slice is wanted: the slice of it.
-            let (Operand::Move(p), _) = self.unsize(init, Operand::Move(Place::local(tmp)), t)
-            else {
+            // `&mut 5` where a `&` is wanted, and `&[a, b]` where a slice
+            // is: the slice of it.
+            let (o, t) = match self.cx.typed().coerced.get(&init.id).copied() {
+                Some((derefs, m)) => self.reborrow(&Place::local(tmp), derefs, m, init.span),
+                None => (Operand::Move(Place::local(tmp)), t),
+            };
+            let (Operand::Move(p), _) = self.unsize(init, o, t) else {
                 unreachable!("a temporary")
             };
             // An alternative of an or-pattern may compare with a const.
@@ -1944,9 +1987,10 @@ impl<'a> Builder<'a> {
                     }
                 });
                 let l = self.declare_var(pat, ann);
-                // An array coerced to a slice is a new value, of a type
-                // of its own, which the variable gets.
-                let (value, t) = match self.cx.typed().unsized_.contains_key(&init.id) {
+                // A reference coerced to another, or to a slice of an
+                // array, is a new value, of a type of its own, which the
+                // variable gets.
+                let (value, t) = match self.is_coerced(init) {
                     true => self.operand(init),
                     false => {
                         let t = self.ty(init);
@@ -1967,7 +2011,7 @@ impl<'a> Builder<'a> {
                 }
             }
             _ => {
-                let p = self.place(init);
+                let p = self.lent(init);
                 self.inspect(pat, &p);
                 self.const_values(pat);
                 self.declare(pat);

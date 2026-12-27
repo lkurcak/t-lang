@@ -1,5 +1,34 @@
 # Changelog
 
+## 0.152.5 (2026-12-28)
+
+What's used as another type is a value of its own, wherever it's looked at.
+
+### Fixed
+
+- `name == n`, of a `&str` and a `&&str`, compared a string with what's at an
+  address, read past it, and said `false`: so `names.filter(|n| name == n)`
+  found nothing. So did each comparison whose right side has more references or
+  boxes than its left, as a `&u8` and a `&Box<u8>`. Both sides are followed to
+  the same type now, as an argument is. Since 0.60.0 or before.
+- `&m`, of a `&mut` variable `m` given where a `&&T` is wanted, lent `m` and not
+  what it points to, so safe code could free that under it, and read it:
+  `let r = get(&m); *m = List::new();`. Since 0.35.0 or before.
+- `&mut f`, of a function that can't panic, was taken for a `&mut` of one that
+  may, and one that does could be written in `f`: a `main` that says `with {}`
+  panicked. And `&mut m` for a `&mut &T`, through which a variable that isn't
+  `mut` could then be written to. Both are refused, with why. Since 0.35.0 or
+  before.
+- These stopped `t check`, "relating `str` to `&str`", or the like: a `&&str`
+  or a `&Box<T>` that a call gives, where a `&str` or a `&T` is wanted; `&s`
+  where that's a `&&str` and a `&&T` is wanted; `let s: &str = m;` of a `&mut
+  &str`; and `&f` of a closure `f` where a `&fn()` is wanted.
+
+### Changed
+
+- `if first { &m } else { &z }`, with `m` a `&mut T` where a `&&T` is wanted, is
+  refused: `&m` lends a temporary there, which goes away with its branch.
+
 ## 0.152.4 (2026-12-27)
 
 `t lsp` keeps up with who types, and outlives a crash.

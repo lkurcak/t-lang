@@ -6,6 +6,10 @@
 
 #[path = "generated/captures.rs"]
 mod captures;
+#[path = "generated/coerced.rs"]
+mod coerced;
+#[path = "shared/cores.rs"]
+mod cores;
 #[path = "generated/ends.rs"]
 mod ends;
 #[path = "generated/enumerate_index.rs"]
