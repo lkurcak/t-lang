@@ -307,7 +307,7 @@ checked for the whole program:
 
 - A type that holds itself: `struct S<T: Tr> { x: T::Out }` with `impl Tr for
   i64 { type Out = S<i64>; }` has an infinite size, which neither says alone
-  (`assoc_sizes`).
+  (`assoc_sizes`). So has one with `(u8, S<i64>)` there, or `[S<i64>; 2]`.
 - Polymorphic recursion (docs/04-generics.md): `T::Out` can be as much bigger
   than `T` as an impl likes, so a use of `f::<T::Out>` in `f`, or a method
   call on a `T::Out` that may run an impl that leads back, is a cycle that

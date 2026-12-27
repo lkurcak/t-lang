@@ -284,7 +284,7 @@ dependencies = [
 
 [[package]]
 name = "t-lang"
-version = "0.152.1"
+version = "0.152.2"
 dependencies = [
  "cc",
  "getrandom",

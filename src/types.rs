@@ -529,10 +529,9 @@ pub fn frozen(adts: &Adts, t: &Type) -> bool {
                 seen.push(t.clone());
                 all_fields(adts, t).iter().all(|f| go(adts, f, seen))
             }
-            Type::Box(inner) | Type::Array(inner, _) => go(adts, inner, seen),
-            Type::Tuple(ts) => ts.iter().all(|t| go(adts, t, seen)),
+            Type::Box(inner) => go(adts, inner, seen),
             Type::Param(_, _) => false,
-            _ => true,
+            t => t.inline().iter().all(|t| go(adts, t, seen)),
         }
     }
     go(adts, t, &mut Vec::new())
@@ -605,7 +604,8 @@ impl Type {
     /// The types directly inside this one: a function type's parameters and
     /// result, and a struct or enum's type arguments. Code that walks a type
     /// goes through this and `map`, so a new kind of type with parts only
-    /// has to be taught to these two (and `same_shape`).
+    /// has to be taught to these two (and `same_shape`), and code that asks
+    /// what a value holds goes through `inline`.
     pub fn parts(&self) -> impl Iterator<Item = &Type> {
         let (params, ret, effects): (&[Type], Option<&Type>, Option<&Type>) = match self {
             Type::Fn(f) => (&f.params, Some(&f.ret), Some(&f.effects)),
@@ -635,6 +635,44 @@ impl Type {
             | Type::Unsafe => (&[], None, None),
         };
         params.iter().chain(ret).chain(effects)
+    }
+
+    /// The types of the values a value of this type is, one after another,
+    /// where the type itself says so: a tuple's, and an array's, once for
+    /// them all. What holds of a struct if it does of its fields holds of
+    /// these if it does of each. A walk through what a value holds names
+    /// the kinds it has something of its own to say of, a struct or enum's
+    /// fields (`all_fields`), a box, a type parameter, and ends in this
+    /// rather than in a `_`: five that ended so forgot arrays, or tuples
+    /// too, and one let safe code read freed memory
+    /// (docs/20-destructors.md).
+    pub fn inline(&self) -> &[Type] {
+        match self {
+            Type::Tuple(ts) => ts,
+            Type::Array(t, _) => std::slice::from_ref(t),
+            // A struct or enum's fields are its definition's to say. What a
+            // reference or a box points to is elsewhere, and what a slice
+            // has is only ever behind one.
+            Type::Adt(..) | Type::Ref(..) | Type::Box(_) | Type::Slice(_) | Type::Str => &[],
+            // One that might be anything: whoever asks says what then.
+            Type::Param(..) | Type::Proj(..) | Type::Opaque(..) | Type::Var(_) => &[],
+            Type::Int(_)
+            | Type::Float(_)
+            | Type::Bool
+            | Type::Char
+            | Type::Unit
+            | Type::Never
+            | Type::Fn(_) => &[],
+            // No value's type.
+            Type::Nat(_)
+            | Type::Const(_)
+            | Type::Effects(_)
+            | Type::Alloc
+            | Type::Panic
+            | Type::Global
+            | Type::Unsafe
+            | Type::Inferred(..) => &[],
+        }
     }
 
     /// Is it a slice, `str` or an `unsized` type parameter: a type whose

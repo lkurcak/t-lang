@@ -2117,23 +2117,19 @@ fn regions_at(pat: &Type, t: &Type, lifetimes: &[String], out: &mut HashMap<Stri
         }
     };
     match (pat, t) {
-        (Type::Fn(_), _) => {}
-        (Type::Ref(p, _, a), Type::Ref(r, _, b)) => {
-            at(p, r);
-            regions_at(a, b, lifetimes, out);
-        }
-        (Type::Adt(_, ps, xs), Type::Adt(_, rs, ys)) => {
+        // Nor has an effect set regions: it makes no values.
+        (Type::Fn(_) | Type::Effects(_), _) => return,
+        (Type::Ref(p, ..), Type::Ref(r, ..)) => at(p, r),
+        (Type::Adt(_, ps, _), Type::Adt(_, rs, _)) => {
             for (p, r) in ps.iter().zip(rs) {
                 at(p, r);
             }
-            for (x, y) in xs.iter().zip(ys) {
-                regions_at(x, y, lifetimes, out);
-            }
-        }
-        (Type::Box(a), Type::Box(b)) | (Type::Slice(a), Type::Slice(b)) => {
-            regions_at(a, b, lifetimes, out)
         }
         _ => {}
+    }
+    // The parts of whatever it is, as `matches` pairs them.
+    for (p, q) in pat.parts().zip(t.parts()) {
+        regions_at(p, q, lifetimes, out);
     }
 }
 

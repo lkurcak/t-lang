@@ -2612,7 +2612,7 @@ impl Builder<'_> {
                         self.consumes(&fp.pat, &place.project(Proj::Field(j)))
                     })
             }
-            PatternKind::Array(pats) => {
+            PatternKind::Array(pats) | PatternKind::Tuple(pats) => {
                 self.consumes_at(&place)
                     || (self.values(pats, &place).into_iter()).any(|(q, at)| self.consumes(q, &at))
             }
@@ -2620,7 +2620,18 @@ impl Builder<'_> {
                 (self.reached(alts).into_iter()).any(|a| self.consumes(a, &place))
             }
             PatternKind::Ref(inner, _) => self.consumes(inner, &place.project(Proj::Deref)),
-            _ => false,
+            // These take nothing apart. A `Rest` stands for values no
+            // pattern names, and a `Path` has been resolved.
+            PatternKind::Wild
+            | PatternKind::Bind(..)
+            | PatternKind::Int(..)
+            | PatternKind::Range(..)
+            | PatternKind::Bool(_)
+            | PatternKind::Unit
+            | PatternKind::Str(_)
+            | PatternKind::Const(_)
+            | PatternKind::Rest(_)
+            | PatternKind::Path(..) => false,
         }
     }
 }

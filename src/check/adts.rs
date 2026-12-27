@@ -567,7 +567,7 @@ pub(super) fn each_adt<'t>(t: &'t Type, f: &mut impl FnMut(&'t str, &'t [Type]))
 /// finitely many types can turn up in here.
 fn contains(adts: &Adts, ty: &Type, target: &str, seen: &mut HashSet<Type>) -> bool {
     let Type::Adt(name, ..) = ty else {
-        return false;
+        return (ty.inline().iter()).any(|t| contains(adts, t, target, seen));
     };
     if name == target {
         return true;

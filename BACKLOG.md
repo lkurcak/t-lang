@@ -4,10 +4,6 @@
 
 ## Later
 
-- [Walks over a type that forget tuples or arrays](backlog/forgotten-kinds.md), five of them, one a
-  use after free in safe code since 0.35.0: an array of values whose `discard` reads what they borrow
-  may outlive it, and `t check` says nothing. `struct A { x: (u8, A) }` overflows `t`'s stack. A patch
-  of 18 lines and seven tests is there to apply, and all the tests pass with it.
 - [`t lsp` falls behind who types, and one crash ends it](backlog/lsp-behind.md): it checks every change
   in full, one typed over since too. After two seconds of typing in t-fmt's `main.t`, the last is checked
   17 s later; with a patch of 27 lines, tried, 1 s.
@@ -719,6 +715,9 @@
 
 ## Done
 
+- An array of values whose `discard` reads what they borrow can't outlive it: `t check` took one that
+  did since 0.35.0, a use after free in safe code (0.152.2). Four more walks over a type forgot tuples
+  or arrays, and a family now asks 28 rules of a value in each thing that can hold it.
 - `t` in a git hook no longer moves the hook's repository, and can fetch in a server's `pre-receive`
   (0.152.1). Nor do `cargo test`'s own commits, run from one.
 - A review of t-lang, whose code hadn't changed since the last one, so of what its tests can't see: the
@@ -744,6 +743,3 @@
 - A review of t-maze, whose code has changed by one sort since 18 Dec, on the T that has: two
   findings, first under Later, and more in the last review's four details files. Its game shows on a
   terminal just what it writes as text.
-- A review of t-grep, of what changed since 21 Dec, its queue and its globs above all: four findings,
-  first under Later, and more in the last review's `t-grep-whole-file.md` and in the `-w` item. It
-  reads `.gitignore`s as git does on 4,000 random trees.

@@ -1188,7 +1188,6 @@ fn reaches_own_discard(b: &Builder, t: &Type, seen: &mut Vec<Type>) -> bool {
                 .any(|f| reaches_own_discard(b, f, seen))
         }
         Type::Box(inner) => reaches_own_discard(b, inner, seen),
-        Type::Tuple(ts) => ts.iter().any(|t| reaches_own_discard(b, t, seen)),
         // An opaque type is the type it stands for, which is what's dropped:
         // so whether that has one shows through, as whether it's `Discard`
         // doesn't. Unknown yet, it might. One that holds itself is an error
@@ -1203,7 +1202,7 @@ fn reaches_own_discard(b: &Builder, t: &Type, seen: &mut Vec<Type>) -> bool {
             d.hidden.is_none() || reaches_own_discard(b, &d.hidden_at(t), seen)
         }
         Type::Param(_, _) | Type::Proj(..) => true,
-        _ => false,
+        t => (t.inline().iter()).any(|t| reaches_own_discard(b, t, seen)),
     }
 }
 
