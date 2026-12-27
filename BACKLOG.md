@@ -4,6 +4,21 @@
 
 ## Later
 
+- [`&m` of a `&mut`, where a `&&T` is wanted](backlog/coerced-lends.md), a hole in safe code since
+  0.35.0 or before: `m` itself is lent, and not what it points to, so `let r = get(&m); *m = ..` reads
+  memory that was freed, and the like writes to a variable that isn't `mut`. Where the types differ by
+  more, `t check` stops. A patch, with its tests: of 64,770 programs, no lie taken and none stopped.
+- [A closure over a value of an `impl` type can't be built](backlog/closures-over-impl.md): `let h =
+  halver(); let twice = move |x: i64| h(h(x));` checks and runs in the interpreter, and `t build` stops,
+  "no C type for `impl ..`", as `t run` does, since 0.60.0 or before. A patch, with its test.
+- [Programs that stop `t check`](backlog/checker-crashes.md), with a backtrace: `1 | (2 | 3)` in a
+  pattern, which is right, `for x in f {}` of a closure `f`, `2.0(x)`, `|| &None`, and `|| || f(&n)?;`.
+  A patch for the first three, with its tests.
+- [`t build` writes the program over its source](backlog/build-over-source.md), and says nothing: of
+  `t build script`, with no `.t`, or an `-o` that names a module. A patch has it refuse, with its test.
+- [Mutants by tokens, checked in one process](backlog/mutants-in-process.md): 60,000 in 23 seconds, where
+  `scripts/mutants.py` checks 2,600 a minute. They found the first three above. Both files are there,
+  to go in `scripts/` and `examples/`, and in what each retrospective runs.
 - An index that comes out of a list isn't proved, and the message doesn't say where it could be. At
   `tiles[index]` after `while let Some(index) = pending.pop()`, `t check` says `index < tiles.len()` is
   what's needed, but not that `index` is an element of `pending`, a `List<usize>`, whose type can say
@@ -145,8 +160,8 @@
   and t-nonograms 5. In a copy of t-fmt, 22 were made `enumerate`s, and it checks and prints the
   same. Rust's clippy has this lint, `explicit_counter_loop`.
 - `t fmt` refuses programs that check, as "a different program; this is a bug in `t fmt`": empty
-  generics, `fn f<>() {}` or `type A<> = u8;`, and `None()` as a pattern, though it formats
-  `Option::None()`. It leaves out the `<>` and the `()`, but `shape` compares them
+  generics, `fn f<>() {}` or `type A<> = u8;`, a closure's `|(n)|`, and `None()` as a pattern, though it
+  formats `Option::None()`. It leaves out the `<>` and the parentheses, but `shape` compares them
   (`Generics::span`, and the `bool` of `PatternKind::Path`). t-fmt leaves them out.
 - [`Raw::wait` misses a key once its deadline is past](backlog/raw-wait-past.md): when a frame of
   t-life's takes over 50 ms, no key stops it, not even Ctrl-C, and t-maze's "q: quit" was answered
@@ -735,6 +750,8 @@
 
 ## Done
 
+- A review of t-lang, whose code hadn't changed since the last one, so by programs written at random:
+  five findings, first under Later, a hole in safe code before the rest.
 - A review of t-aoc26, where only the pin has changed since the last one, so of what those two left
   out: two findings, first under Later, and more in the last ones' `t-aoc26-behind-t.md`.
 - A review of t-lang, of the five changes since the last one above all, which hold: four findings, first
@@ -756,5 +773,3 @@
   Later.
 - A review of t-chess, whose code hasn't changed since 21 Dec but for its docs, on the T that has: four
   findings, first under Later, one in place of the last review's on its tests.
-- A review of t-lang, whose code hadn't changed since the last one that morning, so of what those two
-  left out, its libraries' tests above all: five findings, first under Later.
