@@ -5,6 +5,9 @@
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
+#[path = "shared/git.rs"]
+mod shared_git;
+
 /// A fresh directory for test `name`.
 fn scratch(name: &str) -> PathBuf {
     let dir = Path::new(env!("CARGO_TARGET_TMPDIR"))
@@ -16,7 +19,7 @@ fn scratch(name: &str) -> PathBuf {
 }
 
 fn git(dir: &Path, args: &[&str]) -> String {
-    let out = Command::new("git")
+    let out = shared_git::command()
         .current_dir(dir)
         .args([
             "-c",
@@ -708,4 +711,30 @@ fn a_subdirectory_cant_link_outside_the_repository() {
     );
     let err = fails(&app, &top.join("cache"));
     assert!(err.contains("can't read `<repo@"), "{err}");
+}
+
+/// A hook run in a linked worktree has the user's repository in `GIT_DIR`:
+/// fetching a package leaves it as it was, its `HEAD` and its index. And a
+/// server's `pre-receive` has `GIT_QUARANTINE_PATH`, under which git updates
+/// no ref: the package is fetched all the same.
+#[test]
+fn a_hook_s_repository_is_left_alone() {
+    let top = scratch("hook");
+    let rev = commit(&top.join("g"), &[("lib.t", &lib(3))]);
+    let app = top.join("app");
+    let toml = manifest(&[dep("g", &top.join("g"), &rev)]);
+    let head = commit(&app, &[("main.t", MAIN), ("t.toml", &toml)]);
+    let out = Command::new(env!("CARGO_BIN_EXE_t"))
+        .current_dir(&app)
+        .env("T_LANG_CACHE", top.join("cache"))
+        .env("GIT_DIR", app.join(".git"))
+        .env("GIT_INDEX_FILE", app.join(".git").join("index"))
+        .env("GIT_QUARANTINE_PATH", app.join(".git").join("objects"))
+        .args(["check", "main.t"])
+        .output()
+        .unwrap();
+    assert_eq!(git(&app, &["rev-parse", "HEAD"]), head);
+    assert_eq!(git(&app, &["symbolic-ref", "--short", "HEAD"]), "main");
+    assert_eq!(git(&app, &["status", "--porcelain"]), "");
+    assert!(out.status.success(), "{}", text(&out.stderr));
 }

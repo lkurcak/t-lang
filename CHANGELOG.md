@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.152.1 (2026-12-27)
+
+`t` in a git hook leaves the hook's repository alone.
+
+### Fixed
+
+- A git hook, or a `git rebase --exec`, is run with variables that say which
+  repository it's in, and `t` handed them on to the `git` it fetches packages
+  with. In a linked worktree, fetching a package that wasn't in the cache
+  detached the user's `HEAD` at the dependency's commit and filled the index
+  with its files, and `t` said only that it couldn't tidy the checkout. The
+  commits and the files were left, so `git checkout -f <branch>` put it back.
+  In a server's `pre-receive`, nothing could be fetched. Since git dependencies
+  came (step 27).
+
 ## 0.152.0 (2026-12-25)
 
 An example in a doc comment works, or `t test` says it doesn't.

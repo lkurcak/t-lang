@@ -5,6 +5,9 @@ use serde_json::{Value, json};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::process::{ChildStdin, ChildStdout, Command, Stdio};
 
+#[path = "shared/git.rs"]
+mod shared_git;
+
 struct Client {
     stdin: ChildStdin,
     stdout: BufReader<ChildStdout>,
@@ -3749,7 +3752,7 @@ fn packages_from_git_are_fetched_and_navigated() {
     std::fs::create_dir_all(&repo).unwrap();
     std::fs::write(repo.join("lib.t"), "export fn one() -> i64 { 1 }\n").unwrap();
     let git = |args: &[&str]| {
-        let out = Command::new("git")
+        let out = shared_git::command()
             .current_dir(&repo)
             .args(["-c", "user.name=t", "-c", "user.email=t@example.com"])
             .args(["-c", "commit.gpgsign=false"])

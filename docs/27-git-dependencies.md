@@ -104,6 +104,14 @@ it with nothing but its types. Fetching keeps it that way:
 - **The commit's files, nothing else:** the checkout's `.git` is removed,
   and links are written as files holding their targets
   (`core.symlinks=false`), so nothing in a checkout reads from outside it.
+- **Only the cache's repository:** git goes by `GIT_DIR` and the variables
+  with it before the directory it's run in, and a hook, or a
+  `git rebase --exec`, is run with the user's repository in them. So `t`
+  runs git without the ones that name a repository (those
+  `git rev-parse --local-env-vars` lists, and two that a server's hooks
+  are given), and keeps `GIT_CONFIG_*`, by which a login may come. Before
+  0.152.1 a fetch from a hook in a linked worktree detached the user's
+  `HEAD` at the dependency's commit.
 
 ## Identity, and versions
 
