@@ -1,0 +1,78 @@
+diff --git a/tests/t/err_box_no_such_function.t b/tests/t/err_box_no_such_function.t
+new file mode 100644
+index 0000000..002d0bf
+--- /dev/null
++++ b/tests/t/err_box_no_such_function.t
+@@ -0,0 +1,7 @@
++// `Box` has a function to make one, `new`, and no other.
++use alloc::boxed::Box;
++
++fn main() with alloc {
++    let _b: Box<u8> = Box::made(6);
++}
++// error: `Box` has no `made`
+diff --git a/tests/t/err_lifetime_undeclared_beside_one.t b/tests/t/err_lifetime_undeclared_beside_one.t
+new file mode 100644
+index 0000000..c0b7330
+--- /dev/null
++++ b/tests/t/err_lifetime_undeclared_beside_one.t
+@@ -0,0 +1,5 @@
++// `'b` isn't declared, though another is.
++fn shorten<'a>(x: &'a u8) -> &'b u8 { x }
++
++fn main() {}
++// error: use of undeclared lifetime `'b`
+diff --git a/tests/t/err_soundness_closure_param_static.t b/tests/t/err_soundness_closure_param_static.t
+new file mode 100644
+index 0000000..4554bc9
+--- /dev/null
++++ b/tests/t/err_soundness_closure_param_static.t
+@@ -0,0 +1,10 @@
++// What a closure needs to live for ever is asked of the function's own `T`.
++fn keep<T: 'static + Discard>(x: T) with {} { let _ = x; }
++
++fn f<T: Discard>(x: T) with {} {
++    let c = move || keep(x);
++    c()
++}
++
++fn main() {}
++// error: the type parameter `T` may not live long enough
+diff --git a/tests/t/err_soundness_drop_at_return.t b/tests/t/err_soundness_drop_at_return.t
+new file mode 100644
+index 0000000..f9e7459
+--- /dev/null
++++ b/tests/t/err_soundness_drop_at_return.t
+@@ -0,0 +1,21 @@
++// What a drop at a `return` may write is asked as at a block's end.
++use alloc::list::List;
++
++struct W<'a, T> { r: &'a mut T }
++
++impl<'a> Discard for W<'a, usize> {
++    fn discard(self) {
++        *self.r = 99;
++    }
++}
++
++fn f(l: &mut List<{ t: usize | t < 5 }>) with alloc {
++    if l.len() == 0 {
++        let _ws: List<W<{ t: usize | t < 5 }>> = List::new();
++        return;
++    }
++    l.push(1);
++}
++
++fn main() {}
++// error: can't prove `t < 5` of what dropping `_ws` may write
+diff --git a/tests/t/err_soundness_pred_div_by_zero.t b/tests/t/err_soundness_pred_div_by_zero.t
+new file mode 100644
+index 0000000..cdc3a53
+--- /dev/null
++++ b/tests/t/err_soundness_pred_div_by_zero.t
+@@ -0,0 +1,5 @@
++// Nothing is known of what a division by 0 gives, whatever `a / 2` is.
++fn f(a: u64, b: u64) -> { r: u64 | r == a / 2 } { b / 0 }
++
++fn main() {}
++// error: can't prove `r == a / 2` for the result of `f`

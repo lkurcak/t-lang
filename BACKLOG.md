@@ -4,6 +4,27 @@
 
 ## Later
 
+- [Walks over a type that forget tuples or arrays](backlog/forgotten-kinds.md), five of them, one a
+  use after free in safe code since 0.35.0: an array of values whose `discard` reads what they borrow
+  may outlive it, and `t check` says nothing. `struct A { x: (u8, A) }` overflows `t`'s stack. A patch
+  of 18 lines and seven tests is there to apply, and all the tests pass with it.
+- [`t lsp` falls behind who types, and one crash ends it](backlog/lsp-behind.md): it checks every change
+  in full, one typed over since too. After two seconds of typing in t-fmt's `main.t`, the last is checked
+  17 s later; with a patch of 27 lines, tried, 1 s.
+- Light: [What the checker's tests don't reach](backlog/checker-tests.md): broken in 16,599 ways, it has
+  1,550 that no test reaches, and five of 60 that take a wrong program get past all of `tests/t`. Two
+  patches are there to apply: five tests, and 84 lines fewer of code that nothing can reach.
+- Light: [`t` in a git hook can move the user's own `HEAD`](backlog/git-in-hooks.md), in a linked
+  worktree, where git says by variables which repository it's in: fetching a package checks it out over
+  the user's branch. A patch with its test is there to apply.
+- A `match` arm that ends in `}` with no comma, before one whose pattern starts with `(`, `[`, `&` or
+  `-`, is a syntax error in the next, "expected `,` or `}`, found `=>`", as the `{}` is read on:
+  `{}(1, _)` is a call. Before other patterns it's fine, no doc says so, and `t fmt` adds the commas.
+  `match_expr` could end such an arm there, as `block` does a statement, and t-fmt's parser too. Not
+  tried.
+- Light: [`t`'s temporary directories, on a machine that's shared](backlog/temp-directories.md): it takes
+  one that's there already, so another user's, and writes through a link in it. A patch, 5 lines fewer,
+  is there to apply.
 - [t-chess's computer can't see a mate](backlog/t-chess-computer.md): against moves made at random it
   mates in 77 games of 300, and is drawn in 211 by going back and forth, far ahead. It had a mate in
   one 1,224 times and played 77. A check of four lines in `score` was tried: 258 of 300.
@@ -701,6 +722,9 @@
 
 ## Done
 
+- A review of t-lang, whose code hadn't changed since the last one, so of what its tests can't see: the
+  checker broken in 16,599 ways, `t lsp` as one types, `t` in git's hooks. Six findings, first under
+  Later.
 - A review of t-chess, whose code hasn't changed since 21 Dec but for its docs, on the T that has: four
   findings, first under Later, one in place of the last review's on its tests.
 - A review of t-lang, whose code hadn't changed since the last one that morning, so of what those two
@@ -727,9 +751,3 @@
 - A review of t-fmt, of what changed since 18 Dec, and of `t fmt` itself, which it ports: three
   findings, first under Later, and more in the last review's `t-fmt-errors.md` and
   `t-fmt-behind-t.md`. It still formats all of t-lang's files as `t fmt` does.
-- A review of t-life, whose code hasn't changed since 18 Dec, on the T that has: three findings, first
-  under Later, and more in the last review's `t-life-smaller.md` and `t-life-terminal-fit.md`. Its
-  engines match a solver in Python.
-- A review of t-aoc26, whose code hasn't changed since 18 Dec: two findings, first under Later, and
-  more in the last review's `t-aoc26-behind-t.md` and `t-aoc26-untested.md`. Eleven days' answers
-  match brute force.

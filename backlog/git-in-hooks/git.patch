@@ -1,0 +1,69 @@
+diff --git a/src/load/git.rs b/src/load/git.rs
+index 6f6f5c9..d1efa2a 100644
+--- a/src/load/git.rs
++++ b/src/load/git.rs
+@@ -17,6 +17,18 @@ use std::sync::atomic::{AtomicUsize, Ordering};
+ /// The transports git may use: not `ext::`, which runs a command.
+ const PROTOCOLS: &str = "https:http:ssh:git:file";
+ 
++/// The variables that say which repository git works on.
++const LOCAL: [&str; 8] = [
++    "GIT_DIR",
++    "GIT_WORK_TREE",
++    "GIT_INDEX_FILE",
++    "GIT_COMMON_DIR",
++    "GIT_OBJECT_DIRECTORY",
++    "GIT_ALTERNATE_OBJECT_DIRECTORIES",
++    "GIT_NAMESPACE",
++    "GIT_PREFIX",
++];
++
+ /// The URL prefixes T fetches from, as messages list them.
+ pub(crate) const URLS: &str = "`https://`, `http://`, `ssh://`, `git://`, `file://` and \
+                                `user@host:path`";
+@@ -162,7 +174,13 @@ fn git(dir: &Path, args: &[&str]) -> Result<String, String> {
+         "core.hooksPath={}",
+         dir.join(".git").join("no-hooks").display()
+     );
+-    let out = Command::new("git")
++    let mut command = Command::new("git");
++    // A hook, or a `git rebase --exec`, is run with the user's repository
++    // in these, which git goes by before the directory it's in.
++    for var in LOCAL {
++        command.env_remove(var);
++    }
++    let out = command
+         .current_dir(dir)
+         .env("GIT_ALLOW_PROTOCOL", PROTOCOLS)
+         .args(["-c", &hooks])
+diff --git a/tests/git.rs b/tests/git.rs
+index a544cab..723a3f5 100644
+--- a/tests/git.rs
++++ b/tests/git.rs
+@@ -709,3 +709,26 @@ fn a_subdirectory_cant_link_outside_the_repository() {
+     let err = fails(&app, &top.join("cache"));
+     assert!(err.contains("can't read `<repo@"), "{err}");
+ }
++
++/// A hook run in a linked worktree has the user's repository in `GIT_DIR`:
++/// fetching a package leaves it as it was, its `HEAD` and its index.
++#[test]
++fn a_hook_s_repository_is_left_alone() {
++    let top = scratch("hook");
++    let rev = commit(&top.join("g"), &[("lib.t", &lib(3))]);
++    let app = top.join("app");
++    let toml = manifest(&[dep("g", &top.join("g"), &rev)]);
++    let head = commit(&app, &[("main.t", MAIN), ("t.toml", &toml)]);
++    let out = Command::new(env!("CARGO_BIN_EXE_t"))
++        .current_dir(&app)
++        .env("T_LANG_CACHE", top.join("cache"))
++        .env("GIT_DIR", app.join(".git"))
++        .env("GIT_INDEX_FILE", app.join(".git").join("index"))
++        .args(["check", "main.t"])
++        .output()
++        .unwrap();
++    assert_eq!(git(&app, &["rev-parse", "HEAD"]), head);
++    assert_eq!(git(&app, &["symbolic-ref", "--short", "HEAD"]), "main");
++    assert_eq!(git(&app, &["status", "--porcelain"]), "");
++    assert!(out.status.success(), "{}", text(&out.stderr));
++}
