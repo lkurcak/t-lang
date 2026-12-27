@@ -4,6 +4,15 @@
 
 ## Later
 
+- An index that comes out of a list isn't proved, and the message doesn't say where it could be. At
+  `tiles[index]` after `while let Some(index) = pending.pop()`, `t check` says `index < tiles.len()` is
+  what's needed, but not that `index` is an element of `pending`, a `List<usize>`, whose type can say
+  it: `List<{ i: usize | i < tiles.len() }>` checks. The same for `for pick in picks`. t-aoc26 read
+  such an index by `.get(index)` 30 times instead. A note, where the value's type is a type argument
+  with no refinement. Not tried.
+- [Thirty lookups in t-aoc26 that can't fail](backlog/t-aoc26-indices.md): those of days 9 and 10,
+  each with an error that would blame the input. FRICTION.md doesn't have them, nor any Day 9. A patch
+  has the types say it, with the entry: the same answers on 12,000 random inputs.
 - [`t lsp`'s copies of the libraries, new for each server](backlog/library-copies.md): an editor that
   opens `list.t` again after a restart is shown an error in `arena.t`, as the next server takes the
   last one's copies for a package of the user's. And they're never removed: 780 KB a start, 5.1 GB in
@@ -152,8 +161,8 @@
   day 3 spells out the `if`. A `min` and a `max` of `T: Int` in `core::num`, `-> { m: T | m <= a &&
   m <= b && (m == a || m == b) }`, check and run on 0.152.0 as written; then those four use them.
 - [t-aoc26's CI, a copy of forge's](backlog/t-aoc26-ci.md): it runs `t test` alone, where every
-  other T program's checks warnings and formatting too, and its pin is moved by hand, 13 times in
-  the week to 25 Dec. Forge has managed the repo since 24 Dec: with a `t.yml` that calls
+  other T program's checks warnings and formatting too, and its pin is moved by hand, 17 times from
+  19 to 27 Dec. Forge has managed the repo since 24 Dec: with a `t.yml` that calls
   `t-ci.yml`, `forge bump` moves it, once that waits for a private repo's checks.
 - [What t-libs' `regex` reads otherwise than Rust's](backlog/t-libs-regex-syntax.md), with no error:
   `\<foo\>` is the chars `<foo>`, so `tgrep '\<foo\>'` misses what ripgrep and GNU grep find, and
@@ -726,6 +735,8 @@
 
 ## Done
 
+- A review of t-aoc26, where only the pin has changed since the last one, so of what those two left
+  out: two findings, first under Later, and more in the last ones' `t-aoc26-behind-t.md`.
 - A review of t-lang, of the five changes since the last one above all, which hold: four findings, first
   under Later.
 - The checker's tests catch all five breakages, of 60, that had it take a wrong program while
@@ -747,6 +758,3 @@
   findings, first under Later, one in place of the last review's on its tests.
 - A review of t-lang, whose code hadn't changed since the last one that morning, so of what those two
   left out, its libraries' tests above all: five findings, first under Later.
-- A review of tcalc, whose code hasn't changed since 18 Dec, on the T that has: two findings, first
-  under Later, one in place of the last review's on a line that isn't UTF-8, and more in that review's
-  `tcalc-edges.md` and `tcalc-behind-t.md`. A million lines took it 1.4 s and 2 MB.

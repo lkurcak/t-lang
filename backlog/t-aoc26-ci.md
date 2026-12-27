@@ -11,7 +11,7 @@ shared workflow covers. But that file is `t-ci.yml` written again, and less of i
   --deny-warnings` and `t fmt --check` too. 11 of t-aoc26's 18 `.t` files aren't as `t fmt` writes
   them: 155 lines that it makes 341. In a formatted copy, `t check --deny-warnings .` passes in 2 s,
   and all 49 cases pass with `t test --deny-warnings`.
-- **Its pin is moved by hand**: 13 pull requests from 19 to 25 Dec. `forge bump` reads a pin from a
+- **Its pin is moved by hand**: 17 pull requests from 19 to 27 Dec. `forge bump` reads a pin from a
   `t.yml` alone, and t-aoc26 keeps its in `ci.yml`'s `env`.
 - **It has no time limit**, so a solver that never ends holds its runner for GitHub's six hours.
   `t-ci.yml`'s is 30 minutes. Its `actions/checkout` is a major version behind `t-ci.yml`'s.

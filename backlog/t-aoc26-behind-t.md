@@ -72,3 +72,10 @@ The findings above still hold on 0.152.0. These are new, each tried in a copy: i
 - Day 3 spells out the lesser of two numbers twice, `if across < down { across } else { down }`, as
   the checker learns no bound from `core::cmp::min`. FRICTION.md, which is to have every workaround,
   doesn't say so. The backlog's item on `min` would take it out.
+
+## Since: found by the review of 27 Dec 2026
+
+With 0.152.4, tried the same way:
+
+- Two loop invariants say what the checker now finds for itself: day 12's `invariant width > 0`, and
+  day 8's `above <= STEP_LIMIT`. Day 8's other two are still needed.
