@@ -683,6 +683,12 @@ impl Regions {
         self.relate(adts, a, b, Variance::Inv, span);
     }
 
+    /// Checks that `a` and `b`, the types of two values looked at together,
+    /// are the same but for their regions, of which nothing is asked.
+    pub(crate) fn same(&mut self, adts: &AdtInfo, a: &Type, b: &Type, span: Span) {
+        self.relate(adts, a, b, Variance::Bi, span);
+    }
+
     fn relate(&mut self, adts: &AdtInfo, a: &Type, b: &Type, v: Variance, span: Span) {
         let region = |this: &mut Regions, ra: &Region, rb: &Region, v: Variance| match v {
             Variance::Co => this.outlives(ra, rb, span),
@@ -694,7 +700,8 @@ impl Regions {
             Variance::Bi => {}
         };
         match (a, b) {
-            (Type::Ref(ra, m, ta), Type::Ref(rb, _, tb)) => {
+            // Never a `&mut` as a `&`: that's borrowed again, `&*m`.
+            (Type::Ref(ra, m, ta), Type::Ref(rb, n, tb)) if m == n => {
                 region(self, ra, rb, v);
                 let inner = if *m { Variance::Inv } else { Variance::Co };
                 self.relate(adts, ta, tb, v.then(inner), span);

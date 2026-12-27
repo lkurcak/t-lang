@@ -342,6 +342,34 @@ require the binding holding the reference to be `mut`. Borrows last as
 long as their uses require; a destructor that reads a borrow counts as
 a use too.
 
+Where a type is wanted, as of an argument, a field, a `let` that says it or
+the right side of a comparison, a reference can be used as another: a `&mut T`
+as a `&T`, a `&Box<T>` or a `&&T` as a `&T`, and a `&[T; N]` as a `&[T]`. It's
+borrowed again there, `&**r`, a value of its own. A function can be used as
+one with more [effects](#effects), and a closure that captures nothing as a
+function. None of it goes inside another type: an `Option<&mut T>` isn't an
+`Option<&T>`.
+
+```rust
+fn longer(a: &&str, b: &&str) -> bool { a.len() > b.len() }
+
+fn main(os: std::Os) -> Result<(), std::io::Error> {
+    let mut out = os.stdout;
+    let mut name = "Ada";
+    let m = &mut name;
+    let names = ["Ada", "Grace"];
+    out.line(&longer(&names[1], m))?;                             // expect: true
+    out.line(&names.into_iter().filter(|n| "Ada" == n).count())?; // expect: 1
+    Ok(())
+}
+```
+
+`&x` lends what `x` is used as, a temporary: `&m`, of a `&mut T` where a `&&T`
+is wanted, is `&&*m`. `&mut x`, of a variable, a field or a `*`, lends `x` as
+what it is, so there its type must be the one wanted: what's written through
+the `&mut` is in `x` after. See
+[docs/05](05-ownership.md#used-as-another).
+
 References must outlive all their uses. In signatures, write relationships
 such as `fn first<'a>(x: &'a i64, y: &i64) -> &'a i64` when they cannot
 be expressed by elision. Each omitted input lifetime is distinct; an

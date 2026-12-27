@@ -4,20 +4,19 @@
 
 ## Later
 
-- [`&m` of a `&mut`, where a `&&T` is wanted](backlog/coerced-lends.md), a hole in safe code since
-  0.35.0 or before: `m` itself is lent, and not what it points to, so `let r = get(&m); *m = ..` reads
-  memory that was freed, and the like writes to a variable that isn't `mut`. Where the types differ by
-  more, `t check` stops. A patch, with its tests: of 64,770 programs, no lie taken and none stopped.
 - [A closure over a value of an `impl` type can't be built](backlog/closures-over-impl.md): `let h =
   halver(); let twice = move |x: i64| h(h(x));` checks and runs in the interpreter, and `t build` stops,
   "no C type for `impl ..`", as `t run` does, since 0.60.0 or before. A patch, with its test.
 - [Programs that stop `t check`](backlog/checker-crashes.md), with a backtrace: `1 | (2 | 3)` in a
   pattern, which is right, `for x in f {}` of a closure `f`, `2.0(x)`, `|| &None`, and `|| || f(&n)?;`.
   A patch for the first three, with its tests.
+- A `&&&T` isn't used as a `&&T`, "expected `&&str`, found `&&&str`", nor a `&&Box<T>`, where a `&T` is
+  got from any of them: `coerce` (`src/check/expr.rs`) stops at the first that's a reference to a
+  reference, whatever that's to. It could go on where what's behind them differs. Not tried.
 - [`t build` writes the program over its source](backlog/build-over-source.md), and says nothing: of
   `t build script`, with no `.t`, or an `-o` that names a module. A patch has it refuse, with its test.
 - [Mutants by tokens, checked in one process](backlog/mutants-in-process.md): 60,000 in 23 seconds, where
-  `scripts/mutants.py` checks 2,600 a minute. They found the first three above. Both files are there,
+  `scripts/mutants.py` checks 2,600 a minute. They found the first two above. Both files are there,
   to go in `scripts/` and `examples/`, and in what each retrospective runs.
 - An index that comes out of a list isn't proved, and the message doesn't say where it could be. At
   `tiles[index]` after `while let Some(index) = pending.pop()`, `t check` says `index < tiles.len()` is
@@ -750,6 +749,10 @@
 
 ## Done
 
+- What's used as another type is a value of its own wherever it's looked at, three holes in safe code since
+  0.60.0 or before (0.152.5): `&m` of a `&mut` lent `m` and not `*m`, `&mut f` could have a function that
+  panics written in one that can't, and `name == n`, of a `&str` and a `&&str`, compared a string with an
+  address. Programs of the same kinds that stopped `t check` check too.
 - A review of t-lang, whose code hadn't changed since the last one, so by programs written at random:
   five findings, first under Later, a hole in safe code before the rest.
 - A review of t-aoc26, where only the pin has changed since the last one, so of what those two left
@@ -771,5 +774,3 @@
 - A review of t-lang, whose code hadn't changed since the last one, so of what its tests can't see: the
   checker broken in 16,599 ways, `t lsp` as one types, `t` in git's hooks. Six findings, first under
   Later.
-- A review of t-chess, whose code hasn't changed since 21 Dec but for its docs, on the T that has: four
-  findings, first under Later, one in place of the last review's on its tests.

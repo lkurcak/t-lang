@@ -95,7 +95,15 @@ impl Checker {
                             }
                         }
                         false => {
-                            self.check(x, &inner)?;
+                            match (m, &x.kind) {
+                                (
+                                    true,
+                                    ExprKind::Var(..)
+                                    | ExprKind::Field(..)
+                                    | ExprKind::Unary(UnOp::Deref, _),
+                                ) => self.check_lent_mut(x, &inner)?,
+                                _ => self.check(x, &inner)?,
+                            }
                             Type::Ref(Region::Erased, m, inner)
                         }
                     }
@@ -107,6 +115,13 @@ impl Checker {
         self.typed.exprs.insert(e.id, got.clone());
         self.note_never(e, &got);
         let got = self.variant_value(e, got)?;
+        self.used_as(e, got, want)
+    }
+
+    /// Checks that `e`, a value of type `got`, can be used as a `want`: it's
+    /// one, or it's made one, a closure a function (`reify`), a reference
+    /// another (`coerce`), or a function one with more effects.
+    fn used_as(&mut self, e: &Expr, got: Type, want: &Type) -> Result<(), Error> {
         let got = self.reify(e, got, want)?;
         if let Some(target) = self.coerce(e, &got, want) {
             return match self.unify(&target, want) {
@@ -154,6 +169,39 @@ impl Checker {
             format!("expected `{want}`, found `{got}`")
         });
         fits.map_err(|err| Meant::or_not(self.meant_value(e, &got, want), err))
+    }
+
+    /// Checks `x`, a variable, a field or a `*`, of `&mut x` where a `&mut
+    /// want` is wanted. It's lent as what it is, and never used as another
+    /// type (`used_as`): what's written through the `&mut` is a `want`, and
+    /// is in `x` after. A `&u8` in a `&mut u8` variable would be written
+    /// through, and a function that panics called as one that can't (lemma
+    /// U2 of docs/05-ownership.md).
+    fn check_lent_mut(&mut self, x: &Expr, want: &Type) -> Result<(), Error> {
+        let t = self.synth(x)?;
+        // A field of what a call gives is no place, but a value of its own.
+        if !self.typed.is_place(x) {
+            return self.used_as(x, t, want);
+        }
+        let clash = self.unify_or(&t, want, x.span, |t, want| {
+            format!("expected `{want}`, found `{t}`")
+        });
+        clash.map_err(|err| {
+            let (t, want) = (self.solved(&t), self.solved(want));
+            let err = Meant::or_not(self.meant_value(x, &t, &want), err);
+            // What could be used as one, were it given and not lent.
+            match (&t, &want) {
+                (Type::Ref(..), Type::Ref(..)) | (_, Type::Fn(_)) => {
+                    let x_text = crate::pretty::expr_text(x);
+                    let why = format!(
+                        "a `{want}` written through `&mut {x_text}` would be in `{x_text}`, \
+                         which is a `{t}`"
+                    );
+                    err.with_note(x.span, why)
+                }
+                _ => err,
+            }
+        })
     }
 
     /// Checks that `r` has type `t`, that of `l`, as `l == r` or `l != r`

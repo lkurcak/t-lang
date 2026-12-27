@@ -173,7 +173,10 @@ fn main(os: std::Os) -> Result<(), std::io::Error> with panic {
 Never the other way: a `fn(i64) -> i64` can't hold `inc`. Nor inside
 another type: there's no subtyping, so an `Option<fn()>` isn't an
 `Option<fn() with panic>` (`err_effect_coerce_nested.t`). That can come
-later without breaking anything.
+later without breaking anything. Nor by `&mut`: with `let mut f: fn() =
+nothing;`, `&mut f` isn't a `&mut fn() with panic`, through which a function
+that panics could be written in `f` (lemma U2 of docs/05-ownership.md).
+`&f` is a `&fn() with panic`, as nothing can.
 
 ## Traits
 

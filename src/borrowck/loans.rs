@@ -563,7 +563,12 @@ fn clash(
         LocalKind::Temp => "the temporary value".to_string(),
         _ => format!("`{borrowed}`"),
     };
-    let note = match &loan.why {
+    // `&m`, of an `m` used as another reference, shows no temporary.
+    let made = b.lent_as.get(&place.local).map(|x| {
+        let (x, t) = (crate::pretty::expr_text(x), decl.ty.erased());
+        format!("`{x}`, used as a `{t}`")
+    });
+    let note = match loan.why.as_ref().or(made.as_ref()) {
         Some(why) => format!("{what} is {kind} here: {why}"),
         None => format!("{what} is {kind} here"),
     };

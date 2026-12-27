@@ -249,8 +249,8 @@ fn main() {
 it points to: `p.x` for `p: &Point` is `(*p).x`. A `&mut T` can be used
 where a `&T` is wanted, and a `&Box<T>` or `&&T` where a `&T` is, by
 following the pointers (*deref coercion*): that's how `sum(rest)` above
-passes a `&Box<List>` as a `&List`. The checker writes these out, as
-`&**rest`, before anything after it sees the program.
+passes a `&Box<List>` as a `&List`. The checker says where, and the borrow
+checker writes them out, as `&**rest`: see "Used as another", below.
 
 A borrow mustn't outlive what it borrows, either. Here `x` is freed at the
 `}`, while `r` still points to it:
@@ -265,6 +265,59 @@ fn main() {
     let _v = *r;
 }
 ```
+
+### Used as another
+
+What's used as another is a value of its own: `m`, a `&mut List` where a
+`&List` is wanted, is `&*m`, borrowed again there, and `m` is what it was.
+Of an argument that's all there is to say. But an expression can also be
+looked at where it is, and then it matters which is there. `&m` lends `m`,
+and where a `&&List` is wanted, `m` is used as a `&List`, so it's the `&*m`
+that's lent:
+
+```rust,error
+use alloc::list::List;
+
+fn get<'a, 'b>(s: &'a &'b List<u64>) -> &'b List<u64> { *s }
+
+fn main() with alloc {
+    let mut a = List::from_slice([1u64, 2, 3].as_slice());
+    let m = &mut a;
+    let r = get(&m);
+    *m = List::new(); // error: cannot assign to `*m` while `*m` is borrowed
+    let _n = r.len();
+}
+```
+
+- **U1 (a value of its own).** Where the checker says that `e`, a `U`, is
+  used as a `T`, whatever looks at `e` is given a `T`. The lowering takes an
+  expression in two ways: for its value (`operand`), where the `T` is made,
+  and for where it is (`place`), where the `U` is. A type is wanted of the
+  `x` of `&x`, of what a `let` takes apart, and of the right side of a
+  comparison, and all three are looked at where they are: by `lent`, which
+  makes the `T` a temporary of its own, if `x` is used as one. No other place
+  has a type that's wanted of it: a method's receiver, what's called or
+  matched, what's before a `.` or a `*`, what's assigned to. And one that's
+  missed doesn't pass for the other. A value that goes anywhere, and the two
+  sides of a comparison, are related to what they should be (`relate`), and a
+  `&mut U` isn't to a `&U`, nor a `&&U`: that stops `t`, and isn't a hole.
+  Until 0.152.5 `&x` and `==` asked `place`, and `relate` took a `&mut` for a
+  `&` (`err_soundness_coerced_lend.t`, `coerced_compare.t`).
+- **U2 (`&mut` lends what's there).** In `&mut p`, of a place `p`, a `U`,
+  nothing's used as another: it's a `&mut U`. Each use as another goes one way.
+  A `&T` is no `&mut T`, and a function that may panic none that can't
+  (docs/07-effects.md); and through a `&mut` of the `T` that `p` could be used
+  as, any `T` can be written, and is in `p` after, as a `U`. A temporary would
+  be sound, of a reference, but what's written would be lost. By `&p` it's
+  fine, as nothing is written through a `&` but what's in a `Cell`, which is
+  used as nothing else; and by `&mut { p }`, which lends a value of its own
+  (`err_soundness_coerced_lend_mut.t`, `err_soundness_fn_lent_mut.t`).
+
+A temporary lives as long as one written there: to the end of the statement,
+or of the block, in `let r: &&u8 = &m;`. So `if first { &m } else { &z }`,
+where a `&&u8` is wanted, is refused, as `&&*m` is: it goes away with its
+branch. `tests/generated/coerced.rs` tries each chain of `&`, `&mut` and `Box`
+in each place where another is wanted.
 
 ### Regions
 

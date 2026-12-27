@@ -345,6 +345,10 @@ What to ask, and of what:
   nothing of its own to say of, never `_ => false`: five walks that ended so forgot arrays, or tuples
   too, and one was a use after free in safe code from 0.35.0 to 0.152.1. A rule about a value is also
   a `Rule` of `tests/generated/holders.rs`, which asks it of one in each thing that can hold it.
+- "Where is this expression?" asks `Builder::lent` wherever the checker wants a type of it, never
+  `Builder::place`, which is where it is before it's used as another. `&x`, a `let`'s pattern and the
+  right side of `==` asked `place`, two of them holes in safe code from 0.60.0 or before to 0.152.4
+  (`docs/05-ownership.md`, "Used as another").
 - "May this bound hold at some instance?" asks `traits::refuted`, which unifies, never `select`,
   which matches.
 - "Does this set of effects have this one?" asks `missing_effects`, never
