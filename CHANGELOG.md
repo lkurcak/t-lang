@@ -1,5 +1,30 @@
 # Changelog
 
+## 0.152.4 (2026-12-27)
+
+`t lsp` keeps up with who types, and outlives a crash.
+
+### Fixed
+
+- `t lsp` checked the program again for each key, each in turn, so in a big
+  program it fell behind: after two seconds of typing in t-fmt's `main.t`, the
+  errors shown were of text that was gone for 17 to 21 s more, and a hover, or
+  formatting as the file is saved, waited as long. It checks what's there once
+  a check ends, 1.0 to 1.2 s after the last key.
+- A program that crashes the checker ended `t lsp`, and the help for every
+  other open file with it. It says so at the top of that program's open files,
+  "`t` crashed, which is a bug in `t`", and goes on.
+- A change of several files, as a rename's, is checked once they've all
+  changed, and not after each, which showed errors of names half renamed.
+
+### Changed
+
+- `t lsp` answers a request about a place in a text that's been typed over
+  since, as a hover, with the error `ContentModified`, unless that text has been
+  checked. A request for hints gets the newest text's.
+- Formatting and the outline, which are of a file's text alone, don't wait for
+  a check, so diagnostics may come after their answer.
+
 ## 0.152.3 (2026-12-27)
 
 `t` writes its temporary files only in directories it made.

@@ -35,7 +35,7 @@ use lsp_types::notification::{
 use lsp_types::request::{
     CodeActionRequest, DocumentHighlightRequest, DocumentSymbolRequest, Formatting, GotoDefinition,
     GotoTypeDefinition, HoverRequest, InlayHintRequest, PrepareRenameRequest, References, Rename,
-    Request as _,
+    Request as _, Shutdown,
 };
 use lsp_types::{
     CodeAction, CodeActionKind, CodeActionOptions, CodeActionOrCommand, CodeActionParams,
@@ -51,18 +51,39 @@ use lsp_types::{
     TextDocumentSyncKind, TextEdit, TypeDefinitionProviderCapability, Uri, WorkspaceEdit,
 };
 use std::cell::RefCell;
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
+use std::time::Duration;
 
 mod library;
 use library::LibrarySources;
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
 
+/// How long the editor has to have said nothing for what's open to be
+/// checked: the changes of a rename in several files come one after another,
+/// and a save right after a change asks for formatting, which needs no check.
+const PAUSE: Duration = Duration::from_millis(5);
+
 pub fn run() -> Result<()> {
-    let mut docs = Docs::new()?;
-    let (conn, io_threads) = Connection::stdio();
+    let docs = Docs::new()?;
+    let (stdio, io_threads) = Connection::stdio();
+    // `stdio` reads a message only once the one before is taken. Taken here
+    // as they come, those behind a check are all there to see when it ends.
+    let (server, editor) = Connection::memory();
+    let conn = Connection {
+        sender: stdio.sender,
+        receiver: server.receiver,
+    };
+    std::thread::spawn(move || {
+        for msg in stdio.receiver {
+            if editor.sender.send(msg).is_err() {
+                break;
+            }
+        }
+    });
     let capabilities = ServerCapabilities {
         // FULL: the editor sends the whole file on every change, not diffs.
         text_document_sync: Some(TextDocumentSyncCapability::Kind(TextDocumentSyncKind::FULL)),
@@ -88,35 +109,7 @@ pub fn run() -> Result<()> {
         ..Default::default()
     };
     conn.initialize(serde_json::to_value(capabilities)?)?;
-
-    let mut published = HashMap::new();
-    // A message the server can't make sense of, such as one with a URI
-    // that isn't one, gets an error, if it's a request, and is otherwise
-    // skipped: it mustn't stop the server, and with it the editor's help
-    // for every other file.
-    for msg in &conn.receiver {
-        match msg {
-            Message::Request(req) => {
-                if conn.handle_shutdown(&req)? {
-                    break;
-                }
-                // Poll dependencies too: clients need not watch files on
-                // disk for a request to see their current contents.
-                refresh_diagnostics(&conn, &docs, &mut published)?;
-                let id = req.id.clone();
-                let response = respond(req, &docs).unwrap_or_else(|e| {
-                    Response::new_err(id, ErrorCode::InvalidParams as i32, e.to_string())
-                });
-                conn.sender.send(response.into())?;
-            }
-            Message::Notification(n) => {
-                if let Err(e) = notify(&conn, n, &mut docs, &mut published) {
-                    eprintln!("t lsp: {e}");
-                }
-            }
-            Message::Response(_) => {}
-        }
-    }
+    serve(&conn, docs)?;
 
     // The writer thread exits once every sender is gone, so `conn` must be
     // dropped before joining or this waits forever.
@@ -125,13 +118,140 @@ pub fn run() -> Result<()> {
     Ok(())
 }
 
-/// Handles notification `n`: a file opened, changed or closed.
+/// Takes up what the editor sends over `conn`, in order, until it says to
+/// stop. A change is only noted: what's open is checked for a request that
+/// needs it, or once nothing more is waiting. So a change that's typed over
+/// by the time a check ends is never checked, and however fast changes come,
+/// the last is checked right after the check it came during.
+///
+/// A message the server can't make sense of, such as one with a URI that
+/// isn't one, gets an error, if it's a request, and is otherwise skipped. A
+/// request it crashes on gets one too. Neither may stop the server, and with
+/// it the editor's help for every other file.
+fn serve(conn: &Connection, mut docs: Docs) -> Result<()> {
+    let mut published = Published::default();
+    let mut waiting = VecDeque::new();
+    // Whether something came that may change what the editor is to be shown.
+    let mut due = false;
+    let is_shutdown =
+        |m: &Message| matches!(m, Message::Request(req) if req.method == Shutdown::METHOD);
+    loop {
+        // `handle_shutdown` takes the `exit` after a `shutdown` itself.
+        while !waiting.back().is_some_and(is_shutdown)
+            && let Ok(msg) = conn.receiver.try_recv()
+        {
+            waiting.push_back(msg);
+        }
+        let Some(msg) = waiting.pop_front() else {
+            if !due {
+                match conn.receiver.recv() {
+                    Ok(msg) => waiting.push_back(msg),
+                    Err(_) => return Ok(()),
+                }
+            } else if let Ok(msg) = conn.receiver.recv_timeout(PAUSE) {
+                waiting.push_back(msg);
+            } else {
+                refresh_diagnostics(conn, &docs, &mut published)?;
+                due = false;
+            }
+            continue;
+        };
+        match msg {
+            Message::Request(req) => {
+                if conn.handle_shutdown(&req)? {
+                    return Ok(());
+                }
+                // The last change waiting to the file it's about.
+                let file = req.params.pointer("/textDocument/uri");
+                let change = (file.is_some())
+                    .then(|| waiting.iter().rposition(|m| changed(m) == file))
+                    .flatten();
+                // Hints are for what's there: of the text as it will be, they
+                // cost no check of it as it is, and are what's wanted.
+                if let Some(change) = change
+                    && req.method == InlayHintRequest::METHOD
+                {
+                    waiting.insert(change + 1, Message::Request(req));
+                    continue;
+                }
+                let typed_over = change.is_some();
+                let of_text_alone = [DocumentSymbolRequest::METHOD, Formatting::METHOD];
+                // Poll dependencies too: clients need not watch files on
+                // disk for a request to see their current contents.
+                due = typed_over || of_text_alone.contains(&req.method.as_str());
+                if !due {
+                    refresh_diagnostics(conn, &docs, &mut published)?;
+                }
+                let id = req.id.clone();
+                let response = match caught(|| respond(req, &docs, typed_over)) {
+                    Ok(Ok(response)) => response,
+                    Ok(Err(e)) => {
+                        let code = match e.is::<TypedOver>() {
+                            true => ErrorCode::ContentModified,
+                            false => ErrorCode::InvalidParams,
+                        };
+                        Response::new_err(id, code as i32, e.to_string())
+                    }
+                    Err(crash) => Response::new_err(id, ErrorCode::InternalError as i32, crash),
+                };
+                conn.sender.send(response.into())?;
+            }
+            Message::Notification(n) => match notify(conn, n, &mut docs, &mut published) {
+                Ok(changed) => due |= changed,
+                Err(e) => eprintln!("t lsp: {e}"),
+            },
+            Message::Response(_) => {}
+        }
+    }
+}
+
+/// The URI of the file `msg` says was changed, if it's a change.
+fn changed(msg: &Message) -> Option<&serde_json::Value> {
+    match msg {
+        Message::Notification(n) if n.method == DidChangeTextDocument::METHOD => {
+            n.params.pointer("/textDocument/uri")
+        }
+        _ => None,
+    }
+}
+
+/// Why a request isn't answered: it takes a check of a text that's been
+/// typed over, with the change to it waiting. It's of a place in that text,
+/// where the new one may have something else, so it can't be answered of the
+/// new one, as hints are.
+#[derive(Debug)]
+struct TypedOver;
+
+impl std::fmt::Display for TypedOver {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("the file has changed since")
+    }
+}
+
+impl std::error::Error for TypedOver {}
+
+/// What `f` gives, or if it panics, what to say of that. The panic's whole
+/// message, with where it was, has gone to stderr, the editor's log. What
+/// `f` writes to that's read again must be right at every step, as
+/// `Docs::cache` is, which an analysis goes in whole.
+fn caught<T>(f: impl FnOnce() -> T) -> std::result::Result<T, String> {
+    catch_unwind(AssertUnwindSafe(f)).map_err(|panic| {
+        let said = (panic.downcast_ref::<String>().map(String::as_str))
+            .or_else(|| panic.downcast_ref::<&str>().copied())
+            .and_then(|m| m.lines().next())
+            .unwrap_or("it said nothing");
+        format!("`t` crashed, which is a bug in `t`: {said}")
+    })
+}
+
+/// Handles notification `n`: a file opened, changed or closed. Whether
+/// diagnostics may change with it, which `refresh_diagnostics` sees to.
 fn notify(
     conn: &Connection,
     n: Notification,
     docs: &mut Docs,
-    published: &mut HashMap<PathBuf, Rc<Analysis>>,
-) -> Result<()> {
+    published: &mut Published,
+) -> Result<bool> {
     match n.method.as_str() {
         DidOpenTextDocument::METHOD => {
             let p: DidOpenTextDocumentParams = serde_json::from_value(n.params)?;
@@ -140,7 +260,6 @@ fn notify(
             if docs.is_library(&doc.uri) {
                 publish(conn, doc.uri, Some(doc.version), Vec::new())?;
             }
-            refresh_diagnostics(conn, docs, published)?;
         }
         DidChangeTextDocument::METHOD => {
             let p: DidChangeTextDocumentParams = serde_json::from_value(n.params)?;
@@ -151,22 +270,37 @@ fn notify(
                 if docs.is_library(&doc.uri) {
                     publish(conn, doc.uri, Some(doc.version), Vec::new())?;
                 }
-                refresh_diagnostics(conn, docs, published)?;
             }
         }
         DidCloseTextDocument::METHOD => {
             let p: DidCloseTextDocumentParams = serde_json::from_value(n.params)?;
             let uri = p.text_document.uri;
-            docs.files.remove(&uri_path(&uri));
+            let path = uri_path(&uri);
+            docs.files.remove(&path);
             publish(conn, uri, None, Vec::new())?;
-            refresh_diagnostics(conn, docs, published)?;
+            published.closed.insert(path);
         }
-        DidChangeWatchedFiles::METHOD | DidSaveTextDocument::METHOD => {
-            refresh_diagnostics(conn, docs, published)?;
-        }
-        _ => {}
+        DidChangeWatchedFiles::METHOD | DidSaveTextDocument::METHOD => {}
+        _ => return Ok(false),
     }
-    Ok(())
+    Ok(true)
+}
+
+/// Crashes, in a test whose program says to in a comment, `when`.
+fn crash_if_told(sources: &Sources, when: &str) {
+    if cfg!(test) && sources.text().contains(&format!("// crash {when}")) {
+        panic!("as the test says\nwith more on another line");
+    }
+}
+
+/// What the editor was last shown.
+#[derive(Default)]
+struct Published {
+    /// The program of each open file, by its root, as checked then.
+    programs: HashMap<PathBuf, Rc<Analysis>>,
+    /// The files closed since, whose diagnostics are gone. One that's open
+    /// again, or in a program that is, may be due the same ones.
+    closed: HashSet<PathBuf>,
 }
 
 /// Every open file, by path: its URI, version and text. By path, as
@@ -215,6 +349,14 @@ struct Inputs<'a> {
 }
 
 impl Inputs<'_> {
+    fn new(docs: &Docs) -> Inputs<'_> {
+        Inputs {
+            docs,
+            seen: RefCell::default(),
+            reads: RefCell::default(),
+        }
+    }
+
     fn input(&self, path: &Path) -> Input {
         let mut seen = self.seen.borrow_mut();
         seen.entry(path.to_owned())
@@ -316,6 +458,24 @@ impl Docs {
         }
     }
 
+    /// What `analyse` gives, if it takes no check.
+    fn analysed(&self, uri: &Uri) -> Option<Rc<Analysis>> {
+        self.text(uri)?;
+        if self.is_library(uri) {
+            return self.cache.borrow().libraries.clone();
+        }
+        self.cached(&uri_path(uri), &Inputs::new(self))
+    }
+
+    /// The program the file at `path` is in, if it was checked with what
+    /// `inputs` reads.
+    fn cached(&self, path: &Path, inputs: &Inputs) -> Option<Rc<Analysis>> {
+        let cache = self.cache.borrow();
+        let (root, discovery) = cache.roots.get(path)?;
+        let a = cache.programs.get(root)?;
+        (inputs.matches(discovery) && inputs.matches(&a.inputs)).then(|| a.clone())
+    }
+
     /// The program the open file at `uri` is in, checked. That's the one
     /// of the nearest `main.t` above it that has it as a module's file, or
     /// of a file the `t.toml` there lists in `programs`, or else the file
@@ -339,6 +499,7 @@ impl Docs {
                                 .collect(),
                             checked,
                             syntax_errors: Vec::new(),
+                            crash: None,
                             inputs: Snapshot::new(),
                         })
                     })
@@ -346,20 +507,24 @@ impl Docs {
             );
         }
         let path = uri_path(uri);
-        let inputs = Inputs {
-            docs: self,
-            seen: RefCell::default(),
-            reads: RefCell::default(),
-        };
-        let mut cache = self.cache.borrow_mut();
-        if let Some((root, discovery)) = cache.roots.get(&path)
-            && inputs.matches(discovery)
-            && let Some(a) = cache.programs.get(root)
-            && inputs.matches(&a.inputs)
-        {
-            return Some(a.clone());
+        let inputs = Inputs::new(self);
+        if let Some(a) = self.cached(&path, &inputs) {
+            return Some(a);
         }
+        let mut cache = self.cache.borrow_mut();
         let read = |p: &Path| inputs.read(p);
+        let load = |root: &Path, text: &str| {
+            let (sources, _) = crate::load::load(root, text, &read);
+            crash_if_told(&sources, "loading");
+            sources
+        };
+        let check = |root: &Path, text: &str| {
+            // As `t check` checks it: no editor lowers it.
+            let checked = crate::check_only_files(root, text, &read);
+            crash_if_told(&checked.sources, "loading");
+            crash_if_told(&checked.sources, "checking");
+            checked
+        };
         let mut dirs = path.parent().into_iter().flat_map(Path::ancestors);
         // A program starts in `main.t`, or a file the `t.toml` beside it
         // lists in `programs`; a library in `lib.t`.
@@ -372,7 +537,8 @@ impl Docs {
                 if first == path {
                     return Some(first);
                 }
-                let (sources, _) = crate::load::load(&first, &text, &read);
+                // One it crashes on loading has no files known but this.
+                let sources = caught(|| load(&first, &text)).ok()?;
                 // Its own file, not a dependency's, which is the
                 // dependency's own to check.
                 let file = sources.file(&path)?;
@@ -391,8 +557,16 @@ impl Docs {
             return Some(a.clone());
         }
         let text = inputs.read(&root).ok()?;
-        // Checked as `t check` checks it: no editor lowers it.
-        let checked = crate::check_only_files(&root, &text, &read);
+        let checked = caught(|| check(&root, &text));
+        let crash = checked.as_ref().err().cloned();
+        // Of a program it crashes on, what's known is which files it has.
+        let checked = checked.unwrap_or_else(|crash| crate::Checked {
+            sources: caught(|| load(&root, &text))
+                .unwrap_or_else(|_| Sources::single(root.clone(), &text)),
+            warnings: Vec::new(),
+            info: Default::default(),
+            result: Err(Error::ty(Span::new(0, 0), crash)),
+        });
         // Recover only the file that strict loading rejected. Tokens keep
         // their program offsets, including those in notes and quick fixes.
         // Loading errors and lexical errors retain the original diagnostic.
@@ -424,6 +598,7 @@ impl Docs {
             root: root.clone(),
             checked,
             syntax_errors,
+            crash,
             uris,
             inputs: inputs.take_snapshot(),
         });
@@ -439,6 +614,8 @@ struct Analysis {
     checked: crate::Checked,
     /// Syntax diagnostics from editor recovery, never a checked program.
     syntax_errors: Vec<Error>,
+    /// What to say, if checking it crashed.
+    crash: Option<String>,
     /// The URI of each of its files, in the order of its sources.
     uris: Vec<Uri>,
     inputs: Snapshot,
@@ -514,12 +691,18 @@ impl Analysis {
     }
 }
 
-fn respond(req: Request, docs: &Docs) -> Result<Response> {
+/// The answer to `req`: if it's `typed_over`, with a change of its file
+/// waiting, only as far as it takes no check.
+fn respond(req: Request, docs: &Docs, typed_over: bool) -> Result<Response> {
+    let analyse = |uri: &Uri| match typed_over {
+        true => docs.analysed(uri).map(Some).ok_or(TypedOver),
+        false => Ok(docs.analyse(uri)),
+    };
     match req.method.as_str() {
         CodeActionRequest::METHOD => {
             let p: CodeActionParams = serde_json::from_value(req.params)?;
             let uri = &p.text_document.uri;
-            let actions = match docs.analyse(uri) {
+            let actions = match analyse(uri)? {
                 Some(a) => code_actions(&a, uri, p.range),
                 None => Vec::new(),
             };
@@ -529,7 +712,7 @@ fn respond(req: Request, docs: &Docs) -> Result<Response> {
             let p: HoverParams = serde_json::from_value(req.params)?;
             let at = p.text_document_position_params;
             let uri = &at.text_document.uri;
-            let hover = docs.analyse(uri).and_then(|a| {
+            let hover = analyse(uri)?.and_then(|a| {
                 let note = a.info().note_at(a.offset(uri, at.position)?)?;
                 // The signature, then the doc comment, as rust-analyzer
                 // shows them.
@@ -553,7 +736,7 @@ fn respond(req: Request, docs: &Docs) -> Result<Response> {
             let p: GotoDefinitionParams = serde_json::from_value(req.params)?;
             let at = p.text_document_position_params;
             let uri = &at.text_document.uri;
-            let def = docs.analyse(uri).and_then(|a| {
+            let def = analyse(uri)?.and_then(|a| {
                 let offset = a.offset(uri, at.position)?;
                 let location = match a.info().note_at(offset) {
                     // A module in a file of its own goes to its file.
@@ -573,7 +756,7 @@ fn respond(req: Request, docs: &Docs) -> Result<Response> {
             let p: GotoDefinitionParams = serde_json::from_value(req.params)?;
             let at = p.text_document_position_params;
             let uri = &at.text_document.uri;
-            let defs = docs.analyse(uri).and_then(|a| {
+            let defs = analyse(uri)?.and_then(|a| {
                 let spans = type_definitions(a.info(), a.offset(uri, at.position)?);
                 let locations: Vec<Location> = spans.into_iter().map(|s| a.location(s)).collect();
                 (!locations.is_empty()).then_some(GotoDefinitionResponse::Array(locations))
@@ -584,7 +767,7 @@ fn respond(req: Request, docs: &Docs) -> Result<Response> {
             let p: ReferenceParams = serde_json::from_value(req.params)?;
             let at = p.text_document_position;
             let uri = &at.text_document.uri;
-            let refs = docs.analyse(uri).and_then(|a| {
+            let refs = analyse(uri)?.and_then(|a| {
                 let def = a.info().note_at(a.offset(uri, at.position)?)?.def?;
                 let spans = a.info().occurrences(def).into_iter();
                 let spans = spans.filter(|&s| p.context.include_declaration || s != def);
@@ -600,7 +783,7 @@ fn respond(req: Request, docs: &Docs) -> Result<Response> {
             let p: DocumentHighlightParams = serde_json::from_value(req.params)?;
             let at = p.text_document_position_params;
             let uri = &at.text_document.uri;
-            let highlights = docs.analyse(uri).and_then(|a| {
+            let highlights = analyse(uri)?.and_then(|a| {
                 let def = a.info().note_at(a.offset(uri, at.position)?)?.def?;
                 // Only those in this file: highlights are for one.
                 let highlights = a.info().occurrences(def).into_iter().filter_map(|span| {
@@ -619,7 +802,7 @@ fn respond(req: Request, docs: &Docs) -> Result<Response> {
         PrepareRenameRequest::METHOD => {
             let at: TextDocumentPositionParams = serde_json::from_value(req.params)?;
             let uri = &at.text_document.uri;
-            let Some(a) = docs.analyse(uri) else {
+            let Some(a) = analyse(uri)? else {
                 return Ok(Response::new_ok(req.id, ()));
             };
             let target = renaming(&a).and_then(|(sources, prog, info)| {
@@ -639,7 +822,7 @@ fn respond(req: Request, docs: &Docs) -> Result<Response> {
             let p: RenameParams = serde_json::from_value(req.params)?;
             let at = p.text_document_position;
             let uri = &at.text_document.uri;
-            let Some(a) = docs.analyse(uri) else {
+            let Some(a) = analyse(uri)? else {
                 return Ok(Response::new_ok(req.id, ()));
             };
             let edits = renaming(&a).and_then(|(sources, prog, info)| {
@@ -669,7 +852,7 @@ fn respond(req: Request, docs: &Docs) -> Result<Response> {
         InlayHintRequest::METHOD => {
             let p: InlayHintParams = serde_json::from_value(req.params)?;
             let uri = &p.text_document.uri;
-            let hints = match docs.analyse(uri) {
+            let hints = match analyse(uri)? {
                 Some(a) => inlay_hints(&a, uri, p.range),
                 None => Vec::new(),
             };
@@ -719,6 +902,9 @@ fn respond(req: Request, docs: &Docs) -> Result<Response> {
 /// Renaming uses the same checked AST as the other semantic requests.
 /// The proposed edits are still checked separately by `rename::rename`.
 fn renaming(a: &Analysis) -> std::result::Result<(&Sources, &Program, &Info), String> {
+    if let Some(crash) = &a.crash {
+        return Err(crash.clone());
+    }
     let program = a.checked.result.as_ref().map_err(|e| {
         let kind = match e.phase {
             Phase::Syntax => "syntax",
@@ -757,11 +943,13 @@ fn publish(
 /// Reconcile every open file's current program before clearing diagnostics.
 /// An edit can detach an open module or attach a previously standalone one;
 /// publishing one root at a time would clear another program's diagnostics.
-fn refresh_diagnostics(
-    conn: &Connection,
-    docs: &Docs,
-    published: &mut HashMap<PathBuf, Rc<Analysis>>,
-) -> Result<()> {
+/// If it crashes, what's published is as it was.
+fn refresh_diagnostics(conn: &Connection, docs: &Docs, published: &mut Published) -> Result<()> {
+    caught(|| republish(conn, docs, published)).unwrap_or(Ok(()))
+}
+
+/// What `refresh_diagnostics` does, but for a crash.
+fn republish(conn: &Connection, docs: &Docs, published: &mut Published) -> Result<()> {
     let mut current = HashMap::new();
     let mut paths: Vec<_> = docs.files.keys().collect();
     paths.sort();
@@ -773,10 +961,12 @@ fn refresh_diagnostics(
             current.insert(a.root.clone(), a);
         }
     }
-    if current.len() == published.len()
+    let shown = &published.programs;
+    if published.closed.is_empty()
+        && current.len() == shown.len()
         && current
             .iter()
-            .all(|(root, a)| published.get(root).is_some_and(|old| Rc::ptr_eq(old, a)))
+            .all(|(root, a)| shown.get(root).is_some_and(|old| Rc::ptr_eq(old, a)))
     {
         return Ok(());
     }
@@ -786,23 +976,23 @@ fn refresh_diagnostics(
         let files = a.sources().files().iter().filter(|f| !f.is_library());
         files.map(|f| f.path.clone()).collect::<Vec<_>>()
     };
-    let before: HashMap<_, _> = published
+    let before: HashMap<_, _> = shown
         .values()
         .flat_map(|a| {
             let files = a.sources().files().iter().filter(|f| !f.is_library());
             files.map(|f| (f.path.clone(), a.location(f.span()).uri))
         })
         .collect();
-    let mut affected = HashSet::new();
+    let mut affected = published.closed.clone();
     for (root, a) in &current {
-        if !published.get(root).is_some_and(|old| Rc::ptr_eq(old, a)) {
+        if !shown.get(root).is_some_and(|old| Rc::ptr_eq(old, a)) {
             affected.extend(on_disk(a));
-            if let Some(old) = published.get(root) {
+            if let Some(old) = shown.get(root) {
                 affected.extend(on_disk(old));
             }
         }
     }
-    for (root, old) in published.iter() {
+    for (root, old) in shown {
         if !current.contains_key(root) {
             affected.extend(on_disk(old));
         }
@@ -839,13 +1029,31 @@ fn refresh_diagnostics(
     let mut cache = docs.cache.borrow_mut();
     cache.roots.retain(|path, _| docs.files.contains_key(path));
     cache.programs.retain(|root, _| current.contains_key(root));
-    *published = current;
+    published.programs = current;
+    published.closed.clear();
     Ok(())
 }
 
 /// Every diagnostic in the file at `uri` of the program `a` is about, each
 /// with its fixes.
 fn diagnose(a: &Analysis, uri: &Uri) -> Vec<(Diagnostic, Vec<Fix>)> {
+    crash_if_told(a.sources(), "diagnosing");
+    if let Some(crash) = &a.crash {
+        // At the top of each that's open: where in the program it was isn't
+        // known, and one that isn't open may be a dependency's.
+        let read = a.inputs.get(&uri_path(uri));
+        let open = read.is_some_and(|input| input.document.is_some());
+        let diagnostic = Diagnostic {
+            severity: Some(DiagnosticSeverity::ERROR),
+            source: Some("t".to_string()),
+            message: crash.clone(),
+            ..Default::default()
+        };
+        return open
+            .then_some((diagnostic, Vec::new()))
+            .into_iter()
+            .collect();
+    }
     let mut out: Vec<_> = a
         .checked
         .warnings
@@ -1437,7 +1645,8 @@ mod tests {
         ] {
             let mut params = extra;
             params["textDocument"] = serde_json::json!({"uri": main});
-            let response = respond(Request::new(1.into(), method.into(), params), &docs).unwrap();
+            let response =
+                respond(Request::new(1.into(), method.into(), params), &docs, false).unwrap();
             assert!(response.response_result.is_ok(), "{response:?}");
             assert!(Rc::ptr_eq(&a, &docs.analyse(&main).unwrap()));
         }
@@ -1483,6 +1692,286 @@ mod tests {
         let closed = docs.analyse(&main).unwrap();
         assert!(closed.checked.result.is_err());
         assert!(!Rc::ptr_eq(&restored, &closed));
+    }
+
+    /// What the server sends of `messages`, every one of which is waiting as
+    /// it starts: a method, the file it's about, by name, and what else its
+    /// `params` have. A request's `id` is its place among them. Then the
+    /// editor is gone.
+    fn served(messages: &[(&str, &str, serde_json::Value)]) -> Vec<Message> {
+        let (server, editor) = Connection::memory();
+        for (id, (method, name, more)) in messages.iter().enumerate() {
+            let mut params = serde_json::json!({"textDocument": {"uri": uri_of(name)}});
+            for (key, value) in more.as_object().unwrap() {
+                match key.as_str() {
+                    "text" if *method == DidChangeTextDocument::METHOD => {
+                        params["contentChanges"] = serde_json::json!([{"text": value}]);
+                    }
+                    "text" | "version" => params["textDocument"][key] = value.clone(),
+                    _ => params[key] = value.clone(),
+                }
+            }
+            params["textDocument"]["languageId"] = "t".into();
+            let method = method.to_string();
+            let msg: Message = match method.starts_with("textDocument/did") {
+                true => Notification { method, params }.into(),
+                false => Request::new((id as i32).into(), method, params).into(),
+            };
+            editor.sender.send(msg).unwrap();
+        }
+        drop(editor.sender);
+        serve(&server, Docs::new().unwrap()).unwrap();
+        drop(server);
+        editor.receiver.into_iter().collect()
+    }
+
+    /// The URI of the file called `name` in a directory that isn't there.
+    fn uri_of(name: &str) -> String {
+        let dir = std::env::temp_dir().join(format!("t-lsp-served-{}", std::process::id()));
+        path_uri(&dir.join(name)).to_string()
+    }
+
+    fn open(version: i32, text: &str) -> serde_json::Value {
+        serde_json::json!({"version": version, "text": text})
+    }
+
+    /// A position, a range and a context, for whichever a request takes.
+    fn at(line: u32, character: u32) -> serde_json::Value {
+        let at = serde_json::json!({"line": line, "character": character});
+        serde_json::json!({
+            "position": at, "range": {"start": at, "end": at}, "context": {"diagnostics": []},
+            "options": {"tabSize": 4, "insertSpaces": true}, "newName": "renamed",
+        })
+    }
+
+    /// `sent`, in short: of each diagnostics published, the file's name, its
+    /// version, and the first line of each one's message; of each answer,
+    /// its request's `id`, and `ok` or the error's code.
+    fn short(sent: &[Message]) -> Vec<String> {
+        let line = |msg: &Message| match msg {
+            Message::Notification(n) => {
+                let p: PublishDiagnosticsParams = serde_json::from_value(n.params.clone()).unwrap();
+                let path = uri_path(&p.uri);
+                let mut line = path.file_name().unwrap().to_str().unwrap().to_string();
+                if let Some(v) = p.version {
+                    line += &format!(" {v}");
+                }
+                for d in &p.diagnostics {
+                    line += &format!(": {}", d.message.lines().next().unwrap());
+                }
+                line
+            }
+            Message::Response(r) => match &r.response_result {
+                Ok(_) => format!("{} ok", r.id),
+                Err(e) => format!("{} {}", r.id, e.code),
+            },
+            Message::Request(_) => unreachable!("the server asks nothing"),
+        };
+        sent.iter().map(line).collect()
+    }
+
+    const OPEN: &str = DidOpenTextDocument::METHOD;
+    const CHANGE: &str = DidChangeTextDocument::METHOD;
+    const CLOSE: &str = DidCloseTextDocument::METHOD;
+    const HOVER: &str = HoverRequest::METHOD;
+    const HINTS: &str = InlayHintRequest::METHOD;
+
+    const BAD: &str = "fn main() { let _x: bool = 1; }\n";
+    const EXPECTED: &str = "type error: expected `bool`, found `{integer}`";
+
+    #[test]
+    fn a_request_of_a_text_typed_over_is_answered_only_if_it_takes_no_check() {
+        let good = "fn main() {}\n";
+        // The editor asks after each change: only the last is checked.
+        let asking = |method| {
+            served(&[
+                (OPEN, "a.t", open(1, good)),
+                (method, "a.t", at(0, 0)),
+                (CHANGE, "a.t", open(2, BAD)),
+                (method, "a.t", at(0, 0)),
+                (CHANGE, "a.t", open(3, "fn main() { let _n = 1u8; }\n")),
+                (method, "a.t", at(0, 18)),
+            ])
+        };
+        let sent = asking(HOVER);
+        assert_eq!(short(&sent), ["1 -32801", "3 -32801", "a.t 3", "5 ok"]);
+        // Hints are of the last, whichever they were asked of.
+        let sent = asking(HINTS);
+        assert_eq!(short(&sent), ["a.t 3", "3 ok", "1 ok", "5 ok"]);
+        let Message::Response(hints) = &sent[3] else {
+            unreachable!("an answer")
+        };
+        let hints = hints.response_result.as_ref().unwrap();
+        assert_eq!(hints[0]["label"], ": u8", "{hints}");
+
+        // One of another file is answered, with a check, and then so is one
+        // of this file: the text it's of has been checked.
+        let sent = served(&[
+            (
+                OPEN,
+                "main.t",
+                open(1, "mod util;\nfn main() { util::f(); }\n"),
+            ),
+            (OPEN, "util.t", open(1, "pub fn f() {}\n")),
+            (HOVER, "main.t", at(1, 3)),
+            (HOVER, "util.t", at(0, 7)),
+            (CHANGE, "util.t", open(2, "pub fn f() { }\n")),
+            (HOVER, "util.t", at(0, 7)),
+        ]);
+        let published = [
+            "main.t 1", "util.t 1", "2 ok", "3 ok", "main.t 1", "util.t 2", "5 ok",
+        ];
+        assert_eq!(short(&sent), published);
+        let Message::Response(hover) = &sent[3] else {
+            unreachable!("an answer")
+        };
+        let hover = hover.response_result.as_ref().unwrap();
+        assert!(hover.to_string().contains("fn f: fn()"), "{hover}");
+    }
+
+    #[test]
+    fn changes_of_several_files_are_checked_together() {
+        // A rename in two files: between the changes, neither has it right.
+        let sent = served(&[
+            (
+                OPEN,
+                "main.t",
+                open(1, "mod util;\nfn main() { util::f(); }\n"),
+            ),
+            (OPEN, "util.t", open(1, "pub fn f() {}\n")),
+            (
+                CHANGE,
+                "main.t",
+                open(2, "mod util;\nfn main() { util::g(); }\n"),
+            ),
+            (CHANGE, "util.t", open(2, "pub fn g() {}\n")),
+        ]);
+        assert_eq!(short(&sent), ["main.t 2", "util.t 2"]);
+    }
+
+    #[test]
+    fn a_request_of_the_text_alone_waits_for_no_check() {
+        for method in [Formatting::METHOD, DocumentSymbolRequest::METHOD] {
+            let sent = served(&[
+                (OPEN, "a.t", open(1, "fn main() {}\n")),
+                (CHANGE, "a.t", open(2, "fn  main() { let _x: bool = 1; }\n")),
+                (method, "a.t", at(0, 0)),
+            ]);
+            let checked = format!("a.t 2: {EXPECTED}");
+            assert_eq!(short(&sent), ["2 ok", &checked], "{method}");
+            // Of the text as changed.
+            let Message::Response(r) = &sent[0] else {
+                unreachable!("an answer")
+            };
+            let r = r.response_result.as_ref().unwrap();
+            assert_ne!(*r, serde_json::json!([]), "{method}");
+        }
+    }
+
+    #[test]
+    fn a_file_closed_and_opened_again_gets_its_diagnostics_back() {
+        // As it was, version and all, so what was checked still holds.
+        let sent = served(&[
+            (OPEN, "a.t", open(1, BAD)),
+            (HOVER, "a.t", at(0, 0)),
+            (CLOSE, "a.t", serde_json::json!({})),
+            (OPEN, "a.t", open(1, BAD)),
+            (HOVER, "a.t", at(0, 0)),
+            (HOVER, "a.t", at(0, 0)),
+        ]);
+        let shown = format!("a.t 1: {EXPECTED}");
+        // Once, and not again at the next request.
+        let all = [&shown, "1 ok", "a.t", &shown, "4 ok", "5 ok"];
+        assert_eq!(short(&sent), all);
+    }
+
+    #[test]
+    fn an_exit_right_behind_a_shutdown_ends_the_server() {
+        let (server, editor) = Connection::memory();
+        let params = serde_json::json!({"textDocument":
+            {"uri": uri_of("a.t"), "languageId": "t", "version": 1, "text": BAD}});
+        let open = Notification::new(OPEN.into(), params);
+        let shutdown = Request::new(1.into(), Shutdown::METHOD.into(), ());
+        let exit = Notification::new("exit".into(), ());
+        for msg in [open.into(), shutdown.into(), exit.into()] {
+            editor.sender.send(msg).unwrap();
+        }
+        serve(&server, Docs::new().unwrap()).unwrap();
+        drop(server);
+        // And nothing's checked first.
+        let sent: Vec<Message> = editor.receiver.into_iter().collect();
+        assert_eq!(short(&sent), ["1 ok"]);
+    }
+
+    /// What the tests' crashes say (`crash_if_told`), its first line.
+    const CRASHED: &str = "`t` crashed, which is a bug in `t`: as the test says";
+
+    #[test]
+    fn a_crash_is_said_of_its_program_and_the_others_go_on() {
+        let bad = format!("other.t 1: {EXPECTED}");
+        for when in ["loading", "checking"] {
+            let crash = format!("fn main() {{}} // crash {when}\n");
+            let sent = served(&[
+                (OPEN, "crash.t", open(1, &crash)),
+                (OPEN, "other.t", open(1, BAD)),
+                (HOVER, "other.t", at(0, 3)),
+                (HOVER, "crash.t", at(0, 3)),
+                (Rename::METHOD, "crash.t", at(0, 3)),
+                (CHANGE, "crash.t", open(2, "fn main() {}\n")),
+                (HOVER, "crash.t", at(0, 3)),
+            ]);
+            let failed = format!("4 {}", ErrorCode::RequestFailed as i32);
+            let crashed = format!("crash.t 1: {CRASHED}");
+            let all = [&crashed, &bad, "2 ok", "3 ok", &failed, "crash.t 2", "6 ok"];
+            assert_eq!(short(&sent), all, "{when}");
+            let Message::Response(r) = &sent[4] else {
+                unreachable!("an answer")
+            };
+            assert_eq!(r.response_result.as_ref().unwrap_err().message, CRASHED);
+        }
+    }
+
+    #[test]
+    fn a_crash_is_shown_in_each_open_file_of_the_program() {
+        let main = "mod util;\nmod shut;\nfn main() { util::f(); }\n";
+        let docs = |when: &str| {
+            let mut docs = Docs::new().unwrap();
+            docs.open(&uri_of("main.t").parse().unwrap(), 1, main.into());
+            let util = format!("pub fn f() {{}} // crash {when}\n");
+            docs.open(&uri_of("util.t").parse().unwrap(), 1, util);
+            docs
+        };
+        for when in ["loading", "checking"] {
+            let docs = docs(when);
+            for name in ["main.t", "util.t"] {
+                let uri = uri_of(name).parse().unwrap();
+                let a = docs.analyse(&uri).unwrap();
+                let found = diagnose(&a, &uri);
+                assert_eq!(found.len(), 1, "{when} {name}: {found:?}");
+                assert_eq!(found[0].0.message, CRASHED);
+                assert_eq!(found[0].0.range, Range::default());
+                // Kept, so it isn't checked, to crash again, at each request.
+                assert!(Rc::ptr_eq(&a, &docs.analyse(&uri).unwrap()));
+                // `shut.t`, which isn't open, isn't said to have crashed it.
+                let shut = uri_of("shut.t").parse().unwrap();
+                assert!(diagnose(&a, &shut).is_empty(), "{when} {name}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_crash_at_a_request_is_its_answer() {
+        let sent = served(&[
+            (OPEN, "a.t", open(1, "fn main() {} // crash diagnosing\n")),
+            (CodeActionRequest::METHOD, "a.t", at(0, 0)),
+            (HOVER, "a.t", at(0, 3)),
+        ]);
+        let crashed = format!("1 {}", ErrorCode::InternalError as i32);
+        assert_eq!(short(&sent), [&crashed, "2 ok"]);
+        let Message::Response(r) = &sent[0] else {
+            unreachable!("an answer")
+        };
+        assert_eq!(r.response_result.as_ref().unwrap_err().message, CRASHED);
     }
 
     #[test]
