@@ -156,7 +156,7 @@ mod tests {
     /// What's kept is taken whole, and taking it touches it.
     #[test]
     fn what_is_kept_is_taken_and_touched() {
-        let dir = crate::scratch_dir("cache");
+        let dir = crate::scratch_dir("cache").unwrap();
         let (made, entry, out) = (dir.join("made"), dir.join("entry"), dir.join("out"));
         assert!(!take(&entry, &out));
         std::fs::write(&made, "a program").unwrap();
@@ -185,7 +185,7 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn what_is_taken_runs_while_others_start_programs() {
-        let dir = crate::scratch_dir("cache-busy");
+        let dir = crate::scratch_dir("cache-busy").unwrap();
         let entry = dir.join("entry");
         std::fs::write(&entry, "#!/bin/sh\n").unwrap();
         std::fs::set_permissions(&entry, std::os::unix::fs::PermissionsExt::from_mode(0o755))

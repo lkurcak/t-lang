@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.152.3 (2026-12-27)
+
+`t` writes its temporary files only in directories it made.
+
+### Fixed
+
+- On a Linux machine with other users, `t run`, `t build` and `t test` took a
+  temporary directory that was there already, named by their process's number,
+  which any of them could make beforehand. A link in it had `t` write its C
+  over any file of yours, and the program it compiled there was theirs to
+  replace before it ran. It now makes its own, which only you can write in.
+
+### Changed
+
+- A `TMPDIR` that isn't there is an error, "cannot make `..`", where `t` made
+  it.
+
 ## 0.152.2 (2026-12-27)
 
 What's true of a value is true of it in a tuple or an array.

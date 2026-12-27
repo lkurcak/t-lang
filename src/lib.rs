@@ -941,7 +941,7 @@ pub fn test_native(
     if !tests.is_empty() {
         let symbols: Vec<String> = tests.iter().map(|t| t.symbol.clone()).collect();
         let c = cgen::emit_tests(&program, &sources, options, &symbols, &ptx);
-        let dir = scratch_dir("test");
+        let dir = scratch_dir("test").map_err(cgen::CompileError::Failed)?;
         let exe = dir.join("tests");
         let result = cgen::compile_linked(&c, &exe, Target::Hosted, &linked, &[]).map(|()| {
             (tests.iter().enumerate())
@@ -961,7 +961,7 @@ pub fn test_native(
     let mut blessed = None;
     if let Some((at, transcript)) = transcript_of(path) {
         let dir = program_dir(path);
-        let scratch = scratch_dir("runs");
+        let scratch = scratch_dir("runs").map_err(cgen::CompileError::Failed)?;
         // Built, and so run, only if there's something to run.
         let mut built: Option<Result<PathBuf, cgen::CompileError>> = None;
         let mut run = |command: &runs::Command, input: Option<&Path>| {
@@ -1078,18 +1078,30 @@ fn run_test(exe: &Path, i: usize, span: error::Span, panics: bool) -> Option<Fai
     }
 }
 
-/// A new directory of its own in the system's, for a compiled program,
-/// named for `what` it's for: whoever makes it removes it.
-pub fn scratch_dir(what: &str) -> PathBuf {
+/// A new directory of its own in the system's for temporary files, named
+/// for `what` it's for: whoever makes it removes it, if it's to go. The
+/// system's can be shared by other users, who can tell what a process
+/// would name its own: so it's one that wasn't there, and only its user
+/// can write in it, as `t` runs what it writes there.
+pub fn scratch_dir(what: &str) -> Result<PathBuf, String> {
     use std::sync::atomic::{AtomicUsize, Ordering};
     static N: AtomicUsize = AtomicUsize::new(0);
-    let dir = std::env::temp_dir().join(format!(
-        "t-lang-{what}-{}-{}",
-        std::process::id(),
-        N.fetch_add(1, Ordering::Relaxed)
-    ));
-    let _ = std::fs::create_dir_all(&dir);
-    dir
+    loop {
+        let dir = std::env::temp_dir().join(format!(
+            "t-lang-{what}-{}-{}",
+            std::process::id(),
+            N.fetch_add(1, Ordering::Relaxed)
+        ));
+        #[cfg_attr(not(unix), allow(unused_mut))]
+        let mut new = std::fs::DirBuilder::new();
+        #[cfg(unix)]
+        std::os::unix::fs::DirBuilderExt::mode(&mut new, 0o700);
+        match new.create(&dir) {
+            Ok(()) => return Ok(dir),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+            Err(e) => return Err(format!("cannot make `{}`: {e}", dir.display())),
+        }
+    }
 }
 
 /// The stack each thread of the interpreter's runs on (see `on_big_stack`).

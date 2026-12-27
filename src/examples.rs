@@ -363,7 +363,10 @@ fn compiled(
         Ok(c) => c,
         Err(e) => return Some(Failure::Error(e)),
     };
-    let dir = crate::scratch_dir("example");
+    let dir = match crate::scratch_dir("example") {
+        Ok(dir) => dir,
+        Err(e) => return Some(Failure::Said(format!("error: {e}"))),
+    };
     let exe = dir.join("example");
     let linked = crate::links(program);
     let failure = match cgen::compile_linked(&c, &exe, Target::Hosted, &linked, &[]) {

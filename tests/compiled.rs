@@ -268,7 +268,7 @@ fn same(
     // On top of what it inherits, such as a sanitizer's options: so a
     // program reads only the variables its test gives.
     // A directory of its own, holding the files it starts with.
-    let cwd = t_lang::scratch_dir("files");
+    let cwd = t_lang::scratch_dir("files").unwrap();
     for (path, bytes) in &want.files {
         fs::write(cwd.join(path), bytes).unwrap();
     }

@@ -309,7 +309,13 @@ fn run_compiled(
             return ExitCode::FAILURE;
         }
     };
-    let dir = t_lang::scratch_dir("run");
+    let dir = match t_lang::scratch_dir("run") {
+        Ok(dir) => dir,
+        Err(e) => {
+            eprintln!("error: {e}");
+            return ExitCode::FAILURE;
+        }
+    };
     let stem = path.file_stem().map_or("main".into(), |s| s.to_owned());
     let exe = dir.join(stem);
     let linked = t_lang::cgen::compile_linked(&c, &exe, t_lang::Target::Hosted, &built.links, &[]);
