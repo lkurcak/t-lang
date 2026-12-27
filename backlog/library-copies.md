@@ -29,11 +29,15 @@ same goes for one that's open when the server alone restarts, as after an upgrad
 [The patch](library-copies/copies.patch) puts them in `t`'s cache, beside the packages from git:
 `~/.cache/t-lang/sources/<a hash of them>/`, written beside and moved there whole, as a checkout is. A
 server whose libraries are there already writes nothing. With no cache it can write in, it does as
-today. The README and `docs/analysis.md` say so in it, and the tests' servers have a cache of their
-own.
+today. The README and `docs/analysis.md` say so in it, and `tests/lsp.rs`'s servers have a cache of
+their own (the unit tests of `src/lsp.rs` write one copy to that of who runs them).
 
-- Its test fails on 0.152.4, with the error above.
-- Twenty servers started at once with no cache left one directory, whole.
+- A test that a library's file is still one in the next server fails on 0.152.4, with the error above.
+- Sixteen servers started at once in one process, a test too, and twenty in processes of their own, left
+  one directory, whole.
+- A unit test asked for a directory for each server
+  (`library_copies_preserve_every_embedded_byte_and_have_separate_identities`), so that no build takes
+  another's copies for its own. The hash sees to that, and the test asks for it another way now.
 - A directory stays for each `t` whose libraries differ, as each `rev` of a package does.
 
 ## `t run`, when it's interrupted
