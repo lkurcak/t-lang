@@ -1,0 +1,176 @@
+diff --git a/src/check/expr.rs b/src/check/expr.rs
+index 018404b..41e87d4 100644
+--- a/src/check/expr.rs
++++ b/src/check/expr.rs
+@@ -1520,8 +1520,9 @@ impl Checker {
+                 }
+                 (sig.params, *sig.ret)
+             }
+-            t @ Type::Var(_) if self.int_var(&t) => {
+-                return Err(Error::ty(f.span, "`{integer}` is not a function"));
++            t @ Type::Var(_) if self.int_var(&t) || self.float_var(&t) => {
++                let t = self.shown(&t);
++                return Err(Error::ty(f.span, format!("`{t}` is not a function")));
+             }
+             Type::Var(_) => {
+                 let params: Vec<Type> = args
+diff --git a/src/check/traits/prove.rs b/src/check/traits/prove.rs
+index 46245df..a3b8f97 100644
+--- a/src/check/traits/prove.rs
++++ b/src/check/traits/prove.rs
+@@ -130,7 +130,7 @@ impl Checker {
+     ) -> Result<(), Error> {
+         let ty = self.solved(&pred.ty);
+         // What a closure implements is known only once its captures are.
+-        let later = self.has_unsettled_closure(&ty);
++        let later = self.has_unsettled_closure(&ty) && !no_closure_is(&ty, &pred.trait_name);
+         let o = Obligation {
+             pred: Pred {
+                 ty,
+@@ -333,7 +333,10 @@ impl Checker {
+         let mut found: Option<(u8, Error)> = None;
+         for mut o in std::mem::take(&mut self.obligations) {
+             o.pred.ty = self.solved(&o.pred.ty);
+-            if early && self.waits_for_effects(&o.pred.ty) {
++            if early
++                && self.waits_for_effects(&o.pred.ty)
++                && !no_closure_is(&o.pred.ty, &o.pred.trait_name)
++            {
+                 self.obligations.push(o);
+                 continue;
+             }
+@@ -424,6 +427,14 @@ impl Checker {
+     }
+ }
+ 
++/// Is `t` a closure, and `tr` a trait that none implements, whatever it
++/// captures and whatever its calls do? `Iterator` of the `f` of a `for x in
++/// f`, that nobody called: it's said at once, as what's asked of its items,
++/// which are none, comes before any of that is known.
++fn no_closure_is(t: &Type, tr: &str) -> bool {
++    matches!(t, Type::Adt(s, ..) if crate::types::is_closure(s)) && !crate::traits::closures_may(tr)
++}
++
+ /// Why the checker has to prove an obligation, for saying what's wrong if
+ /// it can't.
+ #[derive(Debug, Clone)]
+diff --git a/src/parser.rs b/src/parser.rs
+index 1214066..5f51fb0 100644
+--- a/src/parser.rs
++++ b/src/parser.rs
+@@ -3788,6 +3788,13 @@ impl Parser {
+             ));
+         }
+         let span = alts[0].span.to(alts[alts.len() - 1].span);
++        // `a | (b | c)` is `a | b | c`: no alternative is alternatives.
++        let alts = (alts.into_iter())
++            .flat_map(|a| match a.kind {
++                PatternKind::Or(more) => more,
++                _ => vec![a],
++            })
++            .collect();
+         Ok(Pattern {
+             kind: PatternKind::Or(alts),
+             span,
+diff --git a/src/traits.rs b/src/traits.rs
+index 811fd1c..60a1728 100644
+--- a/src/traits.rs
++++ b/src/traits.rs
+@@ -1169,6 +1169,12 @@ pub fn builtin_arm<'t>(tr: &str, ty: &'t Type) -> Option<Arm<'t>> {
+     Some(arm)
+ }
+ 
++/// May a closure implement trait `tr`, by what it captures? No other is
++/// implemented by any.
++pub(crate) fn closures_may(tr: &str) -> bool {
++    matches!(tr, DISCARD | COPY | SEND | SYNC) || FnKind::of(tr).is_some()
++}
++
+ /// `Traits::implements`, with the bounds in scope in `anon.env`: also
+ /// what `project` asks of a blanket impl's bounds at a rigid type.
+ pub(crate) fn implements_at(
+@@ -1209,13 +1215,18 @@ pub(crate) fn implements_at(
+     if let Type::Adt(symbol, ..) = ty
+         && let Some(c) = anon.closures.get(symbol)
+     {
++        // Nothing else, whatever it captures: `for x in f`, of an `f`
++        // that nobody called, asks before that's known.
++        if !closures_may(tr) {
++            return Err(fail());
++        }
+         let Some(kind) = c.kind else {
+             unreachable!("`{ty}: {tr}` asked before the closure's captures were known")
+         };
+-        return match (tr, FnKind::of(tr)) {
+-            (DISCARD | COPY | SEND | SYNC, _) => all(&c.fields_at(ty).iter().collect::<Vec<_>>()),
+-            (_, Some(wanted)) if kind <= wanted => Ok(Source::Builtin),
+-            _ => Err(fail()),
++        return match FnKind::of(tr) {
++            None => all(&c.fields_at(ty).iter().collect::<Vec<_>>()),
++            Some(wanted) if kind <= wanted => Ok(Source::Builtin),
++            Some(_) => Err(fail()),
+         };
+     }
+     // What an opaque type's bounds say it implements, it does; or it
+diff --git a/tests/fmt.rs b/tests/fmt.rs
+index 9796c75..5a4584c 100644
+--- a/tests/fmt.rs
++++ b/tests/fmt.rs
+@@ -494,6 +494,22 @@ fn fmt_body(body: &str) -> String {
+     body.join("\n") + "\n"
+ }
+ 
++/// Alternatives in parentheses among others are more of them, and the
++/// checker takes them as that: `1 | (2 | 3)` stopped it (since 0.74.0).
++#[test]
++fn alternatives_of_alternatives_are_one_list() {
++    let src = "\
++fn main() {
++    let _x = match (1u8, true) { ((1 | 2) | (3 | (4 | 5)), true) => 1u8, _ => 0 };
++}
++";
++    let out = fmt(src);
++    assert!(out.contains("(1 | 2 | 3 | 4 | 5, true) => 1u8,"), "{out}");
++    for src in [src, &out] {
++        assert!(t_lang::check_source(src).result.is_ok(), "{src}");
++    }
++}
++
+ #[test]
+ fn lines_break_after_100_columns() {
+     // 100 columns exactly: stays on one line.
+diff --git a/tests/t/err_chain_closure.t b/tests/t/err_chain_closure.t
+new file mode 100644
+index 0000000..60583ee
+--- /dev/null
++++ b/tests/t/err_chain_closure.t
+@@ -0,0 +1,5 @@
++// The same where a bound says what its items are.
++fn main() {
++    let _l = (0..3usize).chain(|| 1usize);
++}
++// error: `chain` needs its `J` to implement `Iterator`, and `{closure}` doesn't
+diff --git a/tests/t/err_float_not_a_function.t b/tests/t/err_float_not_a_function.t
+new file mode 100644
+index 0000000..3bd08f6
+--- /dev/null
++++ b/tests/t/err_float_not_a_function.t
+@@ -0,0 +1,5 @@
++fn main() {
++    let x = 0.5f64;
++    let _y = (2.0)(x);
++}
++// error: `{float}` is not a function
+diff --git a/tests/t/err_for_closure.t b/tests/t/err_for_closure.t
+new file mode 100644
+index 0000000..878eea5
+--- /dev/null
++++ b/tests/t/err_for_closure.t
+@@ -0,0 +1,7 @@
++// A closure nobody called: said before its captures are known, which don't
++// change that it's no iterator (`t check` stopped here since 0.90.0).
++fn main() {
++    let ones = || [1u8; 3];
++    for _x in ones {}
++}
++// error: `{closure}` can't be iterated: it isn't an iterator, nor `IntoIterator`
