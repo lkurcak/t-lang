@@ -311,7 +311,7 @@ lying program, run under `--interp`:
 
 - **Where the type is**, for a rule that rests on parametricity: each parameter, the result, the
   bounds, a closure's parameters and result; by value, `&`, `&mut`, in a `Cell`, an `Option`, a
-  tuple.
+  tuple, an array.
 - **What the inheriting item may write differently**, for a rule that copies a contract or a
   body: `mut` parameters, other names, overridden defaults, extra bounds; own, generic and
   blanket impls; generic and concrete callers.
@@ -341,6 +341,10 @@ lying program, run under `--interp`:
 
 What to ask, and of what:
 
+- "What does a value of this type hold?" asks `Type::inline` of each kind of type the walk has
+  nothing of its own to say of, never `_ => false`: five walks that ended so forgot arrays, or tuples
+  too, and one was a use after free in safe code from 0.35.0 to 0.152.1. A rule about a value is also
+  a `Rule` of `tests/generated/holders.rs`, which asks it of one in each thing that can hold it.
 - "May this bound hold at some instance?" asks `traits::refuted`, which unifies, never `select`,
   which matches.
 - "Does this set of effects have this one?" asks `missing_effects`, never

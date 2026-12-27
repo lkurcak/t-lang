@@ -35,6 +35,7 @@
 
 #[path = "../shared/cores.rs"]
 mod cores;
+mod holders;
 #[path = "../shared/kept.rs"]
 mod kept;
 mod math;

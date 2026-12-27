@@ -311,6 +311,8 @@ its own, `!` (docs/05.1-control-flow.md). Now that's what an empty match is.
   pointer for this, and so do we, which means deciding who frees it (no GC!).
   That's step 5, ownership. T won't have ML-style recursive types that hold
   themselves directly; a list will be a resizable array, as in Rust's `Vec`.
+  Nor by a tuple or an array, whatever its length: `[Option<A>; 0]` in an
+  `A` is refused too.
 - **`==` on structs and enums** compares field by field, unless a function
   is in there somewhere (same reason as step 1's T-Eq).
 

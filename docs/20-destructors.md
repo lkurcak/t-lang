@@ -165,14 +165,22 @@ fn main(os: std::Os) {
 > holds the point, and every loan it holds is still alive. Then what
 > `discard` reads is valid there, by what a use is valid by.
 
-Which types may reach one: a struct or enum with one; one that holds, or
-whose box holds, such a value; a closure that captured one; and a type
-parameter or a projection, which might be one. A value that only borrows
-is dropped by freeing its memory, which reads nothing, so `let r;
-{ let x = 1; r = &x; }` is still fine. An opaque type is what it stands
-for, which is known.
+Which types may reach one: a struct or enum with one; a struct, enum,
+tuple or array that holds, or a box that points to, such a value; a
+closure that captured one; and a type parameter or a projection, which
+might be one. A value that only borrows is dropped by freeing its memory,
+which reads nothing, so `let r; { let x = 1; r = &x; }` is still fine. An
+opaque type is what it stands for, which is known.
 
-It's conservative. A list's `discard` doesn't read what its values
+Arrays were left out until 0.152.2, so an array of `Peek`s could outlive
+the `x` they borrow, and its drop read freed memory. The walk ended in a
+`_` that said no of whatever it hadn't named. Now it ends in
+`Type::inline`, which gives the types of the values a tuple or an array
+is, as do five others that forgot one or might have, and
+`tests/generated/holders.rs` asks the checker's rules of a value in each
+thing that can hold one.
+
+The rule is conservative. A list's `discard` doesn't read what its values
 borrow, but nothing says so:
 
 ```rust,error

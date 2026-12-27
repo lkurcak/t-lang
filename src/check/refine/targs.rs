@@ -1870,11 +1870,8 @@ fn drop_changes_seen(cx: &Checker, t: &Type, seen: &mut Vec<Type>) -> Option<Str
                 .iter()
                 .find_map(|f| drop_changes_seen(cx, &cx.solved(f), seen))
         }
-        Type::Box(inner) | Type::Array(inner, _) => drop_changes_seen(cx, &cx.solved(inner), seen),
-        Type::Tuple(ts) => ts
-            .iter()
-            .find_map(|u| drop_changes_seen(cx, &cx.solved(u), seen)),
-        _ => None,
+        Type::Box(inner) => drop_changes_seen(cx, &cx.solved(inner), seen),
+        t => (t.inline().iter()).find_map(|u| drop_changes_seen(cx, &cx.solved(u), seen)),
     };
     seen.pop();
     out

@@ -242,7 +242,7 @@ impl Checker {
                 path.pop();
                 found
             }
-            _ => None,
+            t => t.inline().iter().find_map(|t| self.holds(t, path, done)),
         }
     }
 

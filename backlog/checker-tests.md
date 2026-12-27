@@ -11,7 +11,7 @@ one build does for all.
 - 1,550 are reached by none, of golden, the families and all the rest. Most are guards that can't
   matter, or messages. 119 are whole statements that never run. `check/refine/sources.rs` has the
   greatest share, 69 of its 264, and `check/refine/summary.rs` 32 of 131.
-- Reading those 119 is what found [the walks that forget arrays](forgotten-kinds.md): one was the
+- Reading those 119 is what found the walks that forgot arrays, put right in 0.152.2: one was the
   path of a type that holds itself through two impls.
 
 Then 28,998 programs, those of `tests/t` with a word or a line changed, were given to some 5,800

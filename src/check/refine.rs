@@ -4752,9 +4752,8 @@ fn frozen_but_params(adts: &crate::types::Adts, t: &Type) -> bool {
                 seen.push(t.clone());
                 all_fields(adts, t).iter().all(|f| go(adts, f, seen))
             }
-            Type::Box(inner) | Type::Array(inner, _) | Type::Slice(inner) => go(adts, inner, seen),
-            Type::Tuple(ts) => ts.iter().all(|t| go(adts, t, seen)),
-            _ => true,
+            Type::Box(inner) | Type::Slice(inner) => go(adts, inner, seen),
+            t => t.inline().iter().all(|t| go(adts, t, seen)),
         }
     }
     go(adts, t, &mut Vec::new())

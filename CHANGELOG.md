@@ -1,5 +1,33 @@
 # Changelog
 
+## 0.152.2 (2026-12-27)
+
+What's true of a value is true of it in a tuple or an array.
+
+### Fixed
+
+- An array of values whose `discard` reads what they borrow could outlive it,
+  and `t check` said nothing: dropping the array then read freed memory, in
+  safe code. "`x` doesn't live long enough" is said of an array now, as it was
+  of a tuple or a struct. Since arrays came (0.35.0).
+- A type that holds itself in a tuple or an array, `struct A { x: (u8, A) }` or
+  `enum Tree { Leaf, Node([Tree; 2]) }`, is told that it "contains itself".
+  It overflowed `t`'s stack, and `t lsp` ended with it. So is one that does by
+  what an impl says an associated type is.
+- An impl for a tuple or an array with a lifetime in it, `impl<'a> Keep for
+  (&'a i64, u8)`, can have that lifetime in an associated type: a call that
+  gave one stopped `t` with a panic.
+- `(Ticket { n: _ }, 0) | (Ticket { n: _ }, _)` uses the `Ticket` up, as each
+  side takes it apart. It was refused, "isn't used up on every path"; and of a
+  type with a `discard` of its own, the `discard` ran, which taking a value
+  apart skips.
+
+### Changed
+
+- `struct A { x: [Option<A>; 0] }` is refused too, though an array of none has
+  no `A` in it: a type may hold itself only through a pointer, whatever the
+  array's length.
+
 ## 0.152.1 (2026-12-27)
 
 `t` in a git hook leaves the hook's repository alone.
