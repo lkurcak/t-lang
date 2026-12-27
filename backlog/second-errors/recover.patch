@@ -1,0 +1,98 @@
+diff --git a/src/parser.rs b/src/parser.rs
+index 1214066..e98e926 100644
+--- a/src/parser.rs
++++ b/src/parser.rs
+@@ -879,6 +879,9 @@ impl Parser {
+     /// Skip the failed item, including its body and any local declarations.
+     /// Replay its consumed tokens to recover brace depth. Parentheses may
+     /// be incomplete, so a following item can still start after a bad header.
++    /// Ends only where one does: the `}` of a refinement or a set of effects
++    /// in the header isn't the body's, and what's after it is still the
++    /// failed item's, not another error.
+     fn recover_item(&mut self, start: usize, close: &Tok) {
+         let failed_at = self.pos;
+         self.pos = start;
+@@ -897,9 +900,12 @@ impl Parser {
+                     | Tok::Impl
+                     | Tok::Mod
+                     | Tok::Use
+-            );
+-            let prefix =
+-                matches!(self.peek(), Tok::Hash | Tok::Unsafe) || self.at_vis() || self.at_sealed();
++                    | Tok::Static
++            ) || (*self.peek() == Tok::Const && !self.after(&[Tok::Lt, Tok::Comma]));
++            let prefix = *self.peek() == Tok::Hash
++                || (*self.peek() == Tok::Unsafe && *self.peek2() != Tok::LBrace)
++                || self.at_vis()
++                || self.at_sealed();
+             if braces == 0 && brackets == 0 {
+                 if head && item {
+                     // Attributes and visibility belong to this failed item.
+@@ -917,25 +923,25 @@ impl Parser {
+                 Tok::Eof => return,
+                 Tok::RBrace if braces == 0 && *close == Tok::RBrace => return,
+                 Tok::LBrace => braces += 1,
+-                Tok::RBrace if braces > 0 => {
+-                    braces -= 1;
++                Tok::RBrace => {
++                    braces = braces.saturating_sub(1);
+                     if braces == 0 && self.pos >= failed_at {
+-                        self.bump();
+-                        return;
++                        brackets = 0;
+                     }
+                 }
+                 Tok::LBracket => brackets += 1,
+                 Tok::RBracket => brackets = brackets.saturating_sub(1),
+-                Tok::Semi if braces == 0 && brackets == 0 => {
+-                    self.bump();
+-                    return;
+-                }
+                 _ => {}
+             }
+             self.bump();
+         }
+     }
+ 
++    /// Is the token before this one of `toks`?
++    fn after(&self, toks: &[Tok]) -> bool {
++        self.pos > 0 && toks.contains(&self.toks[self.pos - 1].tok)
++    }
++
+     /// `mod name { .. }` or `mod name;`, after its head and `pub` or
+     /// `export`, if it has one.
+     fn mod_decl(&mut self, prog: &mut Program, head: Head, vis: Vis) -> Result<(), Error> {
+@@ -4549,6 +4555,33 @@ mod tests {
+         }
+     }
+ 
++    /// What's left of an item after a mistake in it isn't another: not what
++    /// follows a refinement or a set of effects in its header, nor the rest
++    /// of a body whose `{` is missing. The next item's own mistake is.
++    #[test]
++    fn editor_says_one_mistake_once() {
++        for bad in [
++            "fn broken(n: u64) ends with {} {}",
++            "fn broken(n: { n: u8 n < 9 }) -> u8 { n }",
++            "fn broken<T I: Iterator<e = {panic}>>(i: I) with {} {}",
++            "fn broken() let x = { 1 }; if x == 1 { broken(); } }",
++            "impl Broken for [u8; 2 { fn one() {} }",
++        ] {
++            let src = format!("{bad}\nconst AFTER: u8 = 1;\nfn after(x:) {{}}\nfn last() {{}}");
++            let parsed = parse_for_editor(lex(&src).unwrap());
++            let at: Vec<_> = parsed.errors.iter().map(|e| e.span.start).collect();
++            assert_eq!(at.len(), 2, "{bad}: {:?}", parsed.errors);
++            assert!(
++                at[0] < bad.len() && at[1] > src.find("after(").unwrap(),
++                "{bad}"
++            );
++            let fns: Vec<_> = (parsed.program.fns.iter())
++                .map(|f| f.name.name.as_str())
++                .collect();
++            assert_eq!(fns, ["AFTER", "last"], "{bad}");
++        }
++    }
++
+     #[test]
+     fn editor_recovers_inside_modules_and_reports_each_item() {
+         let src = "mod m { fn before() {} fn broken(x:) {} struct S {} use x::; fn after() {} } fn main() {}";
