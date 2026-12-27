@@ -4,6 +4,22 @@
 
 ## Later
 
+- [`t lsp`'s copies of the libraries, new for each server](backlog/library-copies.md): an editor that
+  opens `list.t` again after a restart is shown an error in `arena.t`, as the next server takes the
+  last one's copies for a package of the user's. And they're never removed: 780 KB a start, 5.1 GB in
+  the runner's `/tmp`. In `t`'s cache instead, by their hash: a patch, with its test. It also has
+  `t run` leave nothing behind on Ctrl-C.
+- [One mistake, two errors, in the editor](backlog/second-errors.md): after a syntax error in an item's
+  header, `t lsp` often says "expected `fn`, `const`, .." of the `{` after it, which is right. So for
+  one in five of the tokens left out of a header, and one in a hundred with a patch, with its test.
+- Light: `cargo install t-lang` downloads the whole repo, 4,337 files, 3,862 of them tests, and the
+  backlog. An `include` in `Cargo.toml` of `src`, `core`, `alloc`, `std`, `build.rs`, the grammar's
+  `src/parser.c`, `src/tree_sitter` and `queries`, the README, the changelog and the licenses makes it
+  166 files, 1.6 MB for 3.8: tried, and it builds, runs a program and installs the grammar. That a
+  published crate leaves its tests and backlog out could be a check of forge's.
+- Light: [The editors behind T](backlog/editor-colors.md): `f64`, `char` and `str` are colored as a
+  user's types, `swap` and `replace` as built in, and a refinement's `|` not at all. A patch, with its
+  test. And over half of t-lang.nvim's `parser.lua` is for a `t` older than 0.24.0.
 - `t lsp` finishes a check that's been typed over, so what's typed last waits for that one and its own,
   up to 1.8 s in t-fmt's `main.t`. Since 0.152.4 a crash is caught round each check (`caught`,
   `src/lsp.rs`), so one could be given up the same way: before each body, ask whether a change is
@@ -710,6 +726,8 @@
 
 ## Done
 
+- A review of t-lang, of the five fixes since the last one above all, which hold: four findings, first
+  under Later.
 - The checker's tests catch all five breakages, of 60, that had it take a wrong program while
   `tests/t` passed: six new programs, and 84 lines that no program reaches are gone.
 - `t lsp` checks what's there once a check ends, not each key's text in turn: 1.0 to 1.2 s behind who
@@ -732,6 +750,3 @@
 - A review of tcalc, whose code hasn't changed since 18 Dec, on the T that has: two findings, first
   under Later, one in place of the last review's on a line that isn't UTF-8, and more in that review's
   `tcalc-edges.md` and `tcalc-behind-t.md`. A million lines took it 1.4 s and 2 MB.
-- A review of t-nonograms, whose code has changed by one pattern since 18 Dec, on the T that has: four
-  findings, first under Later, one in place of the last review's on its transcript, and more in that
-  review's `t-nonograms-docs.md`. A thousand random puzzles took 41 ms or less each.
