@@ -7,7 +7,6 @@ use crate::load::LIBRARIES;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::time::{SystemTime, UNIX_EPOCH};
 
 pub(super) struct LibrarySources {
     root: PathBuf,
@@ -15,30 +14,7 @@ pub(super) struct LibrarySources {
 
 impl LibrarySources {
     pub(super) fn new() -> io::Result<Self> {
-        let nonce = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap_or_default()
-            .as_nanos();
-        let mut attempt = 0u64;
-        let root = loop {
-            let root = std::env::temp_dir().join(format!(
-                "t-lsp-sources-{}-{nonce}-{attempt}",
-                std::process::id()
-            ));
-            // The system temporary directory can be shared by other users.
-            #[cfg(unix)]
-            let result = {
-                use std::os::unix::fs::DirBuilderExt;
-                fs::DirBuilder::new().mode(0o700).create(&root)
-            };
-            #[cfg(not(unix))]
-            let result = fs::create_dir(&root);
-            match result {
-                Ok(()) => break root,
-                Err(e) if e.kind() == io::ErrorKind::AlreadyExists => attempt += 1,
-                Err(e) => return Err(e),
-            }
-        };
+        let root = crate::scratch_dir("lsp-sources").map_err(io::Error::other)?;
         for (name, files, _) in LIBRARIES {
             let dir = root.join(name);
             fs::create_dir(&dir)?;

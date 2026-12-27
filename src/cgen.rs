@@ -2677,15 +2677,7 @@ pub fn compile_linked(
     if entry.as_ref().is_some_and(|e| cache::take(e, out)) {
         return Ok(());
     }
-    use std::sync::atomic::{AtomicUsize, Ordering};
-    static N: AtomicUsize = AtomicUsize::new(0);
-    let dir = std::env::temp_dir().join(format!(
-        "t-lang-build-{}-{}",
-        std::process::id(),
-        N.fetch_add(1, Ordering::Relaxed)
-    ));
-    std::fs::create_dir_all(&dir)
-        .map_err(|e| CompileError::Failed(format!("cannot make `{}`: {e}", dir.display())))?;
+    let dir = crate::scratch_dir("build").map_err(CompileError::Failed)?;
     let file = dir.join("main.c");
     let result = (|| {
         std::fs::write(&file, c)
@@ -2724,15 +2716,7 @@ pub fn compile_linked(
 /// docs/114-kernels.md). For `sm_52` and later, which the driver compiles
 /// it for, whichever GPU it finds.
 pub fn compile_ptx(c: &str) -> Result<String, CompileError> {
-    use std::sync::atomic::{AtomicUsize, Ordering};
-    static N: AtomicUsize = AtomicUsize::new(0);
-    let dir = std::env::temp_dir().join(format!(
-        "t-lang-ptx-{}-{}",
-        std::process::id(),
-        N.fetch_add(1, Ordering::Relaxed)
-    ));
-    std::fs::create_dir_all(&dir)
-        .map_err(|e| CompileError::Failed(format!("cannot make `{}`: {e}", dir.display())))?;
+    let dir = crate::scratch_dir("ptx").map_err(CompileError::Failed)?;
     let (file, out) = (dir.join("kernels.c"), dir.join("kernels.ptx"));
     let result = (|| {
         std::fs::write(&file, c)

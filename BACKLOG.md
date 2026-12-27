@@ -15,9 +15,6 @@
   `{}(1, _)` is a call. Before other patterns it's fine, no doc says so, and `t fmt` adds the commas.
   `match_expr` could end such an arm there, as `block` does a statement, and t-fmt's parser too. Not
   tried.
-- Light: [`t`'s temporary directories, on a machine that's shared](backlog/temp-directories.md): it takes
-  one that's there already, so another user's, and writes through a link in it. A patch, 5 lines fewer,
-  is there to apply.
 - [t-chess's computer can't see a mate](backlog/t-chess-computer.md): against moves made at random it
   mates in 77 games of 300, and is drawn in 211 by going back and forth, far ahead. It had a mate in
   one 1,224 times and played 77. A check of four lines in `score` was tried: 258 of 300.
@@ -715,6 +712,8 @@
 
 ## Done
 
+- `t run`, `t build` and `t test` make their temporary directories new, for their user alone: another
+  user of the machine could make them first, and have `t` write over any file of yours (0.152.3).
 - An array of values whose `discard` reads what they borrow can't outlive it: `t check` took one that
   did since 0.35.0, a use after free in safe code (0.152.2). Four more walks over a type forgot tuples
   or arrays, and a family now asks 28 rules of a value in each thing that can hold it.
@@ -740,6 +739,3 @@
   first under Later, one in place of the last review's on its t-libs, and more in that review's
   `t-metal-behind-t.md` and `t-metal-timer.md`. Nothing its shell runs comes near the end of its
   stack.
-- A review of t-maze, whose code has changed by one sort since 18 Dec, on the T that has: two
-  findings, first under Later, and more in the last review's four details files. Its game shows on a
-  terminal just what it writes as text.

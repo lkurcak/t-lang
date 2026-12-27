@@ -714,6 +714,86 @@ fn compiles_with_clang_if_there_is_one() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+/// Another user of the machine can tell what `t` would name its temporary
+/// directories, and make them first, with a link in each to a file of
+/// whoever runs `t`, which it would write its C over. It takes none that's
+/// there (`scratch_dir`). The shell that makes them here becomes `t`, so
+/// they have its process's number.
+#[test]
+#[cfg(unix)]
+fn takes_no_temporary_directory_thats_there() {
+    let brew = concat!(env!("CARGO_MANIFEST_DIR"), "/examples/brew.t");
+    let tests = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/t/test_basic.t");
+    let dir = std::env::temp_dir().join(format!("t-cli-shared-{}", std::process::id()));
+    let (tmp, theirs, built) = (dir.join("tmp"), dir.join("theirs"), dir.join("brew"));
+    let built = built.to_str().unwrap();
+    for (args, code) in [
+        (vec![brew], 0),
+        (vec!["build", "-o", built, brew], 0),
+        (vec!["test", tests], 1),
+    ] {
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&tmp).unwrap();
+        std::fs::write(&theirs, "as it was").unwrap();
+        let script = r#"
+            theirs=$1
+            shift
+            for what in run build test; do
+                for n in 0 1 2 3; do
+                    mkdir "$TMPDIR/t-lang-$what-$$-$n" || exit 2
+                    ln -s "$theirs" "$TMPDIR/t-lang-$what-$$-$n/main.c" || exit 2
+                done
+            done
+            exec "$@"
+        "#;
+        let out = Command::new("sh")
+            .args(["-c", script, "sh"])
+            .arg(&theirs)
+            .arg(env!("CARGO_BIN_EXE_t"))
+            .args(&args)
+            .env("TMPDIR", &tmp)
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(code), "{args:?}: {out:?}");
+        let kept = std::fs::read_to_string(&theirs).unwrap();
+        assert_eq!(kept, "as it was", "{args:?}");
+        // The twelve made here, as they were, and none of `t`'s own left.
+        let left: Vec<_> = std::fs::read_dir(&tmp)
+            .unwrap()
+            .map(|e| e.unwrap().path())
+            .collect();
+        assert_eq!(left.len(), 12, "{args:?}: {left:?}");
+        for planted in left {
+            assert_eq!(std::fs::read_dir(planted).unwrap().count(), 1, "{args:?}");
+        }
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// No one but its user can write in a temporary directory of `t`'s, as it
+/// runs what it writes there; and where it can't make one, it says so, and
+/// writes nothing.
+#[test]
+#[cfg(unix)]
+fn a_temporary_directory_is_its_users_alone() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = t_lang::scratch_dir("mode").unwrap();
+    let mode = std::fs::metadata(&dir).unwrap().permissions().mode();
+    assert_eq!(mode & 0o077, 0, "{mode:o}");
+    std::fs::remove_dir(&dir).unwrap();
+
+    let brew = concat!(env!("CARGO_MANIFEST_DIR"), "/examples/brew.t");
+    let out = Command::new(env!("CARGO_BIN_EXE_t"))
+        .arg(brew)
+        .env("TMPDIR", dir.join("not-there"))
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(1), "{out:?}");
+    let stderr = String::from_utf8(out.stderr).unwrap();
+    assert!(stderr.starts_with("error: cannot make `"), "{stderr}");
+    assert!(!dir.exists());
+}
+
 /// On Windows, which the C backend isn't for yet, `t` and `t test` fail,
 /// saying so, and that `--interp` runs the program in the interpreter.
 #[cfg(windows)]
