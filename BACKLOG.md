@@ -4,6 +4,20 @@
 
 ## Later
 
+- [t-chess's computer can't see a mate](backlog/t-chess-computer.md): against moves made at random it
+  mates in 77 games of 300, and is drawn in 211 by going back and forth, far ahead. It had a mate in
+  one 1,224 times and played 77. A check of four lines in `score` was tried: 258 of 300.
+- Light: [What t-chess's tests miss](backlog/t-chess-tests.md): Black's castling, a right to castle
+  that's gone, the fifty-move claim, an offer that lapses. Broken in 82 ways, it passes with 51. A
+  patch with the tests is there to apply, and with it they catch all that matter. The rules are right
+  today: 12,400 random games went as python-chess says.
+- Light: [t-chess behind T](backlog/t-chess-behind-t.md): FRICTION.md calls three things gaps that T
+  has had since 0.132.0 and 0.137.0, match guards among them. And 31 lines fewer, tried: `through` is
+  `safe` written again.
+- Light: a line that isn't UTF-8 ends a game of t-chess, which can't be saved: "error: stream did not
+  contain valid UTF-8", exit 1. Tried in `main`: an `Err(e) if e.kind() == ErrorKind::InvalidData`
+  from `read_line` says "Enter a move like e2e4." and goes on. The question before it, `Mode>`, wants
+  the same.
 - [A format string's check time](backlog/format-string-time.md) grows as the fifth power of its
   holes: `out.line(&f"{a} | {b} | ..")` with 16 takes `t check` 2.5 s, with 20, 6.8 and with 24, 16,
   as its type is nested as deep as it has pieces. Joining them two by two, a dozen lines in
@@ -210,9 +224,6 @@
   and closures that end, so `map`, `fold` and `for_each`; a measure that's how deep a value is, so
   `fn sum(t: &Tree)` with no `#[measure]`; a written `eq` or `discard` that leads back to itself by a
   type in it; and `ends` said of what formats, of floats' math, and of `Map`, `Set` and `Heap`.
-- [What t-chess's tests miss](backlog/t-chess-tests.md): its moves match perft's published counts,
-  but a `safe` without `apply`, which takes no pawn en passant, passes all 20 tests, as does the
-  computer without its promotion and en passant terms. `ai-mate.txt` is a game of two players.
 - [t-chess's place in T](backlog/t-chess-standing.md), said three ways: its `CLAUDE.md` says it
   isn't updated for a new `t`, where eight pull requests since its port have followed T; t-lang's
   times it "at its commit pinned to that release", with no pin, and lists T's repos without it;
@@ -690,6 +701,8 @@
 
 ## Done
 
+- A review of t-chess, whose code hasn't changed since 21 Dec but for its docs, on the T that has: four
+  findings, first under Later, one in place of the last review's on its tests.
 - A review of t-lang, whose code hadn't changed since the last one that morning, so of what those two
   left out, its libraries' tests above all: five findings, first under Later.
 - A review of tcalc, whose code hasn't changed since 18 Dec, on the T that has: two findings, first
@@ -720,5 +733,3 @@
 - A review of t-aoc26, whose code hasn't changed since 18 Dec: two findings, first under Later, and
   more in the last review's `t-aoc26-behind-t.md` and `t-aoc26-untested.md`. Eleven days' answers
   match brute force.
-- A review of t-libs, of what changed since 18 Dec, `regex` and `memchr` above all: five findings,
-  first under Later, and four more in the last review's `t-libs-docs.md`.

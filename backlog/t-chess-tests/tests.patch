@@ -1,0 +1,624 @@
+diff --git a/README.md b/README.md
+index 21e67d3..6967106 100644
+--- a/README.md
++++ b/README.md
+@@ -40,7 +40,8 @@ proves that nothing in the game can panic.
+ - `board.t`: pieces, the position, which squares a side attacks, and
+   playing a move.
+ - `moves.t`: the legal moves.
+-- `rules.t`: repetitions and insufficient material.
++- `rules.t`: repetitions, when a draw may be claimed, and insufficient
++  material.
+ - `computer.t`: the computer's move.
+ 
+ `FRICTION.md` records what got in the way of writing it in T.
+@@ -60,5 +61,6 @@ tests/run.sh
+ 
+ It type-checks with warnings denied, checks formatting, and runs `t test`,
+ which plays each game in `tests/games/` and compares the replies with what
+-`main.run` says, the game's transcript: what it wrote before it was ported.
++`main.run` says, the game's transcript: for all but two of them, what it
++wrote before it was ported.
+ Then it plays them again in the interpreter.
+diff --git a/computer.t b/computer.t
+index a2a1de0..c8c7a46 100644
+--- a/computer.t
++++ b/computer.t
+@@ -2,7 +2,7 @@
+ //! its own out of reach, giving check, and the middle of the board. It
+ //! always plays the same move in the same position.
+ 
+-use crate::board::{Game, Piece, apply, at, attacked, checked, file, initial, is, rank};
++use crate::board::{Game, Piece, apply, at, attacked, checked, file, initial, is, put, rank};
+ use crate::board::Kind::{Bishop, King, Knight, Pawn, Queen, Rook};
+ use crate::moves::{Move, moves};
+ 
+@@ -77,3 +77,26 @@ fn plays_a_legal_move() {
+         None => assert(false),
+     }
+ }
++
++#[test]
++fn takes_en_passant_and_promotes() {
++    let mut g = initial();
++    for s in 0..64u8 {
++        put(&mut g, s, None);
++    }
++    put(&mut g, 7, Some(Piece { kind: King, white: true }));
++    put(&mut g, 63, Some(Piece { kind: King, white: false }));
++    g.white = false;
++    // Black could give check with its rook, a8a1, and takes a pawn instead.
++    let mut h = g;
++    put(&mut h, 56, Some(Piece { kind: Rook, white: false }));
++    put(&mut h, 27, Some(Piece { kind: Pawn, white: false })); // d4
++    put(&mut h, 28, Some(Piece { kind: Pawn, white: true }));  // e4, from e2
++    h.ep = Some(20);
++    assert(computer(&h) == Some(Move { from: 27, to: 20 }));
++    // Or take a pawn with it, a8a2, and promotes instead.
++    put(&mut g, 56, Some(Piece { kind: Rook, white: false }));
++    put(&mut g, 8, Some(Piece { kind: Pawn, white: true }));
++    put(&mut g, 11, Some(Piece { kind: Pawn, white: false })); // d2
++    assert(computer(&g) == Some(Move { from: 11, to: 3 }));
++}
+diff --git a/main.run b/main.run
+index f322348..3ca7c40 100644
+--- a/main.run
++++ b/main.run
+@@ -3,13 +3,13 @@ writes back. Its prompts end with no line break, as it reads what's typed
+ on the same line. `t test main.t` plays them compiled, and `t test --interp
+ main.t` in the interpreter, which checks as it goes what the checker
+ proved: both must write what's below. `t test --bless main.t` writes what
+-they write now. What each game wrote was written by the game before it was
+-ported to t 0.77.0, as one `main.t` of integer squares: the port answers
+-every line the same.
++they write now. What each game wrote, but for claim-move and lapsed, was
++written by the game before it was ported to t 0.77.0, as one `main.t` of
++integer squares: the port answers every line the same.
+ 
+-ai-mate:
++mate:
+ 
+-  $ chess < tests/games/ai-mate.txt
++  $ chess < tests/games/mate.txt
+   T CHESS — enter moves like e2e4. Choose: ai (play White) or two (two players).
+   Mode> 8  r n b q k b n r 
+   7  p p p p p p p p 
+@@ -6646,3 +6646,199 @@ stalemate:
+   1  Q N . . K . N . 
+      a b c d e f g h
+   Stalemate! Draw.
++
++claim-move:
++
++  $ chess < tests/games/claim-move.txt
++  T CHESS — enter moves like e2e4. Choose: ai (play White) or two (two players).
++  Mode> 8  r n b q k b n r 
++  7  p p p p p p p p 
++  6  . . . . . . . . 
++  5  . . . . . . . . 
++  4  . . . . . . . . 
++  3  . . . . . . . . 
++  2  P P P P P P P P 
++  1  R N B Q K B N R 
++     a b c d e f g h
++  White> 8  r n b q k b n r 
++  7  p p p p p p p p 
++  6  . . . . . . . . 
++  5  . . . . . . . . 
++  4  . . . . . . . . 
++  3  . . . . . N . . 
++  2  P P P P P P P P 
++  1  R N B Q K B . R 
++     a b c d e f g h
++  Black> 8  r n b q k b . r 
++  7  p p p p p p p p 
++  6  . . . . . n . . 
++  5  . . . . . . . . 
++  4  . . . . . . . . 
++  3  . . . . . N . . 
++  2  P P P P P P P P 
++  1  R N B Q K B . R 
++     a b c d e f g h
++  White> 8  r n b q k b . r 
++  7  p p p p p p p p 
++  6  . . . . . n . . 
++  5  . . . . . . . . 
++  4  . . . . . . . . 
++  3  . . . . . . . . 
++  2  P P P P P P P P 
++  1  R N B Q K B N R 
++     a b c d e f g h
++  Black> 8  r n b q k b n r 
++  7  p p p p p p p p 
++  6  . . . . . . . . 
++  5  . . . . . . . . 
++  4  . . . . . . . . 
++  3  . . . . . . . . 
++  2  P P P P P P P P 
++  1  R N B Q K B N R 
++     a b c d e f g h
++  White> 8  r n b q k b n r 
++  7  p p p p p p p p 
++  6  . . . . . . . . 
++  5  . . . . . . . . 
++  4  . . . . . . . . 
++  3  . . . . . N . . 
++  2  P P P P P P P P 
++  1  R N B Q K B . R 
++     a b c d e f g h
++  Black> 8  r n b q k b . r 
++  7  p p p p p p p p 
++  6  . . . . . n . . 
++  5  . . . . . . . . 
++  4  . . . . . . . . 
++  3  . . . . . N . . 
++  2  P P P P P P P P 
++  1  R N B Q K B . R 
++     a b c d e f g h
++  White> 8  r n b q k b . r 
++  7  p p p p p p p p 
++  6  . . . . . n . . 
++  5  . . . . . . . . 
++  4  . . . . . . . . 
++  3  . . . . . . . . 
++  2  P P P P P P P P 
++  1  R N B Q K B N R 
++     a b c d e f g h
++  Black> No draw can be claimed in this position.
++  Black> Draw claimed.
++
++lapsed:
++
++  $ chess < tests/games/lapsed.txt
++  T CHESS — enter moves like e2e4. Choose: ai (play White) or two (two players).
++  Mode> 8  r n b q k b n r 
++  7  p p p p p p p p 
++  6  . . . . . . . . 
++  5  . . . . . . . . 
++  4  . . . . . . . . 
++  3  . . . . . . . . 
++  2  P P P P P P P P 
++  1  R N B Q K B N R 
++     a b c d e f g h
++  White> Draw offered; make your move.
++  White> There is no draw offer to accept.
++  White> 8  r n b q k b n r 
++  7  p p p p p p p p 
++  6  . . . . . . . . 
++  5  . . . . . . . . 
++  4  . . . . P . . . 
++  3  . . . . . . . . 
++  2  P P P P . P P P 
++  1  R N B Q K B N R 
++     a b c d e f g h
++  Black> 8  r n b q k b n r 
++  7  p p p p . p p p 
++  6  . . . . . . . . 
++  5  . . . . p . . . 
++  4  . . . . P . . . 
++  3  . . . . . . . . 
++  2  P P P P . P P P 
++  1  R N B Q K B N R 
++     a b c d e f g h
++  White> 8  r n b q k b n r 
++  7  p p p p . p p p 
++  6  . . . . . . . . 
++  5  . . . . p . . . 
++  4  P . . . P . . . 
++  3  . . . . . . . . 
++  2  . P P P . P P P 
++  1  R N B Q K B N R 
++     a b c d e f g h
++  Black> There is no draw offer to accept.
++  Black> 8  r n b q k b n r 
++  7  p . p p . p p p 
++  6  . . . . . . . . 
++  5  . p . . p . . . 
++  4  P . . . P . . . 
++  3  . . . . . . . . 
++  2  . P P P . P P P 
++  1  R N B Q K B N R 
++     a b c d e f g h
++  White> 8  r n b q k b n r 
++  7  p . p p . p p p 
++  6  . . . . . . . . 
++  5  . P . . p . . . 
++  4  . . . . P . . . 
++  3  . . . . . . . . 
++  2  . P P P . P P P 
++  1  R N B Q K B N R 
++     a b c d e f g h
++  Black> 8  r n b q k b n r 
++  7  . . p p . p p p 
++  6  p . . . . . . . 
++  5  . P . . p . . . 
++  4  . . . . P . . . 
++  3  . . . . . . . . 
++  2  . P P P . P P P 
++  1  R N B Q K B N R 
++     a b c d e f g h
++  White> 8  r n b q k b n r 
++  7  . . p p . p p p 
++  6  P . . . . . . . 
++  5  . . . . p . . . 
++  4  . . . . P . . . 
++  3  . . . . . . . . 
++  2  . P P P . P P P 
++  1  R N B Q K B N R 
++     a b c d e f g h
++  Black> 8  r n b q k b n r 
++  7  . . p p . p p . 
++  6  P . . . . . . p 
++  5  . . . . p . . . 
++  4  . . . . P . . . 
++  3  . . . . . . . . 
++  2  . P P P . P P P 
++  1  R N B Q K B N R 
++     a b c d e f g h
++  White> 8  r n b q k b n r 
++  7  P . p p . p p . 
++  6  . . . . . . . p 
++  5  . . . . p . . . 
++  4  . . . . P . . . 
++  3  . . . . . . . . 
++  2  . P P P . P P P 
++  1  R N B Q K B N R 
++     a b c d e f g h
++  Black> 8  r n b q k b n r 
++  7  P . p p . p p . 
++  6  . . . . . . . . 
++  5  . . . . p . . p 
++  4  . . . . P . . . 
++  3  . . . . . . . . 
++  2  . P P P . P P P 
++  1  R N B Q K B N R 
++     a b c d e f g h
++  White> 8  r B b q k b n r 
++  7  . . p p . p p . 
++  6  . . . . . . . . 
++  5  . . . . p . . p 
++  4  . . . . P . . . 
++  3  . . . . . . . . 
++  2  . P P P . P P P 
++  1  R N B Q K B N R 
++     a b c d e f g h
++  Black> Goodbye.
+diff --git a/main.t b/main.t
+index 1bf62e0..03c2785 100644
+--- a/main.t
++++ b/main.t
+@@ -7,6 +7,8 @@
+ //! whatever makes one.
+ #![warn(implicit_panics)]
+ 
++use core::num::saturating_add;
++
+ use alloc::list::List;
+ use alloc::string::String;
+ use std::io::{Error, Stdout};
+@@ -16,7 +18,7 @@ use board::{Game, Kind, Square, apply, at, checked, file, initial, is, letter, r
+ use board::Kind::{Bishop, Knight, Pawn, Queen, Rook};
+ use computer::computer;
+ use moves::{Move, any_move, legal};
+-use rules::{dead_material, repetitions};
++use rules::{claimable, dead_material, repetitions};
+ 
+ mod board;
+ mod computer;
+@@ -137,7 +139,7 @@ fn main(os: Os) -> Result<(), Error> with alloc {
+                 continue;
+             }
+             if cmd == "claim" {
+-                if game.half >= 100 || repetitions(&history, &game) >= 3 {
++                if claimable(&game, repetitions(&history, &game)) {
+                     out.line("Draw claimed.")?;
+                     break;
+                 }
+@@ -181,7 +183,7 @@ fn main(os: Os) -> Result<(), Error> with alloc {
+             if claim.is_some() {
+                 let mut next = game;
+                 apply(&mut next, from, to, kind);
+-                if next.half >= 100 || repetitions(&history, &next) >= 2 {
++                if claimable(&next, saturating_add(repetitions(&history, &next), 1)) {
+                     out.line("Draw claimed.")?;
+                     break;
+                 }
+@@ -226,7 +228,7 @@ fn main(os: Os) -> Result<(), Error> with alloc {
+         if check {
+             out.line("Check!")?;
+         }
+-        if game.half >= 100 || count >= 3 {
++        if claimable(&game, count) {
+             out.line("A draw may be claimed with claim.")?;
+         }
+     }
+diff --git a/moves.t b/moves.t
+index a2b6f06..5dd49c0 100644
+--- a/moves.t
++++ b/moves.t
+@@ -1,6 +1,8 @@
+ //! The legal moves: where each piece can go, without leaving its own king
+ //! in check.
+ 
++use core::num::saturating_add;
++
+ use alloc::list::List;
+ 
+ use crate::board::{
+@@ -14,9 +16,11 @@ use crate::board::{
+     apply,
+     at,
+     checked,
++    file,
+     forward,
+     initial,
+     is,
++    letter,
+     of,
+     put,
+     rank,
+@@ -254,3 +258,131 @@ fn promotion() {
+ fn twenty_first_moves() {
+     assert(moves(&initial()).len() == 20);
+ }
++
++/// Every way to castle, from kings and rooks alone where they start.
++#[test]
++fn castling_rights() {
++    let mut start = initial();
++    for s in 0..64u8 {
++        if !is(at(&start, s), King) && !is(at(&start, s), Rook) {
++            put(&mut start, s, None);
++        }
++    }
++    // The king, its rook, where it castles to and the other way, and the
++    // squares a rank from the king and from the rook.
++    let ways: [[Square; 6]; 4] = [
++        [4, 7, 6, 2, 12, 15],
++        [4, 0, 2, 6, 12, 8],
++        [60, 63, 62, 58, 52, 55],
++        [60, 56, 58, 62, 52, 48],
++    ];
++    for [king, rook, to, other, by_king, by_rook] in ways {
++        let mut g = start;
++        g.white = king == 4;
++        assert(legal(&g, king, to));
++        // Not once the rook has gone, or been taken, with another there now.
++        let mut h = g;
++        apply(&mut h, rook, by_rook, Queen);
++        put(&mut h, rook, at(&g, rook));
++        h.white = g.white;
++        assert(!legal(&h, king, to) && legal(&h, king, other));
++        h = g;
++        put(&mut h, by_rook, Some(Piece { kind: Bishop, white: !g.white }));
++        apply(&mut h, by_rook, rook, Queen);
++        put(&mut h, rook, at(&g, rook));
++        h.white = g.white;
++        assert(!legal(&h, king, to) && legal(&h, king, other));
++        // Nor once the king has gone, though it's back.
++        h = g;
++        apply(&mut h, king, by_king, Queen);
++        apply(&mut h, by_king, king, Queen);
++        assert(!legal(&h, king, to) && !legal(&h, king, other));
++        // Nor out of check.
++        h = g;
++        put(&mut h, by_king, Some(Piece { kind: Rook, white: !g.white }));
++        assert(!legal(&h, king, to) && !legal(&h, king, other));
++        // The rook jumps over the king.
++        apply(&mut g, king, to, Queen);
++        assert(at(&g, rook).is_none() && is(at(&g, (king + to) / 2), Rook));
++    }
++}
++
++#[test]
++fn en_passant_cannot_open_the_rank() {
++    let mut g = initial();
++    for s in 0..64u8 {
++        put(&mut g, s, None);
++    }
++    put(&mut g, 32, Some(Piece { kind: King, white: true }));  // a5
++    put(&mut g, 63, Some(Piece { kind: King, white: false })); // h8
++    put(&mut g, 39, Some(Piece { kind: Rook, white: false })); // h5
++    put(&mut g, 36, Some(Piece { kind: Pawn, white: true }));  // e5
++    put(&mut g, 35, Some(Piece { kind: Pawn, white: false })); // d5, from d7
++    g.ep = Some(43);                                           // d6
++    assert(legal(&g, 36, 44));
++    assert(!legal(&g, 36, 43));
++}
++
++/// How many sequences of `depth` legal moves there are from `g`.
++fn perft(g: &Game, depth: u8) -> u64 with alloc {
++    if depth == 0 {
++        return 1;
++    }
++    let mut n: u64 = 0;
++    for m in moves(g).iter() {
++        let mut next = *g;
++        apply(&mut next, m.from, m.to, Queen);
++        n = saturating_add(n, perft(&next, depth - 1));
++    }
++    n
++}
++
++/// The position of these ranks, a1's first, White to move.
++fn position(ranks: [[char; 8]; 8], castling: bool) -> Game {
++    let mut g = initial();
++    g.wk = castling;
++    g.wq = castling;
++    g.bk = castling;
++    g.bq = castling;
++    for s in 0..64u8 {
++        put(&mut g, s, None);
++        for kind in [Pawn, Knight, Bishop, Rook, Queen, King] {
++            for white in [true, false] {
++                let p = Some(Piece { kind, white });
++                if letter(p) == ranks[rank(s) as usize][file(s) as usize] {
++                    put(&mut g, s, p);
++                }
++            }
++        }
++    }
++    g
++}
++
++/// The counts are the ones published for these positions (chessprogramming's
++/// "Perft Results"): the start, "position 3" and Kiwipete.
++#[test]
++fn perft_counts() {
++    assert(perft(&initial(), 4) == 197281);
++    let three = [
++        ['.', '.', '.', '.', '.', '.', '.', '.'],
++        ['.', '.', '.', '.', 'P', '.', 'P', '.'],
++        ['.', '.', '.', '.', '.', '.', '.', '.'],
++        ['.', 'R', '.', '.', '.', 'p', '.', 'k'],
++        ['K', 'P', '.', '.', '.', '.', '.', 'r'],
++        ['.', '.', '.', 'p', '.', '.', '.', '.'],
++        ['.', '.', 'p', '.', '.', '.', '.', '.'],
++        ['.', '.', '.', '.', '.', '.', '.', '.'],
++    ];
++    assert(perft(&position(three, false), 4) == 43238);
++    let kiwipete = [
++        ['R', '.', '.', '.', 'K', '.', '.', 'R'],
++        ['P', 'P', 'P', 'B', 'B', 'P', 'P', 'P'],
++        ['.', '.', 'N', '.', '.', 'Q', '.', 'p'],
++        ['.', 'p', '.', '.', 'P', '.', '.', '.'],
++        ['.', '.', '.', 'P', 'N', '.', '.', '.'],
++        ['b', 'n', '.', '.', 'p', 'n', 'p', '.'],
++        ['p', '.', 'p', 'p', 'q', 'p', 'b', '.'],
++        ['r', '.', '.', '.', 'k', '.', '.', 'r'],
++    ];
++    assert(perft(&position(kiwipete, true), 3) == 97862);
++}
+diff --git a/rules.t b/rules.t
+index abce2f4..2868693 100644
+--- a/rules.t
++++ b/rules.t
+@@ -3,7 +3,7 @@
+ 
+ use alloc::list::List;
+ 
+-use crate::board::{Game, Piece, Square, apply, at, file, initial, put, rank};
++use crate::board::{Game, Piece, Square, apply, at, file, initial, is, put, rank};
+ use crate::board::Kind::{Bishop, King, Knight, Pawn, Queen, Rook};
+ use crate::moves::legal;
+ 
+@@ -46,6 +46,10 @@ pub fn repetitions(history: &List<Game>, g: &Game) -> usize with alloc {
+     count
+ }
+ 
++/// Whether a draw may be claimed of `g`, which has stood on the board
++/// `count` times: three, or fifty moves each with no capture or pawn move.
++pub fn claimable(g: &Game, count: usize) -> bool { g.half >= 100 || count >= 3 }
++
+ /// Whether neither side has enough left to mate with, in the usual cases:
+ /// bare kings, one knight or bishop, or bishops all on squares of one
+ /// color. Other dead positions are not found.
+@@ -113,3 +117,66 @@ fn bishops_on_one_color() {
+     put(&mut g, 58, Some(Piece { kind: Bishop, white: false }));
+     assert(!dead_material(&g));
+ }
++
++/// Losing a right to castle makes another position, and so does a pawn
++/// that can be taken en passant, but not one that can't.
++#[test]
++fn what_makes_a_position() {
++    let mut g = initial();
++    for right in 0..4u8 {
++        let mut h = g;
++        match right {
++            0 => h.wk = false,
++            1 => h.wq = false,
++            2 => h.bk = false,
++            _ => h.bq = false,
++        }
++        assert(!same_position(&g, &h));
++    }
++    // e4, with no black pawn beside it, then with one on d4.
++    apply(&mut g, 12, 28, Knight);
++    let mut h = g;
++    h.ep = None;
++    assert(same_position(&g, &h));
++    put(&mut g, 27, Some(Piece { kind: Pawn, white: false }));
++    h = g;
++    h.ep = None;
++    assert(!same_position(&g, &h));
++    // Pinned to its king on d7 by a rook on d2, that one can't take.
++    put(&mut g, 60, None);
++    put(&mut g, 51, Some(Piece { kind: King, white: false }));
++    put(&mut g, 11, Some(Piece { kind: Rook, white: true }));
++    h = g;
++    h.ep = None;
++    assert(same_position(&g, &h));
++}
++
++#[test]
++fn what_can_mate() {
++    let mut g = initial();
++    for s in 0..64u8 {
++        if !is(at(&g, s), King) {
++            put(&mut g, s, None);
++        }
++    }
++    assert(dead_material(&g));
++    for kind in [Pawn, Rook, Queen, Knight, Bishop] {
++        put(&mut g, 20, Some(Piece { kind, white: true }));
++        assert(dead_material(&g) == (kind == Knight || kind == Bishop));
++    }
++    // A knight beside the bishop.
++    put(&mut g, 22, Some(Piece { kind: Knight, white: true }));
++    assert(!dead_material(&g));
++}
++
++#[test]
++fn what_can_be_claimed() {
++    let mut g = initial();
++    g.half = 99;
++    assert(!claimable(&g, 2) && claimable(&g, 3));
++    g.half = 100;
++    assert(claimable(&g, 1));
++    // A piece taken starts the count again: here, b1's knight takes d2.
++    apply(&mut g, 1, 11, Knight);
++    assert(g.half == 0);
++}
+diff --git a/tests/games/claim-move.txt b/tests/games/claim-move.txt
+new file mode 100644
+index 0000000..eb77740
+--- /dev/null
++++ b/tests/games/claim-move.txt
+@@ -0,0 +1,10 @@
++two
++g1f3
++g8f6
++f3g1
++f6g8
++g1f3
++g8f6
++f3g1
++claim
++claim f6g8
+diff --git a/tests/games/lapsed.txt b/tests/games/lapsed.txt
+new file mode 100644
+index 0000000..9fc8fad
+--- /dev/null
++++ b/tests/games/lapsed.txt
+@@ -0,0 +1,16 @@
++two
++offer
++accept
++e2e4
++e7e5
++a2a4
++accept
++b7b5
++a4b5
++a7a6
++b5a6
++h7h6
++a6a7
++h6h5
++a7b8b
++quit
+diff --git a/tests/games/ai-mate.txt b/tests/games/mate.txt
+similarity index 100%
+rename from tests/games/ai-mate.txt
+rename to tests/games/mate.txt
