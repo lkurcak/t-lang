@@ -160,9 +160,6 @@ struct Elaborator<'b, 'a> {
 struct Out {
     blocks: Vec<Block>,
     cur: usize,
-    /// Locals added: temporaries for a call's result.
-    temps: Vec<LocalDecl>,
-    first_temp: usize,
 }
 
 impl Out {
@@ -373,8 +370,6 @@ impl<'b, 'a> Elaborator<'b, 'a> {
         let mut out = Out {
             blocks: vec![Block::default(); body.blocks.len()],
             cur: 0,
-            temps: Vec::new(),
-            first_temp: body.locals.len() + self.flags.len(),
         };
         for (bb, block) in body.blocks.iter().enumerate() {
             out.cur = bb;
@@ -392,7 +387,7 @@ impl<'b, 'a> Elaborator<'b, 'a> {
             }
             out.blocks[out.cur].term = block.term.clone();
         }
-        let mut locals: Vec<LocalDecl> = (self.flags.values())
+        let locals: Vec<LocalDecl> = (self.flags.values())
             .map(|_| LocalDecl {
                 ty: Type::Bool,
                 kind: LocalKind::Temp,
@@ -405,18 +400,13 @@ impl<'b, 'a> Elaborator<'b, 'a> {
                 of_static: None,
             })
             .collect();
-        locals.extend(out.temps);
         (out.blocks, locals)
     }
 
     fn statement(&mut self, out: &mut Out, st: &mut State, s: &Statement) {
         let span = s.span;
         match &s.kind {
-            StmtKind::Assign {
-                place,
-                value,
-                declare,
-            } => {
+            StmtKind::Assign { place, value, .. } => {
                 // Its moves come first, as `effect` does them, again, which
                 // changes nothing.
                 self.moves(st, value);
@@ -424,45 +414,15 @@ impl<'b, 'a> Elaborator<'b, 'a> {
                 let behind = self.behind(place);
                 let drops = !self.is_copy(&self.place_ty(place))
                     && (behind || self.maybe_there(after, self.path(place)));
-                if drops && matches!(value, Rvalue::Call(..)) {
-                    // The call may do what can be seen, which comes before
-                    // the old value is dropped: its result waits in a
-                    // temporary.
-                    let ty = self.place_ty(place);
-                    let tmp = Local(out.first_temp + out.temps.len());
-                    out.temps.push(LocalDecl {
-                        ty,
-                        kind: LocalKind::Temp,
-                        mutable: true,
-                        name: None,
-                        span,
-                        mut_span: None,
-                        by_ref: None,
-                        deferred: false,
-                        of_static: None,
-                    });
-                    let kind = StmtKind::Assign {
-                        place: Place::local(tmp),
-                        value: value.clone(),
-                        declare: false,
-                    };
-                    out.push(kind, span);
-                    self.flag_moves(out, value, span);
+                // A call writes only where nothing is: the call in `x = f()`
+                // is an operand, so its result is a temporary's first, and
+                // what can be seen of it comes before the old value's drop.
+                debug_assert!(!drops || !matches!(value, Rvalue::Call(..)));
+                if drops {
                     self.drop_at(out, after, place, behind, span);
-                    let kind = StmtKind::Assign {
-                        place: place.clone(),
-                        value: Rvalue::Use(Operand::Move(Place::local(tmp))),
-                        declare: *declare,
-                    };
-                    out.push(kind, span);
-                    out.push(StmtKind::Dead(tmp), span);
-                } else {
-                    if drops {
-                        self.drop_at(out, after, place, behind, span);
-                    }
-                    out.push(s.kind.clone(), span);
-                    self.flag_moves(out, value, span);
                 }
+                out.push(s.kind.clone(), span);
+                self.flag_moves(out, value, span);
                 if !behind {
                     self.flag_set(out, self.path(place), true, span);
                 }
@@ -702,37 +662,8 @@ impl<'b, 'a> Elaborator<'b, 'a> {
                 span: Span::new(0, 0),
             })
             .collect();
-        let gets_back = (0..body.blocks.len()).any(|b| body.successors(Bb(b)).contains(&Bb(0)));
-        if gets_back {
-            let moved = body.blocks.len();
-            let first = std::mem::take(&mut body.blocks[0]);
-            body.blocks.push(first);
-            for block in &mut body.blocks {
-                match &mut block.term {
-                    Some(Term::Goto(t)) => retarget(t, moved),
-                    Some(Term::Branch(_, t, e)) => {
-                        retarget(t, moved);
-                        retarget(e, moved);
-                    }
-                    Some(Term::Match(_, _, ts)) => ts.iter_mut().for_each(|t| retarget(t, moved)),
-                    _ => {}
-                }
-            }
-            for h in &mut body.heads {
-                retarget(h, moved);
-            }
-            body.blocks[0] = Block {
-                stmts,
-                term: Some(Term::Goto(Bb(moved))),
-            };
-        } else {
-            body.blocks[0].stmts.splice(0..0, stmts);
-        }
-    }
-}
-
-fn retarget(b: &mut Bb, to: usize) {
-    if b.0 == 0 {
-        *b = Bb(to);
+        // Nothing goes back to where a body starts: a loop starts a block.
+        debug_assert!(!(0..body.blocks.len()).any(|b| body.successors(Bb(b)).contains(&Bb(0))));
+        body.blocks[0].stmts.splice(0..0, stmts);
     }
 }
