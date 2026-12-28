@@ -60,10 +60,10 @@ gives back the same, which is what its first line says after the `->`: a
 gives back whatever `line` gave. If that's an `Err`, the error is printed and the program ends
 with a status that says it failed.
 
-(A stream doesn't write each line as it's given it. It keeps them and writes many at once,
-which is faster, so a failure may come later than the `line` that was lost: at the latest as
-the program ends, when `t` writes what's left and says so if it can't. `os.stdout.flush()`
-writes what's kept there and then, and gives the `Result` of that.)
+(A stream doesn't write each line as it's given it. It keeps them and writes many at once, which
+is faster, so a failure may come later than the `line` that was lost: at the latest as the
+program ends, when `t` writes what's left and says so if it can't. `os.stdout.flush()` writes
+what's kept there and then, and gives the `Result` of that.)
 
 ## The table, first try
 
@@ -82,8 +82,8 @@ fn main(mut os: std::Os) -> Result<(), std::io::Error> {
 ```
 
 A `let` gives a name to a value. `let mut p: u64 = 1;` declares `p`, which will change, with its
-type written: a `u64`, an unsigned integer of 64 bits. `for n in 0..64` runs its body with `n` as 0, then 1, and so on up to 63: a range `a..b`
-stops before `b`, and `a..=b` includes it.
+type written: a `u64`, an unsigned integer of 64 bits. `for n in 0..64` runs its body with `n`
+as 0, then 1, and so on up to 63: a range `a..b` stops before `b`, and `a..=b` includes it.
 
 `f"{n} {p}"` is a format string, a text with holes in it. Each `{..}` holds an expression, and
 the text has its value there.

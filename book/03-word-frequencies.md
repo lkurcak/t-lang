@@ -126,7 +126,8 @@ wood
 
 Giving a value back *moves* it. No letter is copied: the text stays where it is in memory, and
 what changes is who owns it. It was `letters`' variable `word`; now it's the caller's. `main`
-gives it on to `line` to print, and when `line` is done with it, it goes away, memory and all. Nobody wrote a call to give the memory back, and nobody will.
+gives it on to `line` to print, and when `line` is done with it, it goes away, memory and all.
+Nobody wrote a call to give the memory back, and nobody will.
 
 (A comment that starts `///` is about the item after it, and an editor shows it where the
 item is used.)

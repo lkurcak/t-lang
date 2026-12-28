@@ -137,12 +137,12 @@ itself, with `next()`, and the `for` then has the rest.
 another program leaves this one on the screen, so what's wrong is seen, and isn't taken for a
 line that matched.
 
-`main` has given back a `Result` until now: `Ok(())` ends a program with status 0, and an
-`Err` prints it and ends with 1. For a grep that won't do, as 1 means "found nothing", and one
-file that can't be read shouldn't stop it looking in the others. So this `main` gives back an
+`main` has given back a `Result` until now: `Ok(())` ends a program with status 0, and an `Err`
+prints it and ends with 1. For a grep that won't do, as 1 means "found nothing", and one file
+that can't be read shouldn't stop it looking in the others. So this `main` gives back an
 `ExitCode`, which is any status from 0 to 255: `success()` is 0 and `failure()` is 1. And it
-keeps each file's error where it happened: it's a value, so `main` can write it to
-`os.stderr`, note that something failed, and go on.
+keeps each file's error where it happened: it's a value, so `main` can write it to `os.stderr`,
+note that something failed, and go on.
 
 That leaves the `let _ =` in front of `os.stderr.line(..)`. `line` gives a `Result`, and `t` warns of
 a `Result` that's dropped unlooked at, as an error in it would go unseen. Here there's nothing
@@ -151,10 +151,9 @@ left to do about one. If the complaint can't be written, there's nowhere to comp
 
 ## What a function can reach
 
-Look at what `main` did with `os`. It wrote to `os.stderr`. It took an iterator over
-`os.args`. And it lent `os.fs` to `search_file`, with `os.stdout`. Those are *all* the
-ways this program touches anything outside its own memory, and they're all in `main`, in
-sight.
+Look at what `main` did with `os`. It wrote to `os.stderr`. It took an iterator over `os.args`.
+And it lent `os.fs` to `search_file`, with `os.stdout`. Those are *all* the ways this program
+touches anything outside its own memory, and they're all in `main`, in sight.
 
 Now read the signatures.
 
