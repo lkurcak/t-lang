@@ -33,9 +33,8 @@ fn sum_to(n: u32) -> { s: u64 | 2 * s == n * (n + 1) } with {} {
 ```
 
 ```rust,file=sums.t,part=main
-fn main(os: std::Os) -> Result<(), std::io::Error> {
-    let mut out = os.stdout;
-    out.line(&f"1 + 2 + .. + 100 = {sum_to(100)}")
+fn main(mut os: std::Os) -> Result<(), std::io::Error> {
+    os.stdout.line(f"1 + 2 + .. + 100 = {sum_to(100)}")
 }
 ```
 
@@ -255,11 +254,10 @@ fn root(n: u32) -> { r: u32 | r * r <= n && n < (r + 1) * (r + 1) } with {} {
 ```
 
 ```rust,file=sums.t,part=main
-fn main(os: std::Os) -> Result<(), std::io::Error> {
-    let mut out = os.stdout;
-    out.line(&f"1 + 2 + .. + 100 = {sum_to(100)}, or {gauss(100)} by the formula")?;
-    out.line(&f"1 + 3 + .. + 199 = {odds(100)}, or {two_triangles(100)} as two triangles")?;
-    out.line(&f"the root of 2000000 is {root(2000000)}")
+fn main(mut os: std::Os) -> Result<(), std::io::Error> {
+    os.stdout.line(f"1 + 2 + .. + 100 = {sum_to(100)}, or {gauss(100)} by the formula")?;
+    os.stdout.line(f"1 + 3 + .. + 199 = {odds(100)}, or {two_triangles(100)} as two triangles")?;
+    os.stdout.line(f"the root of 2000000 is {root(2000000)}")
 }
 ```
 
@@ -320,10 +318,7 @@ One more function, in a file of its own:
 /// A number that's both below `n` and above it.
 fn absurd(n: u64) -> { r: u64 | r < n && r > n } with {} { absurd(n) }
 
-fn main(os: std::Os) -> Result<(), std::io::Error> {
-    let mut out = os.stdout;
-    out.line(&absurd(7))
-}
+fn main(mut os: std::Os) -> Result<(), std::io::Error> { os.stdout.line(absurd(7)) }
 ```
 
 ```text
@@ -390,11 +385,10 @@ fn root(n: u32) -> { r: u32 | r * r <= n && n < (r + 1) * (r + 1) } with {} {
     r
 }
 
-fn main(os: std::Os) -> Result<(), std::io::Error> {
-    let mut out = os.stdout;
-    out.line(&f"1 + 2 + .. + 100 = {sum_to(100)}, or {gauss(100)} by the formula")?;
-    out.line(&f"1 + 3 + .. + 199 = {odds(100)}, or {two_triangles(100)} as two triangles")?;
-    out.line(&f"the root of 2000000 is {root(2000000)}")
+fn main(mut os: std::Os) -> Result<(), std::io::Error> {
+    os.stdout.line(f"1 + 2 + .. + 100 = {sum_to(100)}, or {gauss(100)} by the formula")?;
+    os.stdout.line(f"1 + 3 + .. + 199 = {odds(100)}, or {two_triangles(100)} as two triangles")?;
+    os.stdout.line(f"the root of 2000000 is {root(2000000)}")
 }
 ```
 

@@ -77,12 +77,10 @@ this function has got smaller: it can read files, and can't write anywhere.
 what each file came to, and prints that, in the files' order:
 
 ```rust,file=hands.t,part=main
-fn main(os: std::Os) -> ExitCode {
-    let mut out = os.stdout;
-    let mut err = os.stderr;
+fn main(mut os: std::Os) -> ExitCode {
     let mut words = os.args.iter();
     let Some(pattern) = words.next() else {
-        let _ = err.line("usage: grep PATTERN FILE...");
+        let _ = os.stderr.line("usage: grep PATTERN FILE...");
         return ExitCode::new(2);
     };
     let files: List<&str> = words.collect();
@@ -93,10 +91,10 @@ fn main(os: std::Os) -> ExitCode {
         match result {
             Ok(kept) => {
                 found = found || !kept.is_empty();
-                let _ = out.put(&kept);
+                let _ = os.stdout.put(&kept);
             },
             Err(e) => {
-                let _ = err.line(&f"grep: {path}: {e}");
+                let _ = os.stderr.line(f"grep: {path}: {e}");
                 failed = true;
             },
         }
@@ -307,8 +305,7 @@ writing, lending already has the rule.
 Two threads that each add 1 to a number a thousand times:
 
 ```rust,file=count.t
-fn main(os: std::Os) -> Result<(), std::io::Error> {
-    let mut out = os.stdout;
+fn main(mut os: std::Os) -> Result<(), std::io::Error> {
     let mut n = 0u32;
     let a = os.threads.spawn(|| {
         for _ in 0u32..1000 {
@@ -322,21 +319,21 @@ fn main(os: std::Os) -> Result<(), std::io::Error> {
     });
     a.join();
     b.join();
-    out.line(&n)
+    os.stdout.line(n)
 }
 ```
 
 ```text
 $ t check count.t
 type error: cannot borrow `n` as mutable more than once at a time: `n` is already mutably borrowed
-  --> count.t:11:13
+  --> count.t:10:13
    |
-11 |             n += 1;
+10 |             n += 1;
    |             ^
 note: `n` is mutably borrowed here
- --> count.t:6:13
+ --> count.t:5:13
   |
-6 |             n += 1;
+5 |             n += 1;
   |             ^
 ```
 
@@ -358,14 +355,13 @@ fn count(n: &Mutex<u32>) {
     }
 }
 
-fn main(os: std::Os) -> Result<(), std::io::Error> {
-    let mut out = os.stdout;
+fn main(mut os: std::Os) -> Result<(), std::io::Error> {
     let n = Mutex::new(0u32);
     let a = os.threads.spawn(|| count(&n));
     let b = os.threads.spawn(|| count(&n));
     a.join();
     b.join();
-    out.line(&n.into_inner())
+    os.stdout.line(n.into_inner())
 }
 ```
 
@@ -400,14 +396,13 @@ fn count(n: &Atomic<u32>) {
     }
 }
 
-fn main(os: std::Os) -> Result<(), std::io::Error> {
-    let mut out = os.stdout;
+fn main(mut os: std::Os) -> Result<(), std::io::Error> {
     let n = Atomic::new(0u32);
     let a = os.threads.spawn(|| count(&n));
     let b = os.threads.spawn(|| count(&n));
     a.join();
     b.join();
-    out.line(&n.load())
+    os.stdout.line(n.load())
 }
 ```
 
@@ -467,12 +462,10 @@ fn search_all(
     results
 }
 
-fn main(os: std::Os) -> ExitCode {
-    let mut out = os.stdout;
-    let mut err = os.stderr;
+fn main(mut os: std::Os) -> ExitCode {
     let mut words = os.args.iter();
     let Some(pattern) = words.next() else {
-        let _ = err.line("usage: grep PATTERN FILE...");
+        let _ = os.stderr.line("usage: grep PATTERN FILE...");
         return ExitCode::new(2);
     };
     let files: List<&str> = words.collect();
@@ -483,10 +476,10 @@ fn main(os: std::Os) -> ExitCode {
         match result {
             Ok(kept) => {
                 found = found || !kept.is_empty();
-                let _ = out.put(&kept);
+                let _ = os.stdout.put(&kept);
             },
             Err(e) => {
-                let _ = err.line(&f"grep: {path}: {e}");
+                let _ = os.stderr.line(f"grep: {path}: {e}");
                 failed = true;
             },
         }

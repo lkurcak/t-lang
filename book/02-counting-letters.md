@@ -32,15 +32,14 @@ written into the program for now, and a last line that prints what was counted f
 19:
 
 ```rust,file=letters.t
-fn main(os: std::Os) -> Result<(), std::io::Error> {
-    let mut out = os.stdout;
+fn main(mut os: std::Os) -> Result<(), std::io::Error> {
     let text = "tea for two";
     let mut counts = [0u32; 26];
     for c in text.chars() {
         let i = (c as u32 - 'a' as u32) as usize;
         counts[i] += 1;
     }
-    out.line(&counts[19])
+    os.stdout.line(counts[19])
 }
 ```
 
@@ -51,9 +50,9 @@ would in most languages, and in most of them it compiles. T doesn't run it:
 ```text
 $ t letters.t
 type error: can't prove `i < self.len()` for argument `i` of `index_mut`
- --> letters.t:7:16
+ --> letters.t:6:16
   |
-7 |         counts[i] += 1;
+6 |         counts[i] += 1;
   |                ^
   = note: required condition: i <= 25
   = note: the current proof procedure could not establish this condition from the available facts; this does not show that it is false
@@ -96,8 +95,7 @@ There's no way to tell the checker "trust me". It wants `i` to be below 26, and 
 to make that true. A test would:
 
 ```rust,file=letters.t
-fn main(os: std::Os) -> Result<(), std::io::Error> {
-    let mut out = os.stdout;
+fn main(mut os: std::Os) -> Result<(), std::io::Error> {
     let text = "tea for two";
     let mut counts = [0u32; 26];
     for c in text.chars() {
@@ -106,16 +104,16 @@ fn main(os: std::Os) -> Result<(), std::io::Error> {
             counts[i] += 1;
         }
     }
-    out.line(&counts[19])
+    os.stdout.line(counts[19])
 }
 ```
 
 ```text
 $ t letters.t
 runtime error: integer overflow
- --> letters.t:6:17
+ --> letters.t:5:17
   |
-6 |         let i = (c as u32 - 'a' as u32) as usize;
+5 |         let i = (c as u32 - 'a' as u32) as usize;
   |                 ^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
@@ -129,8 +127,7 @@ for letters, and the program has yet to do something about a character that isn'
 it will do:
 
 ```rust,file=letters.t
-fn main(os: std::Os) -> Result<(), std::io::Error> {
-    let mut out = os.stdout;
+fn main(mut os: std::Os) -> Result<(), std::io::Error> {
     let text = "tea for two";
     let mut counts = [0u32; 26];
     for c in text.chars() {
@@ -139,7 +136,7 @@ fn main(os: std::Os) -> Result<(), std::io::Error> {
             counts[i] += 1;
         }
     }
-    out.line(&counts[19])
+    os.stdout.line(counts[19])
 }
 ```
 
@@ -186,10 +183,9 @@ fn tally(text: &str) -> [u32; 26] {
     counts
 }
 
-fn main(os: std::Os) -> Result<(), std::io::Error> {
-    let mut out = os.stdout;
+fn main(mut os: std::Os) -> Result<(), std::io::Error> {
     let counts = tally("Tea for two");
-    out.line(&counts[19])
+    os.stdout.line(counts[19])
 }
 ```
 
@@ -226,8 +222,7 @@ A program in T reaches the world only through what `main` is handed. Chapter 1 w
 `os.stdout`; the text to read comes from `os.stdin`:
 
 ```rust,fragment
-let mut stdin = os.stdin;
-let text = stdin.read_to_string()?;
+let text = os.stdin.read_to_string()?;
 ```
 
 `read_to_string` reads all there is and gives it back as a `String`, which is text that can grow.
@@ -243,11 +238,11 @@ for i in 0..counts.len() {
     let n = counts[i];
     if n > 0 {
         let letter = (b'a' + i as u8) as char;
-        out.put(&f"{letter} ")?;
+        os.stdout.put(f"{letter} ")?;
         for _ in 0..n {
-            out.put("#")?;
+            os.stdout.put("#")?;
         }
-        out.line(&f" {n}")?;
+        os.stdout.line(f" {n}")?;
     }
 }
 ```
@@ -275,20 +270,18 @@ fn tally(text: &str) -> [u32; 26] {
     counts
 }
 
-fn main(os: std::Os) -> Result<(), std::io::Error> {
-    let mut stdin = os.stdin;
-    let mut out = os.stdout;
-    let text = stdin.read_to_string()?;
+fn main(mut os: std::Os) -> Result<(), std::io::Error> {
+    let text = os.stdin.read_to_string()?;
     let counts = tally(text.as_str());
     for i in 0..counts.len() {
         let n = counts[i];
         if n > 0 {
             let letter = (b'a' + i as u8) as char;
-            out.put(&f"{letter} ")?;
+            os.stdout.put(f"{letter} ")?;
             for _ in 0..n {
-                out.put("#")?;
+                os.stdout.put("#")?;
             }
-            out.line(&f" {n}")?;
+            os.stdout.line(f" {n}")?;
         }
     }
     Ok(())

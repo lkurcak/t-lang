@@ -93,21 +93,19 @@ The book's programs didn't meet these, and a first program of your own soon does
 ``expected `str`, found `String` ``, and wants the same.
 
 ```rust,file=shout.t
-fn main(os: std::Os) -> Result<(), std::io::Error> {
-    let mut stdin = os.stdin;
-    let mut out = os.stdout;
-    let text = stdin.read_to_string()?;
-    out.line(&text.trim())
+fn main(mut os: std::Os) -> Result<(), std::io::Error> {
+    let text = os.stdin.read_to_string()?;
+    os.stdout.line(text.trim())
 }
 ```
 
 ```text
 $ t check shout.t
 type error: `String` has no method `trim`; what `as_str()` gives has one: `text.as_str().trim()`
- --> shout.t:5:20
+ --> shout.t:3:25
   |
-5 |     out.line(&text.trim())
-  |                    ^^^^
+3 |     os.stdout.line(text.trim())
+  |                         ^^^^
   = help: call `as_str` first
 ```
 
@@ -118,24 +116,23 @@ asked.
 ```rust,file=point.t
 struct Point { x: i32, y: i32 }
 
-fn main(os: std::Os) -> Result<(), std::io::Error> {
-    let mut out = os.stdout;
+fn main(mut os: std::Os) -> Result<(), std::io::Error> {
     let p = Point { x: 3, y: 4 };
-    out.line(&f"{p.x} {p.y}")
+    os.stdout.line(f"{p.x} {p.y}")
 }
 ```
 
 ```text
 $ t check point.t
 type error: `p` is never used up, and its type, `Point`, isn't `Discard`; to let it be thrown away, add `#[derive(Discard)]` to `Point`
- --> point.t:5:9
+ --> point.t:4:9
   |
-5 |     let p = Point { x: 3, y: 4 };
+4 |     let p = Point { x: 3, y: 4 };
   |         ^
 note: `p` goes out of scope here
- --> point.t:7:1
+ --> point.t:6:1
   |
-7 | }
+6 | }
   | ^
 ```
 

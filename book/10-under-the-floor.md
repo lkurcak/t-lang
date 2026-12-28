@@ -240,15 +240,14 @@ and a byte that's still 0 isn't crossed out.
 
 use bytes::Bytes;
 
-fn main(os: std::Os) -> Result<(), std::io::Error> {
-    let mut out = os.stdout;
+fn main(mut os: std::Os) -> Result<(), std::io::Error> {
     let Some(mut crossed) = Bytes::new(100) else {
-        return out.line("primes: no memory");
+        return os.stdout.line("primes: no memory");
     };
     let sieve = crossed.as_mut_slice();
     for i in 2..sieve.len() {
         if sieve[i] == 0 {
-            out.put(&f"{i} ")?;
+            os.stdout.put(f"{i} ")?;
             let mut j = i * i;
             while j < sieve.len() {
                 sieve[j] = 1;
@@ -256,7 +255,7 @@ fn main(os: std::Os) -> Result<(), std::io::Error> {
             }
         }
     }
-    out.line("")
+    os.stdout.line("")
 }
 ```
 

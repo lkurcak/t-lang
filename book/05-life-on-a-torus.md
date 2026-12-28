@@ -507,17 +507,15 @@ can say cheaply; the second is what the program is for. Chapter 7 is about sayin
 
 mod board;
 
-fn main(os: std::Os) -> Result<(), std::io::Error> {
-    let mut stdin = os.stdin;
-    let mut out = os.stdout;
-    let text = stdin.read_to_string()?;
+fn main(mut os: std::Os) -> Result<(), std::io::Error> {
+    let text = os.stdin.read_to_string()?;
     let Some(mut now) = board::parse(text.as_str()) else {
-        return out.line("life: that's no board");
+        return os.stdout.line("life: that's no board");
     };
     for _ in 0u32..4 {
         now = board::step(&now);
     }
-    out.put(&now)
+    os.stdout.put(&now)
 }
 ```
 

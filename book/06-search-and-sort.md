@@ -365,15 +365,13 @@ fn runner(line: &str) -> Option<Runner> {
 ```
 
 ```rust,file=race.t,part=main
-fn main(os: std::Os) -> Result<(), std::io::Error> {
-    let mut stdin = os.stdin;
-    let mut out = os.stdout;
+fn main(mut os: std::Os) -> Result<(), std::io::Error> {
     let mut runners: List<Runner> = List::new();
     let mut times: List<u32> = List::new();
     let mut line = String::new();
-    while stdin.read_line(&mut line)? {
+    while os.stdin.read_line(&mut line)? {
         let Some(r) = runner(line.as_str()) else {
-            return out.line(&f"race: `{line}` isn't a name and a time");
+            return os.stdout.line(f"race: `{line}` isn't a name and a time");
         };
         times.push(r.time);
         runners.push(r);
@@ -382,7 +380,7 @@ fn main(os: std::Os) -> Result<(), std::io::Error> {
     sort(times.as_mut_slice());
     for r in &runners {
         let place = below(times.as_slice(), &r.time) + 1;
-        out.line(&f"{r.name} {r.time} {place}")?;
+        os.stdout.line(f"{r.name} {r.time} {place}")?;
     }
     Ok(())
 }
@@ -483,15 +481,13 @@ fn runner(line: &str) -> Option<Runner> {
     Some(Runner { name: String::from(name), time: time.parse().ok()? })
 }
 
-fn main(os: std::Os) -> Result<(), std::io::Error> {
-    let mut stdin = os.stdin;
-    let mut out = os.stdout;
+fn main(mut os: std::Os) -> Result<(), std::io::Error> {
     let mut runners: List<Runner> = List::new();
     let mut times: List<u32> = List::new();
     let mut line = String::new();
-    while stdin.read_line(&mut line)? {
+    while os.stdin.read_line(&mut line)? {
         let Some(r) = runner(line.as_str()) else {
-            return out.line(&f"race: `{line}` isn't a name and a time");
+            return os.stdout.line(f"race: `{line}` isn't a name and a time");
         };
         times.push(r.time);
         runners.push(r);
@@ -500,7 +496,7 @@ fn main(os: std::Os) -> Result<(), std::io::Error> {
     sort(times.as_mut_slice());
     for r in &runners {
         let place = below(times.as_slice(), &r.time) + 1;
-        out.line(&f"{r.name} {r.time} {place}")?;
+        os.stdout.line(f"{r.name} {r.time} {place}")?;
     }
     Ok(())
 }

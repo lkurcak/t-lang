@@ -22,10 +22,7 @@ function can promise that it won't stop it. First, though, the smallest program 
 ## Hello
 
 ```rust,file=hello.t
-fn main(os: std::Os) -> Result<(), std::io::Error> {
-    let mut out = os.stdout;
-    out.line("Hello, T!")
-}
+fn main(mut os: std::Os) -> Result<(), std::io::Error> { os.stdout.line("Hello, T!") }
 ```
 
 Put that in a file, `hello.t`, and give it to `t`:
@@ -48,14 +45,12 @@ braces.
 program sees. The output is in it, and so are the input, the files, the program's arguments and
 the clock. Nothing else in T reaches them. There is no `print` that works from anywhere: whatever
 writes was handed something to write to, and it all starts in the `os` that `main` is handed.
-Chapter 8 makes something of that. Until then it's a line at the top of `main`.
+Chapter 8 makes something of that. The `mut` in front of `os` says that it will change, as a
+stream in it does when it's written to. What's declared without `mut` keeps the value it was
+given.
 
-That line is `let mut out = os.stdout;`. A `let` gives a name to a value, here `out` to the
-output stream, taken from `os`. The `mut` says that `out` will change, as a stream does when it's
-written to. A variable declared without it keeps the value it was given.
-
-`out.line("Hello, T!")` calls `line`, a function that belongs to the stream, on `out`. It writes
-its argument and ends the line.
+`os.stdout` is the output stream in `os`, and `os.stdout.line("Hello, T!")` calls `line`, a
+function that belongs to the stream, on it. It writes its argument and ends the line.
 
 Writing can fail: the disk is full, or whoever was reading has gone away. So `line` gives back a
 `Result`, which is either `Ok(())`, it worked, or `Err(e)`, it didn't, and `e` says why. `main`
@@ -67,8 +62,8 @@ with a status that says it failed.
 
 (A stream doesn't write each line as it's given it. It keeps them and writes many at once,
 which is faster, so a failure may come later than the `line` that was lost: at the latest as
-the program ends, when `t` writes what's left and says so if it can't. `out.flush()` writes
-what's kept there and then, and gives the `Result` of that.)
+the program ends, when `t` writes what's left and says so if it can't. `os.stdout.flush()`
+writes what's kept there and then, and gives the `Result` of that.)
 
 ## The table, first try
 
@@ -76,25 +71,22 @@ Each power of two is twice the one before, so the table needs a variable for the
 and a line printed each time round:
 
 ```rust,file=powers.t
-fn main(os: std::Os) -> Result<(), std::io::Error> {
-    let mut out = os.stdout;
+fn main(mut os: std::Os) -> Result<(), std::io::Error> {
     let mut p: u64 = 1;
     for n in 0..64 {
-        out.line(&f"{n} {p}")?;
+        os.stdout.line(f"{n} {p}")?;
         p = p * 2;
     }
     Ok(())
 }
 ```
 
-`let mut p: u64 = 1;` declares `p` with its type written: a `u64`, an unsigned integer of 64
-bits. `for n in 0..64` runs its body with `n` as 0, then 1, and so on up to 63: a range `a..b`
+A `let` gives a name to a value. `let mut p: u64 = 1;` declares `p`, which will change, with its
+type written: a `u64`, an unsigned integer of 64 bits. `for n in 0..64` runs its body with `n` as 0, then 1, and so on up to 63: a range `a..b`
 stops before `b`, and `a..=b` includes it.
 
 `f"{n} {p}"` is a format string, a text with holes in it. Each `{..}` holds an expression, and
-the text has its value there. The `&` in front lends the text to `line`, which only reads it.
-Chapter 3 is about lending; until then, whatever is printed gets an `&`. (`"Hello, T!"` needed
-none: a text in quotes is lent already.)
+the text has its value there.
 
 The `?` is new too. `line` gives back a `Result`, and now that the call isn't the last thing in
 `main`, something has to be done with it. `?` does the usual thing: if the result is an `Err`,
@@ -104,9 +96,9 @@ no longer ends with a call of `line`, it says for itself that all went well: `Ok
 ```text
 $ t powers.t
 type error: cannot infer the type of this range's ends; nothing here says what it is, so write it after one of them, as in `0usize..3`
- --> powers.t:4:15
+ --> powers.t:3:15
   |
-4 |     for n in 0..64 {
+3 |     for n in 0..64 {
   |               ^
 ```
 
@@ -134,11 +126,10 @@ binds tighter than arithmetic, so that's `p * (n as u64)`.)
 With the range's type said, the program runs:
 
 ```rust,file=powers.t
-fn main(os: std::Os) -> Result<(), std::io::Error> {
-    let mut out = os.stdout;
+fn main(mut os: std::Os) -> Result<(), std::io::Error> {
     let mut p: u64 = 1;
     for n in 0u32..64 {
-        out.line(&f"{n} {p}")?;
+        os.stdout.line(f"{n} {p}")?;
         p = p * 2;
     }
     Ok(())
@@ -150,13 +141,71 @@ $ t powers.t
 0 1
 1 2
 2 4
-...
+3 8
+4 16
+5 32
+6 64
+7 128
+8 256
+9 512
+10 1024
+11 2048
+12 4096
+13 8192
+14 16384
+15 32768
+16 65536
+17 131072
+18 262144
+19 524288
+20 1048576
+21 2097152
+22 4194304
+23 8388608
+24 16777216
+25 33554432
+26 67108864
+27 134217728
+28 268435456
+29 536870912
+30 1073741824
+31 2147483648
+32 4294967296
+33 8589934592
+34 17179869184
+35 34359738368
+36 68719476736
+37 137438953472
+38 274877906944
+39 549755813888
+40 1099511627776
+41 2199023255552
+42 4398046511104
+43 8796093022208
+44 17592186044416
+45 35184372088832
+46 70368744177664
+47 140737488355328
+48 281474976710656
+49 562949953421312
+50 1125899906842624
+51 2251799813685248
+52 4503599627370496
+53 9007199254740992
+54 18014398509481984
+55 36028797018963968
+56 72057594037927936
+57 144115188075855872
+58 288230376151711744
+59 576460752303423488
+60 1152921504606846976
+61 2305843009213693952
 62 4611686018427387904
 63 9223372036854775808
 runtime error: integer overflow
- --> powers.t:6:13
+ --> powers.t:5:13
   |
-6 |         p = p * 2;
+5 |         p = p * 2;
   |             ^^^^^
 ```
 
@@ -191,9 +240,8 @@ To see how a program says otherwise, give the doubling a name:
 ```rust
 fn double(p: u64) -> u64 { p * 2 }
 
-fn main(os: std::Os) -> Result<(), std::io::Error> {
-    let mut out = os.stdout;
-    out.line(&double(21)) // expect: 42
+fn main(mut os: std::Os) -> Result<(), std::io::Error> {
+    os.stdout.line(double(21)) // expect: 42
 }
 ```
 
@@ -220,10 +268,7 @@ but work out its result, so it can't stop the program. T holds a function to wha
 ```rust,file=double.t
 fn double(p: u64) -> u64 with {} { p * 2 }
 
-fn main(os: std::Os) -> Result<(), std::io::Error> {
-    let mut out = os.stdout;
-    out.line(&double(21))
-}
+fn main(mut os: std::Os) -> Result<(), std::io::Error> { os.stdout.line(double(21)) }
 ```
 
 ```text
@@ -261,9 +306,8 @@ narrower type does it:
 ```rust
 fn double(p: u32) -> u64 with {} { p as u64 * 2 }
 
-fn main(os: std::Os) -> Result<(), std::io::Error> {
-    let mut out = os.stdout;
-    out.line(&double(21)) // expect: 42
+fn main(mut os: std::Os) -> Result<(), std::io::Error> {
+    os.stdout.line(double(21)) // expect: 42
 }
 ```
 
@@ -280,11 +324,10 @@ say:
 ```rust,file=powers.t
 use core::num::greatest;
 
-fn main(os: std::Os) -> Result<(), std::io::Error> with {} {
-    let mut out = os.stdout;
+fn main(mut os: std::Os) -> Result<(), std::io::Error> with {} {
     let mut p: u64 = 1;
     for n in 0u32..64 {
-        out.line(&f"{n:>2} {p:>20}")?;
+        os.stdout.line(f"{n:>2} {p:>20}")?;
         if p > greatest::<u64>() / 2 {
             break;
         }

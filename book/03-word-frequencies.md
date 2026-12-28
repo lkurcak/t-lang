@@ -53,12 +53,10 @@ fn letters(piece: &str) -> &str {
 ```
 
 ```rust,file=words.t,part=main
-fn main(os: std::Os) -> Result<(), std::io::Error> {
-    let mut stdin = os.stdin;
-    let mut out = os.stdout;
-    let text = stdin.read_to_string()?;
+fn main(mut os: std::Os) -> Result<(), std::io::Error> {
+    let text = os.stdin.read_to_string()?;
     for piece in text.as_str().split_whitespace() {
-        out.line(&letters(piece))?;
+        os.stdout.line(letters(piece))?;
     }
     Ok(())
 }
@@ -128,8 +126,7 @@ wood
 
 Giving a value back *moves* it. No letter is copied: the text stays where it is in memory, and
 what changes is who owns it. It was `letters`' variable `word`; now it's the caller's. `main`
-lends it to `line` to print, with the `&`, and when that statement is done with it, it goes
-away, memory and all. Nobody wrote a call to give the memory back, and nobody will.
+gives it on to `line` to print, and when `line` is done with it, it goes away, memory and all. Nobody wrote a call to give the memory back, and nobody will.
 
 (A comment that starts `///` is about the item after it, and an editor shows it where the
 item is used.)
@@ -217,13 +214,11 @@ A `for` goes through a `&Map` too, lending each key and its value in the keys' o
 that a pattern takes apart:
 
 ```rust,file=words.t,part=main
-fn main(os: std::Os) -> Result<(), std::io::Error> {
-    let mut stdin = os.stdin;
-    let mut out = os.stdout;
-    let text = stdin.read_to_string()?;
+fn main(mut os: std::Os) -> Result<(), std::io::Error> {
+    let text = os.stdin.read_to_string()?;
     let counts = count(text.as_str());
     for (word, n) in &counts {
-        out.line(&f"{n:>4} {word}")?;
+        os.stdout.line(f"{n:>4} {word}")?;
     }
     Ok(())
 }
@@ -256,10 +251,8 @@ writes a sort. Without one, there's a way that needs only what's here: find the 
 greatest count, print it, take it out of the map, and do that five times.
 
 ```rust,file=words.t,part=main
-fn main(os: std::Os) -> Result<(), std::io::Error> {
-    let mut stdin = os.stdin;
-    let mut out = os.stdout;
-    let text = stdin.read_to_string()?;
+fn main(mut os: std::Os) -> Result<(), std::io::Error> {
+    let text = os.stdin.read_to_string()?;
     let mut counts = count(text.as_str());
     for _ in 0u32..5 {
         let mut best: Option<(&String, &usize)> = None;
@@ -274,7 +267,7 @@ fn main(os: std::Os) -> Result<(), std::io::Error> {
         }
         match best {
             Some((word, n)) => {
-                out.line(&f"{n:>4} {word}")?;
+                os.stdout.line(f"{n:>4} {word}")?;
                 counts.remove(word.as_str());
             },
             None => break,
@@ -291,18 +284,18 @@ best yet. In a pattern, `_` is a part that isn't wanted.
 ```text
 $ t words.t < wood.txt
 type error: cannot borrow `counts` as mutable while `counts` is borrowed
-  --> words.t:56:17
+  --> words.t:54:17
    |
-56 |                 counts.remove(word.as_str());
+54 |                 counts.remove(word.as_str());
    |                 ^^^^^^
 note: `counts` is borrowed here
-  --> words.t:44:26
+  --> words.t:42:26
    |
-44 |         for (word, n) in &counts {
+42 |         for (word, n) in &counts {
    |                          ^^^^^^^
 ```
 
-The loop over `&counts` borrows the map, and that looks finished by line 56. It isn't. `best`
+The loop over `&counts` borrows the map, and that looks finished by line 54. It isn't. `best`
 holds a `&String` and a `&usize` that the loop gave it, and they're references into the map: to
 a key and a count where the map keeps them. As long as they're in use, the map is still lent.
 Then `remove` asks to change it.
@@ -356,41 +349,39 @@ The new map's keys are counts, in order, so its last entry has the commonest wor
 uses it up, giving each value in turn. And a last line can say how many words there were:
 
 ```rust,file=words.t,part=main
-fn main(os: std::Os) -> Result<(), std::io::Error> {
-    let mut stdin = os.stdin;
-    let mut out = os.stdout;
-    let text = stdin.read_to_string()?;
+fn main(mut os: std::Os) -> Result<(), std::io::Error> {
+    let text = os.stdin.read_to_string()?;
     let counts = count(text.as_str());
     let mut by = by_count(counts);
     let mut left: u32 = 5;
     while let Some((n, words)) = by.pop_last() {
         for word in words {
             if left > 0 {
-                out.line(&f"{n:>4} {word}")?;
+                os.stdout.line(f"{n:>4} {word}")?;
                 left -= 1;
             }
         }
     }
-    out.line(&f"{counts.len()} different words")
+    os.stdout.line(f"{counts.len()} different words")
 }
 ```
 
 ```text
 $ t words.t < wood.txt
 type error: use of moved value `counts`
-  --> words.t:62:18
+  --> words.t:60:23
    |
-62 |     out.line(&f"{counts.len()} different words")
-   |                  ^^^^^^
+60 |     os.stdout.line(f"{counts.len()} different words")
+   |                       ^^^^^^
 note: `counts` was moved here
-  --> words.t:52:27
+  --> words.t:50:27
    |
-52 |     let mut by = by_count(counts);
+50 |     let mut by = by_count(counts);
    |                           ^^^^^^
 note: `counts` is a `Map<String, usize>`, which isn't `Copy`, so using it moves it
-  --> words.t:51:9
+  --> words.t:49:9
    |
-51 |     let counts = count(text.as_str());
+49 |     let counts = count(text.as_str());
    |         ^^^^^^
 ```
 
@@ -403,10 +394,8 @@ The count is wanted, so it's asked for while `main` still has the map. A `usize`
 stays behind when the map goes:
 
 ```rust,file=words.t,part=main
-fn main(os: std::Os) -> Result<(), std::io::Error> {
-    let mut stdin = os.stdin;
-    let mut out = os.stdout;
-    let text = stdin.read_to_string()?;
+fn main(mut os: std::Os) -> Result<(), std::io::Error> {
+    let text = os.stdin.read_to_string()?;
     let counts = count(text.as_str());
     let different = counts.len();
     let mut by = by_count(counts);
@@ -414,12 +403,12 @@ fn main(os: std::Os) -> Result<(), std::io::Error> {
     while let Some((n, words)) = by.pop_last() {
         for word in words {
             if left > 0 {
-                out.line(&f"{n:>4} {word}")?;
+                os.stdout.line(f"{n:>4} {word}")?;
                 left -= 1;
             }
         }
     }
-    out.line(&f"{different} different words")
+    os.stdout.line(f"{different} different words")
 }
 ```
 
@@ -475,10 +464,8 @@ fn by_count(mut counts: Map<String, usize>) -> Map<usize, List<String>> {
     by
 }
 
-fn main(os: std::Os) -> Result<(), std::io::Error> {
-    let mut stdin = os.stdin;
-    let mut out = os.stdout;
-    let text = stdin.read_to_string()?;
+fn main(mut os: std::Os) -> Result<(), std::io::Error> {
+    let text = os.stdin.read_to_string()?;
     let counts = count(text.as_str());
     let different = counts.len();
     let mut by = by_count(counts);
@@ -486,12 +473,12 @@ fn main(os: std::Os) -> Result<(), std::io::Error> {
     while let Some((n, words)) = by.pop_last() {
         for word in words {
             if left > 0 {
-                out.line(&f"{n:>4} {word}")?;
+                os.stdout.line(f"{n:>4} {word}")?;
                 left -= 1;
             }
         }
     }
-    out.line(&f"{different} different words")
+    os.stdout.line(f"{different} different words")
 }
 ```
 
