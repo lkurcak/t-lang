@@ -70,10 +70,6 @@
   holes: `out.line(&f"{a} | {b} | ..")` with 16 takes `t check` 2.5 s, with 20, 6.8 and with 24, 16,
   as its type is nested as deep as it has pieces. Joining them two by two, a dozen lines in
   `Rewrite::format`, was tried: 0.4 s for 24, and the tests pass.
-- Light: [What the libraries' tests miss](backlog/library-tests.md): 46 wrong versions of core and
-  alloc pass them all, as one where `'9'` is no digit; and the floats' arithmetic family tries no NaN,
-  infinity, -0 or negative number, all cut from its list since step 101. A patch with the tests is
-  there to apply, and catches them. The code is right today.
 - `out.line(a)` without its `&`, the first slip of anyone who writes T, is told "expected `&_`, found
   `u32`" and no more; of a format string, "found `Cat<&'a u32, Cat<&'static str, ..>>`". "lend it:
   `&a`", with its fix, was tried in `meant_value` (`src/check/meant.rs`), and golden passes: of `a + 1`,
@@ -749,6 +745,8 @@
 
 ## Done
 
+- The libraries' tests catch the wrong versions of core and alloc that passed them all: a program of
+  the ends of what their text and numbers take, and float arithmetic on NaN, infinity and -0 again.
 - What's used as another type is a value of its own wherever it's looked at, three holes in safe code since
   0.60.0 or before (0.152.5): `&m` of a `&mut` lent `m` and not `*m`, `&mut f` could have a function that
   panics written in one that can't, and `name == n`, of a `&str` and a `&&str`, compared a string with an
@@ -771,6 +769,3 @@
   or arrays, and a family now asks 28 rules of a value in each thing that can hold it.
 - `t` in a git hook no longer moves the hook's repository, and can fetch in a server's `pre-receive`
   (0.152.1). Nor do `cargo test`'s own commits, run from one.
-- A review of t-lang, whose code hadn't changed since the last one, so of what its tests can't see: the
-  checker broken in 16,599 ways, `t lsp` as one types, `t` in git's hooks. Six findings, first under
-  Later.
