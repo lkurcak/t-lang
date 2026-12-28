@@ -66,7 +66,7 @@ fn search(
     let mut line = String::new();
     while input.read_line(&mut line)? {
         if line.as_str().contains(pattern) {
-            out.line(&f"{name}:{line}")?;
+            out.line(f"{name}:{line}")?;
             found = true;
         }
     }
@@ -90,21 +90,19 @@ Both functions give back a `Result<bool, Error>`: whether any line was printed, 
 wrong, which is whatever reading or writing gave. Each `?` passes it up.
 
 ```rust,file=grep.t,part=main
-fn main(os: std::Os) -> ExitCode {
-    let mut out = os.stdout;
-    let mut err = os.stderr;
+fn main(mut os: std::Os) -> ExitCode {
     let mut words = os.args.iter();
     let Some(pattern) = words.next() else {
-        let _ = err.line("usage: grep PATTERN FILE...");
+        let _ = os.stderr.line("usage: grep PATTERN FILE...");
         return ExitCode::new(2);
     };
     let mut found = false;
     let mut failed = false;
     for path in words {
-        match search_file(&os.fs, path, pattern, &mut out) {
+        match search_file(&os.fs, path, pattern, &mut os.stdout) {
             Ok(any) => found = found || any,
             Err(e) => {
-                let _ = err.line(&f"grep: {path}: {e}");
+                let _ = os.stderr.line(f"grep: {path}: {e}");
                 failed = true;
             },
         }
@@ -139,24 +137,23 @@ itself, with `next()`, and the `for` then has the rest.
 another program leaves this one on the screen, so what's wrong is seen, and isn't taken for a
 line that matched.
 
-`main` has given back a `Result` until now: `Ok(())` ends a program with status 0, and an
-`Err` prints it and ends with 1. For a grep that won't do, as 1 means "found nothing", and one
-file that can't be read shouldn't stop it looking in the others. So this `main` gives back an
+`main` has given back a `Result` until now: `Ok(())` ends a program with status 0, and an `Err`
+prints it and ends with 1. For a grep that won't do, as 1 means "found nothing", and one file
+that can't be read shouldn't stop it looking in the others. So this `main` gives back an
 `ExitCode`, which is any status from 0 to 255: `success()` is 0 and `failure()` is 1. And it
-keeps each file's error where it happened: it's a value, so `main` can write it to `err`, note
-that something failed, and go on.
+keeps each file's error where it happened: it's a value, so `main` can write it to `os.stderr`,
+note that something failed, and go on.
 
-That leaves the `let _ =` in front of `err.line(..)`. `line` gives a `Result`, and `t` warns of
+That leaves the `let _ =` in front of `os.stderr.line(..)`. `line` gives a `Result`, and `t` warns of
 a `Result` that's dropped unlooked at, as an error in it would go unseen. Here there's nothing
 left to do about one. If the complaint can't be written, there's nowhere to complain of that.
 `let _ =` says so: it throws the value away, on purpose.
 
 ## What a function can reach
 
-Look at what `main` did with `os`. It took `os.stdout` and `os.stderr` for itself. It took an
-iterator over `os.args`. And it lent `os.fs` to `search_file`, with `out`. Those are *all* the
-ways this program touches anything outside its own memory, and they're all in `main`, in
-sight.
+Look at what `main` did with `os`. It wrote to `os.stderr`. It took an iterator over `os.args`.
+And it lent `os.fs` to `search_file`, with `os.stdout`. Those are *all* the ways this program
+touches anything outside its own memory, and they're all in `main`, in sight.
 
 Now read the signatures.
 
@@ -199,7 +196,7 @@ type error: `Stderr` is intrinsic: only its own functions make one or take one a
 
 It's worth a moment to see what this buys, as it costs a parameter here and there.
 
-A signature is a bound on what a call can do. `search(&mut file, path, pattern, &mut out)`
+A signature is a bound on what a call can do. `search(&mut file, path, pattern, out)`
 reads `file` and writes `out`. Whatever is in its body, and in the bodies of everything that
 calls, your other files are as they were when it returns.
 
@@ -229,10 +226,7 @@ use std::io::{Error, Stdin, Stdout};
 ```
 
 ```rust,file=grep.t,part=main
-fn main(os: std::Os) -> ExitCode {
-    let mut stdin = os.stdin;
-    let mut out = os.stdout;
-    let mut err = os.stderr;
+fn main(mut os: std::Os) -> ExitCode {
     let mut words = os.args.iter();
     let mut pattern = words.next();
     let invert = pattern == Some("-v");
@@ -240,7 +234,7 @@ fn main(os: std::Os) -> ExitCode {
         pattern = words.next();
     }
     let Some(pattern) = pattern else {
-        let _ = err.line("usage: grep [-v] PATTERN [FILE...]");
+        let _ = os.stderr.line("usage: grep [-v] PATTERN [FILE...]");
         return ExitCode::new(2);
     };
     let keep = |line: &str| line.contains(pattern) != invert;
@@ -252,14 +246,14 @@ fn main(os: std::Os) -> ExitCode {
     let mut failed = false;
     for path in &files {
         let result = if *path == "-" {
-            search(&mut stdin, None, &keep, &mut out)
+            search(&mut os.stdin, None, &keep, &mut os.stdout)
         } else {
-            search_file(&os.fs, path, &keep, &mut out)
+            search_file(&os.fs, path, &keep, &mut os.stdout)
         };
         match result {
             Ok(any) => found = found || any,
             Err(e) => {
-                let _ = err.line(&f"grep: {path}: {e}");
+                let _ = os.stderr.line(f"grep: {path}: {e}");
                 failed = true;
             },
         }
@@ -275,7 +269,7 @@ fn main(os: std::Os) -> ExitCode {
 ```
 
 The files are gathered in a list, and if there are none the list gets `-`, which to a grep
-means its input. For that one, `main` hands `search` the `stdin`, and no name to print, where
+means its input. For that one, `main` hands `search` its `os.stdin`, and no name to print, where
 the others get their path. `if` gives a value, as it did in `sum_to`: `result` is whichever
 `Result` the branch that ran came to.
 
@@ -288,13 +282,13 @@ look through, and nor does putting it inside something else, so those say it wit
 ```text
 $ t check grep.t
 type error: expected `ReadFile`, found `Stdin`
-  --> grep.t:57:25
+  --> grep.t:54:25
    |
-57 |             search(&mut stdin, None, &keep, &mut out)
-   |                         ^^^^^
+54 |             search(&mut os.stdin, None, &keep, &mut os.stdout)
+   |                         ^^^^^^^^
 ```
 
-`search` asks for a `ReadFile`, and `stdin` isn't one. They're different types, and it's no
+`search` asks for a `ReadFile`, and `os.stdin` isn't one. They're different types, and it's no
 accident of naming: a `Stdin` can't be opened or closed, and can be asked if it's a terminal.
 But `search` uses neither's particulars. All it does with its input is `read_line`, and both
 have that.
@@ -381,7 +375,7 @@ fn search<L: Lines, F: Fn(&str) -> bool>(
     while input.next_line(&mut line)? {
         if keep(line.as_str()) {
             match name {
-                Some(name) => out.line(&f"{name}:{line}")?,
+                Some(name) => out.line(f"{name}:{line}")?,
                 None => out.line(&line)?,
             }
             found = true;
@@ -422,7 +416,7 @@ lent, `&F`, as `main` wants it back for the next file.
 
 The closure is one more thing that `search` is handed, and it fits the rule of this chapter as
 well as a file does. `search` can ask it about a line. What it has inside, `main` decided: a
-pattern and a flag. Had `main` let it capture `out`, it could print; it didn't, and it can't.
+pattern and a flag. Had `main` let it capture `os.stdout`, it could print; it didn't, and it can't.
 
 ## Tested as it's run
 
@@ -515,7 +509,7 @@ fn search<L: Lines, F: Fn(&str) -> bool>(
     while input.next_line(&mut line)? {
         if keep(line.as_str()) {
             match name {
-                Some(name) => out.line(&f"{name}:{line}")?,
+                Some(name) => out.line(f"{name}:{line}")?,
                 None => out.line(&line)?,
             }
             found = true;
@@ -535,10 +529,7 @@ fn search_file<F: Fn(&str) -> bool>(
     search(&mut file, Some(path), keep, out)
 }
 
-fn main(os: std::Os) -> ExitCode {
-    let mut stdin = os.stdin;
-    let mut out = os.stdout;
-    let mut err = os.stderr;
+fn main(mut os: std::Os) -> ExitCode {
     let mut words = os.args.iter();
     let mut pattern = words.next();
     let invert = pattern == Some("-v");
@@ -546,7 +537,7 @@ fn main(os: std::Os) -> ExitCode {
         pattern = words.next();
     }
     let Some(pattern) = pattern else {
-        let _ = err.line("usage: grep [-v] PATTERN [FILE...]");
+        let _ = os.stderr.line("usage: grep [-v] PATTERN [FILE...]");
         return ExitCode::new(2);
     };
     let keep = |line: &str| line.contains(pattern) != invert;
@@ -558,14 +549,14 @@ fn main(os: std::Os) -> ExitCode {
     let mut failed = false;
     for path in &files {
         let result = if *path == "-" {
-            search(&mut stdin, None, &keep, &mut out)
+            search(&mut os.stdin, None, &keep, &mut os.stdout)
         } else {
-            search_file(&os.fs, path, &keep, &mut out)
+            search_file(&os.fs, path, &keep, &mut os.stdout)
         };
         match result {
             Ok(any) => found = found || any,
             Err(e) => {
-                let _ = err.line(&f"grep: {path}: {e}");
+                let _ = os.stderr.line(f"grep: {path}: {e}");
                 failed = true;
             },
         }
@@ -590,7 +581,7 @@ fn main(os: std::Os) -> ExitCode {
 
 ## Exercises
 
-1. Take the `let _ =` off one of the `err.line(..)`s. What does `t check` say, and what three
+1. Take the `let _ =` off one of the `os.stderr.line(..)`s. What does `t check` say, and what three
    things does it offer?
 2. Add `-n`, which prints each line's number after the file's name, as `wood.txt:2:if a ..`.
    Which functions' signatures change, and which don't?

@@ -17,26 +17,25 @@ text is `str`'s, so a `String` lends itself first, with `as_str()`.
 ```rust,file=text.t
 use alloc::string::String;
 
-fn main(os: std::Os) -> Result<(), std::io::Error> {
-    let mut out = os.stdout;
+fn main(mut os: std::Os) -> Result<(), std::io::Error> {
     let text = "  name = Ada Lovelace \n".trim();
-    out.line(&f"{text.len()} {text.is_empty()}")?;
+    os.stdout.line(f"{text.len()} {text.is_empty()}")?;
     let (has, starts, at) = (text.contains("Ada"), text.starts_with("na"), text.find("="));
-    out.line(&f"{has} {starts} {at:?}")?;
+    os.stdout.line(f"{has} {starts} {at:?}")?;
     if let Some((key, value)) = text.split_once("=") {
-        out.line(&f"[{key.trim()}] [{value.trim()}]")?;
+        os.stdout.line(f"[{key.trim()}] [{value.trim()}]")?;
     }
     for word in text.split_whitespace() {
-        out.put(&f"<{word}>")?;
+        os.stdout.put(f"<{word}>")?;
     }
     for part in "a,b,,c".split(",") {
-        out.put(&f"({part})")?;
+        os.stdout.put(f"({part})")?;
     }
-    out.line(&f" {text.lines().count()}")?;
+    os.stdout.line(f" {text.lines().count()}")?;
 
     let n: Option<u32> = "42".parse().ok();
     let bad: Option<u8> = "300".parse().ok();
-    out.line(&f"{n:?} {bad:?}")?;
+    os.stdout.line(f"{n:?} {bad:?}")?;
 
     let mut shout = String::new();
     for c in text.chars() {
@@ -46,9 +45,9 @@ fn main(os: std::Os) -> Result<(), std::io::Error> {
     }
     shout.push_str("! \"quoted\" \\");
     let breaks = "\t\r\n";
-    out.line(&f"{shout} {breaks.len()}")?;
-    out.line(&f"{shout.as_str().as_bytes().first():?} {b'N'} {'7'.to_digit(10):?}")?;
-    out.line(&String::of(&f"{n.unwrap_or(0):>5}|{7u8:<3}|{255u8:x}"))
+    os.stdout.line(f"{shout} {breaks.len()}")?;
+    os.stdout.line(f"{shout.as_str().as_bytes().first():?} {b'N'} {'7'.to_digit(10):?}")?;
+    os.stdout.line(String::of(f"{n.unwrap_or(0):>5}|{7u8:<3}|{255u8:x}"))
 }
 ```
 
@@ -81,8 +80,7 @@ own, so what needs one gets a `let` first.
 ```rust,file=lists.t
 use alloc::list::List;
 
-fn main(os: std::Os) -> Result<(), std::io::Error> {
-    let mut out = os.stdout;
+fn main(mut os: std::Os) -> Result<(), std::io::Error> {
     let mut primes: List<u32> = List::new();
     for p in [7u32, 2, 5, 3] {
         primes.push(p);
@@ -92,31 +90,31 @@ fn main(os: std::Os) -> Result<(), std::io::Error> {
     if primes.len() >= 2 {
         primes.swap(0, 1);
         let gone = primes.remove(1);
-        out.line(&f"{gone} {last:?}")?;
+        os.stdout.line(f"{gone} {last:?}")?;
     }
-    out.line(&f"{primes.len()} {primes.is_empty()} {primes.contains(&5)}")?;
-    out.line(&f"{primes.first():?} {primes.last():?} {primes.get(9):?}")?;
+    os.stdout.line(f"{primes.len()} {primes.is_empty()} {primes.contains(&5)}")?;
+    os.stdout.line(f"{primes.first():?} {primes.last():?} {primes.get(9):?}")?;
     for (i, p) in primes.iter().enumerate() {
-        out.put(&f"{i}:{p} ")?;
+        os.stdout.put(f"{i}:{p} ")?;
     }
-    out.line("")?;
+    os.stdout.line("")?;
 
     let odd = primes.iter().filter(|p| **p % 2 == 1).count();
     let sum = primes.iter().fold(0u32, |sum, p| sum + *p);
     let doubled: List<u32> = primes.iter().map(|p| *p * 2).collect();
-    out.line(&f"{odd} {sum} {doubled:?}")?;
+    os.stdout.line(f"{odd} {sum} {doubled:?}")?;
     let (any, all) = (primes.iter().any(|p| *p > 10), primes.iter().all(|p| *p > 10));
-    out.line(&f"{any} {all}")?;
+    os.stdout.line(f"{any} {all}")?;
     for p in primes.iter().rev() {
-        out.put(&f"{p} ")?;
+        os.stdout.put(f"{p} ")?;
     }
-    out.line("")?;
+    os.stdout.line("")?;
 
     let third: Option<&u32> = primes.get(2);
-    out.line(&f"{third.is_some()} {third.copied().unwrap_or(0)} {third.map(|p| *p + 1):?}")?;
+    os.stdout.line(f"{third.is_some()} {third.copied().unwrap_or(0)} {third.map(|p| *p + 1):?}")?;
     let none: Option<u32> = None;
     let or: Result<u32, &str> = none.ok_or("nothing");
-    out.line(&f"{none.is_none()} {none.unwrap_or(1)} {or:?}")
+    os.stdout.line(f"{none.is_none()} {none.unwrap_or(1)} {or:?}")
 }
 ```
 
@@ -159,26 +157,25 @@ and `Option`s, tuples and references of those, so `list.last() != Some(&3)` is f
 use alloc::map::Map;
 use alloc::string::String;
 
-fn main(os: std::Os) -> Result<(), std::io::Error> {
-    let mut out = os.stdout;
+fn main(mut os: std::Os) -> Result<(), std::io::Error> {
     let mut ages: Map<String, u32> = Map::new();
     ages.insert(String::from("Ada"), 36);
     ages.insert(String::from("Alan"), 41);
     let before = ages.insert(String::from("Ada"), 37);
     let (ada, kurt) = (ages.get("Ada"), ages.get("Kurt"));
-    out.line(&f"{ages.len()} {before:?} {ada:?} {kurt:?}")?;
+    os.stdout.line(f"{ages.len()} {before:?} {ada:?} {kurt:?}")?;
     if let Some(age) = ages.get_mut("Alan") {
         *age += 1;
     }
     *ages.entry(String::from("Grace")).or_insert(0) += 85;
     let gone = ages.remove("Ada");
     let still = ages.contains_key("Ada");
-    out.line(&f"{gone:?} {still} {ages.is_empty()}")?;
+    os.stdout.line(f"{gone:?} {still} {ages.is_empty()}")?;
     for (name, age) in ages.iter() {
-        out.line(&f"{name} is {age}")?;
+        os.stdout.line(f"{name} is {age}")?;
     }
     let oldest = ages.values().fold(0u32, |most, age| if *age > most { *age } else { most });
-    out.line(&f"{ages.keys().count()} {oldest} {ages.first_key_value():?}")
+    os.stdout.line(f"{ages.keys().count()} {oldest} {ages.first_key_value():?}")
 }
 ```
 
@@ -207,38 +204,34 @@ use alloc::list::List;
 use alloc::string::String;
 use std::io::Error;
 
-fn main(os: std::Os) -> Result<(), Error> {
-    let mut stdin = os.stdin;
-    let mut out = os.stdout;
-    let mut err = os.stderr;
-
+fn main(mut os: std::Os) -> Result<(), Error> {
     // A line at a time: `true` until the input ends.
     let mut line = String::new();
-    while stdin.read_line(&mut line)? {
-        out.line(&f"[{line}]")?;
+    while os.stdin.read_line(&mut line)? {
+        os.stdout.line(f"[{line}]")?;
     }
 
     // A file whole, as text and as bytes.
     let text: String = os.fs.read_to_string("notes.txt")?;
     let bytes: List<u8> = os.fs.read("notes.txt")?;
-    out.line(&f"{text.as_str().lines().count()} lines, {bytes.len()} bytes")?;
+    os.stdout.line(f"{text.as_str().lines().count()} lines, {bytes.len()} bytes")?;
 
     // Or opened, and read as the input is.
     let mut file = os.fs.open("notes.txt")?;
     let mut rest: List<u8> = List::new();
     let first = file.read_line(&mut line)?;
     let read = file.read_to_end(&mut rest)?;
-    out.line(&f"{first} [{line}] then {read} bytes")?;
+    os.stdout.line(f"{first} [{line}] then {read} bytes")?;
 
     // What can't be read is an `Err`, with its reason.
     let missing: Result<String, Error> = os.fs.read_to_string("nothere.txt");
     if let Err(e) = &missing {
-        err.line(&f"files: nothere.txt: {e}")?;
+        os.stderr.line(f"files: nothere.txt: {e}")?;
     }
-    out.put("no line break yet")?;
-    out.put(&f", {missing.is_err()}")?;
-    out.line("")?;
-    out.flush()
+    os.stdout.put("no line break yet")?;
+    os.stdout.put(f", {missing.is_err()}")?;
+    os.stdout.line("")?;
+    os.stdout.flush()
 }
 ```
 
@@ -259,8 +252,8 @@ to be UTF-8, and a file that isn't gives an `Err` from the first two: read bytes
 file may be anything. `os.fs.read_to_string(path)` and `os.fs.read(path)` open, read and close
 in one.
 
-`out.put` writes with no line break and `out.line` with one, and both take anything that can
-be shown. What's written is kept and sent on in pieces; `flush` sends what's kept now.
+`os.stdout.put` writes with no line break and `os.stdout.line` with one, and both take anything
+that can be shown. What's written is kept and sent on in pieces; `flush` sends what's kept now.
 `os.stderr` has the same three.
 
 ## Numbers
@@ -269,16 +262,15 @@ be shown. What's written is kept and sent on in pieces; `flush` sends what's kep
 use core::cmp::{max, min};
 use core::num::{greatest, least, saturating_add, wrapping_add};
 
-fn main(os: std::Os) -> Result<(), std::io::Error> {
-    let mut out = os.stdout;
+fn main(mut os: std::Os) -> Result<(), std::io::Error> {
     let big: u8 = 250;
-    out.line(&f"{checked_add(big, 5):?} {checked_add(big, 6):?} {checked_sub(big, 251):?}")?;
-    out.line(&f"{saturating_add(big, 6)} {wrapping_add(big, 6)} {checked_div(big, 0):?}")?;
-    out.line(&f"{7i32 / 2} {-7i32 / 2} {7i32 % 2} {-7i32 % 2}")?;
-    out.line(&f"{greatest::<u8>()} {least::<i8>()} {greatest::<i64>()}")?;
+    os.stdout.line(f"{checked_add(big, 5):?} {checked_add(big, 6):?} {checked_sub(big, 251):?}")?;
+    os.stdout.line(f"{saturating_add(big, 6)} {wrapping_add(big, 6)} {checked_div(big, 0):?}")?;
+    os.stdout.line(f"{7i32 / 2} {-7i32 / 2} {7i32 % 2} {-7i32 % 2}")?;
+    os.stdout.line(f"{greatest::<u8>()} {least::<i8>()} {greatest::<i64>()}")?;
     let wide = big as u32 * 1000;
     let narrow: Option<u8> = if wide <= 255 { Some(wide as u8) } else { None };
-    out.line(&f"{wide} {narrow:?} {min(big, 7)} {max(big, 7)}")
+    os.stdout.line(f"{wide} {narrow:?} {min(big, 7)} {max(big, 7)}")
 }
 ```
 

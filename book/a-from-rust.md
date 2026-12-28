@@ -16,9 +16,9 @@ the rest.
 | A function that may panic looks like any other | It says `with panic`, or the checker has proved it can't | [1](01-a-table-of-powers.md#functions-and-what-a-call-may-do) |
 | `a[i]` panics when `i` is out of range | `a[i]` is refused unless `i` is proved in range; `a.get(i)` is an `Option` | [2](02-counting-letters.md#twenty-six-counts) |
 | `debug_assert!(i < n)`, a comment | `{ i: usize \| i < n }`, a type; `ensures`; `invariant` | [2](02-counting-letters.md#saying-what-we-know), [6](06-search-and-sort.md) |
-| `println!("{x}")`, from anywhere | `out.line(&f"{x}")`, on an output that was handed over | [1](01-a-table-of-powers.md#hello), [8](08-a-grep.md#what-a-function-can-reach) |
-| `fn main()`, `std::env::args()`, `File::open` | `fn main(os: std::Os)`, `os.args`, `os.fs.open` | [8](08-a-grep.md) |
-| `format!("{x}")` | `f"{x}"`, a value that's written when it's printed; `String::of(&f"{x}")` for a `String` | [1](01-a-table-of-powers.md#the-table-first-try), [5](05-life-on-a-torus.md#a-generation-and-a-test) |
+| `println!("{x}")`, from anywhere | `os.stdout.line(f"{x}")`, on an output that was handed over | [1](01-a-table-of-powers.md#hello), [8](08-a-grep.md#what-a-function-can-reach) |
+| `fn main()`, `std::env::args()`, `File::open` | `fn main(mut os: std::Os)`, `os.args`, `os.fs.open` | [8](08-a-grep.md) |
+| `format!("{x}")` | `f"{x}"`, a value that's written when it's printed; `String::of(f"{x}")` for a `String` | [1](01-a-table-of-powers.md#the-table-first-try), [5](05-life-on-a-torus.md#a-generation-and-a-test) |
 | `&String` where a `&str` is wanted | `s.as_str()` | [3](03-word-frequencies.md#a-word) |
 | `Vec<T>`, `BTreeMap<K, V>` | `List<T>`, `Map<K, V>` | [3](03-word-frequencies.md#counting) |
 | Any value can be dropped | Only one whose type is `Discard`: `#[derive(Discard)]` | [4](04-a-calculator.md#errors-as-values), [9](09-many-hands.md#why-a-thread-may-borrow) |

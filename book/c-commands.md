@@ -3,10 +3,9 @@
 Everything is the one command, `t`. With a program to try them on:
 
 ```rust,file=hello.t
-fn main(os: std::Os) -> Result<(), std::io::Error> {
-    let mut out = os.stdout;
+fn main(mut os: std::Os) -> Result<(), std::io::Error> {
     for word in os.args.iter() {
-        out.line(&f"Hello, {word}!")?;
+        os.stdout.line(f"Hello, {word}!")?;
     }
     Ok(())
 }
@@ -45,7 +44,7 @@ $ t hello.t T > /dev/full; echo "status $?"
 runtime error: cannot flush stdout: No space left on device (os error 28)
  --> hello.t:1:4
   |
-1 | fn main(os: std::Os) -> Result<(), std::io::Error> {
+1 | fn main(mut os: std::Os) -> Result<(), std::io::Error> {
   |    ^^^^
 status 1
 ```

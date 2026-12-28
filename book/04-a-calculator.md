@@ -60,13 +60,11 @@ fn number(s: &str) -> (i64, &str) {
 ```
 
 ```rust,file=calc.t,part=main
-fn main(os: std::Os) -> Result<(), std::io::Error> {
-    let mut stdin = os.stdin;
-    let mut out = os.stdout;
+fn main(mut os: std::Os) -> Result<(), std::io::Error> {
     let mut line = String::new();
-    while stdin.read_line(&mut line)? {
+    while os.stdin.read_line(&mut line)? {
         let (value, _) = number(line.as_str());
-        out.line(&f"{line} = {value}")?;
+        os.stdout.line(f"{line} = {value}")?;
     }
     Ok(())
 }
@@ -145,7 +143,7 @@ enum Error {
 impl Display for Error {
     fn fmt<W: Write>(&self, w: &mut W) -> Result<(), W::Error> with W::e {
         match self {
-            Error::Unexpected(c) => w.put(&f"unexpected `{c}`"),
+            Error::Unexpected(c) => w.put(f"unexpected `{c}`"),
             Error::End => w.put("the line ends too soon"),
             Error::TooBig => w.put("too big"),
             Error::DivisionByZero => w.put("division by zero"),
@@ -334,14 +332,12 @@ fn eval(line: &str) -> Result<i64, Error> with {} {
 ```
 
 ```rust,file=calc.t,part=main
-fn main(os: std::Os) -> Result<(), std::io::Error> {
-    let mut stdin = os.stdin;
-    let mut out = os.stdout;
+fn main(mut os: std::Os) -> Result<(), std::io::Error> {
     let mut line = String::new();
-    while stdin.read_line(&mut line)? {
+    while os.stdin.read_line(&mut line)? {
         match eval(line.as_str()) {
-            Ok(value) => out.line(&f"{line} = {value}")?,
-            Err(e) => out.line(&f"{line}: {e}")?,
+            Ok(value) => os.stdout.line(f"{line} = {value}")?,
+            Err(e) => os.stdout.line(f"{line}: {e}")?,
         }
     }
     Ok(())
@@ -445,7 +441,7 @@ enum Error {
 impl Display for Error {
     fn fmt<W: Write>(&self, w: &mut W) -> Result<(), W::Error> with W::e {
         match self {
-            Error::Unexpected(c) => w.put(&f"unexpected `{c}`"),
+            Error::Unexpected(c) => w.put(f"unexpected `{c}`"),
             Error::End => w.put("the line ends too soon"),
             Error::TooBig => w.put("too big"),
             Error::DivisionByZero => w.put("division by zero"),
@@ -550,14 +546,12 @@ fn eval(line: &str) -> Result<i64, Error> with {} {
     if rest.is_empty() { Ok(value) } else { Err(found(rest)) }
 }
 
-fn main(os: std::Os) -> Result<(), std::io::Error> {
-    let mut stdin = os.stdin;
-    let mut out = os.stdout;
+fn main(mut os: std::Os) -> Result<(), std::io::Error> {
     let mut line = String::new();
-    while stdin.read_line(&mut line)? {
+    while os.stdin.read_line(&mut line)? {
         match eval(line.as_str()) {
-            Ok(value) => out.line(&f"{line} = {value}")?,
-            Err(e) => out.line(&f"{line}: {e}")?,
+            Ok(value) => os.stdout.line(f"{line} = {value}")?,
+            Err(e) => os.stdout.line(f"{line}: {e}")?,
         }
     }
     Ok(())
