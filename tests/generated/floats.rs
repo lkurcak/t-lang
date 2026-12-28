@@ -476,20 +476,36 @@ fn bits32(x: f32) -> String {
 #[test]
 fn generated_float_arithmetic() {
     let mut rng = Rng(303);
-    let mut xs = f64_bits(&mut rng, 40, 37);
-    xs.extend([
-        0x8000_0000_0000_0000,
-        0x7FF0_0000_0000_0000,
-        0xFFF0_0000_0000_0000,
-    ]);
-    xs.extend([
-        0x7FF8_0000_0000_0000,
-        0x3FE0_0000_0000_0000,
-        0xBFF8_0000_0000_0000,
-    ]);
-    xs.truncate(90);
-    let mut ys = xs.clone();
-    ys.rotate_left(17);
+    // Every pair of these, and then each of the boundaries with another.
+    let each = [
+        0.0,
+        -0.0,
+        1.0,
+        -1.0,
+        0.5,
+        -1.5,
+        2.5,
+        0.1,
+        -1.0 / 3.0,
+        5e-324,
+        -2.3e-308,
+        9007199254740993.0,
+        f64::MAX,
+        f64::INFINITY,
+        f64::NEG_INFINITY,
+        f64::NAN,
+    ];
+    let mut xs: Vec<u64> = Vec::new();
+    let mut ys: Vec<u64> = Vec::new();
+    for a in each {
+        for b in each {
+            xs.push(a.to_bits());
+            ys.push(b.to_bits());
+        }
+    }
+    let more = f64_bits(&mut rng, 200, 37);
+    xs.extend(&more);
+    ys.extend(more.iter().cycle().skip(17).take(more.len()));
     let ops = "a + b, a - b, a * b, a / b, -a, a.sqrt(), a.floor(), a.ceil(), a.trunc(), \
                a.round(), a.min(b), a.max(b), a.abs(), a.copysign(b)";
     let n = ops.split(", ").count();
