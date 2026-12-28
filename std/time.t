@@ -23,7 +23,7 @@ use core::time::Duration;
 ///     let start = os.clock.now();
 ///     os.clock.sleep_until(start.add(Duration::from_millis(10)));
 ///     let mut out = os.stdout;
-///     out.line(&f"{os.clock.now().since(start).as_millis()} ms")
+///     out.line(f"{os.clock.now().since(start).as_millis()} ms")
 /// }
 /// ```
 #[derive(Discard, Copy, Send, Sync)]

@@ -505,15 +505,12 @@ can say cheaply; the second is what the program is for. Chapter 7 is about sayin
 ```rust,file=main.t
 //! Life: reads a board, and prints it four generations on.
 
-use alloc::string::String;
-
 mod board;
 
 fn main(os: std::Os) -> Result<(), std::io::Error> {
     let mut stdin = os.stdin;
     let mut out = os.stdout;
-    let mut text = String::new();
-    stdin.read_to_string(&mut text)?;
+    let text = stdin.read_to_string()?;
     let Some(mut now) = board::parse(text.as_str()) else {
         return out.line("life: that's no board");
     };

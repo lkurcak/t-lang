@@ -348,7 +348,7 @@ fn main(os: std::Os) -> core::result::Result::<(), core::io::Error> with panic {
         _11 = (move _13)(move _12);
         _14 = &mut _2;
         _15 = &_11;
-        _10 = <std::io::Stdout>::line::<i64>(move _14, move _15);
+        _10 = <std::io::Stdout>::line::<&i64>(move _14, move _15);
         _9 = <core::result::Result::<(), core::io::Error> as core::ops::Try>::branch(move _10);
         inspect _9;
         inspect _9;
@@ -395,7 +395,7 @@ fn main(os: std::Os) -> core::result::Result::<(), core::io::Error> with panic {
         _23 = (move _24)();
         _25 = &mut _2;
         _26 = &_23;
-        _22 = <std::io::Stdout>::line::<i64>(move _25, move _26);
+        _22 = <std::io::Stdout>::line::<&i64>(move _25, move _26);
         _21 = <core::result::Result::<(), core::io::Error> as core::ops::Try>::branch(move _22);
         inspect _21;
         inspect _21;
@@ -438,7 +438,7 @@ fn main(os: std::Os) -> core::result::Result::<(), core::io::Error> with panic {
         _32 = (move _33)();
         _34 = &mut _2;
         _35 = &_32;
-        _31 = <std::io::Stdout>::line::<i64>(move _34, move _35);
+        _31 = <std::io::Stdout>::line::<&i64>(move _34, move _35);
         _30 = <core::result::Result::<(), core::io::Error> as core::ops::Try>::branch(move _31);
         inspect _30;
         inspect _30;
@@ -493,7 +493,7 @@ fn main(os: std::Os) -> core::result::Result::<(), core::io::Error> with panic {
         _47 = (move _49)(move _48);
         _50 = &mut _2;
         _51 = &_47;
-        _46 = <std::io::Stdout>::line::<i64>(move _50, move _51);
+        _46 = <std::io::Stdout>::line::<&i64>(move _50, move _51);
         _45 = <core::result::Result::<(), core::io::Error> as core::ops::Try>::branch(move _46);
         inspect _45;
         inspect _45;
@@ -542,7 +542,7 @@ fn main(os: std::Os) -> core::result::Result::<(), core::io::Error> with panic {
         _57 = (move _61)(move _60);
         _62 = &mut _2;
         _63 = &_57;
-        _56 = <std::io::Stdout>::line::<i64>(move _62, move _63);
+        _56 = <std::io::Stdout>::line::<&i64>(move _62, move _63);
         _55 = <core::result::Result::<(), core::io::Error> as core::ops::Try>::branch(move _56);
         inspect _55;
         inspect _55;
@@ -595,7 +595,7 @@ fn main(os: std::Os) -> core::result::Result::<(), core::io::Error> with panic {
         _69 = (move _73)(move _72);
         _74 = &mut _2;
         _75 = &_69;
-        _68 = <std::io::Stdout>::line::<i64>(move _74, move _75);
+        _68 = <std::io::Stdout>::line::<&i64>(move _74, move _75);
         _67 = <core::result::Result::<(), core::io::Error> as core::ops::Try>::branch(move _68);
         inspect _67;
         inspect _67;
@@ -715,6 +715,72 @@ fn <core::result::Result::<(), core::io::Error> as core::ops::Try>::from_residua
     }
     bb2: {
         dead _3;
+        dead _1;
+        return;
+    }
+}
+
+#[blame_caller]
+fn <&core::io::Error as core::fmt::Display>::fmt::<std::io::Stderr><'a>(
+    &self,
+    w: &mut std::io::Stderr,
+) -> core::result::Result::<(), core::io::Error> {
+    let _0: Result<(), Error>;
+    let _1: &&Error; // self
+    let _2: &mut Stderr; // w
+    let _3: &Error;
+    let _4: &mut Stderr;
+    bb0: {
+        _3 = &(*(*_1));
+        _4 = &mut (*_2);
+        _0 = <core::io::Error as core::fmt::Display>::fmt::<std::io::Stderr>(move _3, move _4);
+        dead _4;
+        dead _3;
+        dead _2;
+        dead _1;
+        return;
+    }
+}
+
+#[blame_caller]
+fn <&str as core::fmt::Display>::fmt::<std::io::Stderr><'a>(
+    &self,
+    w: &mut std::io::Stderr,
+) -> core::result::Result::<(), core::io::Error> {
+    let _0: Result<(), Error>;
+    let _1: &&str; // self
+    let _2: &mut Stderr; // w
+    let _3: &str;
+    let _4: &mut Stderr;
+    bb0: {
+        _3 = &(*(*_1));
+        _4 = &mut (*_2);
+        _0 = <str as core::fmt::Display>::fmt::<std::io::Stderr>(move _3, move _4);
+        dead _4;
+        dead _3;
+        dead _2;
+        dead _1;
+        return;
+    }
+}
+
+#[blame_caller]
+fn <&i64 as core::fmt::Display>::fmt::<std::io::Stdout><'a>(
+    &self,
+    w: &mut std::io::Stdout,
+) -> core::result::Result::<(), core::io::Error> {
+    let _0: Result<(), Error>;
+    let _1: &&i64; // self
+    let _2: &mut Stdout; // w
+    let _3: &i64;
+    let _4: &mut Stdout;
+    bb0: {
+        _3 = &(*(*_1));
+        _4 = &mut (*_2);
+        _0 = <i64 as core::fmt::Display>::fmt::<std::io::Stdout>(move _3, move _4);
+        dead _4;
+        dead _3;
+        dead _2;
         dead _1;
         return;
     }

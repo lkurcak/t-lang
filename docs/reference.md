@@ -168,7 +168,9 @@ pads it to at least that many characters, with spaces or the fill before
 the side, `{x:*>6}`; the width can be a `usize` variable's, `{x:>w$}`,
 and `?`, `x` or `.3` can follow it. A hole holds an expression, which it
 borrows, as `&e`; it ends at the first `}` or `:` outside brackets of its
-own, and can't hold a `"` or a comment. `{{` and `}}` are braces (see
+own, and can't hold a `"` or a comment. `{{` and `}}` are braces. `out.line(f"..")`
+writes one: `put`, `line` and `String::of` take a value, or a `&` of one to keep it (see
+[what's written](145-taking-what-is-written.md),
 [format strings](43.1-formatting.md), [holes](44-runs-and-holes.md) and
 [widths](76-widths-and-captures.md)).
 
@@ -793,7 +795,7 @@ through it must have that, and where it's given to a function, the
 function's type must say exactly that behind it (`&mut T`, `IterMut<'_,
 T>` and `Cell<T>` are invariant in `T`). A refined field of a temporary
 can't be lent `&mut`, even to a call. What an iterator adapter gives
-(`skip`, `rev`, `enumerate`, `zip`, `copied`) has what its iterator's
+(`take`, `skip`, `rev`, `enumerate`, `zip`, `copied`) has what its iterator's
 type says of its values. A closure or function given where the callee
 will pass it a `&mut` to something refined must be a closure written in
 the call, which the callee doesn't keep (not `map`'s). See [what's
@@ -1087,7 +1089,8 @@ and the rest, and `Other` for one of the system's with no kind (see
 [what t-grep found](137-t-grep-found.md)). Code generic over where bytes come from
 and go uses `core::io::{Read, Write}`; `core::io::Bytes` and
 `List<u8>` are those in memory, and `alloc::io::read_line` reads a line
-from any `Read` (see [I/O](47-io.md)). Files are reached through
+from any `Read` (see [I/O](47-io.md)). `os.stdin.read_to_string()` gives all of the
+input as a `String`. Files are reached through
 `os.fs`: whole with `read`, `read_to_string`, `write` and `append`, or
 read bit by bit through the `ReadFile` that `open` gives (see
 [files](48-files.md)). `fs.read_dir(path)` gives what a directory holds,

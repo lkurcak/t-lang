@@ -58,7 +58,7 @@ impl Stdin {
     ///     let (mut input, mut out) = (os.stdin, os.stdout);
     ///     let mut line = String::new();
     ///     while input.read_line(&mut line)? {
-    ///         out.line(&f"you said {line}")?;
+    ///         out.line(f"you said {line}")?;
     ///     }
     ///     Ok(())
     /// }
@@ -75,11 +75,23 @@ impl Stdin {
         alloc::io::read_to_end(self, buf)
     }
 
-    /// Reads all the input that's left onto the end of `s`, which must be
-    /// UTF-8: `alloc::io::read_to_string`.
+    /// All the input that's left, which must be UTF-8.
+    /// `alloc::io::read_to_string` puts it on the end of a `String` there is.
+    ///
+    /// ```
+    /// use core::io::Error;
+    /// use std::Os;
+    ///
+    /// fn main(mut os: Os) -> Result<(), Error> {
+    ///     let text = os.stdin.read_to_string()?;
+    ///     os.stdout.line(text.as_str().lines().count())
+    /// }
+    /// ```
     #[blame_caller]
-    export fn read_to_string(&mut self, s: &mut String) -> Result<usize, Error> with alloc {
-        alloc::io::read_to_string(self, s)
+    export fn read_to_string(&mut self) -> Result<String, Error> with alloc {
+        let mut s = String::new();
+        let _ = alloc::io::read_to_string(self, &mut s)?;
+        Ok(s)
     }
 
     /// Is the input a terminal, that someone types into, rather than a
@@ -180,10 +192,10 @@ impl Read for Stdin {
 impl Stdout {
     /// Writes `x` as text: what `Write::put` does, without needing `Write`
     /// in scope.
-    export fn put<unsized D: Display>(&mut self, x: &D) -> Result<(), Error> { x.fmt(self) }
+    export fn put<D: Display + Discard>(&mut self, x: D) -> Result<(), Error> { x.fmt(self) }
 
     /// Writes `x` as text, then a line break.
-    export fn line<unsized D: Display>(&mut self, x: &D) -> Result<(), Error> {
+    export fn line<D: Display + Discard>(&mut self, x: D) -> Result<(), Error> {
         x.fmt(self)?;
         fmt::Write::write_char(self, '\n')
     }
@@ -227,10 +239,10 @@ impl Stdout {
 impl Stderr {
     /// Writes `x` as text: what `Write::put` does, without needing `Write`
     /// in scope.
-    export fn put<unsized D: Display>(&mut self, x: &D) -> Result<(), Error> { x.fmt(self) }
+    export fn put<D: Display + Discard>(&mut self, x: D) -> Result<(), Error> { x.fmt(self) }
 
     /// Writes `x` as text, then a line break.
-    export fn line<unsized D: Display>(&mut self, x: &D) -> Result<(), Error> {
+    export fn line<D: Display + Discard>(&mut self, x: D) -> Result<(), Error> {
         x.fmt(self)?;
         fmt::Write::write_char(self, '\n')
     }

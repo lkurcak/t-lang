@@ -13,7 +13,7 @@
 //!
 //! `f"x = {x}, p = {p:?}"` is a value that writes its text, with `x`'s
 //! `Display` and `p`'s `Debug` in place of the holes: it's `Display`
-//! itself, so it goes wherever one does, as in `out.line(&f"..")?`. It's
+//! itself, so it goes wherever one does, as in `out.line(f"..")?`. It's
 //! made of `cat`, `display` and `debug` below, and `hex`, `dec` and `pad`
 //! for `{x:x}`, `{x:05}` and `{x:>8}`, and needs nothing in scope.
 //!
@@ -45,13 +45,13 @@ export trait Write {
     /// Writes `x` as text: `x.fmt(self)`, with the sink first, so that
     /// `w.put(&x)?` reads in the order things go.
     #[blame_caller]
-    fn put<unsized D: Display>(&mut self, x: &D) -> Result<(), Self::Error> with Self::e {
+    fn put<D: Display + Discard>(&mut self, x: D) -> Result<(), Self::Error> with Self::e {
         x.fmt(self)
     }
 
     /// Writes `x` as text, then a line break.
     #[blame_caller]
-    fn line<unsized D: Display>(&mut self, x: &D) -> Result<(), Self::Error> with Self::e {
+    fn line<D: Display + Discard>(&mut self, x: D) -> Result<(), Self::Error> with Self::e {
         x.fmt(self)?;
         self.write_char('\n')
     }
@@ -187,7 +187,7 @@ fn digits<T: Int, W: Write>(m: T, w: &mut W) -> Result<(), W::Error> with W::e {
 ///
 /// fn main() {
 ///     let n = Named { name: "a\n", at: Some(3) };
-///     let s = String::of(&f"{n:?}");
+///     let s = String::of(f"{n:?}");
 ///     assert_eq(s.as_str(), "Named { name: \"a\\n\", at: Some(3) }");
 /// }
 /// ```

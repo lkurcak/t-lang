@@ -47,3 +47,8 @@ The next edition takes them in and empties this (`CLAUDE.md`, The book).
   a code block in the doc comment of what's exported is a program that `t test` runs, with its
   `use`s. Appendix C's `t test` says nothing of them, and appendix D can send the reader to `t doc`,
   whose examples all run.
+- Chapter 3's `main` counts down a `left` to print five words, and turns the map round with
+  `by_count`. Since 0.153.0 there's `take(5)`, and with `sort_by` (0.148.0) neither is needed:
+  the counts are lent and not used up, so how many there are can be asked for last. `add` can be
+  `*counts.entry(word).or_insert(0) += 1`. Moves, which those two teach, need another place.
+- Appendix A's row for `println!`, and every listing: since 0.153.0 `out.line(f"..")` needs no `&`.

@@ -147,9 +147,7 @@ impl Fs {
     #[blame_caller]
     export fn read_to_string(&self, path: &str) -> Result<String, Error> with alloc {
         let mut f = self.open(path)?;
-        let mut s = String::new();
-        let _ = f.read_to_string(&mut s)?;
-        Ok(s)
+        f.read_to_string()
     }
 
     /// Makes the file at `path` hold `bytes`, and nothing else: it's made
@@ -162,7 +160,7 @@ impl Fs {
     /// use std::Os;
     ///
     /// fn main(os: Os) -> Result<(), Error> {
-    ///     let text = String::of(&f"{2 + 2u8}\n");
+    ///     let text = String::of(f"{2 + 2u8}\n");
     ///     os.fs.write("sum.txt", text.as_bytes())
     /// }
     /// ```
@@ -301,11 +299,13 @@ impl ReadFile {
         alloc::io::read_to_end(self, buf)
     }
 
-    /// Reads all of the file that's left onto the end of `s`, which must
-    /// be UTF-8: `alloc::io::read_to_string`.
+    /// All of the file that's left, which must be UTF-8.
+    /// `alloc::io::read_to_string` puts it on the end of a `String` there is.
     #[blame_caller]
-    export fn read_to_string(&mut self, s: &mut String) -> Result<usize, Error> with alloc {
-        alloc::io::read_to_string(self, s)
+    export fn read_to_string(&mut self) -> Result<String, Error> with alloc {
+        let mut s = String::new();
+        let _ = alloc::io::read_to_string(self, &mut s)?;
+        Ok(s)
     }
 
     /// Reads into `buf`, as `Read::read`: how many bytes, or a failure, as

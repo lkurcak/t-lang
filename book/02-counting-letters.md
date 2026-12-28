@@ -227,15 +227,12 @@ A program in T reaches the world only through what `main` is handed. Chapter 1 w
 
 ```rust,fragment
 let mut stdin = os.stdin;
-let mut text = String::new();
-stdin.read_to_string(&mut text)?;
+let text = stdin.read_to_string()?;
 ```
 
-A `String` is text that can grow. It comes from the library `alloc`, as everything that asks the
-system for memory does, and `use alloc::string::String;` at the top of the file lets the program
-call it `String`. `read_to_string` reads all there is and adds it to `text`. `&mut text` lends
-`text` to it to change, where `&` would lend it only to read, and the `?` is chapter 1's:
-if reading fails, `main` ends there with the error.
+`read_to_string` reads all there is and gives it back as a `String`, which is text that can grow.
+It comes from the library `alloc`, as everything that asks the system for memory does. The `?`
+is chapter 1's: if reading fails, `main` ends there with the error.
 
 ## The bars
 
@@ -266,8 +263,6 @@ use for the number.
 ## The whole program
 
 ```rust,file=letters.t
-use alloc::string::String;
-
 fn tally(text: &str) -> [u32; 26] {
     let mut counts = [0u32; 26];
     for c in text.chars() {
@@ -283,8 +278,7 @@ fn tally(text: &str) -> [u32; 26] {
 fn main(os: std::Os) -> Result<(), std::io::Error> {
     let mut stdin = os.stdin;
     let mut out = os.stdout;
-    let mut text = String::new();
-    stdin.read_to_string(&mut text)?;
+    let text = stdin.read_to_string()?;
     let counts = tally(text.as_str());
     for i in 0..counts.len() {
         let n = counts[i];

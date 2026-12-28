@@ -89,7 +89,7 @@ fn main(os: std::Os) -> Result<(), Error> with alloc {
 
 `fs.open(path)` gives a `ReadFile`, which is what `Stdin` is, for a file:
 a `core::io::Read`, read through a buffer, with the same `read_line`,
-`read_to_end` and `read_to_string`. Code generic over a `Read` takes
+`read_to_end` and `read_to_string`, which gives a `String`. Code generic over a `Read` takes
 either:
 
 ```rust

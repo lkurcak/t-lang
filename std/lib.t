@@ -44,7 +44,7 @@ use crate::time::Clock;
 /// fn main(os: Os) -> Result<(), Error> {
 ///     let mut out = os.stdout;
 ///     for arg in os.args.iter() {
-///         out.line(&f"hello, {arg}")?;
+///         out.line(f"hello, {arg}")?;
 ///     }
 ///     Ok(())
 /// }

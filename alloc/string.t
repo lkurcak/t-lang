@@ -56,11 +56,11 @@ impl String {
     /// use alloc::string::String;
     ///
     /// let (name, age) = ("Ada", 36u8);
-    /// let s = String::of(&f"{name} is {age}");
+    /// let s = String::of(f"{name} is {age}");
     /// assert_eq(s.as_str(), "Ada is 36");
     /// ```
     #[blame_caller]
-    export fn of<unsized D: Display>(x: &D) -> String with alloc {
+    export fn of<D: Display + Discard>(x: D) -> String with alloc {
         let mut out = String::new();
         out.put(x);
         out
