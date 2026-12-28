@@ -22,6 +22,6 @@ Equality bounds between projections, `B: Layer<Num = A::Num>`, were step
   ("facts from before this loop are not assumed") doesn't suggest. t-maze's
   agent met it again, lending a matrix of 4 columns to a function in a
   `for`, though the parameter's type says it keeps them.
-- Strings: `&String` isn't a `&str` (`dir.as_str()`), a `String` can't be
+- Strings: a `String` can't be
   compared with a literal (`model.as_str() == "linear"`), and an `f".."`
   becomes a `String` only by `String::of(&f"..")`.

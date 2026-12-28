@@ -62,11 +62,12 @@ pub(crate) struct Typed {
     /// wanted, or a `&Box<T>` or `&&T` where a `&T` is. With how many more
     /// `*`s it takes to get to the `T`, and whether the result is `&mut`.
     pub(crate) coerced: HashMap<NodeId, (usize, bool)>,
-    /// Of those, the references to arrays used as references to slices
-    /// (*unsizing*), `&[T; N]` as `&[T]`: what's coerced is then given to
-    /// the array's `as_slice`, or `as_mut_slice`, by symbol, with its type
-    /// arguments, which says the slice is as long as the array (lemma C1
-    /// of docs/73-for-over-collections.md).
+    /// Of those, the references to what holds a slice or a `str` used as
+    /// references to that (*unsizing*), `&[T; N]` and `&List<T>` as `&[T]`
+    /// and `&String` as `&str`: what's coerced is then given to its
+    /// `as_slice`, `as_mut_slice` or `as_str`, by symbol, with its type
+    /// arguments, which says the slice is as long as what holds it (lemma C1
+    /// of docs/73-for-over-collections.md and docs/146-lending-with-ref.md).
     pub(crate) unsized_: HashMap<NodeId, (String, Vec<Type>)>,
     /// Closures used as functions (*reified*: see `Checker::reify`), by
     /// the node of what's used, with the closure's type's symbol.

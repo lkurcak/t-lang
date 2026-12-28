@@ -51,3 +51,8 @@ The next edition takes them in and empties this (`CLAUDE.md`, The book).
   `by_count`. Since 0.153.0 there's `take(5)`, and with `sort_by` (0.148.0) neither is needed:
   the counts are lent and not used up, so how many there are can be asked for last. `add` can be
   `*counts.entry(word).or_insert(0) += 1`. Moves, which those two teach, need another place.
+- Chapters 2, 3, 4, 5, 6, 8 and 9 hand a `String` over as `text.as_str()` and a list as
+  `files.as_slice()`. Since 0.154.0 it's `tally(&text)`, so chapter 2 needn't explain `as_str()`, and
+  chapter 3's "Until now `as_str()` passed without comment" can be of the `&`: a loan that looks like
+  one. `as_str()` is left for a method of `str`'s, `text.as_str().trim()`, and an `assert_eq` with a
+  literal.

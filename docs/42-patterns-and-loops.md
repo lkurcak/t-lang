@@ -102,7 +102,8 @@ same string twice is an unreachable pattern, as `1` twice would be. And
 `str` has no list of all its constructors, the case the checker already
 had for slices and type parameters, so only `_` or a variable covers it.
 
-A `String` isn't a `&str`: match on `s.as_str()`. A byte string, `b"x"`,
+A `String` isn't a `&str`, and a `match` doesn't use it as one: match on
+`s.as_str()`. A byte string, `b"x"`,
 isn't a pattern yet.
 
 ### What a match tells the checker

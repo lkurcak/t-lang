@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.154.0 (2026-12-28)
+
+`&text` is a `&str` where one is wanted (`docs/146-lending-with-ref.md`).
+
+### Added
+
+- A `&String` is used as a `&str` where that's wanted, and a `&List<T>` as a
+  `&[T]`, `&mut` too, as a `&[T; N]` has been since 0.88.0: `tally(&text)` for
+  `tally(text.as_str())`. It's the same call, so what's known of what it lends,
+  and what can't be done while it's lent, are the same. `as_str()` and
+  `as_slice()` are still there, for a method, a `match` and a comparison.
+
+### Changed
+
+- A `String`, a `List` or an array given where a reference to what it holds is
+  wanted is told to lend it: "expected `&str`, found `String`; a `&` lends one:
+  `&s`".
+
+### Fixed
+
+- `&name`, of a `name: &str`, was refused where a `&str` is wanted, and `&b`, of
+  a `Box` of an array, where a slice is, though a `&&T` and a `&Box<T>` can be
+  used as a `&T`.
+
 ## 0.153.0 (2026-12-28)
 
 What's written is given, and what's read is given back

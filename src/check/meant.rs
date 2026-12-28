@@ -762,6 +762,32 @@ impl Checker {
     /// `String`.
     pub(super) fn meant_value(&self, e: &Expr, got: &Type, want: &Type) -> Option<Meant> {
         let (got, want) = (self.solved(got), self.solved(want));
+        // A `String`, a list or an array, given and not lent: `&x` is one.
+        let mut held = &got;
+        while let Type::Box(inner) = held {
+            held = inner;
+        }
+        if let Type::Ref(_, mutable, to) = &want
+            && super::expr::lends_as(held, to, *mutable).is_some()
+        {
+            let amp = if *mutable { "&mut " } else { "&" };
+            let written = shown(e, |x| format!("{amp}{x}"));
+            let amp_alone = amp.trim_end();
+            return Some(Meant::new(
+                format!("a `{amp_alone}` lends one{written}"),
+                Some(Fix::new(
+                    format!("write `{amp_alone}`"),
+                    vec![Edit::insert(e.span.start, amp)],
+                )),
+            ));
+        }
+        self.meant_lender(e, &got, &want)
+    }
+
+    /// As `meant_value`, where nothing is used as another, as what a `match`
+    /// is of isn't: so what lends it is a method alone.
+    fn meant_lender(&self, e: &Expr, got: &Type, want: &Type) -> Option<Meant> {
+        let (got, want) = (self.solved(got), self.solved(want));
         if let Some(name) = self.lends(&got, &want) {
             // Of `&x`, it's `x` that lends it.
             let x = match &e.kind {
@@ -816,7 +842,7 @@ impl Checker {
             name.starts_with("as_")
                 && matches!(given, Type::Ref(_, false, t) if matches!(**t, Type::Slice(_)))
         });
-        let meant = slice.and_then(|(_, slice)| self.meant_value(x, &of, &slice));
+        let meant = slice.and_then(|(_, slice)| self.meant_lender(x, &of, &slice));
         Meant::or_not(meant, e)
     }
 
@@ -1062,7 +1088,7 @@ impl Checker {
         if !called.args.is_empty() {
             return None;
         }
-        let (string, list) = ("alloc::string::String", "alloc::list::List");
+        let (string, list) = (super::STRING, super::LIST);
         let is = |t: &str| matches!(ty, Type::Adt(symbol, ..) if symbol == t);
         let copies = |t: &Type| self.has_impl(t, crate::traits::COPY);
         // What makes it, of what `x` lends by this method.

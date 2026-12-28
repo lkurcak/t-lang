@@ -79,10 +79,9 @@ impl Checker {
                     match place {
                         true => {
                             let t = self.synth_pointee(x)?;
-                            // An array where a slice is wanted: the
-                            // reference to it is coerced, below.
-                            let (st, si) = (self.shallow(&t), self.shallow(&inner));
-                            if let (Type::Array(..), Type::Slice(_)) = (st, si) {
+                            // What holds a slice or a `str`, where that's
+                            // wanted: the reference to it is coerced, below.
+                            if self.points_to_held(&t, &inner, m) {
                                 Type::Ref(Region::Erased, m, Box::new(t))
                             } else {
                                 let clash = self.unify_or(&t, &inner, x.span, |a, b| {
@@ -583,9 +582,10 @@ impl Checker {
     /// `&Box<T>` or `&&T` as a `&T`, by following the box or reference to
     /// what it points to, as Rust's *deref coercion* does. Recorded for the
     /// borrow checker, and for `lift` to write out. And at the end of
-    /// those, an array as a slice of all its values, `&[T; N]` as `&[T]`,
-    /// which the borrow checker writes out as the call of `as_slice` that a
-    /// program could write: so what's known of the slice is what that says.
+    /// those, what holds a slice or a `str` as that (`lends_as`), `&[T; N]`
+    /// and `&List<T>` as `&[T]` and `&String` as `&str`, which the borrow
+    /// checker writes out as the call of `as_slice` or `as_str` that a
+    /// program could write: so what's known of it is what that says.
     fn coerce(&mut self, e: &Expr, got: &Type, want: &Type) -> Option<Type> {
         let (Type::Ref(_, gm, a), Type::Ref(_, wm, b)) = (self.shallow(got), self.shallow(want))
         else {
@@ -608,13 +608,13 @@ impl Checker {
             }
             derefs += 1;
         }
-        if let (Type::Array(elem, n), Type::Slice(_)) = (self.shallow(&a), self.shallow(&b)) {
-            let name = if wm { "as_mut_slice" } else { "as_slice" };
-            let method = self.array_method(name, &elem, &n)?;
+        let (from, to) = (self.shallow(&a), self.shallow(&b));
+        if let Some((name, lent)) = lends_as(&from, &to, wm) {
+            let method = self.lending_method(name, &from)?;
             self.typed.coerced.insert(e.id, (derefs, wm));
             self.typed.unsized_.insert(e.id, method);
             self.info.coercions.insert(e.id, (derefs, wm));
-            return Some(Type::Ref(Region::Erased, wm, Box::new(Type::Slice(elem))));
+            return Some(Type::Ref(Region::Erased, wm, Box::new(lent)));
         }
         if derefs == 0 && gm == wm {
             return None;
@@ -624,16 +624,30 @@ impl Checker {
         Some(Type::Ref(Region::Erased, wm, Box::new(a)))
     }
 
-    /// Method `name` of arrays, core's, with its type arguments at `[elem;
-    /// n]`, if core has it.
-    fn array_method(&mut self, name: &str, elem: &Type, n: &Type) -> Option<(String, Vec<Type>)> {
-        let t = Type::Array(Box::new(elem.clone()), Box::new(n.clone()));
+    /// Does `t` point to a `want`, a slice or a `str`, or to what holds one,
+    /// or is it what does, so that a reference to `t` can be used as one to
+    /// it (`coerce`)?
+    fn points_to_held(&self, t: &Type, want: &Type, mutable: bool) -> bool {
+        let (mut t, want) = (self.shallow(t), self.shallow(want));
+        while let Type::Box(inner) | Type::Ref(_, _, inner) = &t {
+            t = self.shallow(inner);
+        }
+        let is_one = matches!(
+            (&t, &want),
+            (Type::Str, Type::Str) | (Type::Slice(_), Type::Slice(_))
+        );
+        is_one || lends_as(&t, &want, mutable).is_some()
+    }
+
+    /// Method `name` of `t`, an array, a `List` or a `String`, that lends
+    /// what it holds, with its type arguments at `t`.
+    fn lending_method(&mut self, name: &str, t: &Type) -> Option<(String, Vec<Type>)> {
         let found = self.traits.impls.iter().find_map(|d| {
             let (_, symbol) = d.methods.iter().find(|(m, _)| m == name)?;
             let mut found = std::collections::HashMap::new();
             let matched = d.trait_name.is_none()
                 && d.library.is_none()
-                && crate::traits::matches(&d.self_ty, &t, &d.params, &mut found);
+                && crate::traits::matches(&d.self_ty, t, &d.params, &mut found);
             matched.then(|| {
                 let args = d.params.iter().map(|p| found[p].clone()).collect();
                 (symbol.clone(), args)
@@ -2278,6 +2292,24 @@ impl Checker {
         }
         Ok(t)
     }
+}
+
+/// The method of `t` that lends what it holds as a `want`, and as what, where
+/// a reference to a `t` can be used as one to that: `as_slice` of an array or
+/// a `List`, or `as_mut_slice`, and `as_str` of a `String`. Nothing else is
+/// used as what it holds: a program's own type says so by a method's name
+/// (docs/146-lending-with-ref.md).
+pub(super) fn lends_as(t: &Type, want: &Type, mutable: bool) -> Option<(&'static str, Type)> {
+    let elem = match (t, want) {
+        (Type::Array(elem, _), Type::Slice(_)) => (**elem).clone(),
+        (Type::Adt(symbol, _, args), Type::Slice(_)) if symbol == super::LIST => args[0].clone(),
+        (Type::Adt(symbol, ..), Type::Str) if symbol == super::STRING && !mutable => {
+            return Some(("as_str", Type::Str));
+        }
+        _ => return None,
+    };
+    let name = if mutable { "as_mut_slice" } else { "as_slice" };
+    Some((name, Type::Slice(Box::new(elem))))
 }
 
 /// What a `break` or `continue` goes to.

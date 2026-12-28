@@ -19,7 +19,7 @@ the rest.
 | `println!("{x}")`, from anywhere | `os.stdout.line(f"{x}")`, on an output that was handed over | [1](01-a-table-of-powers.md#hello), [8](08-a-grep.md#what-a-function-can-reach) |
 | `fn main()`, `std::env::args()`, `File::open` | `fn main(mut os: std::Os)`, `os.args`, `os.fs.open` | [8](08-a-grep.md) |
 | `format!("{x}")` | `f"{x}"`, a value that's written when it's printed; `String::of(f"{x}")` for a `String` | [1](01-a-table-of-powers.md#the-table-first-try), [5](05-life-on-a-torus.md#a-generation-and-a-test) |
-| `&String` where a `&str` is wanted | `s.as_str()` | [3](03-word-frequencies.md#a-word) |
+| `s.trim()`, of a `String` | `s.as_str().trim()`; where a `&str` is wanted, `&s` is one | [3](03-word-frequencies.md#a-word) |
 | `Vec<T>`, `BTreeMap<K, V>` | `List<T>`, `Map<K, V>` | [3](03-word-frequencies.md#counting) |
 | Any value can be dropped | Only one whose type is `Discard`: `#[derive(Discard)]` | [4](04-a-calculator.md#errors-as-values), [9](09-many-hands.md#why-a-thread-may-borrow) |
 | `impl Drop`, `fn drop(&mut self)` | `impl Discard`, `fn discard(self)` | [10](10-under-the-floor.md#a-type-around-it) |

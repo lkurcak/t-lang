@@ -745,6 +745,7 @@
 
 ## Done
 
+- `&text` as a `&str` and `&list` as a slice where one is wanted, as an array's was (0.154.0).
 - `out.line(f"..")` with no `&`, `os.stdin.read_to_string()` that gives the text, and `Iterator::take`
   (0.153.0).
 - The libraries' tests catch the wrong versions of core and alloc that passed them all: a program of
@@ -769,5 +770,3 @@
 - An array of values whose `discard` reads what they borrow can't outlive it: `t check` took one that
   did since 0.35.0, a use after free in safe code (0.152.2). Four more walks over a type forgot tuples
   or arrays, and a family now asks 28 rules of a value in each thing that can hold it.
-- `t` in a git hook no longer moves the hook's repository, and can fetch in a server's `pre-receive`
-  (0.152.1). Nor do `cargo test`'s own commits, run from one.
