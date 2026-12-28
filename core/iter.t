@@ -103,6 +103,17 @@ export trait Iterator {
     /// be `Discard`.
     fn skip(self, n: usize) -> Skip<Self> ends where Self::Item: Discard { Skip { iter: self, n } }
 
+    /// The first `n` values, or all of them if there are fewer. Once it has
+    /// given `n`, it asks for no more.
+    ///
+    /// ```
+    /// let mut it = "abc".chars().take(2);
+    /// assert_eq(&it.next(), &Some('a'));
+    /// assert_eq(&it.next(), &Some('b'));
+    /// assert_eq(&it.next(), &None);
+    /// ```
+    fn take(self, n: usize) -> Take<Self> ends { Take { iter: self, n } }
+
     /// How many values there are, throwing each away. Counting past the
     /// greatest `usize` panics, which one that says how many it has at
     /// most, a `BoundedIterator`, can't.
@@ -258,6 +269,12 @@ export trait BoundedIterator: Iterator {
 
     /// Each with its index: as many.
     law fn enumerate(self) -> { e: Enumerate<Self> | e.most() == self.most() };
+
+    /// The first `n`: that many, or as many as it has, if that's fewer.
+    law fn take(
+        self,
+        n: usize,
+    ) -> { t: Take<Self> | (t.most() == n && n <= self.most()) || (t.most() == self.most() && self.most() <= n) };
 
     /// Back to front: as many.
     law fn rev(self) -> { r: Rev<Self> | r.most() == self.most() } where Self: DoubleEndedIterator;
@@ -621,6 +638,36 @@ impl<I: BoundedIterator> BoundedIterator for Skip<I> where I::Item: Discard {
 
 /// And no fewer, of one that has no fewer.
 impl<I: ExactSizeIterator> ExactSizeIterator for Skip<I> where I::Item: Discard {}
+
+/// What `Iterator::take` gives: the values of `iter`, `n` more at most.
+#[derive(Discard where I: Discard, Send where I: Send, Sync where I: Sync)]
+export struct Take<I> { iter: I, n: usize }
+
+impl<I: Iterator> Iterator for Take<I> {
+    type Item = I::Item;
+    effect e = I::e;
+
+    #[blame_caller]
+    fn next(&mut self) -> Option<I::Item> with I::e ends {
+        if self.n == 0 {
+            return None;
+        }
+        self.n = self.n - 1;
+        self.iter.next()
+    }
+}
+
+/// As many as `iter` has yet to give, at most, or the `n` left to take, if
+/// that's fewer.
+impl<I: BoundedIterator> BoundedIterator for Take<I> {
+    #[measure]
+    fn most(&self) -> usize {
+        if self.iter.most() >= self.n { self.n } else { self.iter.most() }
+    }
+}
+
+/// And no fewer, of one that has no fewer.
+impl<I: ExactSizeIterator> ExactSizeIterator for Take<I> {}
 
 /// What `Iterator::rev` gives: the values of `iter`, back to front.
 #[derive(Discard where I: Discard, Send where I: Send, Sync where I: Sync)]

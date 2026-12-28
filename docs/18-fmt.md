@@ -36,7 +36,7 @@ pub trait Write {
     effect e;
     fn write_str(&mut self, s: &str) -> Result<(), Self::Error> with Self::e;
     fn write_char(&mut self, c: char) -> Result<(), Self::Error> with Self::e;
-    fn put<D: Display>(&mut self, x: &D) -> Result<(), Self::Error> with Self::e { x.fmt(self) }
+    fn put<D: Display + Discard>(&mut self, x: D) -> Result<(), Self::Error> with Self::e { x.fmt(self) }
 }
 
 pub trait Display {

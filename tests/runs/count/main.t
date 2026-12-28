@@ -4,7 +4,6 @@
 
 mod parts;
 
-use alloc::string::String;
 use core::fmt::{Display, Write};
 use std::io::Error;
 
@@ -23,9 +22,8 @@ impl Display for Failed {
 
 fn main(os: std::Os) -> Result<(), Failed> {
     let mut out = os.stdout;
-    let mut text = String::new();
     let mut input = os.stdin;
-    let _ = input.read_to_string(&mut text).map_err(Failed::Io)?;
+    let text = input.read_to_string().map_err(Failed::Io)?;
     let n = match os.args.get(0) {
         None => return Err(Failed::Nothing),
         Some("lines") => text.as_str().lines().count(),

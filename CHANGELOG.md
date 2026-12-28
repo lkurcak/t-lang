@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.153.0 (2026-12-28)
+
+What's written is given, and what's read is given back
+(`docs/145-taking-what-is-written.md`).
+
+### Added
+
+- `Iterator::take`: the first `n` values. The checker knows how many it gives, and
+  it never asks for one more.
+
+### Changed
+
+- `put`, `line`, `String::of` and `panic_with` take a value, so it's
+  `out.line(f"{n} {p}")`. What lent it, `out.line(&f"..")`, is right still. A
+  `String` given and not lent is moved: `line(&name)` keeps `name`.
+- `Stdin::read_to_string` and `ReadFile::read_to_string` take nothing and give a
+  `String`, as `fs.read_to_string(path)` does. **Breaking**:
+  `alloc::io::read_to_string(&mut input, &mut text)` does what they did.
+
 ## 0.152.5 (2026-12-28)
 
 What's used as another type is a value of its own, wherever it's looked at.

@@ -262,7 +262,7 @@ fn main(os: std::Os) -> core::result::Result::<(), core::io::Error> with panic {
         _13 = total::<3>(move _14);
         _15 = &mut _2;
         _16 = &_13;
-        _12 = <std::io::Stdout>::line::<u64>(move _15, move _16);
+        _12 = <std::io::Stdout>::line::<&u64>(move _15, move _16);
         _11 = <core::result::Result::<(), core::io::Error> as core::ops::Try>::branch(move _12);
         inspect _11;
         inspect _11;
@@ -312,7 +312,7 @@ fn main(os: std::Os) -> core::result::Result::<(), core::io::Error> with panic {
         _26 = <[bool; 2]>::index(move _28, move _27);
         _29 = &mut _2;
         _30 = &(*_26);
-        _25 = <std::io::Stdout>::line::<bool>(move _29, move _30);
+        _25 = <std::io::Stdout>::line::<&bool>(move _29, move _30);
         _24 = <core::result::Result::<(), core::io::Error> as core::ops::Try>::branch(move _25);
         inspect _24;
         inspect _24;
@@ -460,6 +460,28 @@ export fn <[bool; 2]>::index(&self, i: { i: usize | i < self.len() }) -> &bool e
     }
 }
 
+#[blame_caller]
+fn <&core::io::Error as core::fmt::Display>::fmt::<std::io::Stderr><'a>(
+    &self,
+    w: &mut std::io::Stderr,
+) -> core::result::Result::<(), core::io::Error> {
+    let _0: Result<(), Error>;
+    let _1: &&Error; // self
+    let _2: &mut Stderr; // w
+    let _3: &Error;
+    let _4: &mut Stderr;
+    bb0: {
+        _3 = &(*(*_1));
+        _4 = &mut (*_2);
+        _0 = <core::io::Error as core::fmt::Display>::fmt::<std::io::Stderr>(move _3, move _4);
+        dead _4;
+        dead _3;
+        dead _2;
+        dead _1;
+        return;
+    }
+}
+
 /// How many values it has. It's a measure, so refinements can say it:
 /// `i: { i: usize | i < s.len() }`. It's of the reference, which knows
 /// it, so nothing written through a `&mut [T]` changes it.
@@ -476,6 +498,50 @@ export fn <[u8]>::len(&self) -> { n: usize | n <= crate::num::greatest::<isize>(
 #[intrinsic]
 export fn <[u8]>::index(&self, i: { i: usize | i < self.len() }) -> &u8 ends;
 
+#[blame_caller]
+fn <&str as core::fmt::Display>::fmt::<std::io::Stderr><'a>(
+    &self,
+    w: &mut std::io::Stderr,
+) -> core::result::Result::<(), core::io::Error> {
+    let _0: Result<(), Error>;
+    let _1: &&str; // self
+    let _2: &mut Stderr; // w
+    let _3: &str;
+    let _4: &mut Stderr;
+    bb0: {
+        _3 = &(*(*_1));
+        _4 = &mut (*_2);
+        _0 = <str as core::fmt::Display>::fmt::<std::io::Stderr>(move _3, move _4);
+        dead _4;
+        dead _3;
+        dead _2;
+        dead _1;
+        return;
+    }
+}
+
+#[blame_caller]
+fn <&bool as core::fmt::Display>::fmt::<std::io::Stdout><'a>(
+    &self,
+    w: &mut std::io::Stdout,
+) -> core::result::Result::<(), core::io::Error> {
+    let _0: Result<(), Error>;
+    let _1: &&bool; // self
+    let _2: &mut Stdout; // w
+    let _3: &bool;
+    let _4: &mut Stdout;
+    bb0: {
+        _3 = &(*(*_1));
+        _4 = &mut (*_2);
+        _0 = <bool as core::fmt::Display>::fmt::<std::io::Stdout>(move _3, move _4);
+        dead _4;
+        dead _3;
+        dead _2;
+        dead _1;
+        return;
+    }
+}
+
 /// All its values, as a slice.
 #[intrinsic]
 export fn <[bool; 2]>::as_slice(&self) -> { s: &[bool] | s.len() == self.len() } ends;
@@ -484,6 +550,28 @@ export fn <[bool; 2]>::as_slice(&self) -> { s: &[bool] | s.len() == self.len() }
 /// is `*s.index(i)`.
 #[intrinsic]
 export fn <[bool]>::index(&self, i: { i: usize | i < self.len() }) -> &bool ends;
+
+#[blame_caller]
+fn <&u64 as core::fmt::Display>::fmt::<std::io::Stdout><'a>(
+    &self,
+    w: &mut std::io::Stdout,
+) -> core::result::Result::<(), core::io::Error> {
+    let _0: Result<(), Error>;
+    let _1: &&u64; // self
+    let _2: &mut Stdout; // w
+    let _3: &u64;
+    let _4: &mut Stdout;
+    bb0: {
+        _3 = &(*(*_1));
+        _4 = &mut (*_2);
+        _0 = <u64 as core::fmt::Display>::fmt::<std::io::Stdout>(move _3, move _4);
+        dead _4;
+        dead _3;
+        dead _2;
+        dead _1;
+        return;
+    }
+}
 
 /// Its values, by reference, front to back.
 export fn <[u8; 3]>::iter(&self) -> { it: core::slice::Iter::<u8> | it.len() == 3usize } ends {

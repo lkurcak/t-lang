@@ -93,13 +93,10 @@ The book's programs didn't meet these, and a first program of your own soon does
 ``expected `str`, found `String` ``, and wants the same.
 
 ```rust,file=shout.t
-use alloc::string::String;
-
 fn main(os: std::Os) -> Result<(), std::io::Error> {
     let mut stdin = os.stdin;
     let mut out = os.stdout;
-    let mut text = String::new();
-    stdin.read_to_string(&mut text)?;
+    let text = stdin.read_to_string()?;
     out.line(&text.trim())
 }
 ```
@@ -107,9 +104,9 @@ fn main(os: std::Os) -> Result<(), std::io::Error> {
 ```text
 $ t check shout.t
 type error: `String` has no method `trim`; what `as_str()` gives has one: `text.as_str().trim()`
- --> shout.t:8:20
+ --> shout.t:5:20
   |
-8 |     out.line(&text.trim())
+5 |     out.line(&text.trim())
   |                    ^^^^
   = help: call `as_str` first
 ```

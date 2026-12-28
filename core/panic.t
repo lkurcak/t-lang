@@ -14,7 +14,7 @@ export fn panic(why: &str) -> ! with panic ends;
 /// writes it. Writing it can't fail, panic or allocate: the sink it's
 /// written into can't, and `fmt` does only what its sink does.
 #[blame_caller]
-export fn panic_with<unsized D: Display>(why: &D) -> ! with panic {
+export fn panic_with<D: Display + Discard>(why: D) -> ! with panic {
     let mut m = Message::new();
     why.fmt(&mut m).unwrap();
     m.abort()
@@ -50,7 +50,7 @@ impl<'a, unsized T: Debug> Display for Mismatch<'a, T> {
     #[blame_caller]
     fn fmt<W: Write>(&self, w: &mut W) -> Result<(), W::Error> with W::e {
         w.put(
-            &f"assertion `left {self.op} right` failed\n  left: {self.left:?}\n right: {self.right:?}",
+            f"assertion `left {self.op} right` failed\n  left: {self.left:?}\n right: {self.right:?}",
         )
     }
 }

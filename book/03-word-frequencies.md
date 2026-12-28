@@ -56,8 +56,7 @@ fn letters(piece: &str) -> &str {
 fn main(os: std::Os) -> Result<(), std::io::Error> {
     let mut stdin = os.stdin;
     let mut out = os.stdout;
-    let mut text = String::new();
-    stdin.read_to_string(&mut text)?;
+    let text = stdin.read_to_string()?;
     for piece in text.as_str().split_whitespace() {
         out.line(&letters(piece))?;
     }
@@ -221,8 +220,7 @@ that a pattern takes apart:
 fn main(os: std::Os) -> Result<(), std::io::Error> {
     let mut stdin = os.stdin;
     let mut out = os.stdout;
-    let mut text = String::new();
-    stdin.read_to_string(&mut text)?;
+    let text = stdin.read_to_string()?;
     let counts = count(text.as_str());
     for (word, n) in &counts {
         out.line(&f"{n:>4} {word}")?;
@@ -261,8 +259,7 @@ greatest count, print it, take it out of the map, and do that five times.
 fn main(os: std::Os) -> Result<(), std::io::Error> {
     let mut stdin = os.stdin;
     let mut out = os.stdout;
-    let mut text = String::new();
-    stdin.read_to_string(&mut text)?;
+    let text = stdin.read_to_string()?;
     let mut counts = count(text.as_str());
     for _ in 0u32..5 {
         let mut best: Option<(&String, &usize)> = None;
@@ -294,18 +291,18 @@ best yet. In a pattern, `_` is a part that isn't wanted.
 ```text
 $ t words.t < wood.txt
 type error: cannot borrow `counts` as mutable while `counts` is borrowed
-  --> words.t:57:17
+  --> words.t:56:17
    |
-57 |                 counts.remove(word.as_str());
+56 |                 counts.remove(word.as_str());
    |                 ^^^^^^
 note: `counts` is borrowed here
-  --> words.t:45:26
+  --> words.t:44:26
    |
-45 |         for (word, n) in &counts {
+44 |         for (word, n) in &counts {
    |                          ^^^^^^^
 ```
 
-The loop over `&counts` borrows the map, and that looks finished by line 57. It isn't. `best`
+The loop over `&counts` borrows the map, and that looks finished by line 56. It isn't. `best`
 holds a `&String` and a `&usize` that the loop gave it, and they're references into the map: to
 a key and a count where the map keeps them. As long as they're in use, the map is still lent.
 Then `remove` asks to change it.
@@ -362,8 +359,7 @@ uses it up, giving each value in turn. And a last line can say how many words th
 fn main(os: std::Os) -> Result<(), std::io::Error> {
     let mut stdin = os.stdin;
     let mut out = os.stdout;
-    let mut text = String::new();
-    stdin.read_to_string(&mut text)?;
+    let text = stdin.read_to_string()?;
     let counts = count(text.as_str());
     let mut by = by_count(counts);
     let mut left: u32 = 5;
@@ -382,19 +378,19 @@ fn main(os: std::Os) -> Result<(), std::io::Error> {
 ```text
 $ t words.t < wood.txt
 type error: use of moved value `counts`
-  --> words.t:63:18
+  --> words.t:62:18
    |
-63 |     out.line(&f"{counts.len()} different words")
+62 |     out.line(&f"{counts.len()} different words")
    |                  ^^^^^^
 note: `counts` was moved here
-  --> words.t:53:27
+  --> words.t:52:27
    |
-53 |     let mut by = by_count(counts);
+52 |     let mut by = by_count(counts);
    |                           ^^^^^^
 note: `counts` is a `Map<String, usize>`, which isn't `Copy`, so using it moves it
-  --> words.t:52:9
+  --> words.t:51:9
    |
-52 |     let counts = count(text.as_str());
+51 |     let counts = count(text.as_str());
    |         ^^^^^^
 ```
 
@@ -410,8 +406,7 @@ stays behind when the map goes:
 fn main(os: std::Os) -> Result<(), std::io::Error> {
     let mut stdin = os.stdin;
     let mut out = os.stdout;
-    let mut text = String::new();
-    stdin.read_to_string(&mut text)?;
+    let text = stdin.read_to_string()?;
     let counts = count(text.as_str());
     let different = counts.len();
     let mut by = by_count(counts);
@@ -483,8 +478,7 @@ fn by_count(mut counts: Map<String, usize>) -> Map<usize, List<String>> {
 fn main(os: std::Os) -> Result<(), std::io::Error> {
     let mut stdin = os.stdin;
     let mut out = os.stdout;
-    let mut text = String::new();
-    stdin.read_to_string(&mut text)?;
+    let text = stdin.read_to_string()?;
     let counts = count(text.as_str());
     let different = counts.len();
     let mut by = by_count(counts);

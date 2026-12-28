@@ -252,7 +252,7 @@
 - A `for` over a `Zip` of what isn't `Discard` is told "a `for` throws its iterator away when it
   ends, and `Zip<Iter<&str>, IntoIter<Result<Kept, Error>>>` isn't `Discard`": the type that
   isn't, `Kept`, is three deep in it (the book's chapter 9, exercise 3).
-- Small gaps in the library the book met: no `Iterator::take`; no `to_ascii_lowercase` of a
+- Small gaps in the library the book met: no `to_ascii_lowercase` of a
   `str`, which a `char` has; `zip` takes an iterator and not a `List`; and a `let n: Result<u32,
   _> = s.parse()` can't leave the error's type out.
 - Deep: [Claims that call T's functions](backlog/claims-in-t.md): `sorted(a)`, a recursive T
@@ -745,6 +745,8 @@
 
 ## Done
 
+- `out.line(f"..")` with no `&`, `os.stdin.read_to_string()` that gives the text, and `Iterator::take`
+  (0.153.0).
 - The libraries' tests catch the wrong versions of core and alloc that passed them all: a program of
   the ends of what their text and numbers take, and float arithmetic on NaN, infinity and -0 again.
 - What's used as another type is a value of its own wherever it's looked at, three holes in safe code since
