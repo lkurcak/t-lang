@@ -1190,8 +1190,9 @@ fn reaches_own_discard(b: &Builder, t: &Type, seen: &mut Vec<Type>) -> bool {
         Type::Box(inner) => reaches_own_discard(b, inner, seen),
         // An opaque type is the type it stands for, which is what's dropped:
         // so whether that has one shows through, as whether it's `Discard`
-        // doesn't. Unknown yet, it might. One that holds itself is an error
-        // found later (`Checker::opaque_cycles`).
+        // doesn't. Unknown yet, it might. So might one that holds itself,
+        // an error found later (`Checker::opaque_cycles`), which may be at
+        // bigger types each time round, never `seen`.
         Type::Opaque(symbol, ..) => {
             let d = &b.cx.traits().opaques[symbol];
             let erased = t.erased();
@@ -1199,7 +1200,9 @@ fn reaches_own_discard(b: &Builder, t: &Type, seen: &mut Vec<Type>) -> bool {
                 return false;
             }
             seen.push(erased);
-            d.hidden.is_none() || reaches_own_discard(b, &d.hidden_at(t), seen)
+            d.hidden.is_none()
+                || b.cx.holds_itself(symbol).is_some()
+                || reaches_own_discard(b, &d.hidden_at(t), seen)
         }
         Type::Param(_, _) | Type::Proj(..) => true,
         t => (t.inline().iter()).any(|t| reaches_own_discard(b, t, seen)),

@@ -474,7 +474,10 @@ and `FnOnce` when a call consumes it. `Fn` also supports the `FnMut` and
 `FnOnce` interfaces. A closure owning a value that cannot be discarded
 is `FnOnce` and must use that value up. A closure without captures can
 be used as a function pointer. Return a capturing closure with an opaque
-result such as `-> impl Fn() -> i64`.
+result such as `-> impl Fn() -> i64`. A closure may call the function that
+returned it, but the type behind an opaque result can't hold itself, nor can
+an associated type of it be made of itself, as the `Item` of an iterator that
+gives what its own function's gives.
 
 A closure that holds another closure borrows what that one borrows, and
 so does one that takes or returns one: `move || keep()` can't outlive

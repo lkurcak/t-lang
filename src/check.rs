@@ -1802,6 +1802,7 @@ impl Checker {
         self.info.traits.opaques = self.traits.opaques.clone();
         self.info.opaques = self.opaque_at.clone();
         self.no_polymorphic_recursion()?;
+        self.opaque_assoc_cycles()?;
         // A library has no `main`, and nothing in it is dead that a program
         // could use.
         if root == ROOT {

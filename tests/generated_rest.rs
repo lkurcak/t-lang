@@ -10,6 +10,8 @@ mod assoc_unless;
 mod bounds;
 #[path = "generated/by.rs"]
 mod by;
+#[path = "generated/captured_types.rs"]
+mod captured_types;
 #[path = "generated/cond_effects.rs"]
 mod cond_effects;
 #[path = "generated/contracts.rs"]
@@ -18,6 +20,8 @@ mod contracts;
 mod contradictions;
 #[path = "generated/copies.rs"]
 mod copies;
+#[path = "shared/cores.rs"]
+mod cores;
 #[path = "generated/counting.rs"]
 mod counting;
 #[path = "generated/counts_inferred.rs"]

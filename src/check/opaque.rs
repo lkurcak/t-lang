@@ -101,37 +101,107 @@ impl Checker {
     /// Only the package being checked's need looking at: an earlier
     /// package's can't hold its, which they can't name.
     pub(super) fn opaque_cycles(&self) -> Result<(), Error> {
+        for start in self.current_opaques() {
+            let Some(through) = self.holds_itself(start) else {
+                continue;
+            };
+            let d = &self.traits.opaques[start];
+            return Err(Error::ty(
+                d.span,
+                format!(
+                    "the type `{}` returns would contain itself: what it returns holds what {} \
+                     returns",
+                    d.owner_name,
+                    match through == *start {
+                        true => "it".to_string(),
+                        false => format!("`{}`", self.traits.opaques[&through].owner_name),
+                    }
+                ),
+            ));
+        }
+        Ok(())
+    }
+
+    /// If the type opaque type `start` stands for holds `start`, the opaque
+    /// type it's through, `start` itself if it's through no other: by what's
+    /// known so far, while bodies are being checked. What follows hidden
+    /// types then asks this first, as from one that does there may be ever
+    /// bigger ones: of `f<G>` that gives `Some(f(|| 1))`, one of `G`, one of
+    /// a closure in `f::<G>`, one of the same closure in that, and so on.
+    pub(crate) fn holds_itself(&self, start: &str) -> Option<String> {
+        let mut todo = vec![start.to_string()];
+        let mut seen = HashSet::new();
+        while let Some(s) = todo.pop() {
+            let Some(hidden) = &self.traits.opaques[&s].hidden else {
+                continue;
+            };
+            for o in self.opaques_held(hidden) {
+                if o == start {
+                    return Some(s);
+                }
+                if seen.insert(o.clone()) {
+                    todo.push(o);
+                }
+            }
+        }
+        None
+    }
+
+    /// The opaque types of the package being checked, in the order they're
+    /// written.
+    fn current_opaques(&self) -> Vec<&String> {
         let opaques = &self.traits.opaques;
         let mut symbols: Vec<&String> = (opaques.keys())
             .filter(|s| self.current(opaques[*s].span))
             .collect();
-        symbols.sort_by_key(|s| self.traits.opaques[*s].span.start);
-        for start in symbols {
-            let mut todo = vec![start.clone()];
-            let mut seen = HashSet::new();
-            while let Some(s) = todo.pop() {
-                let Some(hidden) = &self.traits.opaques[&s].hidden else {
+        symbols.sort_by_key(|s| opaques[*s].span.start);
+        symbols
+    }
+
+    /// Rejects an opaque type with an associated type that's made of itself:
+    /// `fn f() -> impl Iterator<Item: Discard>` that gives what `f().next()`
+    /// does has an `Item` that's an `Option` of its `Item`. No `opaque_cycles`
+    /// sees that, as the type behind it holds a closure, and only what that
+    /// gives comes back to it. With both, replacing opaque types and working
+    /// out what's on them ends (lemma V2 of docs/06c.1-opaque-types.md).
+    ///
+    /// After `no_polymorphic_recursion`, without which one could lead to
+    /// itself at ever bigger types, and never come back.
+    pub(super) fn opaque_assoc_cycles(&self) -> Result<(), Error> {
+        let opaques = self.current_opaques();
+        if opaques.is_empty() {
+            return Ok(());
+        }
+        let proj = self.adts.proj.outside();
+        for symbol in opaques {
+            let d = &self.traits.opaques[symbol];
+            let this = d.generic(symbol);
+            let traits = (d.preds.iter().filter(|p| p.ty == this))
+                .flat_map(|p| self.traits.implied(&p.trait_name));
+            for tr in traits {
+                let Some(def) = self.traits.traits.get(&tr) else {
                     continue;
                 };
-                for o in self.opaques_held(hidden) {
-                    if o == *start {
-                        let d = &self.traits.opaques[start];
-                        return Err(Error::ty(
-                            d.span,
-                            format!(
-                                "the type `{}` returns would contain itself: what it returns \
-                                 holds what {} returns",
-                                d.owner_name,
-                                match s == *start {
-                                    true => "it".to_string(),
-                                    false => format!("`{}`", self.traits.opaques[&s].owner_name),
-                                }
-                            ),
-                        ));
+                for a in def.assoc.iter().filter(|a| !a.effect) {
+                    let on = |t: Type| Type::Proj(Box::new(t), tr.clone(), a.name.clone());
+                    if proj.revealed(&on(this.clone())).is_ok() {
+                        continue;
                     }
-                    if seen.insert(o.clone()) {
-                        todo.push(o);
-                    }
+                    let found = proj.normalise(&on(d.hidden_at(&this)));
+                    // Whose it is, of another function's, which its type
+                    // may not tell apart from this one's.
+                    let whose = (opaques_of(&found).iter())
+                        .map(|o| &self.traits.opaques[o].owner_name)
+                        .find(|o| **o != d.owner_name)
+                        .map_or(String::new(), |o| format!(", of what `{o}` returns"));
+                    return Err(Error::ty(
+                        d.span,
+                        format!(
+                            "the `{}` of what `{}` returns would be made of itself: it's \
+                             `{found}`{whose}",
+                            a.name, d.owner_name
+                        ),
+                    ));
                 }
             }
         }

@@ -1213,7 +1213,15 @@ pub(crate) fn implements_at(
             unreachable!("`{ty}: {tr}` asked before the closure's captures were known")
         };
         return match (tr, FnKind::of(tr)) {
-            (DISCARD | COPY | SEND | SYNC, _) => all(&c.fields_at(ty).iter().collect::<Vec<_>>()),
+            // Each as it is at `ty`: a capture of type `I::Item` is a `u8`
+            // where `I` gives those, as a bound of an impl's is, below.
+            (DISCARD | COPY | SEND | SYNC, _) => {
+                for f in c.fields_at(ty) {
+                    let f = normalise(impls, anon, eqs, &f);
+                    implements_at(impls, anon, eqs, &f, tr, depth + 1)?;
+                }
+                Ok(Source::Builtin)
+            }
             (_, Some(wanted)) if kind <= wanted => Ok(Source::Builtin),
             _ => Err(fail()),
         };
@@ -1709,18 +1717,110 @@ impl Projections {
     }
 
     /// `t`, with every opaque type in it replaced by the type it stands
-    /// for, as far down as that goes, and then normalised: for
-    /// monomorphisation, once every function's body is checked. It ends,
-    /// as no hidden type holds its own opaque type, through others or not
-    /// (`Checker::opaque_cycles`).
+    /// for, as far down as that goes, and every projection worked out, in
+    /// what one is too: for monomorphisation, once every function's body is
+    /// checked. It ends (lemmas V1 to V3 of docs/06c.1-opaque-types.md).
     pub fn reveal(&self, t: &Type) -> Type {
-        let t = t.map(|p| self.reveal(p));
-        let t = match &t {
-            Type::Opaque(symbol, ..) => self.reveal(&self.opaques[symbol].hidden_at(&t)),
-            _ => t,
-        };
-        self.normalise(&t)
+        (self.revealed(t))
+            .unwrap_or_else(|p| unreachable!("`{p}`, made of itself, in a program that checked"))
     }
+
+    /// `reveal`, or a projection to a type that's made of itself, which no
+    /// finite type is (`Checker::opaque_assoc_cycles`).
+    ///
+    /// What a closure takes, gives and does may name an opaque type, or a
+    /// projection on one, that its own type doesn't: `|h| h(8)`, of an `h`
+    /// that's an `impl Fn`, does what calls of that do. So what a projection
+    /// is worked out as is revealed in its turn.
+    ///
+    /// An effect may lead back to itself, as what a closure does that calls
+    /// the function that returned it, and has nothing more by that: it's the
+    /// least set that holds the rest (lemma V3 of docs/06c.1-opaque-types.md).
+    /// So one that's asked for on the way to itself is what was found of it
+    /// the last time round, none the first; and it all goes round again
+    /// until there's no more to find.
+    pub fn revealed(&self, t: &Type) -> Result<Type, Type> {
+        let mut found = Found::default();
+        loop {
+            let out = self.reveal_by(t, &mut found)?;
+            if !(found.early && found.more) {
+                return Ok(out);
+            }
+            found.round.clear();
+            (found.early, found.more) = (false, false);
+        }
+    }
+
+    /// `t` revealed, once round, by what's `found`. Each projection that
+    /// leads to an opaque type is gone through once a round, however many
+    /// ways there are to it: they may double with each.
+    fn reveal_by(&self, t: &Type, found: &mut Found) -> Result<Type, Type> {
+        let t = t.try_map(|p| self.reveal_by(p, found))?;
+        match &t {
+            // No hidden type holds its own opaque type, through others or
+            // not (`Checker::opaque_cycles`).
+            Type::Opaque(symbol, ..) => self.reveal_by(&self.opaques[symbol].hidden_at(&t), found),
+            Type::Proj(..) => {
+                let is = self.normalise(&t);
+                if !has_opaque(&is) {
+                    return Ok(is);
+                }
+                let this = t.erased();
+                let effect = matches!(is, Type::Effects(_));
+                match found.round.get(&this) {
+                    Some(Some(out)) => return Ok(out.clone()),
+                    Some(None) if effect => {
+                        found.early = true;
+                        return Ok(found.effect(&this));
+                    }
+                    Some(None) => return Err(t),
+                    None => {}
+                }
+                found.round.insert(this.clone(), None);
+                let mut out = self.reveal_by(&is, found)?;
+                if effect {
+                    let last = found.effect(&this);
+                    out = Type::effects([last.clone(), out]);
+                    if out != last {
+                        found.more = true;
+                        found.effects.insert(this.clone(), out.clone());
+                    }
+                }
+                found.round.insert(this, Some(out.clone()));
+                Ok(out)
+            }
+            _ => Ok(t),
+        }
+    }
+}
+
+/// What `Projections::revealed` has found of the projections it's gone
+/// through, each by itself with its regions erased.
+#[derive(Default)]
+struct Found {
+    /// What each is, this time round, or `None` while that's being worked
+    /// out. Of one asked for again at other regions, the first's: no one
+    /// reads those once every body is checked.
+    round: HashMap<Type, Option<Type>>,
+    /// What each effect has at least.
+    effects: HashMap<Type, Type>,
+    /// Whether one was asked for this time round while it was being worked
+    /// out, and whether more was found of any.
+    early: bool,
+    more: bool,
+}
+
+impl Found {
+    /// What effect `this` has at least, as far as that's known.
+    fn effect(&self, this: &Type) -> Type {
+        let found = self.effects.get(this).cloned();
+        found.unwrap_or(Type::no_effects())
+    }
+}
+
+/// Is there an opaque type in `t`?
+fn has_opaque(t: &Type) -> bool {
+    matches!(t, Type::Opaque(..)) || t.parts().any(has_opaque)
 }
 
 /// `t`, with every projection in it worked out that can be: by the impl of
@@ -1768,17 +1868,7 @@ pub fn comes_back(
         on_the_way: &mut Vec<Type>,
         t: &Type,
     ) -> Result<Type, Vec<Type>> {
-        let mut back = None;
-        let t = t.map(|p| match back {
-            Some(_) => p.clone(),
-            None => go(impls, anon, local, on_the_way, p).unwrap_or_else(|b| {
-                back = Some(b);
-                p.clone()
-            }),
-        });
-        if let Some(b) = back {
-            return Err(b);
-        }
+        let t = t.try_map(|p| go(impls, anon, local, on_the_way, p))?;
         let Type::Proj(s, tr, name) = &t else {
             return Ok(t);
         };
