@@ -137,6 +137,11 @@ pub const PTR: &str = "core::ffi::Ptr";
 /// is the type of a literal `c"..."`.
 pub const CSTR: &str = "core::ffi::CStr";
 
+/// The symbols of alloc's `String` and `List`: a reference to one is used as
+/// one to the `str` or the slice it holds (`Checker::lends_as`).
+pub(crate) const STRING: &str = "alloc::string::String";
+pub(crate) const LIST: &str = "alloc::list::List";
+
 /// The symbol of `core::gpu::ptx`, the PTX of the kernels of the package
 /// that calls it, which can only be called (docs/114-kernels.md).
 pub(crate) const GPU_PTX: &str = "core::gpu::ptx";

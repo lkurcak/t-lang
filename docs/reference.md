@@ -346,8 +346,10 @@ a use too.
 
 Where a type is wanted, as of an argument, a field, a `let` that says it or
 the right side of a comparison, a reference can be used as another: a `&mut T`
-as a `&T`, a `&Box<T>` or a `&&T` as a `&T`, and a `&[T; N]` as a `&[T]`. It's
-borrowed again there, `&**r`, a value of its own. A function can be used as
+as a `&T`, a `&Box<T>` or a `&&T` as a `&T`, a `&[T; N]` or a `&List<T>` as a
+`&[T]`, and a `&String` as a `&str` ([lending](146-lending-with-ref.md)): so
+`f(&text)` lends a `String` to an `f` that takes a `&str`. It's borrowed again
+there, `&**r` or `text.as_str()`, a value of its own. A function can be used as
 one with more [effects](#effects), and a closure that captures nothing as a
 function. None of it goes inside another type: an `Option<&mut T>` isn't an
 `Option<&T>`.

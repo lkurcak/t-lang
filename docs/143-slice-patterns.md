@@ -258,8 +258,9 @@ have, 36,000 others were run once, with nothing found.
   the same value, which matters where one is a `&mut` or can't be copied.
 - **D3: an array isn't a slice here.** `[a, .., z]` of an array copies or
   moves its values out, as it did.
-- **D4: a list has to say `as_slice()`.** T has no implicit coercions, and
-  the error has the words to add.
+- **D4: a list has to say `as_slice()`.** Nothing says what type a `match`
+  wants of what it's given, so a `&l` isn't used as a slice there as it is in
+  a call (docs/146-lending-with-ref.md), and the error has the words to add.
 
 ## Exercises
 

@@ -1096,7 +1096,8 @@ impl<'a> Builder<'a> {
         for (i, a) in args.iter().enumerate() {
             let after = args[i + 1..].iter().all(|a| self.quiet(a));
             let coerced = self.cx.typed().coerced.get(&a.id).copied();
-            // An array as a slice is a call, of `as_slice`, made here.
+            // An array or a list as a slice, or a `String` as a `str`, is a
+            // call, of `as_slice` or `as_str`, made here.
             if self.cx.typed().unsized_.contains_key(&a.id) {
                 let (o, t) = self.operand(a);
                 pending.push(Arg::Value(o, t, a.span));
@@ -1512,22 +1513,27 @@ impl<'a> Builder<'a> {
         }
     }
 
-    /// `o`, of type `t`, the reference `e` was coerced to: if that's to an
-    /// array where a slice was wanted, given to the array's `as_slice` or
-    /// `as_mut_slice`, as the checker says (`Typed::unsized_`), so the
-    /// slice is what that call says, as long as the array (lemma C1 of
-    /// docs/73-for-over-collections.md).
+    /// `o`, of type `t`, the reference `e` was coerced to: if that's to what
+    /// holds a slice or a `str` that was wanted, an array, a `List` or a
+    /// `String`, given to its `as_slice`, `as_mut_slice` or `as_str`, as the
+    /// checker says (`Typed::unsized_`), so the slice is what that call says,
+    /// as long as what holds it (lemma C1 of docs/73-for-over-collections.md).
     fn unsize(&mut self, e: &'a Expr, o: Operand, t: Type) -> (Operand, Type) {
         let Some((symbol, targs)) = self.cx.typed().unsized_.get(&e.id).cloned() else {
             return (o, t);
         };
         let Type::Ref(_, m, inner) = &t else {
-            unreachable!("an array is coerced by reference")
+            unreachable!("what holds it is coerced by reference")
         };
-        let Type::Array(elem, _) = &**inner else {
-            unreachable!("only an array is coerced to a slice")
+        let lent = match &**inner {
+            Type::Array(elem, _) => Type::Slice(elem.clone()),
+            Type::Adt(symbol, _, args) if symbol == crate::check::LIST => {
+                Type::Slice(Box::new(args[0].clone()))
+            }
+            Type::Adt(symbol, ..) if symbol == crate::check::STRING => Type::Str,
+            t => unreachable!("`{t}` lends no slice or `str`"),
         };
-        let slice = Type::Ref(Region::Erased, *m, Box::new(Type::Slice(elem.clone())));
+        let slice = Type::Ref(Region::Erased, *m, Box::new(lent));
         let slice = self.regions.fresh_regions(&slice);
         let tmp = self.temp(slice.clone(), e.span);
         let ft = self.fn_value(&symbol, &targs, e.span);

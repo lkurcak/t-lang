@@ -90,7 +90,7 @@ The book's programs didn't meet these, and a first program of your own soon does
 
 **A `String` asked what a `&str` knows.** What reads text is `str`'s: lend the string first,
 `text.as_str().trim()`. A `String` handed where a `&str` is wanted is told
-``expected `str`, found `String` ``, and wants the same.
+``expected `&str`, found `String` ``, and wants a `&`.
 
 ```rust,file=shout.t
 fn main(mut os: std::Os) -> Result<(), std::io::Error> {

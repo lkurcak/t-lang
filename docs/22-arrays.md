@@ -407,7 +407,8 @@ given none (retrospective 24).
   to grow a length without end. Syntactic equality is the restriction
   that keeps the old arguments as they were.
 - **No coercion to a slice.** `total(&a)` doesn't type; `as_slice()` says
-  it. T has no implicit coercions, and inference stays simpler for it.
+  it, and inference stays simpler for it. Taken back since: `&a` is one from
+  step 73, and a list's from step 146 (docs/146-lending-with-ref.md).
 - **`N` is a value too.** In bodies and in refinements, so a struct can
   say what an index of its array is without an array to measure.
 - **Only `usize`.** A const parameter is a length; its type is written,
@@ -431,7 +432,7 @@ given none (retrospective 24).
 | `[T; N + 1]`, `[T; 2 * N]` | arithmetic on lengths, so type equality modulo it | — |
 | refined const parameters, `const N: { n: usize \| n > 0 }` | what an instantiation must prove, at each use | — |
 | `fn cap(&self) -> usize { N }` as a measure | a measure's body that names a const parameter, instantiated at each call | — |
-| `&[T; N]` used as a `&[T]` | an implicit coercion, against inference's grain | — |
+| `&[T; N]` used as a `&[T]` | an implicit coercion, against inference's grain | 73 ✅ |
 | an array's values, by index, in the logic | the theory of arrays, `select` and `store` | — |
 | `map`, consuming an array value by value | moving out of each slot in turn, with what's left dropped if `f` panics | — |
 | a value over 2 GiB, as `Box<[u8; 4294967295]>` on a 64-bit machine | one limit on every machine; a `List` holds as many as the machine does | — |

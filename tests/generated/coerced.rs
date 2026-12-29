@@ -1,7 +1,9 @@
 //! A generated family of references used as others (*coerced*), and of
 //! functions used as ones that may do more: each chain of `&`, `&mut` and
 //! `Box` up to `LONGEST` long, given in each place where another one is
-//! wanted, and lent there again by a `&` or a `&mut`, or compared.
+//! wanted, and lent there again by a `&` or a `&mut`, or compared. What's at
+//! the end of a chain may hold a slice or a `str` that's wanted: an array, a
+//! `List` or a `String`.
 //!
 //! The checker says of an expression that its value is used as another
 //! (`Checker::coerce`), `&**e`, and whatever lowers the expression has to
@@ -65,6 +67,20 @@ const OF: &[Of] = &[
         read: "*r",
     },
     Of {
+        ty: "List<u8>",
+        wanted: &["List<u8>", "[u8]"],
+        first: "List::from_slice(&[7u8])",
+        second: "List::from_slice(&[9u8])",
+        read: "r[0]",
+    },
+    Of {
+        ty: "String",
+        wanted: &["String", "str"],
+        first: "String::from(\"7\")",
+        second: "String::from(\"9\")",
+        read: "*r",
+    },
+    Of {
         ty: "S",
         wanted: &["S"],
         first: "S { v: 7 }",
@@ -74,6 +90,8 @@ const OF: &[Of] = &[
 ];
 
 const HEAD: &str = "use alloc::boxed::Box;
+use alloc::list::List;
+use alloc::string::String;
 
 #[derive(Discard, Eq, Ord)]
 struct S { v: u8 }
