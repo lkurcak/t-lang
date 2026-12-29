@@ -30,6 +30,11 @@ default branch, so it has to be true there.
 - On "go", read `BACKLOG.md` and continue with the first item under Now that you can do:
   not the owner's, and not one still waiting for its date. Tell the owner which of theirs
   are waiting.
+- Finish what you start, a thread in the cloud too: merge your own pull request once its checks
+  pass, even if that releases or deploys, then deploy it, see that it works and go on to what's
+  next. Don't stop at "ready for review" or wait for my yes, unless this file says so of the
+  change. Ask only about what's out of the ordinary: money, deleting data, rewriting a public
+  history, or what only I can judge or do. That's an "Owner:" item, and you go on with the rest.
 
 T is a project that spans several repos (t-lang, t-libs, tcalc, t-nonograms, t-maze,
 t-metal, t-life, t-fmt, t-mnist, t-grep, t-aoc26); this is its main repo and holds the one backlog.
