@@ -4,6 +4,8 @@
 
 ## Later
 
+### T
+
 - [Programs that stop `t check`](backlog/checker-crashes.md), with a backtrace: `1 | (2 | 3)` in a
   pattern, which is right, `for x in f {}` of a closure `f`, `2.0(x)`, `|| &None`, and `|| || f(&n)?;`.
   A patch for the first three, with its tests.
@@ -12,6 +14,16 @@
   + Discard { (0..2u64).map(|_x| 1u64) }`, since 0.154.0 or before. A type variable comes to stand for a type
   that holds it, by way of what `f` does, still being inferred, and `Checker::solved` follows it for ever
   (from `solve_group`). 3 of 3,900 random programs of functions that return `impl`s and call each other.
+- [`t build` writes the program over its source](backlog/build-over-source.md), and says nothing: of
+  `t build script`, with no `.t`, or an `-o` that names a module. A patch has it refuse, with its test.
+- `by` before a call whose type is found to be `!` only later crashes `t check` (0.152.0): with
+  `fn give<T>(o: Option<T>) -> T`, `let mut o = None; by give(o); o = Some(panic("x"));`, and
+  `by five.join();` of a thread that panics. `Checker::by` asks whether the call returns before its
+  type is known, so `unrun_calls` (`src/mir.rs`) finds no end to it: "a call after `by` ends".
+- `t` runs on the main thread's stack, 8 MiB on Linux and 1 on Windows, where the threads that check
+  bodies have 64: with 1 MiB, a sum of 222 terms or 167 `||`s in a row ends it, "has overflowed its
+  stack", with no line, and with 8, 1,366 `(`s do, and `t lsp` with it, for every open file. `run`
+  on a thread of 64 MiB (`src/main.rs`) was tried under 1: it takes 11,000 `(`s.
 - A `&&&T` isn't used as a `&&T`, "expected `&&str`, found `&&&str`", nor a `&&Box<T>`, where a `&T` is
   got from any of them: `coerce` (`src/check/expr.rs`) stops at the first that's a reference to a
   reference, whatever that's to. It could go on where what's behind them differs. Not tried.
@@ -19,20 +31,16 @@
   Iterator<Item: Read>`, `some().next()`'s value has no `read()`, "`<impl ..>::Item` doesn't implement
   it", where `Read::read(&x)` checks. The traits looked in are the scope's bounds and the trait's own
   (`src/check/traits/methods.rs`), and not the opaque type's (`OpaqueDef::preds`). Not tried.
-- [`t build` writes the program over its source](backlog/build-over-source.md), and says nothing: of
-  `t build script`, with no `.t`, or an `-o` that names a module. A patch has it refuse, with its test.
 - [Mutants by tokens, checked in one process](backlog/mutants-in-process.md): 60,000 in 23 seconds, where
-  `scripts/mutants.py` checks 2,600 a minute. They found the first of these. Both files are there,
-  to go in `scripts/` and `examples/`, and in what each retrospective runs.
+  `scripts/mutants.py` checks 2,600 a minute. They found all the crashes in "Programs that stop `t
+  check`". Both files are there, to go in `scripts/` and `examples/`, and in what each retrospective
+  runs.
 - An index that comes out of a list isn't proved, and the message doesn't say where it could be. At
   `tiles[index]` after `while let Some(index) = pending.pop()`, `t check` says `index < tiles.len()` is
   what's needed, but not that `index` is an element of `pending`, a `List<usize>`, whose type can say
   it: `List<{ i: usize | i < tiles.len() }>` checks. The same for `for pick in picks`. t-aoc26 read
   such an index by `.get(index)` 30 times instead. A note, where the value's type is a type argument
   with no refinement. Not tried.
-- [Thirty lookups in t-aoc26 that can't fail](backlog/t-aoc26-indices.md): those of days 9 and 10,
-  each with an error that would blame the input. FRICTION.md doesn't have them, nor any Day 9. A patch
-  has the types say it, with the entry: the same answers on 12,000 random inputs.
 - [`t lsp`'s copies of the libraries, new for each server](backlog/library-copies.md): an editor that
   opens `list.t` again after a restart is shown an error in `arena.t`, as the next server takes the
   last one's copies for a package of the user's. And they're never removed: 780 KB a start, 5.1 GB in
@@ -58,20 +66,6 @@
   `{}(1, _)` is a call. Before other patterns it's fine, no doc says so, and `t fmt` adds the commas.
   `match_expr` could end such an arm there, as `block` does a statement, and t-fmt's parser too. Not
   tried.
-- [t-chess's computer can't see a mate](backlog/t-chess-computer.md): against moves made at random it
-  mates in 77 games of 300, and is drawn in 211 by going back and forth, far ahead. It had a mate in
-  one 1,224 times and played 77. A check of four lines in `score` was tried: 258 of 300.
-- Light: [What t-chess's tests miss](backlog/t-chess-tests.md): Black's castling, a right to castle
-  that's gone, the fifty-move claim, an offer that lapses. Broken in 82 ways, it passes with 51. A
-  patch with the tests is there to apply, and with it they catch all that matter. The rules are right
-  today: 12,400 random games went as python-chess says.
-- Light: [t-chess behind T](backlog/t-chess-behind-t.md): FRICTION.md calls three things gaps that T
-  has had since 0.132.0 and 0.137.0, match guards among them. And 31 lines fewer, tried: `through` is
-  `safe` written again.
-- Light: a line that isn't UTF-8 ends a game of t-chess, which can't be saved: "error: stream did not
-  contain valid UTF-8", exit 1. Tried in `main`: an `Err(e) if e.kind() == ErrorKind::InvalidData`
-  from `read_line` says "Enter a move like e2e4." and goes on. The question before it, `Mode>`, wants
-  the same.
 - [A format string's check time](backlog/format-string-time.md) grows as the fifth power of its
   holes: `out.line(&f"{a} | {b} | ..")` with 16 takes `t check` 2.5 s, with 20, 6.8 and with 24, 16,
   as its type is nested as deep as it has pieces. Joining them two by two, a dozen lines in
@@ -80,78 +74,6 @@
   `u32`" and no more; of a format string, "found `Cat<&'a u32, Cat<&'static str, ..>>`". "lend it:
   `&a`", with its fix, was tried in `meant_value` (`src/check/meant.rs`), and golden passes: of `a + 1`,
   the fix wants the parentheses the words have. And call a format string's type that.
-- `t` runs on the main thread's stack, 8 MiB on Linux and 1 on Windows, where the threads that check
-  bodies have 64: with 1 MiB, a sum of 222 terms or 167 `||`s in a row ends it, "has overflowed its
-  stack", with no line, and with 8, 1,366 `(`s do, and `t lsp` with it, for every open file. `run`
-  on a thread of 64 MiB (`src/main.rs`) was tried under 1: it takes 11,000 `(`s.
-- Light: group Later by whose an item is, under `###` headings: T, t-libs, each program. It's 190 items
-  in one list, 81 of them the programs' and t-libs', in the order of the reviews that found them, so
-  `by`'s crash comes after 36 others, and a session reads all 59 KB to pick one.
-- [Two lines that end tcalc's session](backlog/tcalc-ends.md), where the scope says the next goes on:
-  one that isn't UTF-8, and one nested too deep, as 11,200 `(`s are ("stack overflow"). A fix for
-  each was tried, a few lines in `session` and a count of tokens in the parser.
-- Light: [What tcalc's tests miss](backlog/tcalc-tests.md): an unexpected `*` or number's name,
-  capitals, a tab, `*` overflowing. Broken in 29 ways, it passes with 21. A patch of 18 lines for its
-  transcript is there to apply, and with it they catch 25, without the five `#[test]`s that
-  `main.run` repeats.
-- [What t-nonograms says that isn't so](backlog/t-nonograms-messages.md): `solve` with no answer from
-  where you are says "try `undo`", and has ended the puzzle, so `undo` is refused. "So there are no
-  hints" where `hint` gives them, and "something must be guessed" of a board with a mistake on it.
-- [t-nonograms' `keys` on a terminal smaller than its board](backlog/t-nonograms-terminal-fit.md): on
-  80 by 24, a random puzzle of 15 by 15 or more scrolls its column clues off the top after each key
-  (59 of 60), and at 30 by 30 the cursor isn't on the screen.
-- Light: [What t-nonograms' tests miss](backlog/t-nonograms-tests.md): most of `keys`' keys, a board
-  ten cells wide, a mistake past row 1, a column's hint, the command line. Broken in 54 ways, it
-  passes with 49. A patch with the tests is there to apply, and with it they catch 50.
-- Light: [t-nonograms behind T](backlog/t-nonograms-behind-t.md), 158 lines fewer, tried in a copy that
-  passes its tests: counts kept by hand, lists filled by a loop, and `join`, `max` and `pad` written
-  out.
-- Light: t-mnist's trainer shows nothing until it ends when its output isn't a terminal, and killed,
-  loses it all: `t-mnist resnet | tee log` is silent for two minutes, as T writes to a pipe or a file
-  only when its buffer fills. An `out.flush()?` after each epoch's line fixes it, tried. `gpu/main.t`
-  wants the same, and t-maze's `maze learn`, for its line every 500 lessons.
-- [What t-mnist's tests miss](backlog/t-mnist-tests.md): how a program ends, as a pipe hides its
-  status (a `panic` at the end of `main` passes), its defaults, and `idx/`'s warnings. Its eight runs
-  go one after another: at once, `tests/run.sh` took 1 min 13 s in place of 2 min 19, tried.
-- [What t-metal's tests miss](backlog/t-metal-tests.md): an interrupt that leaves another `ra` in
-  what it interrupted, an allocator whose blocks are up to 8 bytes too small, and lines with no
-  carriage return all pass. QEMU's `-icount` catches the first, the same way each run, and a test of
-  the allocator by itself, there to use, the second.
-- [t-metal's stack, with nothing below it to stop it](backlog/t-metal-stack.md): below it is the
-  heap, so a recursion too deep changes the heap's values and goes on, or hangs. Since 0.145.3 T
-  asks its platforms for a guard there. One of 17 lines, by the CPU's memory protection, was tried:
-  it ends with a trap's message and exit 1.
-- t-metal's one dependency, t-libs' `hashmap`, pinned 118 commits behind, can go: with
-  `alloc::map::Map` every test passes, and `keys` is a `for`, as a `Map` is in order, with no heap
-  to sort by. The transcript's `mem` numbers change, the kernel goes from 43 to 53 KB, and the
-  README, `CLAUDE.md` and FRICTION.md name `hashmap`.
-- Light: F1 to F4, which send `ESC O` and a letter, type that letter at t-metal's shell, and an
-  Enter or a Ctrl-C right after Esc is lost. In `Editor::feed`, `O` starts a sequence as `[` does,
-  and a byte below 0x20 ends one and is taken as typed: tried, with two lines more in the test
-  `edits`.
-- [What t-maze's tests miss](backlog/t-maze-tests.md): the game's picture, and where its keys take
-  you. Broken in 37 ways, it passes with 25: `b` and `d` swapped, up and down swapped, no way drawn,
-  `q` ignored in a search, and `maze learn` ignoring its seed. A script that reads the colors and
-  compares them with the maze's text is there to use, and catches the 22 on a terminal.
-- Light: [t-maze behind T](backlog/t-maze-behind-t.md), 40 lines fewer, tried in a copy that passes
-  its tests: nine `panic`s that can't happen, seven of them known since 18 Dec, two shapes said
-  twice, and eight places that count or look up by hand. FRICTION.md says a `for` can't have an
-  `invariant`.
-- [A `.gitignore` line that hangs t-grep](backlog/t-grep-globs.md): `*a*a*a*a*a*a*a*a*b` beside a
-  file named by 60 `a`s takes it over a minute, where git and ripgrep take milliseconds, as `glob`
-  tries every place each `*` could end. Going back only to the last `*` and the last `**/` takes 2
-  ms, tried in a copy, and agrees with today's on 173 million pairs.
-- [What t-grep's tests miss](backlog/t-grep-tests.md): one `.gitignore` under another, whose rules can
-  go against each other or outlive their directory; six of the long options, which no run has; and
-  the start of a line longer than the buffer. Broken in 69 ways, it passes with 35 that change what
-  it prints. A script that compares it with git on random trees is there to use.
-- Light: [t-grep's docs behind its code](backlog/t-grep-docs.md): the README's first example, stale for
-  the second time, as it searches t-grep's own source; FRICTION.md's queue and globs from before
-  t-grep#14 and t-grep#16; and four things "Where it isn't ripgrep" leaves out, UTF-16 among them.
-- Light: t-grep behind T, 20 lines fewer, tried in a copy that passes its tests: `args.t`'s `wrong`
-  and `text`, one function twice, are `String::of`; `-j4`'s letters are read by an index, which
-  `Chars::as_str` does without; `main.t` and `shift` count by hand what a `for` does; and
-  `into_printer` binds `jobs` only to drop it.
 - [Comments `t fmt` moves, or can't keep](backlog/fmt-comments.md): it moves one before the `}` of a
   struct with a refined field out of the struct, without a word, and one after `type A = u8;` to the
   next line. One in a function's result type, or in an empty `mod`, it refuses as "a bug in
@@ -170,37 +92,10 @@
 - `if i < h % n { h / n + 1 }` in `for i in 0..n`, of `usize`s, isn't proved not to overflow ("the
   proof exceeded the solver's checked integer arithmetic range"), and it is in a `while i < n`, or
   of `u32`s. t-life's `pool::run` starts its threads in such a loop.
-- [t-life behind T](backlog/t-life-behind-t.md): 14 of its 17 loops that count by hand are `for`s
-  now, 28 lines fewer at the same speed, and FRICTION.md names a gap that closed in 0.145.0.
 - `core::cmp::min(n, xs.len())` tells the checker no bound, as a refinement can't say `<=` of any
   `Ord`. So t-mnist (twice) and the matmul benchmark each write a `min` of `usize`s, and t-aoc26's
   day 3 spells out the `if`. A `min` and a `max` of `T: Int` in `core::num`, `-> { m: T | m <= a &&
   m <= b && (m == a || m == b) }`, check and run on 0.152.0 as written; then those four use them.
-- [t-aoc26's CI, a copy of forge's](backlog/t-aoc26-ci.md): it runs `t test` alone, where every
-  other T program's checks warnings and formatting too, and its pin is moved by hand, 17 times from
-  19 to 27 Dec. Forge has managed the repo since 24 Dec: with a `t.yml` that calls
-  `t-ci.yml`, `forge bump` moves it, once that waits for a private repo's checks.
-- [What t-libs' `regex` reads otherwise than Rust's](backlog/t-libs-regex-syntax.md), with no error:
-  `\<foo\>` is the chars `<foo>`, so `tgrep '\<foo\>'` misses what ripgrep and GNU grep find, and
-  `[a-z&&b]`, `[a-z--b]` and `[ab~~bc]` are other sets. It refuses `a**`, and says Rust's does.
-- t-libs' `regex` would take two hours to compile `(?:(?:(?:(?:){1000}){1000}){1000}){1000}` (7 s
-  with three counts), and so would tgrep: a copy of nothing adds no instruction, so `LIMIT` never
-  stops `repeat` (`regex/compile.t`). Rust's had the same (RUSTSEC-2022-0013). Stopping at the first
-  copy that adds none was tried: it takes no time, and 8,000 random cases still match Rust's.
-- [What t-libs' `regex`'s tests miss](backlog/t-libs-regex-tests.md): a run cut to 64 chars taken
-  for the whole pattern, and one `Cache` used for a pattern in either case, pass every test. Nothing
-  runs the differential test but a rule in `CLAUDE.md`; `tests/run.sh` could, where `cargo` is.
-- [`Regex::find` makes two DFAs it never uses](backlog/t-libs-regex-methods.md), 8 KB filled in at
-  every call: 373 ns to find a word in 31 bytes, and 44 without them. The same change parts `vm.t`
-  from `dfa.t`, which import each other, and takes out what they have twice.
-- Light: t-libs' `memchr::count` looks for each byte anew, so lines of 32 bytes take it 0.43 ns a
-  byte; adding up each word's marks, `(z >> 7) * ONES >> 56`, took 0.14 in a trial, whose result was
-  a plain `u64`: that it's at most `hay.len()`, as `count` says, is still to be proved. tgrep numbers
-  its lines by it.
-- `by` before a call whose type is found to be `!` only later crashes `t check` (0.152.0): with
-  `fn give<T>(o: Option<T>) -> T`, `let mut o = None; by give(o); o = Some(panic("x"));`, and
-  `by five.join();` of a thread that panics. `Checker::by` asks whether the call returns before its
-  type is known, so `unrun_calls` (`src/mir.rs`) finds no end to it: "a call after `by` ends".
 - Deep: [Retrospective 31](backlog/retrospective-31.md), of steps 132 to 144: the last was thirteen
   steps ago, and nothing has asked for one since. `book/NEXT.md` waits for it, with eleven entries.
   Speed and 11,030 mutants are measured there already; what brings the next one is to be settled.
@@ -231,10 +126,6 @@
 - A note names what nobody wrote, and a file a reader hasn't: "`{for}` is dropped here, which may
   call a `discard` that uses what it borrows (see docs/20-destructors.md)", of handles kept in a
   list and joined in a second loop (the book's chapter 9 shows it, and says what it means).
-- The terminal tests of t-life, t-maze and t-nonograms (`play` in their `tests/terminal.py`) fail
-  now and then on a loaded machine: `before` is read once the program is running, which may have
-  changed the terminal by then, and its last output is given 0.2 seconds of wall time, which can
-  pass without a read. Two of the 11 programs' runs for 0.147.1 failed so, and passed again.
 - No golden test says where an error is: `// error:` in `tests/t` compares its text alone, so a
   deadlock shown at the library's line passed them all (a take-out of 0.149.0's). In 2,390 of the
   2,491 with one error, the comment isn't on the error's line. A file of the places beside a test's,
@@ -274,23 +165,6 @@
   and closures that end, so `map`, `fold` and `for_each`; a measure that's how deep a value is, so
   `fn sum(t: &Tree)` with no `#[measure]`; a written `eq` or `discard` that leads back to itself by a
   type in it; and `ends` said of what formats, of floats' math, and of `Map`, `Set` and `Heap`.
-- [t-chess's place in T](backlog/t-chess-standing.md), said three ways: its `CLAUDE.md` says it
-  isn't updated for a new `t`, where eight pull requests since its port have followed T; t-lang's
-  times it "at its commit pinned to that release", with no pin, and lists T's repos without it;
-  forge-config's backlog would manage it. Nothing runs its games when T changes.
-- [t-grep holds a file's lines until its search ends](backlog/t-grep-whole-file.md), on any
-  number of threads: `tgrep fox big.txt | head -1` on 220 MB reads the whole file and holds 212
-  MB, where ripgrep and GNU grep stop at once with 10. The file next in the walk's order can be
-  written while it's searched, and the order still holds.
-- [t-grep's binary files, beside ripgrep's](backlog/t-grep-binary.md): one named on the command
-  line prints nothing and ends with 1, where ripgrep and GNU grep say it matches and end with 0.
-  A 0 byte past the first 64 KiB hides the lines before it, which ripgrep prints. The README's
-  "Where it isn't ripgrep" says neither, and no test has the second.
-- t-grep's buffer (`make_room`, `shift`, a line across two reads) never runs in the interpreter,
-  which checks what the checker proved as it goes. Only the transcript's runs on `tests/big`
-  reach it, and `tests/run.sh` interprets only those on `tests/tree`, as `CLAUDE.md` says the
-  others take a minute each. The three take 30 s together on 0.152.0, where all of
-  `tests/run.sh` takes 1.7 minutes: run them there too, and correct `CLAUDE.md`.
 - [The test suite's speed](backlog/test-speed.md), what's left: #289 waited 4.8 minutes from its
   opening to its merge, where #224 to #227 waited 15.5 to 19.7, and the longest job is Windows's,
   4.0 to 4.1, two-thirds of it the build, the crate compiled, which nothing tried made much
@@ -301,10 +175,6 @@
   `#[derive(Discard)] struct Walk<'a> { s: &'a Shared, l: List<u8> }` keeps `shared` borrowed to
   the end of its scope, as if the list's drop could use it, though it holds no reference: Rust's
   drop check accepts it, and t-grep moved its walk into a function of its own.
-- t-grep interpreted costs 0.3 s a thread, 4.7 s on one and 8.0 on twelve for `apple tests/tree`, and
-  it wasn't the spinning. 0.13 of it is the thread's 64 KiB buffer, as `List::filled` writes a slot
-  at a time, where a copy of as many takes 7 ms (`List::from_slice`): a fill of `Copy` values in one
-  step would help every interpreted program that makes a buffer. Find the rest.
 - A closure can't write through what a pattern binds of a `&mut` it captured: `let mut set = |k|
   if let Some(a) = x { *a = k; };`, where `x` is a `&mut Option<u8>`, is told that `*x.0` is "behind
   a `&` reference, `x`". What it captures goes by what its body does to `x` itself (found by 0.151.0's
@@ -338,122 +208,10 @@
   0.47 ns a byte, the same loop in C 0.24, t-libs' `memchr`, eight bytes at a time as a `u64`,
   0.06, and glibc's, with vector instructions, 0.016. On Linux's tree, tgrep's `-c PM_RESUME`
   takes 0.97 s, of which the walk and reading are 0.69.
-- Several literals at once in `regex`: tgrep's `-c 'ERR_SYS|PME_TURN_OFF|LINK_REQ_RST|CFG_BME_EVT'`
-  takes 1.7 s on Linux's tree on one thread, where ripgrep takes 0.94, as the rarest bytes at one
-  place of all four, `_` or `K`, are one byte in 25 of Linux's C, and each found is a look at four
-  needles. ripgrep's Teddy looks for a few bytes of each literal at once, with vector
-  instructions; two places at once, eight bytes at a time in plain T, was tried and was slower,
-  six comparisons a word for a `-i` needle's two sets of two. `-i pm_resume` takes 1.4 times
-  ripgrep's time, looked for by `u` or `U`.
-- `-w` as ripgrep's: t-libs' `regex` has no half word boundaries (Rust's `\b{start-half}` and
-  `\b{end-half}`), so t-grep's `-w` looks at each match's sides, and `-w 'ab|abc'` doesn't match
-  `abc`, where ripgrep's does. It searches again from each byte of a line, too: `-w '.*fooba'` on a
-  minified line of 140 KB takes 33 s, and ripgrep 3 ms (GNU grep, over a minute). In `regex`, then
-  t-grep.
-- [t-mnist's IDX reader on a bad file](backlog/t-mnist-idx.md): a header of 16 bytes whose count
-  times its rows and columns passes 2^64 stops it with "integer overflow" (`idx/lib.t:87`, status
-  101), where every other bad file is an `Error`. Labels of the wrong length are blamed on the
-  images file, and no test reads a bad file.
-- [Smaller ones in t-mnist](backlog/t-mnist-smaller.md): `CLAUDE.md`'s `backlog/ml-path.md`, gone
-  since 5 Dec; FRICTION.md's wait for a manifest of several programs, which came in 0.141.0 and
-  doesn't help; `gpu/main.t`'s "no model called" on stdout, and its write errors dropped; `Set`'s
-  `side * side`; exit 0 on a command line it can't use, and `EPOCHS` of `1O` taken for five.
-- [t-fmt's syntax errors](backlog/t-fmt-errors.md): `tests/run.sh` checks only that t-fmt fails
-  where `t fmt` does, and 6 of the 141 errors in t-lang's files give another message or place. Two
-  messages of steps 100 and 101 never came over, and two of `ends`'s came over wrong. The README
-  says they're t-lang's.
 - A repeated `#[test]`, `#[intrinsic]`, `#[measure]`, `#[blame_caller]` or `#[kernel]` is taken as
   one, and `t fmt` drops the second. With a `///` between the two (`/// a`, `#[test]`, `/// b`,
   `#[test]`, `fn f() {}`), `t fmt` refuses: "the output is a different program; this is a bug in
   `t fmt`", and t-fmt prints the `/// b` moved. A syntax error in the parser's `head`, ported.
-- [t-fmt behind T](backlog/t-fmt-behind-t.md): 51 of its 76 calls of `text::item` and
-  `text::byte`, which panic where the checker couldn't prove an index, check as indexing on
-  0.152.0; 31 loops that count by hand can be `for`s, 69 lines fewer; four tuple matches stand in
-  for guards; FRICTION.md still says T has no guards.
-- [t-aoc26 behind T](backlog/t-aoc26-behind-t.md): FRICTION.md says `i128` waits on the owner,
-  who decided it on 12 Dec, and links `tests/examples.tsv`, gone; day 1 ranks by hand what `sort_by`
-  and a slice pattern do; days 7 and 12 keep workarounds for `values_mut` and `map_or`, and days 5
-  and 6 keep sets as `Map<u64, ()>`. Each was tried in a copy.
-- [What t-aoc26's examples never reach](backlog/t-aoc26-untested.md): seven solvers of days 7, 10
-  and 12, each wrong by one operator, pass every case, and three small examples and a test catch
-  them; day 9's second try at an undecided edge; day 11's count past 10^19; and every day's errors.
-  All are right today, against brute force.
-- tcalc's evaluator can't panic, and the README says "its type says so", but nothing holds it to
-  that: tcalc writes no `with`, so `eval`'s is inferred, and a `checked_add(*n, 0).expect(..)` put
-  in it passes `tests/run.sh`. `eval` saying `with {}` checks today, and refuses a `+` added to it.
-- [tcalc at the least `i64`, and after a tab](backlog/tcalc-edges.md): `m % -1` of the least says
-  overflow where it's 0, the least, which tcalc prints, can't be typed back, and a `^` after a tab
-  is in the wrong column. No test has them.
-- tcalc's one dependency, t-libs' `hashmap`, pinned 136 commits behind (t-libs#34, 9 Nov), can go:
-  `alloc::map::Map` (step 111) is looked up by a `&str` too, and with `use alloc::map::Map;` in
-  `eval.t` and no `[dependencies]` in `t.toml`, `tests/run.sh` passes with the same transcript.
-  Five other programs try T's packages. The README's paragraph on t-libs goes.
-- [tcalc behind T](backlog/tcalc-behind-t.md): the README's `Box`es and `cargo install t-lang
-  --version 0.32.0`, `CLAUDE.md`'s "`t` is an interpreter" and "no `std` yet", and four entries
-  of FRICTION.md T has overtaken. Its messages are built a `push` at a time, where `Display` and
-  `f".."` take `main.t` from 195 lines to 149, and `ok_or`, `parse` and a guard take 33 more off
-  `eval.t` and `lexer.t`.
-- [t-nonograms' solver, which can freeze the game](backlog/t-nonograms-solver.md): its budget
-  counts guesses, and each guess solves every line again. Of sixty random 30x30 puzzles `load`ed,
-  three wait 15 to 36 s for "more than one solution" and three 91 to 94 s for "gave up", in
-  silence, compiled. Solving only the guessed cell's row and column again took 36 s to 9.8.
-- t-nonograms stops on a block within its line's length of the greatest `usize`: `load` of rows
-  `18446744073709551615` and columns `1` ends the game, "integer overflow" at `line.t:118`,
-  `i + block(clue, j)`, status 101. A block longer than its line can't fit: say so before adding.
-- [t-nonograms' docs behind T](backlog/t-nonograms-docs.md): the README says it needs
-  `t` 0.140.0, and it needs 0.151.0; it and `CLAUDE.md` say `t main.t` interprets, which it hasn't
-  since 0.60.0; FRICTION.md's `into_ok`, and a `for` that told the checker nothing of its range;
-  `CLAUDE.md`'s modules, `.gitignore`, a usage message.
-- Light: t-nonograms' t-libs, 130 commits behind: `t.toml` pins `4bb7e6d` (t-libs#40, 10 Nov), and
-  `grid` and `term` have changed since. On t-libs' `9e20e3c` with t 0.152.0, `tests/run.sh`
-  passes with the same transcript, so bump the `rev`.
-- [t-metal's timer, which nothing checks](backlog/t-metal-timer.md): `tests/run.sh` blanks every
-  `uptime`, so it passes with no interrupt counted, `sleep` giving back at once and `uptime` in
-  seconds. The kernel's one unit test checks T's `{:016x}`, not the kernel.
-- [t-metal behind T](backlog/t-metal-behind-t.md): FRICTION.md says `trap`'s `Hex`, `into_ok` and
-  t-libs' `heap`, all gone, and that T has no match guards. The sieve's two `while`s with invariants
-  can be `for`s over `2..=n` and a `step_by`.
-- t-metal spins a host core while it waits for a key (`uart::get` polls the UART) or a `sleep`
-  (which polls the ticks): 5.0 s of CPU in 5 s idle at the prompt. Tried in a copy, a `wfi` in both
-  loops, an import from start.S, takes 0.02 s, and the timer's interrupt wakes it within 10 ms.
-- [t-life's terminal test checks the count, not the boards](backlog/t-life-terminal-test.md): it
-  names no seed, so nothing compares what the engines draw, and with every engine's `load` broken
-  it still passes.
-- [t-life on a terminal smaller than its board](backlog/t-life-terminal-fit.md): with a `--size`
-  bigger than the terminal, each line wraps and the screen scrolls each frame, as in t-maze.
-- [The sizes in t-life's pool, said in its types](backlog/t-life-pool-sizes.md): refined `Mutex`es,
-  which FRICTION.md says the pool hasn't adopted, in place of run-time checks that would quietly
-  give a wrong board, or a hang.
-- [Smaller ones in t-life](backlog/t-life-smaller.md): a `sync` module `CLAUDE.md` names that went
-  in 0.90.0, its ThreadSanitizer line, `play`'s doc, the status line's thread count, the bench's
-  error on stdout, "neighbour", and exit 0 on a bad command line, which can be 2 since 0.144.0.
-- [t-maze's agent, never run in the interpreter](backlog/t-maze-interpreter.md): `learn.t`'s
-  test, `tests/run.sh` and FRICTION.md say `t test` interprets a lesson. It has compiled tests
-  since step 44, and CI interprets only the transcript, which never reaches the agent.
-- [t-maze on a terminal it doesn't fit](backlog/t-maze-terminal.md): narrower than the help line,
-  with an odd number of rows, the screen scrolls each frame and the maze's top wall is lost; a
-  size bigger than the terminal can't be read. No test plays the size that fills the terminal.
-- [t-maze's t-libs, 35 commits behind](backlog/t-maze-t-libs-pin.md), from before the graph moved
-  to alloc's heap (t-libs#144). On main, one case of `main.run` needs blessing again. Every T
-  repo's pin drifts, as `forge bump` moves only `t`: that's a forge check.
-- [Smaller ones in t-maze](backlog/t-maze-smaller.md): the limit on a walk's steps spelled four
-  ways, `around` twice, "colour" where the owner writes "color", `main.t`'s doc and its usage
-  line without the agent, exit 0 on a bad command line, and a note on ssh in six repos' `CLAUDE.md`
-  that's no longer so.
-- [t-libs' GPU tests, checked where they can't run](backlog/t-libs-gpu-tests.md): without
-  `libcuda`, `tests/run.sh` skips `cuda`'s and `nn_gpu`'s tests whole, so CI never checks them,
-  though both check without a GPU. No pull request since t-libs#135 (6 Dec) says they ran, and
-  running them needs the PC.
-- [Tests of t-libs' `matrix`](backlog/t-libs-matrix-tests.md), the one package without them:
-  without a GPU, every test passes with `mul_tn_add` leaving out a batch's rows past a multiple of
-  4, a `Linear`'s weights' gradients, and with an `argmax` that always gives 0.
-- [t-libs' docs behind its code](backlog/t-libs-docs.md): the README says nothing in `cuda` is
-  `unsafe` and a kernel never reaches the host, which t-libs#112 found false; also the grid's
-  methods, `nn`'s `Seq<f32, ..>`, and FRICTION.md's formatted `panic` and `for` with an
-  `invariant`, both in T already; and four since, in `CLAUDE.md` and `regex`'s.
-- [Copies in t-libs' `nn`](backlog/t-libs-copies.md): a row's softmax in both losses, and a
-  convolution's weights' gradients in `backward` and `learn`, where the order of every sum is what
-  t-mnist and `nn_gpu` follow to the bit.
 - [The programs the tests that go through every program miss](backlog/programs-the-tests-miss.md):
   `programs_check_the_same_every_way` reads only `tests/t/*.t`, so no program with a dependency
   is ever checked at once beside in order; two more unit tests skip them too, `t fmt`'s tests
@@ -724,7 +482,6 @@
 - A closure whose body only panics gives `!`, so where nothing says its result it doesn't meet
   `Fn()`: `S { f: || panic("x") }` then `s.go()` says "`S<{closure}>` doesn't implement `Go`"
   (0.111.0 too). Its result could be `()` where a bound wants one, and the message could say.
-- `IntoIterator` for t-libs' `Grid` and `HashMap` and std's `Args`, so `for` takes them.
 - `Args::as_slice()`, a `&'static [&'static str]`, so that `main` can `match` on a command line,
   `["learn", rest @ ..]`: t-fmt, t-maze and t-mnist read theirs by `get(0)`, `get(1)`. An `Args` has
   nowhere to lend one from: its values are made as they're asked for.
@@ -749,8 +506,288 @@
 - [Traits with type parameters](backlog/trait-params.md), once a library trait can't be written
   without them: the rules they'd need, from the design pass of 12 Nov.
 
+### t-libs
+
+- [What t-libs' `regex` reads otherwise than Rust's](backlog/t-libs-regex-syntax.md), with no error:
+  `\<foo\>` is the chars `<foo>`, so `tgrep '\<foo\>'` misses what ripgrep and GNU grep find, and
+  `[a-z&&b]`, `[a-z--b]` and `[ab~~bc]` are other sets. It refuses `a**`, and says Rust's does.
+- t-libs' `regex` would take two hours to compile `(?:(?:(?:(?:){1000}){1000}){1000}){1000}` (7 s
+  with three counts), and so would tgrep: a copy of nothing adds no instruction, so `LIMIT` never
+  stops `repeat` (`regex/compile.t`). Rust's had the same (RUSTSEC-2022-0013). Stopping at the first
+  copy that adds none was tried: it takes no time, and 8,000 random cases still match Rust's.
+- [What t-libs' `regex`'s tests miss](backlog/t-libs-regex-tests.md): a run cut to 64 chars taken
+  for the whole pattern, and one `Cache` used for a pattern in either case, pass every test. Nothing
+  runs the differential test but a rule in `CLAUDE.md`; `tests/run.sh` could, where `cargo` is.
+- [`Regex::find` makes two DFAs it never uses](backlog/t-libs-regex-methods.md), 8 KB filled in at
+  every call: 373 ns to find a word in 31 bytes, and 44 without them. The same change parts `vm.t`
+  from `dfa.t`, which import each other, and takes out what they have twice.
+- Light: t-libs' `memchr::count` looks for each byte anew, so lines of 32 bytes take it 0.43 ns a
+  byte; adding up each word's marks, `(z >> 7) * ONES >> 56`, took 0.14 in a trial, whose result was
+  a plain `u64`: that it's at most `hay.len()`, as `count` says, is still to be proved. tgrep numbers
+  its lines by it.
+- Several literals at once in `regex`: tgrep's `-c 'ERR_SYS|PME_TURN_OFF|LINK_REQ_RST|CFG_BME_EVT'`
+  takes 1.7 s on Linux's tree on one thread, where ripgrep takes 0.94, as the rarest bytes at one
+  place of all four, `_` or `K`, are one byte in 25 of Linux's C, and each found is a look at four
+  needles. ripgrep's Teddy looks for a few bytes of each literal at once, with vector
+  instructions; two places at once, eight bytes at a time in plain T, was tried and was slower,
+  six comparisons a word for a `-i` needle's two sets of two. `-i pm_resume` takes 1.4 times
+  ripgrep's time, looked for by `u` or `U`.
+- `-w` as ripgrep's: t-libs' `regex` has no half word boundaries (Rust's `\b{start-half}` and
+  `\b{end-half}`), so t-grep's `-w` looks at each match's sides, and `-w 'ab|abc'` doesn't match
+  `abc`, where ripgrep's does. It searches again from each byte of a line, too: `-w '.*fooba'` on a
+  minified line of 140 KB takes 33 s, and ripgrep 3 ms (GNU grep, over a minute). In `regex`, then
+  t-grep.
+- [t-libs' GPU tests, checked where they can't run](backlog/t-libs-gpu-tests.md): without
+  `libcuda`, `tests/run.sh` skips `cuda`'s and `nn_gpu`'s tests whole, so CI never checks them,
+  though both check without a GPU. No pull request since t-libs#135 (6 Dec) says they ran, and
+  running them needs the PC.
+- [Tests of t-libs' `matrix`](backlog/t-libs-matrix-tests.md), the one package without them:
+  without a GPU, every test passes with `mul_tn_add` leaving out a batch's rows past a multiple of
+  4, a `Linear`'s weights' gradients, and with an `argmax` that always gives 0.
+- [t-libs' docs behind its code](backlog/t-libs-docs.md): the README says nothing in `cuda` is
+  `unsafe` and a kernel never reaches the host, which t-libs#112 found false; also the grid's
+  methods, `nn`'s `Seq<f32, ..>`, and FRICTION.md's formatted `panic` and `for` with an
+  `invariant`, both in T already; and four since, in `CLAUDE.md` and `regex`'s.
+- [Copies in t-libs' `nn`](backlog/t-libs-copies.md): a row's softmax in both losses, and a
+  convolution's weights' gradients in `backward` and `learn`, where the order of every sum is what
+  t-mnist and `nn_gpu` follow to the bit.
+- `IntoIterator` for t-libs' `Grid` and `HashMap` and std's `Args`, so `for` takes them.
+
+### t-aoc26
+
+- [Thirty lookups in t-aoc26 that can't fail](backlog/t-aoc26-indices.md): those of days 9 and 10,
+  each with an error that would blame the input. FRICTION.md doesn't have them, nor any Day 9. A patch
+  has the types say it, with the entry: the same answers on 12,000 random inputs.
+- [t-aoc26's CI, a copy of forge's](backlog/t-aoc26-ci.md): it runs `t test` alone, where every
+  other T program's checks warnings and formatting too, and its pin is moved by hand, 17 times from
+  19 to 27 Dec. Forge has managed the repo since 24 Dec: with a `t.yml` that calls
+  `t-ci.yml`, `forge bump` moves it, once that waits for a private repo's checks.
+- [t-aoc26 behind T](backlog/t-aoc26-behind-t.md): FRICTION.md says `i128` waits on the owner,
+  who decided it on 12 Dec, and links `tests/examples.tsv`, gone; day 1 ranks by hand what `sort_by`
+  and a slice pattern do; days 7 and 12 keep workarounds for `values_mut` and `map_or`, and days 5
+  and 6 keep sets as `Map<u64, ()>`. Each was tried in a copy.
+- [What t-aoc26's examples never reach](backlog/t-aoc26-untested.md): seven solvers of days 7, 10
+  and 12, each wrong by one operator, pass every case, and three small examples and a test catch
+  them; day 9's second try at an undecided edge; day 11's count past 10^19; and every day's errors.
+  All are right today, against brute force.
+
+### t-chess
+
+- [t-chess's computer can't see a mate](backlog/t-chess-computer.md): against moves made at random it
+  mates in 77 games of 300, and is drawn in 211 by going back and forth, far ahead. It had a mate in
+  one 1,224 times and played 77. A check of four lines in `score` was tried: 258 of 300.
+- Light: [What t-chess's tests miss](backlog/t-chess-tests.md): Black's castling, a right to castle
+  that's gone, the fifty-move claim, an offer that lapses. Broken in 82 ways, it passes with 51. A
+  patch with the tests is there to apply, and with it they catch all that matter. The rules are right
+  today: 12,400 random games went as python-chess says.
+- Light: [t-chess behind T](backlog/t-chess-behind-t.md): FRICTION.md calls three things gaps that T
+  has had since 0.132.0 and 0.137.0, match guards among them. And 31 lines fewer, tried: `through` is
+  `safe` written again.
+- Light: a line that isn't UTF-8 ends a game of t-chess, which can't be saved: "error: stream did not
+  contain valid UTF-8", exit 1. Tried in `main`: an `Err(e) if e.kind() == ErrorKind::InvalidData`
+  from `read_line` says "Enter a move like e2e4." and goes on. The question before it, `Mode>`, wants
+  the same.
+- [t-chess's place in T](backlog/t-chess-standing.md), said three ways: its `CLAUDE.md` says it
+  isn't updated for a new `t`, where eight pull requests since its port have followed T; t-lang's
+  times it "at its commit pinned to that release", with no pin, and lists T's repos without it;
+  forge-config's backlog would manage it. Nothing runs its games when T changes.
+
+### t-fmt
+
+- [t-fmt's syntax errors](backlog/t-fmt-errors.md): `tests/run.sh` checks only that t-fmt fails
+  where `t fmt` does, and 6 of the 141 errors in t-lang's files give another message or place. Two
+  messages of steps 100 and 101 never came over, and two of `ends`'s came over wrong. The README
+  says they're t-lang's.
+- [t-fmt behind T](backlog/t-fmt-behind-t.md): 51 of its 76 calls of `text::item` and
+  `text::byte`, which panic where the checker couldn't prove an index, check as indexing on
+  0.152.0; 31 loops that count by hand can be `for`s, 69 lines fewer; four tuple matches stand in
+  for guards; FRICTION.md still says T has no guards.
+
+### t-grep
+
+- [A `.gitignore` line that hangs t-grep](backlog/t-grep-globs.md): `*a*a*a*a*a*a*a*a*b` beside a
+  file named by 60 `a`s takes it over a minute, where git and ripgrep take milliseconds, as `glob`
+  tries every place each `*` could end. Going back only to the last `*` and the last `**/` takes 2
+  ms, tried in a copy, and agrees with today's on 173 million pairs.
+- [What t-grep's tests miss](backlog/t-grep-tests.md): one `.gitignore` under another, whose rules can
+  go against each other or outlive their directory; six of the long options, which no run has; and
+  the start of a line longer than the buffer. Broken in 69 ways, it passes with 35 that change what
+  it prints. A script that compares it with git on random trees is there to use.
+- Light: [t-grep's docs behind its code](backlog/t-grep-docs.md): the README's first example, stale for
+  the second time, as it searches t-grep's own source; FRICTION.md's queue and globs from before
+  t-grep#14 and t-grep#16; and four things "Where it isn't ripgrep" leaves out, UTF-16 among them.
+- Light: t-grep behind T, 20 lines fewer, tried in a copy that passes its tests: `args.t`'s `wrong`
+  and `text`, one function twice, are `String::of`; `-j4`'s letters are read by an index, which
+  `Chars::as_str` does without; `main.t` and `shift` count by hand what a `for` does; and
+  `into_printer` binds `jobs` only to drop it.
+- [t-grep holds a file's lines until its search ends](backlog/t-grep-whole-file.md), on any
+  number of threads: `tgrep fox big.txt | head -1` on 220 MB reads the whole file and holds 212
+  MB, where ripgrep and GNU grep stop at once with 10. The file next in the walk's order can be
+  written while it's searched, and the order still holds.
+- [t-grep's binary files, beside ripgrep's](backlog/t-grep-binary.md): one named on the command
+  line prints nothing and ends with 1, where ripgrep and GNU grep say it matches and end with 0.
+  A 0 byte past the first 64 KiB hides the lines before it, which ripgrep prints. The README's
+  "Where it isn't ripgrep" says neither, and no test has the second.
+- t-grep's buffer (`make_room`, `shift`, a line across two reads) never runs in the interpreter,
+  which checks what the checker proved as it goes. Only the transcript's runs on `tests/big`
+  reach it, and `tests/run.sh` interprets only those on `tests/tree`, as `CLAUDE.md` says the
+  others take a minute each. The three take 30 s together on 0.152.0, where all of
+  `tests/run.sh` takes 1.7 minutes: run them there too, and correct `CLAUDE.md`.
+- t-grep interpreted costs 0.3 s a thread, 4.7 s on one and 8.0 on twelve for `apple tests/tree`, and
+  it wasn't the spinning. 0.13 of it is the thread's 64 KiB buffer, as `List::filled` writes a slot
+  at a time, where a copy of as many takes 7 ms (`List::from_slice`): a fill of `Copy` values in one
+  step would help every interpreted program that makes a buffer. Find the rest.
+
+### t-life
+
+- [t-life behind T](backlog/t-life-behind-t.md): 14 of its 17 loops that count by hand are `for`s
+  now, 28 lines fewer at the same speed, and FRICTION.md names a gap that closed in 0.145.0.
+- [t-life's terminal test checks the count, not the boards](backlog/t-life-terminal-test.md): it
+  names no seed, so nothing compares what the engines draw, and with every engine's `load` broken
+  it still passes.
+- [t-life on a terminal smaller than its board](backlog/t-life-terminal-fit.md): with a `--size`
+  bigger than the terminal, each line wraps and the screen scrolls each frame, as in t-maze.
+- [The sizes in t-life's pool, said in its types](backlog/t-life-pool-sizes.md): refined `Mutex`es,
+  which FRICTION.md says the pool hasn't adopted, in place of run-time checks that would quietly
+  give a wrong board, or a hang.
+- [Smaller ones in t-life](backlog/t-life-smaller.md): a `sync` module `CLAUDE.md` names that went
+  in 0.90.0, its ThreadSanitizer line, `play`'s doc, the status line's thread count, the bench's
+  error on stdout, "neighbour", and exit 0 on a bad command line, which can be 2 since 0.144.0.
+
+### t-maze
+
+- [What t-maze's tests miss](backlog/t-maze-tests.md): the game's picture, and where its keys take
+  you. Broken in 37 ways, it passes with 25: `b` and `d` swapped, up and down swapped, no way drawn,
+  `q` ignored in a search, and `maze learn` ignoring its seed. A script that reads the colors and
+  compares them with the maze's text is there to use, and catches the 22 on a terminal.
+- Light: [t-maze behind T](backlog/t-maze-behind-t.md), 40 lines fewer, tried in a copy that passes
+  its tests: nine `panic`s that can't happen, seven of them known since 18 Dec, two shapes said
+  twice, and eight places that count or look up by hand. FRICTION.md says a `for` can't have an
+  `invariant`.
+- [t-maze's agent, never run in the interpreter](backlog/t-maze-interpreter.md): `learn.t`'s
+  test, `tests/run.sh` and FRICTION.md say `t test` interprets a lesson. It has compiled tests
+  since step 44, and CI interprets only the transcript, which never reaches the agent.
+- [t-maze on a terminal it doesn't fit](backlog/t-maze-terminal.md): narrower than the help line,
+  with an odd number of rows, the screen scrolls each frame and the maze's top wall is lost; a
+  size bigger than the terminal can't be read. No test plays the size that fills the terminal.
+- [t-maze's t-libs, 35 commits behind](backlog/t-maze-t-libs-pin.md), from before the graph moved
+  to alloc's heap (t-libs#144). On main, one case of `main.run` needs blessing again. Every T
+  repo's pin drifts, as `forge bump` moves only `t`: that's a forge check.
+- [Smaller ones in t-maze](backlog/t-maze-smaller.md): the limit on a walk's steps spelled four
+  ways, `around` twice, "colour" where the owner writes "color", `main.t`'s doc and its usage
+  line without the agent, exit 0 on a bad command line, and a note on ssh in six repos' `CLAUDE.md`
+  that's no longer so.
+
+### t-metal
+
+- [What t-metal's tests miss](backlog/t-metal-tests.md): an interrupt that leaves another `ra` in
+  what it interrupted, an allocator whose blocks are up to 8 bytes too small, and lines with no
+  carriage return all pass. QEMU's `-icount` catches the first, the same way each run, and a test of
+  the allocator by itself, there to use, the second.
+- [t-metal's stack, with nothing below it to stop it](backlog/t-metal-stack.md): below it is the
+  heap, so a recursion too deep changes the heap's values and goes on, or hangs. Since 0.145.3 T
+  asks its platforms for a guard there. One of 17 lines, by the CPU's memory protection, was tried:
+  it ends with a trap's message and exit 1.
+- t-metal's one dependency, t-libs' `hashmap`, pinned 118 commits behind, can go: with
+  `alloc::map::Map` every test passes, and `keys` is a `for`, as a `Map` is in order, with no heap
+  to sort by. The transcript's `mem` numbers change, the kernel goes from 43 to 53 KB, and the
+  README, `CLAUDE.md` and FRICTION.md name `hashmap`.
+- Light: F1 to F4, which send `ESC O` and a letter, type that letter at t-metal's shell, and an
+  Enter or a Ctrl-C right after Esc is lost. In `Editor::feed`, `O` starts a sequence as `[` does,
+  and a byte below 0x20 ends one and is taken as typed: tried, with two lines more in the test
+  `edits`.
+- [t-metal's timer, which nothing checks](backlog/t-metal-timer.md): `tests/run.sh` blanks every
+  `uptime`, so it passes with no interrupt counted, `sleep` giving back at once and `uptime` in
+  seconds. The kernel's one unit test checks T's `{:016x}`, not the kernel.
+- [t-metal behind T](backlog/t-metal-behind-t.md): FRICTION.md says `trap`'s `Hex`, `into_ok` and
+  t-libs' `heap`, all gone, and that T has no match guards. The sieve's two `while`s with invariants
+  can be `for`s over `2..=n` and a `step_by`.
+- t-metal spins a host core while it waits for a key (`uart::get` polls the UART) or a `sleep`
+  (which polls the ticks): 5.0 s of CPU in 5 s idle at the prompt. Tried in a copy, a `wfi` in both
+  loops, an import from start.S, takes 0.02 s, and the timer's interrupt wakes it within 10 ms.
+
+### t-mnist
+
+- Light: t-mnist's trainer shows nothing until it ends when its output isn't a terminal, and killed,
+  loses it all: `t-mnist resnet | tee log` is silent for two minutes, as T writes to a pipe or a file
+  only when its buffer fills. An `out.flush()?` after each epoch's line fixes it, tried. `gpu/main.t`
+  wants the same, and t-maze's `maze learn`, for its line every 500 lessons.
+- [What t-mnist's tests miss](backlog/t-mnist-tests.md): how a program ends, as a pipe hides its
+  status (a `panic` at the end of `main` passes), its defaults, and `idx/`'s warnings. Its eight runs
+  go one after another: at once, `tests/run.sh` took 1 min 13 s in place of 2 min 19, tried.
+- [t-mnist's IDX reader on a bad file](backlog/t-mnist-idx.md): a header of 16 bytes whose count
+  times its rows and columns passes 2^64 stops it with "integer overflow" (`idx/lib.t:87`, status
+  101), where every other bad file is an `Error`. Labels of the wrong length are blamed on the
+  images file, and no test reads a bad file.
+- [Smaller ones in t-mnist](backlog/t-mnist-smaller.md): `CLAUDE.md`'s `backlog/ml-path.md`, gone
+  since 5 Dec; FRICTION.md's wait for a manifest of several programs, which came in 0.141.0 and
+  doesn't help; `gpu/main.t`'s "no model called" on stdout, and its write errors dropped; `Set`'s
+  `side * side`; exit 0 on a command line it can't use, and `EPOCHS` of `1O` taken for five.
+
+### t-nonograms
+
+- [What t-nonograms says that isn't so](backlog/t-nonograms-messages.md): `solve` with no answer from
+  where you are says "try `undo`", and has ended the puzzle, so `undo` is refused. "So there are no
+  hints" where `hint` gives them, and "something must be guessed" of a board with a mistake on it.
+- [t-nonograms' `keys` on a terminal smaller than its board](backlog/t-nonograms-terminal-fit.md): on
+  80 by 24, a random puzzle of 15 by 15 or more scrolls its column clues off the top after each key
+  (59 of 60), and at 30 by 30 the cursor isn't on the screen.
+- Light: [What t-nonograms' tests miss](backlog/t-nonograms-tests.md): most of `keys`' keys, a board
+  ten cells wide, a mistake past row 1, a column's hint, the command line. Broken in 54 ways, it
+  passes with 49. A patch with the tests is there to apply, and with it they catch 50.
+- Light: [t-nonograms behind T](backlog/t-nonograms-behind-t.md), 158 lines fewer, tried in a copy that
+  passes its tests: counts kept by hand, lists filled by a loop, and `join`, `max` and `pad` written
+  out.
+- [t-nonograms' solver, which can freeze the game](backlog/t-nonograms-solver.md): its budget
+  counts guesses, and each guess solves every line again. Of sixty random 30x30 puzzles `load`ed,
+  three wait 15 to 36 s for "more than one solution" and three 91 to 94 s for "gave up", in
+  silence, compiled. Solving only the guessed cell's row and column again took 36 s to 9.8.
+- t-nonograms stops on a block within its line's length of the greatest `usize`: `load` of rows
+  `18446744073709551615` and columns `1` ends the game, "integer overflow" at `line.t:118`,
+  `i + block(clue, j)`, status 101. A block longer than its line can't fit: say so before adding.
+- [t-nonograms' docs behind T](backlog/t-nonograms-docs.md): the README says it needs
+  `t` 0.140.0, and it needs 0.151.0; it and `CLAUDE.md` say `t main.t` interprets, which it hasn't
+  since 0.60.0; FRICTION.md's `into_ok`, and a `for` that told the checker nothing of its range;
+  `CLAUDE.md`'s modules, `.gitignore`, a usage message.
+- Light: t-nonograms' t-libs, 130 commits behind: `t.toml` pins `4bb7e6d` (t-libs#40, 10 Nov), and
+  `grid` and `term` have changed since. On t-libs' `9e20e3c` with t 0.152.0, `tests/run.sh`
+  passes with the same transcript, so bump the `rev`.
+
+### tcalc
+
+- [Two lines that end tcalc's session](backlog/tcalc-ends.md), where the scope says the next goes on:
+  one that isn't UTF-8, and one nested too deep, as 11,200 `(`s are ("stack overflow"). A fix for
+  each was tried, a few lines in `session` and a count of tokens in the parser.
+- Light: [What tcalc's tests miss](backlog/tcalc-tests.md): an unexpected `*` or number's name,
+  capitals, a tab, `*` overflowing. Broken in 29 ways, it passes with 21. A patch of 18 lines for its
+  transcript is there to apply, and with it they catch 25, without the five `#[test]`s that
+  `main.run` repeats.
+- tcalc's evaluator can't panic, and the README says "its type says so", but nothing holds it to
+  that: tcalc writes no `with`, so `eval`'s is inferred, and a `checked_add(*n, 0).expect(..)` put
+  in it passes `tests/run.sh`. `eval` saying `with {}` checks today, and refuses a `+` added to it.
+- [tcalc at the least `i64`, and after a tab](backlog/tcalc-edges.md): `m % -1` of the least says
+  overflow where it's 0, the least, which tcalc prints, can't be typed back, and a `^` after a tab
+  is in the wrong column. No test has them.
+- tcalc's one dependency, t-libs' `hashmap`, pinned 136 commits behind (t-libs#34, 9 Nov), can go:
+  `alloc::map::Map` (step 111) is looked up by a `&str` too, and with `use alloc::map::Map;` in
+  `eval.t` and no `[dependencies]` in `t.toml`, `tests/run.sh` passes with the same transcript.
+  Five other programs try T's packages. The README's paragraph on t-libs goes.
+- [tcalc behind T](backlog/tcalc-behind-t.md): the README's `Box`es and `cargo install t-lang
+  --version 0.32.0`, `CLAUDE.md`'s "`t` is an interpreter" and "no `std` yet", and four entries
+  of FRICTION.md T has overtaken. Its messages are built a `push` at a time, where `Display` and
+  `f".."` take `main.t` from 195 lines to 149, and `ok_or`, `parse` and a guard take 33 more off
+  `eval.t` and `lexer.t`.
+
+### Several programs
+
+- The terminal tests of t-life, t-maze and t-nonograms (`play` in their `tests/terminal.py`) fail
+  now and then on a loaded machine: `before` is read once the program is running, which may have
+  changed the terminal by then, and its last output is given 0.2 seconds of wall time, which can
+  pass without a read. Two of the 11 programs' runs for 0.147.1 failed so, and passed again.
+
 ## Done
 
+- Later is grouped by whose an item is: T, its crashes and hangs first, t-libs, and each program.
 - A closure can capture a value of any type `t check` takes, and be built: one behind an `impl`, an `I::Item`,
   an array of a const's length. Nor does one that calls what returned it stop `t` (0.154.1).
 - `&text` as a `&str` and `&list` as a slice where one is wanted, as an array's was (0.154.0).
@@ -763,13 +800,10 @@
   panics written in one that can't, and `name == n`, of a `&str` and a `&&str`, compared a string with an
   address. Programs of the same kinds that stopped `t check` check too.
 - A review of t-lang, whose code hadn't changed since the last one, so by programs written at random:
-  five findings, first under Later, a hole in safe code before the rest.
+  five findings, under Later, a hole in safe code before the rest.
 - A review of t-aoc26, where only the pin has changed since the last one, so of what those two left
-  out: two findings, first under Later, and more in the last ones' `t-aoc26-behind-t.md`.
-- A review of t-lang, of the five changes since the last one above all, which hold: four findings, first
-  under Later.
+  out: two findings, under Later, and more in the last ones' `t-aoc26-behind-t.md`.
+- A review of t-lang, of the five changes since the last one above all, which hold: four findings, under
+  Later.
 - The checker's tests catch all five breakages, of 60, that had it take a wrong program while
   `tests/t` passed: six new programs, and 84 lines that no program reaches are gone.
-- `t lsp` checks what's there once a check ends, not each key's text in turn: 1.0 to 1.2 s behind who
-  types in t-fmt's `main.t`, where it was 17 to 21. And a crash of the checker is said at the top of
-  the program's open files, where it ended the server (0.152.4).
