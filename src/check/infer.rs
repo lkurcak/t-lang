@@ -527,6 +527,10 @@ impl Checker {
                 *t = z(self, t);
             }
         }
+        // The same, where projections on them are worked out.
+        for (symbol, c) in &mut self.adts.proj.closures {
+            c.clone_from(&closures[symbol]);
+        }
         self.traits.closures = closures;
         let mut opaques = std::mem::take(&mut self.traits.opaques);
         for o in opaques.values_mut() {

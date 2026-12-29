@@ -1,0 +1,235 @@
+/// What kind of failure an `Error` is.
+#[derive(Discard, Copy, Eq)]
+export enum core::io::ErrorKind {
+    /// What was asked for isn't there: a file, say.
+    NotFound,
+    /// The operating system doesn't let the program do it.
+    PermissionDenied,
+    /// What was to be made is there already.
+    AlreadyExists,
+    /// What's at the other end went away: a pipe's reader, say.
+    BrokenPipe,
+    /// What was read isn't what was asked for: text that isn't UTF-8.
+    InvalidData,
+    /// The input ended before what was asked for was read.
+    UnexpectedEnd,
+    /// It can't be done here: on this operating system, or this stream.
+    Unsupported,
+    /// What it was given can't be right: a path with a `\0` in it, say.
+    InvalidInput,
+    /// A path goes through what isn't a directory: `a.txt/b`.
+    NotADirectory,
+    /// What was to be a file is a directory: reading one as a file.
+    IsADirectory,
+    /// A directory to be removed holds something.
+    DirectoryNotEmpty,
+    /// What's to be changed is on storage that can only be read.
+    ReadOnlyFilesystem,
+    /// A path goes through symbolic links too many times: a link to itself.
+    FilesystemLoop,
+    /// The storage is full.
+    StorageFull,
+    /// The program's owner has used all the storage they may.
+    QuotaExceeded,
+    /// A file would be bigger than the storage lets one be.
+    FileTooLarge,
+    /// What's asked for is in use, and can't be had now.
+    ResourceBusy,
+    /// A program that's running can't be written.
+    ExecutableFileBusy,
+    /// A name can't be one: too long, or, of a directory's entry, not
+    /// UTF-8, which a `String` must be.
+    InvalidFilename,
+    /// The operating system had no memory for it.
+    OutOfMemory,
+    /// Something else: of the operating system's, one with no kind here,
+    /// which its number says.
+    Other,
+}
+
+/// Why reading or writing failed: its kind, and the operating system's
+/// own number for it, if the operating system said so.
+#[derive(Discard, Copy, Eq)]
+export struct core::io::Error {
+    kind: core::io::ErrorKind,
+    /// The operating system's number for it (`errno`), or 0 if it didn't
+    /// come from the operating system: no failure there is 0.
+    code: i32,
+}
+
+/// What worked, `Ok(x)`, or why it didn't, `Err(e)`.
+///
+/// ```
+/// use core::num::ParseIntError;
+///
+/// fn sum(a: &str, b: &str) -> Result<u32, ParseIntError> {
+///     // An `Err` is what `sum` gives back at once.
+///     let (a, b): (u32, u32) = (a.parse()?, b.parse()?);
+///     Ok(checked_add(a, b).unwrap_or(0))
+/// }
+///
+/// fn main() {
+///     assert_eq(&sum("2", "3"), &Ok(5));
+///     assert(sum("2", "three").is_err());
+/// }
+/// ```
+#[derive(Discard, Copy, Eq)]
+export enum core::result::Result::<(), core::io::Error> { Ok(()), Err(core::io::Error) }
+
+#[derive(Discard)]
+struct W::<fn() -> i64 with {alloc, panic}> { f: fn() -> i64 with {alloc, panic} }
+
+/// Aborts the program, saying `why`: nothing after it runs, nothing is
+/// cleaned up, and no value is left behind to use up (see
+/// docs/07-effects.md). Its type is `!`, as it never returns.
+#[intrinsic]
+export fn core::panic::panic(why: &str) -> ! with panic ends;
+
+fn within() -> {closure#1} {
+    let _0: {closure};
+    bb0: {
+        _0 = {closure#2}();
+        return;
+    }
+}
+
+closure within::{closure#2} {
+    let _0: i64;
+    let mut _1: &{closure}; // the closure
+    let _2: i64; // d
+    let _3: bool;
+    let _4: i64;
+    let _5: &str;
+    let _6: W<fn() -> i64 with {alloc, panic}>;
+    let _7: W<fn() -> i64 with {alloc, panic}>;
+    bb0: {
+        _4 = 3_i64;
+        _3 = copy _2 > copy _4;
+        dead _4;
+        if copy _3 { bb1 } else { bb2 };
+    }
+    bb1: {
+        _5 = "more than three";
+        _0 = core::panic::panic(move _5);
+        unreachable;
+    }
+    bb2: {
+        _6 = W::<fn() -> i64 with {alloc, panic}> { f: again };
+        _7 = move _6;
+        _0 = <W::<fn() -> i64 with {alloc, panic}> as Go>::go(move _7);
+        dead _7;
+        dead _6;
+        goto bb3;
+    }
+    bb3: {
+        dead _3;
+        dead _2;
+        dead _1;
+        return;
+    }
+}
+
+fn again() -> i64 with {alloc, panic} {
+    let _0: i64;
+    let _1: {closure};
+    let _2: i64;
+    let _3: &{closure};
+    bb0: {
+        _1 = within();
+        _2 = 7_i64;
+        _3 = &_1;
+        _0 = (move _3)(move _2);
+        dead _3;
+        dead _2;
+        dead _1;
+        return;
+    }
+}
+
+fn main(os: std::Os) -> core::result::Result::<(), core::io::Error> with {alloc, panic} {
+    let _0: Result<(), Error>;
+    let _1: Os; // os
+    let mut _2: Stdout; // out
+    let _3: Stdout;
+    let _4: Stdout;
+    let _5: i64;
+    let _6: {closure};
+    let _7: i64;
+    let _8: &{closure};
+    let _9: &mut Stdout;
+    bb0: {
+        _4 = move _1.1;
+        _3 = move _4;
+        _2 = move _3;
+        dead _4;
+        dead _3;
+        _6 = within();
+        _7 = 2_i64;
+        _8 = &_6;
+        _5 = (move _8)(move _7);
+        _9 = &mut _2;
+        _0 = <std::io::Stdout>::line::<i64>(move _9, move _5);
+        dead _9;
+        dead _8;
+        dead _7;
+        dead _6;
+        dead _5;
+        dead _2;
+        dead _1;
+        return;
+    }
+}
+
+fn <W::<fn() -> i64 with {alloc, panic}> as Go>::go(self) -> i64 with alloc {
+    let _0: i64;
+    let _1: W<fn() -> i64 with {alloc, panic}>; // self
+    bb0: {
+        _0 = 1_i64;
+        dead _1;
+        return;
+    }
+}
+
+#[blame_caller]
+fn <&core::io::Error as core::fmt::Display>::fmt::<std::io::Stderr><'a>(
+    &self,
+    w: &mut std::io::Stderr,
+) -> core::result::Result::<(), core::io::Error> {
+    let _0: Result<(), Error>;
+    let _1: &&Error; // self
+    let _2: &mut Stderr; // w
+    let _3: &Error;
+    let _4: &mut Stderr;
+    bb0: {
+        _3 = &(*(*_1));
+        _4 = &mut (*_2);
+        _0 = <core::io::Error as core::fmt::Display>::fmt::<std::io::Stderr>(move _3, move _4);
+        dead _4;
+        dead _3;
+        dead _2;
+        dead _1;
+        return;
+    }
+}
+
+#[blame_caller]
+fn <&str as core::fmt::Display>::fmt::<std::io::Stderr><'a>(
+    &self,
+    w: &mut std::io::Stderr,
+) -> core::result::Result::<(), core::io::Error> {
+    let _0: Result<(), Error>;
+    let _1: &&str; // self
+    let _2: &mut Stderr; // w
+    let _3: &str;
+    let _4: &mut Stderr;
+    bb0: {
+        _3 = &(*(*_1));
+        _4 = &mut (*_2);
+        _0 = <str as core::fmt::Display>::fmt::<std::io::Stderr>(move _3, move _4);
+        dead _4;
+        dead _3;
+        dead _2;
+        dead _1;
+        return;
+    }
+}

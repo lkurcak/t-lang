@@ -189,7 +189,7 @@ impl Cx<'_, '_, '_, '_> {
             Type::Array(elem, n) => **n != Type::Nat(0) && self.needs_drop(elem),
             Type::Tuple(ts) => ts.iter().any(|t| self.needs_drop(t)),
             Type::Adt(symbol, ..) if crate::types::is_closure(symbol) => {
-                let fields = self.m.info.traits.closures[symbol].fields_at(&t);
+                let fields = self.closure_fields(&t);
                 fields.iter().any(|f| self.needs_drop(f))
             }
             Type::Adt(symbol, ..) if symbol == crate::check::ARENA_SLOTS => true,
@@ -292,7 +292,7 @@ impl Cx<'_, '_, '_, '_> {
                 g.cur = g.new_block();
             }
             Type::Adt(symbol, ..) if crate::types::is_closure(symbol) => {
-                let fields = self.m.info.traits.closures[symbol].fields_at(t);
+                let fields = self.closure_fields(t);
                 for (i, f) in fields.iter().enumerate() {
                     self.drop_part(&mut g, x.project(Proj::Field(i)), f);
                 }
@@ -842,15 +842,12 @@ impl Cx<'_, '_, '_, '_> {
         if !self.m.glue_made.insert(name.clone()) {
             return name;
         }
-        let Type::Adt(symbol, ..) = &t else {
-            unreachable!("a closure type is a struct's")
-        };
-        let def = &self.m.info.traits.closures[symbol];
+        let def = self.closure_def(&t);
         let lambda = def.lambda;
-        let Type::Fn(sig) = def.sig_at(&t).erased() else {
+        debug_assert!(def.fields.is_empty(), "a reified closure captures nothing");
+        let Type::Fn(sig) = self.closure_sig(&t).erased() else {
             unreachable!("a signature is a function type")
         };
-        debug_assert!(def.fields.is_empty(), "a reified closure captures nothing");
         self.made_closure(lambda, &t, root);
         let n = sig.params.len();
         let mut g = G::new(*sig.ret, sig.params);

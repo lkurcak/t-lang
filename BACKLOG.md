@@ -4,19 +4,25 @@
 
 ## Later
 
-- [A closure over a value of an `impl` type can't be built](backlog/closures-over-impl.md): `let h =
-  halver(); let twice = move |x: i64| h(h(x));` checks and runs in the interpreter, and `t build` stops,
-  "no C type for `impl ..`", as `t run` does, since 0.60.0 or before. A patch, with its test.
 - [Programs that stop `t check`](backlog/checker-crashes.md), with a backtrace: `1 | (2 | 3)` in a
   pattern, which is right, `for x in f {}` of a closure `f`, `2.0(x)`, `|| &None`, and `|| || f(&n)?;`.
   A patch for the first three, with its tests.
+- `t check` never ends on `fn f(n: u64) -> impl Iterator<Item: Discard> + Discard { [g(|| { let _v = f(n);
+  }).next().is_some()].into_iter() }`, where `fn g<G: Fn() + Discard>(g: G) -> impl Iterator<Item: Discard>
+  + Discard { (0..2u64).map(|_x| 1u64) }`, since 0.154.0 or before. A type variable comes to stand for a type
+  that holds it, by way of what `f` does, still being inferred, and `Checker::solved` follows it for ever
+  (from `solve_group`). 3 of 3,900 random programs of functions that return `impl`s and call each other.
 - A `&&&T` isn't used as a `&&T`, "expected `&&str`, found `&&&str`", nor a `&&Box<T>`, where a `&T` is
   got from any of them: `coerce` (`src/check/expr.rs`) stops at the first that's a reference to a
   reference, whatever that's to. It could go on where what's behind them differs. Not tried.
+- A method that a bound on what's in an `impl` type gives isn't found: of `fn some() -> impl
+  Iterator<Item: Read>`, `some().next()`'s value has no `read()`, "`<impl ..>::Item` doesn't implement
+  it", where `Read::read(&x)` checks. The traits looked in are the scope's bounds and the trait's own
+  (`src/check/traits/methods.rs`), and not the opaque type's (`OpaqueDef::preds`). Not tried.
 - [`t build` writes the program over its source](backlog/build-over-source.md), and says nothing: of
   `t build script`, with no `.t`, or an `-o` that names a module. A patch has it refuse, with its test.
 - [Mutants by tokens, checked in one process](backlog/mutants-in-process.md): 60,000 in 23 seconds, where
-  `scripts/mutants.py` checks 2,600 a minute. They found the first two above. Both files are there,
+  `scripts/mutants.py` checks 2,600 a minute. They found the first of these. Both files are there,
   to go in `scripts/` and `examples/`, and in what each retrospective runs.
 - An index that comes out of a list isn't proved, and the message doesn't say where it could be. At
   `tiles[index]` after `while let Some(index) = pending.pop()`, `t check` says `index < tiles.len()` is
@@ -745,6 +751,8 @@
 
 ## Done
 
+- A closure can capture a value of any type `t check` takes, and be built: one behind an `impl`, an `I::Item`,
+  an array of a const's length. Nor does one that calls what returned it stop `t` (0.154.1).
 - `&text` as a `&str` and `&list` as a slice where one is wanted, as an array's was (0.154.0).
 - `out.line(f"..")` with no `&`, `os.stdin.read_to_string()` that gives the text, and `Iterator::take`
   (0.153.0).
@@ -765,8 +773,3 @@
 - `t lsp` checks what's there once a check ends, not each key's text in turn: 1.0 to 1.2 s behind who
   types in t-fmt's `main.t`, where it was 17 to 21. And a crash of the checker is said at the top of
   the program's open files, where it ended the server (0.152.4).
-- `t run`, `t build` and `t test` make their temporary directories new, for their user alone: another
-  user of the machine could make them first, and have `t` write over any file of yours (0.152.3).
-- An array of values whose `discard` reads what they borrow can't outlive it: `t check` took one that
-  did since 0.35.0, a use after free in safe code (0.152.2). Four more walks over a type forgot tuples
-  or arrays, and a family now asks 28 rules of a value in each thing that can hold it.

@@ -18,8 +18,8 @@ Two files here do the other half:
 
 The 60,000 of seed 1 take 23 seconds there. 1,855 check, 12 stop `t`, in four ways, and `t fmt`
 refuses 3 more, for the parentheses of `|(n)| n`. In 430,000 or so they found the
-coerced lends, a hole since 0.35.0 or before (0.152.5), [the closures over an
-`impl`](closures-over-impl.md), and all of [the crashes](checker-crashes.md): none of which an earlier
+coerced lends, a hole since 0.35.0 or before (0.152.5), the closures over an
+`impl` (0.154.1), and all of [the crashes](checker-crashes.md): none of which an earlier
 review or retrospective had come upon.
 
 Both are to go where they can be used: `bulk.rs` in `examples/`, where `cargo` builds it with the tests

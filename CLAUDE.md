@@ -358,6 +358,10 @@ What to ask, and of what:
   which matches.
 - "Does this set of effects have this one?" asks `missing_effects`, never
   `effect_items().contains`.
+- "What type is this in a copy?" asks `Cx::concrete` of whatever the checker worked out, a closure's
+  fields and signature too (`Cx::closure_fields`), never what's in `Info` as it stands: it may name
+  what only the original has, an `I::Item`, an opaque type, a const's length. Closures' captures
+  did, and stopped `t build` from 0.60.0 or before to 0.154.0.
 - A cap on depth or size cuts to *unknown*. See what each does when it's hit.
 - Mono decides everything the checker leaves undecided: try each such answer at a concrete type.
 - An effect in a bound is an upper bound, not an equality: try a claim that "commutes with

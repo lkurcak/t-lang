@@ -485,6 +485,35 @@ through generic code. Closure types say what they borrow wherever they go,
 so there's nothing left to find, and it no longer does. A copy of a generic
 function can't go wrong where the function didn't.
 
+### What a copy's closure holds
+
+What a closure captured, takes and gives is worked out where it's written,
+so its types may be any that code there has: `I::Item`, of a type parameter
+`I`; an opaque type, `impl Fn(i64) -> i64`; or `[u8; N]`, whose length is a
+const. In a copy each of those is another type, or a number, as the types of
+its variables are, and so a closure's fields are read through the same
+(`Cx::closure_fields` and `closure_sig` in `src/mono.rs`), and so are they
+where it's asked whether the closure is `Discard` or `Copy`
+(`traits::implements_at`).
+
+```rust
+fn show<I: Iterator + Discard>(mut it: I) -> bool where I::Item: Ord + Discard {
+    match (it.next(), it.next()) {
+        (Some(x), Some(y)) => {
+            let less = move |z: &I::Item| x < *z;
+            less(&y)
+        },
+        _ => false,
+    }
+}
+```
+
+Until 0.154.1 they weren't, and a function like `show` checked and couldn't
+be built. The interpreter ran some, as a value there is the same whatever its
+type is said to be, and stopped at others, a drop or a copy of what "isn't
+`Discard`". No test had a closure capture such a value. Now a generated
+family has: `tests/generated/captured_types.rs`.
+
 ## Design decisions worth noticing
 
 - **The `Fn` traits are built in.** T's traits have no type parameters, so

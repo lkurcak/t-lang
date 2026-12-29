@@ -757,6 +757,19 @@ impl Type {
         }
     }
 
+    /// `map`, by an `f` that may fail: the first error it gives, if it does.
+    pub fn try_map<E>(&self, mut f: impl FnMut(&Type) -> Result<Type, E>) -> Result<Type, E> {
+        let mut failed = None;
+        let t = self.map(|p| match failed {
+            Some(_) => p.clone(),
+            None => f(p).unwrap_or_else(|e| {
+                failed = Some(e);
+                p.clone()
+            }),
+        });
+        failed.map_or(Ok(t), Err)
+    }
+
     /// Do `self` and `other` have the same outermost shape, so that they're
     /// equal exactly when their `parts` are? `fn(A) -> B` and `fn(C) -> D`
     /// do, `Option<A>` and `Option<B>` do, `i64` and `bool` don't. Regions

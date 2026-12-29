@@ -696,7 +696,7 @@ impl<'p, 'i> Mono<'p, 'i> {
                 params: Params::default(),
             };
             let shape = if crate::types::is_closure(name) {
-                Shape::Closure(cx.m.info.traits.closures[name].fields_at(&t))
+                Shape::Closure(cx.closure_fields(&t))
             } else if crate::intrinsic::is_intrinsic_type(name) {
                 Shape::Intrinsic
             } else if let Some(variants) = cx.variant_types(&t) {
@@ -1994,22 +1994,26 @@ impl Cx<'_, '_, '_, '_> {
     }
 
     /// `t`, of the original, as it is in the copy: with the copy's type
-    /// arguments, every opaque type replaced by the type it stands for,
-    /// and every projection worked out, as each can be now. Each length a
-    /// const item is, is its value before projections are worked out, as
-    /// a bound an associated effect hangs on may be of `[u8; LEN]`, which
-    /// is decided only of `[u8; 3]` (retrospective 19), and after, as what
-    /// one is may say `LEN` too.
+    /// arguments, and then as `concrete` says.
     fn subst(&self, t: &Type) -> Type {
-        let t = self.m.lengths(&self.s.apply(t));
-        self.m.lengths(&self.m.proj.reveal(&t))
+        self.concrete(&self.s.apply(t))
     }
 
-    /// `t`, of the original, as it is in the copy, as `subst` says, and
-    /// with the effects inferred for each function whose effects a
-    /// function type in it is: a function item's type says them so.
-    fn subst_inferred(&self, t: &Type) -> Type {
-        self.inferred(&self.subst(t))
+    /// `t`, which has no type parameters left in it, as every type in a
+    /// copy is written, so that one type has one name:
+    ///
+    /// - With the effects inferred for each function whose effects a
+    ///   function type in it is, as a function item's type says them. First,
+    ///   as they may be what an opaque type's or an iterator's calls do.
+    /// - With each length a const item is, its value: before projections are
+    ///   worked out, as a bound an associated effect hangs on may be of
+    ///   `[u8; LEN]`, which is decided only of `[u8; 3]` (retrospective 19),
+    ///   and after, as what one is may say `LEN` too.
+    /// - With every opaque type replaced by the type it stands for, and
+    ///   every projection worked out, as each can be now.
+    fn concrete(&self, t: &Type) -> Type {
+        let t = self.m.lengths(&self.inferred(t));
+        self.m.lengths(&self.m.proj.reveal(&t))
     }
 
     /// `t` with each function's inferred effects in it what they are.
@@ -2022,6 +2026,27 @@ impl Cx<'_, '_, '_, '_> {
             }
             t => t.map(|p| self.inferred(p)),
         }
+    }
+
+    /// The type of each thing closure type `t` captured, which has no type
+    /// parameters left in it. The checker worked them out where the closure
+    /// is written, so they may name what a type there may: a parameter's
+    /// `I::Item`, an opaque type, a length that's a const.
+    fn closure_fields(&self, t: &Type) -> Vec<Type> {
+        let fields = self.closure_def(t).fields_at(t);
+        fields.iter().map(|f| self.concrete(f)).collect()
+    }
+
+    /// What closure type `t` takes, gives and does, as `closure_fields`.
+    fn closure_sig(&self, t: &Type) -> Type {
+        self.concrete(&self.closure_def(t).sig_at(t))
+    }
+
+    fn closure_def(&self, t: &Type) -> &crate::traits::ClosureDef {
+        let Type::Adt(symbol, ..) = t else {
+            unreachable!("a closure type is a struct's")
+        };
+        &self.m.info.traits.closures[symbol]
     }
 
     /// The type of each field of struct or enum type `t`, which has no
@@ -2317,7 +2342,7 @@ impl Cx<'_, '_, '_, '_> {
         };
         let mut out = b.clone();
         for l in &mut out.locals {
-            l.ty = self.subst_inferred(&l.ty).erased();
+            l.ty = self.subst(&l.ty).erased();
             // No value of a copy has a type with no size: the generic
             // body's values have sizes (`borrowck::sized`), and so do the
             // types its parameters stand for here, those that aren't
@@ -2349,7 +2374,7 @@ impl Cx<'_, '_, '_, '_> {
             for s in &block.stmts {
                 // A drop that does nothing at the copy's types goes.
                 if let StmtKind::Drop(p, t) = &s.kind {
-                    let t = self.subst_inferred(t).erased();
+                    let t = self.subst(t).erased();
                     if self.needs_drop(&t) {
                         self.drop_glue(&t);
                         let kind = StmtKind::Drop(p.clone(), t);
@@ -2516,10 +2541,7 @@ impl Cx<'_, '_, '_, '_> {
                         else {
                             unreachable!("a comparison calls an `Ord` method")
                         };
-                        let args: Vec<Type> = args
-                            .iter()
-                            .map(|a| self.subst_inferred(a).erased())
-                            .collect();
+                        let args: Vec<Type> = args.iter().map(|a| self.subst(a).erased()).collect();
                         let r_ty = Type::Ref(Region::Erased, false, Box::new(args[0].clone()));
                         let mut temps = Vec::new();
                         for p in [l, r] {
@@ -2571,7 +2593,7 @@ impl Cx<'_, '_, '_, '_> {
                     Rvalue::Unary(op, o, id) => Rvalue::Unary(*op, self.operand(o), *id),
                     // A closure used as a function is its glue.
                     Rvalue::Cast(o, t, id) => {
-                        let to = self.subst_inferred(t).erased();
+                        let to = self.subst(t).erased();
                         let from = o.place().map(|p| self.place_ty(&out.locals, p));
                         match (from, &to) {
                             (Some(c @ Type::Adt(..)), Type::Fn(_)) => {
@@ -2583,7 +2605,7 @@ impl Cx<'_, '_, '_, '_> {
                         }
                     }
                     Rvalue::Aggregate(k, t, os) => {
-                        let t = self.subst_inferred(t).erased();
+                        let t = self.subst(t).erased();
                         if let Agg::Closure(id) = k {
                             self.made_closure(*id, &t, root);
                         }
@@ -2645,7 +2667,7 @@ impl Cx<'_, '_, '_, '_> {
                 | (Proj::Front(_) | Proj::Back(..), Type::Slice(elem)) => (**elem).clone(),
                 (Proj::Rest(..), t @ Type::Slice(_)) => t.clone(),
                 (Proj::Field(i), Type::Adt(symbol, ..)) if crate::types::is_closure(symbol) => {
-                    self.m.info.traits.closures[symbol].fields_at(&t)[*i].clone()
+                    self.closure_fields(&t)[*i].clone()
                 }
                 (Proj::Field(i), _) => self.field_types(&t)[*i].clone(),
                 (Proj::Variant(v, i), _) => {
@@ -2705,10 +2727,7 @@ impl Cx<'_, '_, '_, '_> {
         use crate::mir::{Const, Operand};
         match o {
             Operand::Const(Const::Fn(symbol, args)) => {
-                let args = args
-                    .iter()
-                    .map(|a| self.subst_inferred(a).erased())
-                    .collect();
+                let args = args.iter().map(|a| self.subst(a).erased()).collect();
                 Operand::Const(self.fn_const(symbol, args))
             }
             Operand::Const(Const::Int(n, t)) => Operand::Const(Const::Int(*n, self.subst(t))),

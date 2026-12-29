@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.154.1 (2026-12-29)
+
+A closure can capture a value of any type that `t check` takes.
+
+### Fixed
+
+- A closure that captured what a function gives behind an `impl`, a generic
+  iterator's `I::Item`, or an array whose length is a const, checked, and then
+  stopped `t build` and `t run`: "no C type for `impl ..`". `let h = halver();
+  let twice = move |x| h(h(x));` did, and so did any generic function that puts
+  an item it's given in a closure. In a list or a struct, or copied, it stopped
+  the interpreter as well. So did a closure used as a function that takes or
+  gives a value of such a type. Since 0.60.0 or before.
+- A closure whose calls do what calls of an `impl Fn` do, as `|h| h(8)` of one,
+  or one that calls the function that returned it, stopped both: "effect ..
+  left after monomorphising".
+- An `impl` whose associated type is made of itself, as the `Item` of `fn f() ->
+  impl Iterator<Item: Discard> { (0..3usize).map(|_i| f().next()) }`, is refused.
+  It checked, and stopped `t build`.
+- `t check` never ended on a function whose result holds, behind its `impl`,
+  what the function gives for a closure written in it: `fn f<G: Fn() +
+  Discard>(g: G) -> impl Discard { Some(f(|| {})) }`. It's refused.
+
 ## 0.154.0 (2026-12-28)
 
 `&text` is a `&str` where one is wanted (`docs/146-lending-with-ref.md`).
