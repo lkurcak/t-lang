@@ -273,6 +273,10 @@ pub(crate) struct LocalDecl {
     pub(crate) of_static: Option<String>,
 }
 
+/// A call that's never run: its number in `Body::unrun`, where it starts,
+/// and where each statement of it is (`Body::unrun_calls`).
+type UnrunCall = (usize, Point, Vec<Point>);
+
 #[derive(Default, Clone)]
 pub(crate) struct Block {
     pub(crate) stmts: Vec<Statement>,
@@ -753,11 +757,14 @@ impl Body {
 
     /// Each call in the body that's never run, `by f(x);`, by its number in
     /// `unrun`: where it starts, its `By`, and where every statement of it
-    /// is, its `Done` last. One that control can't get to has none.
-    pub(crate) fn unrun_calls(&self) -> Vec<(usize, Point, Vec<Point>)> {
+    /// is, its `Done` last. One that control can't get to has none. Or the
+    /// number of one that never gives anything back, so whose `Done`
+    /// control never gets to, which the borrow checker refuses
+    /// (`borrowck::unrun`): after it, there's none.
+    pub(crate) fn unrun_calls(&self) -> Result<Vec<UnrunCall>, usize> {
         let mut out = Vec::new();
         if self.unrun.is_empty() {
-            return out;
+            return Ok(out);
         }
         for (b, block) in self.blocks.iter().enumerate() {
             for (index, s) in block.stmts.iter().enumerate() {
@@ -784,11 +791,11 @@ impl Body {
                         ),
                     }
                 }
-                points.push(done.expect("a call after `by` ends"));
+                points.push(done.ok_or(k)?);
                 out.push((k, from, points));
             }
         }
-        out
+        Ok(out)
     }
 
     /// The body as it runs: without the calls it makes only for what they
@@ -796,7 +803,7 @@ impl Body {
     /// blocks as ones nothing goes to.
     pub(crate) fn without_unrun(&self) -> Body {
         let mut out = self.clone();
-        for (_, from, points) in self.unrun_calls() {
+        for (_, from, points) in self.unrun_calls().expect("each gives something back") {
             // What's after it goes where it starts: into its block, or, if
             // it's in blocks of its own, into the one it ends in, which
             // nothing else goes to.

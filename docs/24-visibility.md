@@ -165,6 +165,73 @@ forgot what `half` gives wherever `half` was in its caller's group: and
 as a group goes by names, that was wherever `half` had a variable named as
 a function nested in its caller (retrospective 27).
 
+### Effects that have themselves in them
+
+What calls of an `impl Fn()` do has no other name than what calls of that
+type do, and the type is of what it's made of. So where that's a closure
+that calls the function again, the function's effects have themselves in
+them, and those have them again:
+
+```rust,error
+fn again<F: Fn() + Discard>(f: F) -> impl Fn() + Discard { move || f() }
+
+fn count(n: u64) {
+    let next = again(move || if n > 0 { count(n - 1) });
+    next(); // error: can't infer the effects of `count`, which would have themselves in them: `next` may do whatever what it's made of does, and that calls `count` again
+}
+
+fn main() {
+    count(3);
+}
+```
+
+No set of effects is the least that does, as each has a bigger one in it:
+until 0.154.2 `t check` went round for ever. A `with` on `count` can't say
+what they are, as it can't name what `again` gives, and the error's note says
+what can: a bound on what's returned, `impl Fn() with F::e`, says that its
+calls do no more than `f`'s, and then there's nothing of its own to name.
+
+```rust
+fn again<F: Fn() + Discard>(f: F) -> impl Fn() with F::e + Discard { move || f() }
+
+fn count(n: u64) {
+    let next = again(move || if n > 0 { count(n - 1) });
+    next();
+}
+
+fn main() with {} {
+    count(3);
+}
+```
+
+Two things make them grow, and `solve_group` tells them apart, and from
+those that end:
+
+- **A function called at bigger and bigger types**, `f(n - 1, (t, t))`, what
+  it does being at each. That's polymorphic recursion, refused in any case
+  once every body is checked (docs/04-generics.md). In a group it's asked
+  before its effects are looked for (`no_bigger`), as each round can make
+  them many times as big as the last: of its own calls alone, which is all
+  there is to go by where bodies are checked at once. An effect that isn't
+  known yet is left out of a type argument there, as it may turn out to be
+  none, or no more than what the caller was given (`effects_passed_on.t`).
+- **Effects in themselves**, as above. What a site gives its function is
+  counted by how many of those it gave before are in it, one in another
+  (`nested`). One with any in it is what its bound says it is at most, if a
+  bound says, `with F::e` or `with panic`: that's no less than it is, and
+  has no opaque type of its own. If none does, it's an error (`endless`) once
+  it's bigger than any in a program that ends is known to be, the deeper the
+  sooner (`BIGGEST_EFFECT`). That's asked only of a site that calls one of the
+  group: what any other gives is the same each round, however big it is
+  (`effects_deep.t`), and however many there are.
+
+What calls of a closure do may come back to themselves too, and those have
+a least set, which is found (lemma V3 of docs/06c.1-opaque-types.md): that's
+of functions whose effects are known. `tests/generated/in_themselves.rs`
+makes functions at random that call each other so, and asks of each program
+that checking it ends, and that one that's accepted does no more than it
+says.
+
 ## Why it's sound
 
 **E1. What's inferred is enough.** At the solution, each inferred
@@ -174,14 +241,20 @@ function that has no `panic`, said or inferred, reaches none. The
 interpreter's oracle checks it, with the inferred effects in each copy's
 signature.
 
-**E2. A least solution exists, and is found.** Each step only adds
-effects, and a function's are drawn from finitely many: `alloc`, `panic`,
-`unsafe`, its own effect parameters and the associated effects of its
+**E2. A least solution exists, and is found, or it's an error.** Each step
+only adds effects, and a function's are drawn from finitely many: `alloc`,
+`panic`, `unsafe`, its own effect parameters and the associated effects of its
 parameters, which a call at other arguments maps back into its caller's
 by substitution. Union is monotone, so going round from nothing reaches
 the least fixed point (Kleene, Tarski). Polymorphic recursion is ruled
-out (docs/04-generics.md), so the arguments a group calls itself at are
-finitely many too.
+out first, so the arguments a group calls itself at are finitely many too.
+The associated effects of opaque types aren't, as those are of types with
+effects in them: this lemma said nothing of them to 0.154.1. One that has
+another from the same site in it is its bound's instead, which is more, so
+what's found holds for every site (E1) though it may not be the least; and
+one with no bound is refused past some size, so those left are of finitely
+many types. So it ends. The set is no less than what a run does either way: an
+accepted program is right to say what it says.
 
 **E3. What waited is decided right.** A check that waited is an upper
 bound, `sub ⊆ sup`, or two of them, for an equality. Its `sub` only grows

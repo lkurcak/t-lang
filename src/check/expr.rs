@@ -1582,8 +1582,9 @@ impl Checker {
                 }
                 (sig.params, *sig.ret)
             }
-            t @ Type::Var(_) if self.int_var(&t) => {
-                return Err(Error::ty(f.span, "`{integer}` is not a function"));
+            t @ Type::Var(_) if self.int_var(&t) || self.float_var(&t) => {
+                let t = self.shown(&t);
+                return Err(Error::ty(f.span, format!("`{t}` is not a function")));
             }
             Type::Var(_) => {
                 let params: Vec<Type> = args

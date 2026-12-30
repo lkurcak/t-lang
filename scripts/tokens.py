@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """Mutants of `tests/t` by tokens, where `scripts/mutants.py` changes lines: some tokens put in
 parentheses, in a closure, in `Some(..)` or behind a `&`, a call's arguments taken away, a name or a
-token for another, some tokens in place of others. All in one file, for `bulk.rs`.
+token for another, some tokens in place of others. All in one file, for `examples/bulk.rs`.
 
-    python3 backlog/mutants-in-process/tokens.py OUT COUNT SEED
+    python3 scripts/tokens.py OUT COUNT SEED
+    cargo run --profile quick --example bulk -- OUT THREADS
 """
 import glob
 import os
@@ -11,7 +12,7 @@ import random
 import re
 import sys
 
-ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TOKEN = re.compile(
     r"//[^\n]*|\s+|b?\"(?:\\.|[^\"\\])*\"|b?'(?:\\.[^']*|[^'\\])'|'[a-z_]\w*|\d+\.\d+\w*|\w+|::|->|=>"
     r"|\.\.=|\.\.|==|!=|<=|>=|&&|\|\||[+\-*/%]=|.",

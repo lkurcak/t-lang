@@ -30,7 +30,8 @@ function:
 2. its closures: what each captures, how, and so which `Fn` traits it
    implements, with its effects still a variable;
 3. the trait obligations that waited for its types, except those that wait
-   for its effects;
+   for its effects; and then its closures' lifetimes, since 0.154.2, as those
+   are the borrow checker's to work out, which takes the types to be right;
 4. the borrow checker, which builds its MIR, checks it and keeps it;
 5. its refinements, which say which operators can't panic;
 6. its effects, the least each closure can have, and then they go into
@@ -84,7 +85,10 @@ types whose effects may be variables, so each of them has to not care.
   proved before effects: `fn() -> i64` has no effects, and an impl for it
   isn't one for `fn() -> i64 with panic`. An obligation of a type with an
   effect variable in it, or with a closure whose signature or captures
-  have one, waits for step 7 (`waits_for_effects`). The rest are proved
+  have one, waits for step 7 (`waits_for_effects`), but for one that no
+  effects could make hold, as of an array of a closure where a function is
+  wanted: the borrow checker would ask what a call of it takes
+  (`Traits::never`, `err_closure_in_array.t`). The rest are proved
   at step 3, before the borrow checker, so a missing impl is still
   reported before a borrow error.
 - **The borrow checker.** Effects aren't values and hold no references.
@@ -184,7 +188,12 @@ proved. Each step reads only what the steps before it settled.
 > isn't a function type are of types but for their effects; the
 > obligations proved at step 3 have no effect variable in them, nor in a
 > closure in them; the borrow checker relates no effect sets and finds no
-> regions in effect variables.
+> regions in effect variables. What a projection on an opaque type stands
+> for, `<impl Iterator as IntoIterator>::IntoIter`, is by its bounds, which
+> say the same whatever it's made of, effect variables too: until 0.154.2
+> it waited for those, and a `for` over what a function given a closure
+> returned was refused, as what it threw away wasn't known to be `Discard`
+> (`for_opaque_of_closure.t`).
 
 > **Lemma P3 (markers don't depend on effects).** Whether a type is
 > `Discard`, `Copy`, `Send` or `Sync` doesn't depend on any effect set in

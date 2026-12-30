@@ -494,6 +494,22 @@ fn fmt_body(body: &str) -> String {
     body.join("\n") + "\n"
 }
 
+/// Alternatives in parentheses among others are more of them, and the
+/// checker takes them as that: `1 | (2 | 3)` stopped it (since 0.74.0).
+#[test]
+fn alternatives_of_alternatives_are_one_list() {
+    let src = "\
+fn main() {
+    let _x = match (1u8, true) { ((1 | 2) | (3 | (4 | 5)), true) => 1u8, _ => 0 };
+}
+";
+    let out = fmt(src);
+    assert!(out.contains("(1 | 2 | 3 | 4 | 5, true) => 1u8,"), "{out}");
+    for src in [src, &out] {
+        assert!(t_lang::check_source(src).result.is_ok(), "{src}");
+    }
+}
+
 #[test]
 fn lines_break_after_100_columns() {
     // 100 columns exactly: stays on one line.

@@ -18,6 +18,8 @@ mod enumerate_index;
 mod floats;
 #[path = "generated/held_closures.rs"]
 mod held_closures;
+#[path = "generated/in_themselves.rs"]
+mod in_themselves;
 #[path = "generated/inclusive.rs"]
 mod inclusive;
 #[path = "generated/items.rs"]

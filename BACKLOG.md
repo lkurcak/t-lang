@@ -6,24 +6,6 @@
 
 ### T
 
-- [Programs that stop `t check`](backlog/checker-crashes.md), with a backtrace: `1 | (2 | 3)` in a
-  pattern, which is right, `for x in f {}` of a closure `f`, `2.0(x)`, `|| &None`, and `|| || f(&n)?;`.
-  A patch for the first three, with its tests.
-- `t check` never ends on `fn f(n: u64) -> impl Iterator<Item: Discard> + Discard { [g(|| { let _v = f(n);
-  }).next().is_some()].into_iter() }`, where `fn g<G: Fn() + Discard>(g: G) -> impl Iterator<Item: Discard>
-  + Discard { (0..2u64).map(|_x| 1u64) }`, since 0.154.0 or before. A type variable comes to stand for a type
-  that holds it, by way of what `f` does, still being inferred, and `Checker::solved` follows it for ever
-  (from `solve_group`). 3 of 3,900 random programs of functions that return `impl`s and call each other.
-- [`t build` writes the program over its source](backlog/build-over-source.md), and says nothing: of
-  `t build script`, with no `.t`, or an `-o` that names a module. A patch has it refuse, with its test.
-- `by` before a call whose type is found to be `!` only later crashes `t check` (0.152.0): with
-  `fn give<T>(o: Option<T>) -> T`, `let mut o = None; by give(o); o = Some(panic("x"));`, and
-  `by five.join();` of a thread that panics. `Checker::by` asks whether the call returns before its
-  type is known, so `unrun_calls` (`src/mir.rs`) finds no end to it: "a call after `by` ends".
-- `t` runs on the main thread's stack, 8 MiB on Linux and 1 on Windows, where the threads that check
-  bodies have 64: with 1 MiB, a sum of 222 terms or 167 `||`s in a row ends it, "has overflowed its
-  stack", with no line, and with 8, 1,366 `(`s do, and `t lsp` with it, for every open file. `run`
-  on a thread of 64 MiB (`src/main.rs`) was tried under 1: it takes 11,000 `(`s.
 - A `&&&T` isn't used as a `&&T`, "expected `&&str`, found `&&&str`", nor a `&&Box<T>`, where a `&T` is
   got from any of them: `coerce` (`src/check/expr.rs`) stops at the first that's a reference to a
   reference, whatever that's to. It could go on where what's behind them differs. Not tried.
@@ -31,10 +13,12 @@
   Iterator<Item: Read>`, `some().next()`'s value has no `read()`, "`<impl ..>::Item` doesn't implement
   it", where `Read::read(&x)` checks. The traits looked in are the scope's bounds and the trait's own
   (`src/check/traits/methods.rs`), and not the opaque type's (`OpaqueDef::preds`). Not tried.
-- [Mutants by tokens, checked in one process](backlog/mutants-in-process.md): 60,000 in 23 seconds, where
-  `scripts/mutants.py` checks 2,600 a minute. They found all the crashes in "Programs that stop `t
-  check`". Both files are there, to go in `scripts/` and `examples/`, and in what each retrospective
-  runs.
+- `let f = Ok;`, of which nothing says what it's of, is told "cannot infer the type of `{field0}`; annotate
+  it, e.g. `|{field0}: i64|`": the words are of the closure a variant is made into
+  (`src/check/variants.rs`). They should name `Ok`, and `Ok::<u8, E>`.
+- A type nested 1,000 deep, `Option<Option<..>>`, stops `t check`: "trait resolution of `u8: Discard` doesn't
+  end" (`implements_at`, `src/traits.rs`), a panic at that depth that's for a bug of `t`'s own. An error at the
+  type would do. Only a program that writes programs would meet it.
 - An index that comes out of a list isn't proved, and the message doesn't say where it could be. At
   `tiles[index]` after `while let Some(index) = pending.pop()`, `t check` says `index < tiles.len()` is
   what's needed, but not that `index` is an element of `pending`, a `List<usize>`, whose type can say
@@ -594,6 +578,10 @@
 
 ### t-fmt
 
+- t-fmt drops a float in parentheses: `(2.0).abs()` comes out as `.abs()`, and `(2.5)(x)` as `()(x)`, where
+  `t fmt` keeps it. `ExprKind::Float` prints what's `written` at its span (`pretty/exprs.t`), and finds
+  nothing there. An integer, a string and a char in parentheses are right. No file of T's has one, so
+  `tests/run.sh` passes.
 - [t-fmt's syntax errors](backlog/t-fmt-errors.md): `tests/run.sh` checks only that t-fmt fails
   where `t fmt` does, and 6 of the 141 errors in t-lang's files give another message or place. Two
   messages of steps 100 and 101 never came over, and two of `ends`'s came over wrong. The README
@@ -787,6 +775,10 @@
 
 ## Done
 
+- `t check` answers what stopped it, or what it never ended on: closures, variants and patterns used in
+  odd ways, effects that have themselves in them, and what nests deeper than a main thread's stack.
+  `t build` never writes over a source, a `for` goes over an `impl Iterator` made of a closure, and `t`
+  takes a quarter less time (0.154.2).
 - Later is grouped by whose an item is: T, its crashes and hangs first, t-libs, and each program.
 - A closure can capture a value of any type `t check` takes, and be built: one behind an `impl`, an `I::Item`,
   an array of a const's length. Nor does one that calls what returned it stop `t` (0.154.1).
@@ -805,5 +797,3 @@
   out: two findings, under Later, and more in the last ones' `t-aoc26-behind-t.md`.
 - A review of t-lang, of the five changes since the last one above all, which hold: four findings, under
   Later.
-- The checker's tests catch all five breakages, of 60, that had it take a wrong program while
-  `tests/t` passed: six new programs, and 84 lines that no program reaches are gone.

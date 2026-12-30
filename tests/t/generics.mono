@@ -818,7 +818,7 @@ fn main(os: std::Os) -> core::result::Result::<(), core::io::Error> with panic {
         _47 = 4_i64;
         _46 = Option::<i64>::Some(move _47);
         _49 = &_42;
-        _48 = {closure#4}(move _49);
+        _48 = {closure#1}(move _49);
         _45 = map::<{}, i64, i64, {closure#1}>(move _46, move _48);
         _44 = move _45;
         dead _49;
@@ -877,7 +877,7 @@ fn main(os: std::Os) -> core::result::Result::<(), core::io::Error> with panic {
         _60 = move _61;
         dead _61;
         _67 = move _60;
-        _68 = {closure#5}();
+        _68 = {closure#2}();
         _66 = map::<{}, i64, i64, {closure#2}>(move _67, move _68);
         _69 = -1_i64;
         _65 = unwrap_or::<i64>(move _66, move _69);
@@ -932,7 +932,7 @@ fn main(os: std::Os) -> core::result::Result::<(), core::io::Error> with panic {
         dead _62;
         _80 = 3_i64;
         _79 = Option::<i64>::Some(move _80);
-        _81 = {closure#6}();
+        _81 = {closure#3}();
         _78 = map::<{}, i64, bool, {closure#3}>(move _79, move _81);
         _82 = false;
         _77 = unwrap_or::<bool>(move _78, move _82);
@@ -1032,8 +1032,8 @@ fn main(os: std::Os) -> core::result::Result::<(), core::io::Error> with panic {
         dead _89;
         dead _88;
         dead _87;
-        _100 = {closure#7}();
-        _101 = {fn}::<{closure#8}>;
+        _100 = {closure#4}();
+        _101 = {fn}::<{closure#4}>;
         _102 = 1_i64;
         _103 = 10_i64;
         _99 = repeat::<i64>(move _101, move _102, move _103);
@@ -1262,7 +1262,7 @@ fn main(os: std::Os) -> core::result::Result::<(), core::io::Error> with panic {
     }
 }
 
-closure main::{closure#4} {
+closure main::{closure#1} {
     let _0: i64;
     let mut _1: &{closure}; // the closure
     let _2: i64; // x
@@ -1274,7 +1274,7 @@ closure main::{closure#4} {
     }
 }
 
-closure main::{closure#5} {
+closure main::{closure#2} {
     let _0: i64;
     let mut _1: &{closure}; // the closure
     let _2: i64; // x
@@ -1289,7 +1289,7 @@ closure main::{closure#5} {
     }
 }
 
-closure main::{closure#6} {
+closure main::{closure#3} {
     let _0: bool;
     let mut _1: &{closure}; // the closure
     let _2: i64; // x
@@ -1304,7 +1304,7 @@ closure main::{closure#6} {
     }
 }
 
-closure main::{closure#7} {
+closure main::{closure#4} {
     let _0: i64;
     let mut _1: &{closure}; // the closure
     let _2: i64; // x
@@ -1474,13 +1474,13 @@ fn <&i64 as core::fmt::Display>::fmt::<std::io::Stdout><'a>(
     }
 }
 
-glue {fn}::<{closure#8}> {
+glue {fn}::<{closure#4}> {
     let _0: i64;
     let mut _1: i64;
     let _2: {closure};
     let _3: &{closure};
     bb0: {
-        _2 = {closure#7}();
+        _2 = {closure#4}();
         _3 = &_2;
         _0 = (move _3)(move _1);
         dead _3;

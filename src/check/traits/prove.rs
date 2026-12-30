@@ -333,12 +333,15 @@ impl Checker {
         let mut found: Option<(u8, Error)> = None;
         for mut o in std::mem::take(&mut self.obligations) {
             o.pred.ty = self.solved(&o.pred.ty);
-            if early && self.waits_for_effects(&o.pred.ty) {
+            // One that can't hold, whatever isn't known yet, is an error now.
+            let waits = early && self.waits_for_effects(&o.pred.ty);
+            let never = waits && self.traits.never(&o.pred.ty, &o.pred.trait_name);
+            if waits && !never {
                 self.obligations.push(o);
                 continue;
             }
             // If it's still not fully known, that's reported later.
-            if crate::check::unify::has_vars(&o.pred.ty) {
+            if !never && crate::check::unify::has_vars(&o.pred.ty) {
                 continue;
             }
             // A comparison of floats is IEEE's, needing neither `Eq` nor
@@ -374,7 +377,9 @@ impl Checker {
     /// all, which may turn out to be or have one, or a closure whose
     /// signature or fields' types have? An impl may be of a type with some
     /// effects and not others, `fn() -> i64`, which can't panic, or need
-    /// of one that its calls are, `F: Fn() -> U`.
+    /// of one that its calls are, `F: Fn() -> U`. One that no effects could
+    /// make hold doesn't wait (`Traits::never`): the borrow checker would
+    /// look for the signature of a `[|| 1; 1]`.
     fn waits_for_effects(&self, t: &Type) -> bool {
         use crate::check::unify::has_vars;
         let mut waits = has_vars(t);

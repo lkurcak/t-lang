@@ -88,12 +88,12 @@ export fn core::panic::panic(why: &str) -> ! with panic ends;
 fn within() -> {closure#1} {
     let _0: {closure};
     bb0: {
-        _0 = {closure#2}();
+        _0 = {closure#1}();
         return;
     }
 }
 
-closure within::{closure#2} {
+closure within::{closure#1} {
     let _0: i64;
     let mut _1: &{closure}; // the closure
     let _2: i64; // d

@@ -1191,6 +1191,83 @@ fn build_compiles_programs() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+/// A program nests as deep as whoever writes it, or what does, likes: `t`
+/// reads and checks it on a thread with a stack of its own, and not on the
+/// main thread's, which on Windows held a sum of 221 terms.
+#[test]
+fn deep_programs_check() {
+    let dir = std::env::temp_dir().join(format!("t-cli-deep-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    // Too deep for the 8 MiB of a main thread on Linux and macOS too.
+    let n = 2000;
+    let deep = [
+        ("parens", format!("{}1u8{}", "(".repeat(n), ")".repeat(n))),
+        ("sum", format!("1u64{}", " + 1".repeat(n))),
+        ("closures", format!("{}1u8", "|| ".repeat(n))),
+        ("blocks", format!("{}1u8{}", "{ ".repeat(n), " }".repeat(n))),
+    ];
+    for (name, e) in deep {
+        let file = dir.join(format!("{name}.t"));
+        std::fs::write(&file, format!("fn main() {{ let _x = {e}; }}\n")).unwrap();
+        let out = t(&["check", file.to_str().unwrap()]);
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(out.status.success(), "{name}: {:?}: {stderr}", out.status);
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// `t build` never writes the program over what it's made of: a source
+/// with no `.t`, whose name the program would have, or one that `-o`
+/// names, a module's too. Nor does it leave it to the linker to say that
+/// where it would go is a directory.
+#[test]
+#[cfg_attr(windows, ignore = "the C backend is for Linux and macOS, for now")]
+fn build_keeps_the_source() {
+    let dir = std::env::temp_dir().join(format!("t-cli-build-over-{}", std::process::id()));
+    std::fs::create_dir_all(dir.join("tool")).unwrap();
+    let files = [
+        ("script", "fn main() {}\n"),
+        ("tool/main.t", "mod part;\n\nfn main() { part::f(); }\n"),
+        ("tool/part.t", "pub fn f() {}\n"),
+    ];
+    for (name, text) in files {
+        std::fs::write(dir.join(name), text).unwrap();
+    }
+    let build = |args: &[&str]| {
+        let out = Command::new(env!("CARGO_BIN_EXE_t"))
+            .arg("build")
+            .args(args)
+            .current_dir(&dir)
+            .output()
+            .unwrap();
+        (out.status.code(), String::from_utf8(out.stderr).unwrap())
+    };
+    for (args, says) in [
+        (&["script"][..], "written over `script`"),
+        (
+            &["-o", "tool/part.t", "tool/main.t"],
+            "written over `tool/part.t`",
+        ),
+        (
+            &["-o", "tool/../script", "script"],
+            "written over `tool/../script`",
+        ),
+        (&["tool/main.t"], "named `tool`, and that's a directory"),
+    ] {
+        let (code, stderr) = build(args);
+        assert_eq!(code, Some(2), "{args:?}: {stderr}");
+        assert!(stderr.contains(says), "{args:?}: {stderr}");
+    }
+    for (name, text) in files {
+        assert_eq!(std::fs::read_to_string(dir.join(name)).unwrap(), text);
+    }
+    // Over a program it made before, it does.
+    for _ in 0..2 {
+        assert_eq!(build(&["-o", "tool/tool", "tool/main.t"]).0, Some(0));
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 /// What walks the directory its argument names, depth first, saying of
 /// each entry its path, its kind, and what it leads to, and of each that
 /// can't be read, why; it ends with 2 if one couldn't (docs/136-directories.md).

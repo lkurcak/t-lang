@@ -423,15 +423,11 @@ impl Checker {
             return Err(super::modules::not_a_call(call.span));
         }
         let start = self.effect_sites.len();
+        // Whether it ever gives anything back is the borrow checker's to
+        // ask (`borrowck::unrun`), once its type is known. Code after it
+        // runs either way.
         let before = self.diverges.take();
         self.synth(call)?;
-        if self.diverges.is_some() {
-            return Err(Error::ty(
-                call.span,
-                "what's after `by` never gives anything back, so it proves nothing: code after \
-                 it would never run, if it were run",
-            ));
-        }
         self.diverges = before;
         for s in self.effect_sites.split_off(start) {
             self.within(s.effects, Type::no_effects(), s.span, Why::By(s.what));
@@ -708,7 +704,7 @@ impl Checker {
     /// What to say of effect `e`, if it's an opaque type's associated
     /// effect, which no `with` can name: the function that returns it can
     /// say what it is at most, in the opaque type's bound.
-    fn unwritable(&self, e: &Type) -> Option<(Span, String)> {
+    pub(super) fn unwritable(&self, e: &Type) -> Option<(Span, String)> {
         let Type::Proj(base, tr, n) = e else {
             return None;
         };

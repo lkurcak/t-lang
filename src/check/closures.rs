@@ -76,12 +76,14 @@ pub(super) fn result_lifetime(l: &Lambda, i: usize) -> Region {
 /// had what its body needs of its own asked of the other's (lemma L3 of
 /// docs/06c-closures.md).
 fn own_lifetime(l: &Lambda, i: usize) -> String {
-    format!("'_k{}.{i}", l.body.span.start)
+    format!("'_k{}.{i}", l.id.0)
 }
 
-/// The symbol of closure `l`'s type.
+/// The symbol of closure `l`'s type, by its node and not by where it's
+/// written: the `Ok` of `|| Ok` is a closure too (`variants`), written
+/// where the other's body is.
 fn symbol(l: &Lambda) -> String {
-    format!("{{closure#{}}}", l.body.span.start)
+    format!("{{closure#{}}}", l.id.0)
 }
 
 /// Is `r` a lifetime of a closure's result still to work out?
@@ -387,13 +389,11 @@ impl Checker {
     /// At the end of a function, once its types are known: how each of its
     /// closures captures what it does, and so which `Fn` traits it
     /// implements, and the types of its fields; then how each call of what
-    /// isn't a function type gets at what it calls; then each closure's
-    /// lifetimes, and what those of its result left to work out are, which
-    /// a closure's body needs all of those to say. A closure's captures
+    /// isn't a function type gets at what it calls. A closure's captures
     /// come after those of each closure they're worked out from, the ones
-    /// in its body for a start (`settle_captures`); and its lifetimes after
-    /// those of the closures it holds, takes or gives, which are among its
-    /// own (`lifetime_order`).
+    /// in its body for a start (`settle_captures`). It returns the closures
+    /// in the order to give them their lifetimes in (`lifetime_order`),
+    /// which waits for the types to be checked (`closure_lifetimes`).
     ///
     /// Their effects aren't settled yet, as proofs decide those of
     /// operators (see `refine`): until they are, a closure's signature, and
@@ -402,9 +402,9 @@ impl Checker {
     /// Nothing here depends on effects: a closure's captures and which `Fn`
     /// traits it implements are of what its body does with values, and its
     /// result's lifetimes of the borrow checker's regions, which effects
-    /// don't have. It returns the closures' symbols.
-    pub(super) fn settle_closures(&mut self) -> Result<Vec<String>, Error> {
-        let mut pending = std::mem::take(&mut self.closures);
+    /// don't have.
+    pub(super) fn settle_closures(&mut self) -> Result<Vec<Pending>, Error> {
+        let pending = std::mem::take(&mut self.closures);
         if let Some(knot) = self.settle_captures(&pending) {
             // Refused, as a closure whose type would have itself in it if
             // it is one, which says more.
@@ -412,10 +412,28 @@ impl Checker {
             return Err(knot);
         }
         self.settle_calls()?;
-        for i in self.lifetime_order(&pending)? {
-            self.settle_lifetimes(&mut pending[i])?;
-            if pending[i].later > 0 {
-                self.settle_result(&pending[i])?;
+        let order = self.lifetime_order(&pending)?;
+        let mut pending: Vec<Option<Pending>> = pending.into_iter().map(Some).collect();
+        Ok((order.into_iter())
+            .map(|i| pending[i].take().expect("each once"))
+            .collect())
+    }
+
+    /// Then the lifetimes of each of the closures `pending`, and what those
+    /// of its result left to work out are, which a closure's body needs all
+    /// that `settle_closures` works out to say, and every type in it known,
+    /// and every bound to hold: the borrow checker reads it, and would find
+    /// no lifetimes in a type nobody knows, or in the `Try::Residual` of
+    /// one that has none (`Checker::solve_types`). It returns the closures'
+    /// symbols.
+    pub(super) fn closure_lifetimes(
+        &mut self,
+        mut pending: Vec<Pending>,
+    ) -> Result<Vec<String>, Error> {
+        for p in &mut pending {
+            self.settle_lifetimes(p)?;
+            if p.later > 0 {
+                self.settle_result(p)?;
             }
         }
         for p in &pending {
@@ -428,7 +446,9 @@ impl Checker {
     /// (`settle_lifetimes`, `settle_result`): each after those in its
     /// fields' types and its signature, whose lifetimes are among its own,
     /// and after those written in its body, which working out its result's
-    /// lifetimes lowers. Otherwise as they're written, innermost first.
+    /// lifetimes lowers. Otherwise as they're written, innermost first:
+    /// where a body is all another closure, as the `Ok` of `|| Ok` is one
+    /// at the same place, that's which is in which.
     ///
     /// There's no such order for a closure whose type would have itself in
     /// it: its lifetimes would be among its own, and those among them, with
@@ -460,7 +480,8 @@ impl Checker {
             let body = p.lambda.body.span;
             for (j, q) in pending.iter().enumerate() {
                 let inner = q.lambda.body.span;
-                if j != i && body.start <= inner.start && inner.end <= body.end {
+                let within = body.start <= inner.start && inner.end <= body.end;
+                if within && (j < i || inner != body) {
                     needs.push((j, Via::Body));
                 }
             }
