@@ -38,9 +38,6 @@
   `src/parser.c`, `src/tree_sitter` and `queries`, the README, the changelog and the licenses makes it
   166 files, 1.6 MB for 3.8: tried, and it builds, runs a program and installs the grammar. That a
   published crate leaves its tests and backlog out could be a check of forge's.
-- Light: [The editors behind T](backlog/editor-colors.md): `f64`, `char` and `str` are colored as a
-  user's types, `swap` and `replace` as built in, and a refinement's `|` not at all. A patch, with its
-  test. And over half of t-lang.nvim's `parser.lua` is for a `t` older than 0.24.0.
 - `t lsp` finishes a check that's been typed over, so what's typed last waits for that one and its own,
   up to 1.8 s in t-fmt's `main.t`. Since 0.152.4 a crash is caught round each check (`caught`,
   `src/lsp.rs`), so one could be given up the same way: before each body, ask whether a change is
@@ -775,6 +772,8 @@
 
 ## Done
 
+- Helix and Neovim color `f64`, `char`, `str` and a refinement's `|` as they should, from the next release,
+  and both go on with a `//!` comment. t-lang.nvim has lost what a `t` older than 0.24.0 needed.
 - `t check` answers what stopped it, or what it never ended on: closures, variants and patterns used in
   odd ways, effects that have themselves in them, and what nests deeper than a main thread's stack.
   `t build` never writes over a source, a `for` goes over an `impl Iterator` made of a closure, and `t`
@@ -795,5 +794,3 @@
   five findings, under Later, a hole in safe code before the rest.
 - A review of t-aoc26, where only the pin has changed since the last one, so of what those two left
   out: two findings, under Later, and more in the last ones' `t-aoc26-behind-t.md`.
-- A review of t-lang, of the five changes since the last one above all, which hold: four findings, under
-  Later.

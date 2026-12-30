@@ -303,3 +303,31 @@ fn highlights_shorthand_fields_as_variables() {
     }
     assert_eq!(members, [(1, "x"), (1, "y"), (4, "y"), (4, "y")]);
 }
+
+/// Every built-in type is highlighted as one, a function named as one that
+/// was built in once, `swap`, isn't, and a refinement's `|` is an operator.
+#[test]
+fn highlights_what_is_built_in() {
+    let src = "fn f(a: u8, b: f32, c: f64, d: char, e: &str, g: bool, h: { n: isize | n < 9 }) {\n    swap(a)\n}\n";
+    let tree = parser().parse(src, None).unwrap();
+    assert!(first_error(tree.root_node()).is_none());
+    let language = tree_sitter_t::LANGUAGE.into();
+    let query = Query::new(&language, tree_sitter_t::HIGHLIGHTS_QUERY).unwrap();
+    let mut cursor = QueryCursor::new();
+    let mut captures = cursor.captures(&query, tree.root_node(), src.as_bytes());
+    let mut found: Vec<(&str, &str)> = Vec::new();
+    while let Some((m, i)) = captures.next() {
+        let c = m.captures()[*i];
+        let name = query.capture_names()[c.index as usize];
+        found.push((c.node.utf8_text(src.as_bytes()).unwrap(), name));
+    }
+    let named = |name: &str| -> Vec<&str> {
+        (found.iter().filter(|(_, n)| *n == name))
+            .map(|(text, _)| *text)
+            .collect()
+    };
+    let types = ["u8", "f32", "f64", "char", "str", "bool", "isize"];
+    assert_eq!(named("type.builtin"), types);
+    assert_eq!(named("function"), ["f", "swap"]);
+    assert_eq!(named("operator"), ["&", "|", "<"]);
+}
