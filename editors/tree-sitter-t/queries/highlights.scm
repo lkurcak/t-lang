@@ -32,9 +32,9 @@
 ; Types
 
 ((type_identifier) @type.builtin
-  (#match? @type.builtin "^([iu](8|16|32|64|size)|bool)$"))
+  (#match? @type.builtin "^([iu](8|16|32|64|size)|f(32|64)|bool|char|str)$"))
 ((type_identifier) @type
-  (#not-match? @type "^([iu](8|16|32|64|size)|bool)$"))
+  (#not-match? @type "^([iu](8|16|32|64|size)|f(32|64)|bool|char|str)$"))
 (unit_type) @type.builtin
 (never_type) @type.builtin
 (type_parameter) @type.parameter
@@ -50,10 +50,8 @@
 (method_call_expression method: (identifier) @function.method)
 (self) @variable.builtin
 
-((call_expression function: (identifier) @function.builtin)
-  (#match? @function.builtin "^(replace|swap)$"))
 ((call_expression function: (identifier) @function)
-  (#not-match? @function "^(replace|swap|[A-Z].*)$"))
+  (#not-match? @function "^[A-Z]"))
 
 (generic_function function: (identifier) @function)
 
@@ -131,3 +129,4 @@
 ["(" ")" "[" "]" "{" "}"] @punctuation.bracket
 ["," ";" ":" "::" "."] @punctuation.delimiter
 (refinement_type name: (identifier) @variable.parameter)
+(refinement_type "|" @operator)

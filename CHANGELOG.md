@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- Helix and Neovim color `f32`, `f64`, `char` and `str` as built-in types, and a
+  refinement's `|` as an operator. A function of your own named `swap` or
+  `replace` isn't colored as built in.
+
 ## 0.154.2 (2026-12-30)
 
 `t check` has an answer for programs that stopped it, or that it never ended on.
