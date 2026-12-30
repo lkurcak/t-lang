@@ -118,6 +118,11 @@ fn split_args(args: Vec<std::ffi::OsString>) -> (Vec<String>, Vec<std::ffi::OsSt
     (own, program)
 }
 
+/// Quicker than the system's by a quarter of a check's time on Linux, more
+/// so on a thread other than the main one, where glibc's is slower.
+#[global_allocator]
+static ALLOC: mimalloc::MiMalloc = mimalloc::MiMalloc;
+
 /// Writes `s` to standard output. If what reads it has stopped, as `head`
 /// does once it has its lines, the rest isn't written, quietly: `print!`
 /// would panic.
@@ -130,8 +135,15 @@ fn print_out(s: &str) {
     }
 }
 
+/// Runs on a thread of its own, for its stack (`CHECK_STACK_SIZE`).
 fn main() -> ExitCode {
-    run()
+    let main = std::thread::Builder::new()
+        .name("main".into())
+        .stack_size(t_lang::CHECK_STACK_SIZE)
+        .spawn(run)
+        .expect("failed to spawn a thread");
+    // One that panicked has said why, and this is what it ends with.
+    main.join().unwrap_or(ExitCode::from(101))
 }
 
 fn run() -> ExitCode {
@@ -545,6 +557,27 @@ fn build(args: &[String]) -> ExitCode {
             t_lang::Target::Freestanding => out.with_extension("o"),
         }
     });
+    // Never over what it's made of: a source named with no `.t`, whose
+    // program would have its name, or one an `-o` names.
+    let is = |p: &Path| p.canonicalize().ok();
+    if let Some(at) = is(&out)
+        && (built.sources.files().iter()).any(|f| is(&f.path).as_ref() == Some(&at))
+    {
+        eprintln!(
+            "error: the program would be written over `{}`, which it's made of; say where it goes, \
+             with `-o`",
+            out.display()
+        );
+        return ExitCode::from(2);
+    }
+    if out.is_dir() {
+        eprintln!(
+            "error: the program would be named `{}`, and that's a directory; say where it goes, \
+             with `-o`",
+            out.display()
+        );
+        return ExitCode::from(2);
+    }
     match t_lang::cgen::compile_linked(&c, &out, target, &built.links, &[]) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {

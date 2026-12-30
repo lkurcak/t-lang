@@ -1862,6 +1862,10 @@ impl<'a> Builder<'a> {
                 return p.project(Proj::Field(i));
             }
             ExprKind::Unary(UnOp::Deref, x) => return self.place(x).project(Proj::Deref),
+            // A variant, `match Some { f => f(1) }`: a function wherever
+            // it is, with no type wanted of it (`Checker::variant_value`),
+            // though it's lowered as the closure it stands for.
+            ExprKind::Lambda(_) if typed.reified.contains_key(&e.id) => return self.lent(e),
             _ => {}
         }
         let t = self.ty(e);

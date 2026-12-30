@@ -1,5 +1,41 @@
 # Changelog
 
+## 0.154.2 (2026-12-30)
+
+`t check` has an answer for programs that stopped it, or that it never ended on.
+
+### Fixed
+
+- `t check` never ended on a function whose effects have themselves in them, by
+  calls of an `impl Fn()` or an `impl Iterator` made of a closure that calls the
+  function again. It says so, and which bound would say what they are:
+  `impl Fn() with F::e` (`docs/24-visibility.md`). Where a bound does, it checks.
+  Nor on some functions that call themselves at bigger and bigger types. And of
+  a dozen such calls in one another, `wrap(wrap(wrap(..)))`, it took 30 seconds
+  where it takes one.
+- A function that calls more than 256 different closures or `impl Fn()`s was told
+  that its effects "grow without end".
+- These stopped `t check`, with a backtrace: `1 | (2 | 3)` in a pattern, which is
+  right, and checks; `match Some { f => .. }`, too; `for x in f {}` and `f?` of a
+  closure `f`; `call([|| 1])` and `chain(Some(|| 1))`, where a function or an
+  iterator is wanted; `2.0(x)`; `|| &None` and `|| || f(&n)?;`, whose types
+  nothing says; `by f(x);` where `f(x)` is found to give nothing back only later;
+  and an effect `unless T: Copy` of a closure, in a function with a mistake in it.
+- `|| Ok`, a closure that gives a variant, checks. It was told that its type would
+  have itself in it.
+- A `for` over what a function given a closure returns behind an `impl
+  Iterator`, `for x in evens(|x| ..)`, was refused, as it wasn't known that the
+  iterator could be thrown away.
+- A program nested deep, or a sum of many terms, ended `t` where its main
+  thread's stack did: on Windows at 222 terms. `t` runs on a stack of 64 MiB.
+- `t build script`, of a source with no `.t`, or with an `-o` that names a source,
+  wrote the program over it. It's refused, and so is a directory's name.
+
+### Changed
+
+- `t` allocates with mimalloc. On Linux it takes a quarter less time to check and
+  to build, and a big program half as much memory again.
+
 ## 0.154.1 (2026-12-29)
 
 A closure can capture a value of any type that `t check` takes.

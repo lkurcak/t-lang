@@ -511,9 +511,11 @@ and `apply` then drops it. `F: Fn() -> i64 with {}` permits no effects
 from the call, and `with X` at most `X`. `F::e` is `<F as FnOnce>::e`;
 a function whose effects are inferred has it with nothing written. An
 opaque result's bound, `-> impl Fn() -> i64`, leaves them open too, which
-no `with` of a caller can name: say `impl Fn() -> i64 with {}` for none.
-A field of a struct can't name `F::e`, and an impl's method's bound is
-open exactly where its trait's is (see [open `Fn`
+no `with` of a caller can name: say `impl Fn() -> i64 with {}` for none, or
+`with F::e` for what calls of its `f: F` do. A function that calls itself
+through one that leaves them open can't have its effects inferred, as they
+would have themselves in them. A field of a struct can't name `F::e`, and an
+impl's method's bound is open exactly where its trait's is (see [open `Fn`
 bounds](104-open-fn-bounds.md)). A closure parameter written `x: &i64` can accept
 a reference of any lifetime; an omitted result lifetime is inferred from
 what its body returns, then checked. Returning a reference does not

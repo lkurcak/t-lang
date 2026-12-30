@@ -232,9 +232,8 @@ impl Checker {
             return Vec::new();
         };
         // What's made only for what it proves is asked more, on its own.
-        let unrun: HashSet<Point> = (body.unrun_calls().into_iter())
-            .flat_map(|(_, _, points)| points)
-            .collect();
+        let unrun = body.unrun_calls().expect("each gives something back");
+        let unrun: HashSet<Point> = unrun.into_iter().flat_map(|(_, _, ps)| ps).collect();
         let mut run = Vec::new();
         let mut seen = HashSet::new();
         let mut next = vec![Bb(0)];
@@ -268,7 +267,7 @@ impl Checker {
         let mut next = vec![Key::Fn(f.symbol.clone())];
         while let Some(key) = next.pop() {
             let Some(body) = mir.get(&key) else { continue };
-            for (_, _, points) in body.unrun_calls() {
+            for (_, _, points) in body.unrun_calls().expect("each gives something back") {
                 let says = "what's after `by` must end, but it";
                 let edges = self.points_end(body, &points, Vec::new(), says, errors);
                 if matches!(key, Key::Fn(_)) {

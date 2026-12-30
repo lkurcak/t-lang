@@ -1104,6 +1104,13 @@ pub fn scratch_dir(what: &str) -> Result<PathBuf, String> {
     }
 }
 
+/// The stack a thread that reads and checks programs runs on, `t`'s own
+/// and each that checks bodies (`check::parallel`): both go into a program
+/// as deep as it nests, `(((1)))`, or as a sum has terms, `1 + 2 + 3`. A
+/// main thread's is 8 MiB on Linux, and 1 on Windows, where 222 terms were
+/// too many. It's only reserved, as the interpreter's is.
+pub const CHECK_STACK_SIZE: usize = 64 << 20;
+
 /// The stack each thread of the interpreter's runs on (see `on_big_stack`).
 pub(crate) const INTERP_STACK_SIZE: usize = 1024 * 1024 * 1024;
 

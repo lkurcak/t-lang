@@ -57,12 +57,6 @@ pub(super) struct Jobs<'a> {
 /// take.
 const BYTES_PER_THREAD: usize = 1 << 13;
 
-/// The stack of each thread that checks bodies: more than the one a
-/// program's main thread has on any system, which checked them all before,
-/// as checking a body recurses into its expressions. Only reserved: what
-/// isn't used costs nothing.
-const STACK: usize = 64 << 20;
-
 /// The most threads, unless `T_LANG_THREADS` says: beyond, the bodies in
 /// a group that take longest decide how long it takes.
 const MOST_THREADS: usize = 16;
@@ -216,7 +210,7 @@ impl Checker {
                 let (job_tx, job_rx) = mpsc::channel::<Job>();
                 let cx = base.clone();
                 let tx = tx.clone();
-                let thread = std::thread::Builder::new().stack_size(STACK);
+                let thread = std::thread::Builder::new().stack_size(crate::CHECK_STACK_SIZE);
                 let work = move || cx.work(jobs, w, &job_rx, &tx);
                 handles.push(thread.spawn_scoped(s, work).expect("a thread to check on"));
                 workers.push(job_tx);

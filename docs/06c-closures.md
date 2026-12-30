@@ -157,6 +157,12 @@ those of the closures that's asked of (L4, below):
 - by `&mut` if it changes it or borrows it mutably,
 - by value if it moves it.
 
+Its lifetimes come later, once every type in the function is known and every
+bound on them holds (`Checker::closure_lifetimes`). Working them out reads the
+body as the borrow checker does, which takes both for granted: until 0.154.2
+they were worked out with its captures, and a function with a mistake in it,
+`|| x?` of a `u8`, stopped `t` where it should have said so.
+
 A `&mut` the body changes things through, as in `|| r.push(1)` or `|| *r =
 1`, is borrowed *uniquely*: by `&mut`, but without needing `r` to be `mut`,
 as a reborrow `&mut *r` anywhere doesn't (`closure_reborrow.t`).
@@ -286,7 +292,12 @@ thread of a grep was lent the closure that says which lines are wanted).
   among its own, and those among them, with no end. So a closure's
   lifetimes are worked out after those of every closure in its fields'
   types and its signature, and after those written in its body, which
-  working out its result's lowers (`Checker::lifetime_order`); where
+  working out its result's lowers (`Checker::lifetime_order`). One written in
+  another's body is so by where it is, and a variant used as a function is a
+  closure at its name: the `Some` of `|| Some` is all of that one's body, at
+  the same place, so which is in which is the order they were met in, and
+  each is named by its node and not by its place
+  (`tests/t/variant_given.t`). Where
   there's no such order, the closure is refused. `let f = |g| n; f(f)` is
   one, and so is a closure that borrows a variable it's later put in. Rust
   refuses them too (E0644), by the occurs check: its closure types have

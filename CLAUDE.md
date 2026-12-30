@@ -404,3 +404,8 @@ Each also runs `scripts/mutants.py`, the `t` of the release before its first ste
 branch's, on some tens of thousands of mutants of the tests' programs, and reads what it keeps:
 retrospective 27's found a stack that ran out and a hole since 0.8.0, neither in its steps,
 where fifty probes written for the steps found neither. `scripts/shrink.py` makes one small.
+
+And `scripts/tokens.py`, whose mutants are of a few tokens, `f` where `f()` was, a closure where a
+value was: `examples/bulk.rs` checks 60,000 of them in one process in half a minute, on 32 cores, and
+says which stop `t check`, `t build` or `t fmt`, or never end. The release's `t` beside it says which
+programs a change lost. They found a hole since 0.35.0 (0.152.5) and every crash of 0.154.2.

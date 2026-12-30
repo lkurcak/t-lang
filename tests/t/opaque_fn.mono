@@ -106,13 +106,13 @@ fn adder(n: i64) -> {closure#1} {
     let _0: {closure};
     let _1: i64; // n
     bb0: {
-        _0 = {closure#2}(copy _1);
+        _0 = {closure#1}(copy _1);
         dead _1;
         return;
     }
 }
 
-closure adder::{closure#2} {
+closure adder::{closure#1} {
     let _0: i64;
     let mut _1: &{closure}; // the closure
     let _2: i64; // x
@@ -124,7 +124,7 @@ closure adder::{closure#2} {
     }
 }
 
-fn counter() -> {closure#3} {
+fn counter() -> {closure#2} {
     let _0: {closure};
     let mut _1: i64; // n
     let _2: i64;
@@ -132,13 +132,13 @@ fn counter() -> {closure#3} {
         _2 = 0_i64;
         _1 = copy _2;
         dead _2;
-        _0 = {closure#4}(copy _1);
+        _0 = {closure#2}(copy _1);
         dead _1;
         return;
     }
 }
 
-closure counter::{closure#4} {
+closure counter::{closure#2} {
     let _0: i64;
     let mut _1: &mut {closure}; // the closure
     let _2: ();
@@ -158,7 +158,7 @@ closure counter::{closure#4} {
 fn compose::<{panic}, {closure#1}, {closure#1}>(
     f: {closure#1},
     g: {closure#1},
-) -> {closure#5}::<{panic}, {closure#1}, {closure#1}> {
+) -> {closure#3}::<{panic}, {closure#1}, {closure#1}> {
     let _0: {closure};
     let _1: {closure}; // f
     let _2: {closure}; // g
@@ -167,7 +167,7 @@ fn compose::<{panic}, {closure#1}, {closure#1}>(
     bb0: {
         _3 = move _2;
         _4 = move _1;
-        _0 = {closure#6}(move _3, move _4);
+        _0 = {closure#3}(move _3, move _4);
         dead _4;
         dead _3;
         dead _2;
@@ -176,7 +176,7 @@ fn compose::<{panic}, {closure#1}, {closure#1}>(
     }
 }
 
-closure compose::<{panic}, {closure#1}, {closure#1}>::{closure#6} {
+closure compose::<{panic}, {closure#1}, {closure#1}>::{closure#3} {
     let _0: i64;
     let mut _1: &{closure}; // the closure
     let _2: i64; // x

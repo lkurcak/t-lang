@@ -3788,6 +3788,13 @@ impl Parser {
             ));
         }
         let span = alts[0].span.to(alts[alts.len() - 1].span);
+        // `a | (b | c)` is `a | b | c`: no alternative is alternatives.
+        let alts = (alts.into_iter())
+            .flat_map(|a| match a.kind {
+                PatternKind::Or(more) => more,
+                _ => vec![a],
+            })
+            .collect();
         Ok(Pattern {
             kind: PatternKind::Or(alts),
             span,

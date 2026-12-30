@@ -297,7 +297,9 @@ fn main() with alloc {
   comparison, and all three are looked at where they are: by `lent`, which
   makes the `T` a temporary of its own, if `x` is used as one. No other place
   has a type that's wanted of it: a method's receiver, what's called or
-  matched, what's before a `.` or a `*`, what's assigned to. And one that's
+  matched, what's before a `.` or a `*`, what's assigned to. But a variant
+  used as a function, `match Some { f => f(1) }`, is one wherever it is, wanted
+  or not, so `place` lends it too (`variant_given.t`). And one that's
   missed doesn't pass for the other. A value that goes anywhere, and the two
   sides of a comparison, are related to what they should be (`relate`), and a
   `&mut U` isn't to a `&U`, nor a `&&U`: that stops `t`, and isn't a hole.

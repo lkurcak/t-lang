@@ -249,7 +249,8 @@ impl Checker {
     ///
     /// A projection whose type is known by now is worked out, so what's
     /// outermost is what it stands for: `<_ as Tr>::Out`, once `_` is
-    /// `i64`, is what `impl Tr for i64` says.
+    /// `i64`, is what `impl Tr for i64` says. One that's left is `solved`,
+    /// all the way down.
     pub(super) fn shallow(&self, t: &Type) -> Type {
         let mut t = t.clone();
         loop {
@@ -259,9 +260,14 @@ impl Checker {
                     None => return t,
                 },
                 Type::Proj(..) => {
-                    let n = self.adts.normalise(&t.map(|p| self.solved(p)));
-                    if n == t {
-                        return t;
+                    // Its parts are worked out once: what's in one that's
+                    // left, of a type parameter or an opaque type, may be
+                    // others, as deep as effects go (`check/infer.rs`), and
+                    // twice for each would be `2^n` times for the innermost.
+                    let parts = t.map(|p| self.solved(p));
+                    let n = self.adts.normalise(&parts);
+                    if n == parts {
+                        return n;
                     }
                     t = n;
                 }
@@ -274,10 +280,9 @@ impl Checker {
     /// down, and every projection worked out that can be by now. Any
     /// `Type::Var` left in it is unknown so far.
     pub(super) fn solved(&self, t: &Type) -> Type {
-        let t = self.shallow(t).map(|p| self.solved(p));
-        match t {
-            Type::Proj(..) => self.adts.normalise(&t),
-            t => t,
+        match self.shallow(t) {
+            t @ Type::Proj(..) => t,
+            t => t.map(|p| self.solved(p)),
         }
     }
 
@@ -614,7 +619,9 @@ impl Checker {
             }
         }
         self.settle_unused();
-        Ok(closures)
+        // With every type known, and every bound held, as the borrow
+        // checker takes them to be, which this asks.
+        self.closure_lifetimes(closures)
     }
 
     /// Then, once the borrow checker has checked it, its effects: which

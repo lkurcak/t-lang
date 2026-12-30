@@ -835,6 +835,37 @@ impl Traits {
         implements_at(&self.impls, &self.anon_in(env), eqs, ty, tr, 0)
     }
 
+    /// Can `ty` never implement `tr`, whatever the types and the effects in
+    /// it that aren't known yet turn out to be? No closure is an
+    /// `Iterator`, nothing but a function, a closure or a reference to one
+    /// is an `Fn`, and of any other trait no impl could be for it
+    /// (`refuted`). So that's said before what a closure captures or does
+    /// is known, as what comes next takes it to hold.
+    pub fn never(&self, ty: &Type, tr: &str) -> bool {
+        let mut head = ty;
+        while let Type::Ref(_, _, inner) = head {
+            head = inner;
+        }
+        match head {
+            Type::Param(..) | Type::Var(_) | Type::Proj(..) | Type::Opaque(..) => false,
+            Type::Adt(symbol, ..) if crate::types::is_closure(symbol) => {
+                matches!(ty, Type::Adt(..)) && !closures_may(tr)
+            }
+            head if FnKind::of(tr).is_some() => !matches!(head, Type::Fn(_)),
+            _ => {
+                let general = generalised(ty, &mut Vec::new());
+                refuted(
+                    &self.impls,
+                    &self.sealed,
+                    &Knowable::Closed,
+                    &general,
+                    tr,
+                    0,
+                )
+            }
+        }
+    }
+
     /// The closures, opaque types and traits, for normalising, with no
     /// bounds in scope.
     pub fn anon(&self) -> Anon<'_> {
@@ -1169,6 +1200,12 @@ pub fn builtin_arm<'t>(tr: &str, ty: &'t Type) -> Option<Arm<'t>> {
     Some(arm)
 }
 
+/// May a closure implement trait `tr`, by what it captures? No other is
+/// implemented by any.
+pub(crate) fn closures_may(tr: &str) -> bool {
+    matches!(tr, DISCARD | COPY | SEND | SYNC) || FnKind::of(tr).is_some()
+}
+
 /// `Traits::implements`, with the bounds in scope in `anon.env`: also
 /// what `project` asks of a blanket impl's bounds at a rigid type.
 pub(crate) fn implements_at(
@@ -1209,21 +1246,26 @@ pub(crate) fn implements_at(
     if let Type::Adt(symbol, ..) = ty
         && let Some(c) = anon.closures.get(symbol)
     {
+        // Nothing else, whatever it captures: `for x in f`, of an `f`
+        // that nobody called, asks before that's known.
+        if !closures_may(tr) {
+            return Err(fail());
+        }
         let Some(kind) = c.kind else {
             unreachable!("`{ty}: {tr}` asked before the closure's captures were known")
         };
-        return match (tr, FnKind::of(tr)) {
+        return match FnKind::of(tr) {
             // Each as it is at `ty`: a capture of type `I::Item` is a `u8`
             // where `I` gives those, as a bound of an impl's is, below.
-            (DISCARD | COPY | SEND | SYNC, _) => {
+            None => {
                 for f in c.fields_at(ty) {
                     let f = normalise(impls, anon, eqs, &f);
                     implements_at(impls, anon, eqs, &f, tr, depth + 1)?;
                 }
                 Ok(Source::Builtin)
             }
-            (_, Some(wanted)) if kind <= wanted => Ok(Source::Builtin),
-            _ => Err(fail()),
+            Some(wanted) if kind <= wanted => Ok(Source::Builtin),
+            Some(_) => Err(fail()),
         };
     }
     // What an opaque type's bounds say it implements, it does; or it
@@ -1994,8 +2036,11 @@ fn binding(
     }
     let (i, args) = match select(impls, anon, s, Some(tr), local) {
         Some((i, args)) if !rigid && alone(impls, anon, i, s) => (i, args),
-        // Proving needs the type worked out: until it is, it waits.
-        _ if has_var(s) => return None,
+        // Proving needs the type worked out: until it is, it waits. But an
+        // opaque type's bounds are of it whatever it's made of, as what
+        // calls of the `F` it's given do, which is known only once its
+        // function's proofs are done, after the borrow checker asks this.
+        _ if has_var(s) && !matches!(s, Type::Opaque(..)) => return None,
         _ => match implements_at(impls, anon, local, s, tr, 0) {
             Ok(Source::Impl(i, args)) => (i, args),
             _ => return None,
@@ -2152,7 +2197,8 @@ fn without(set: &Type, atom: &Type) -> Type {
 /// derived ones too, and the checker's rules for the rest; or refuted, no
 /// impl that could prove it of any instance of `ty` being there to find
 /// (lemma N1 of docs/73-for-over-collections.md). `None` where some copies
-/// may meet it and others not, or it's of a type not worked out yet.
+/// may meet it and others not, or it's of a type not worked out yet, or of
+/// a closure whose captures aren't.
 ///
 /// Monomorphisation asks this too, of types that are all closed, so it's
 /// decided there, as here (lemma A1 of docs/96-associated-effects-unless.md):
@@ -2165,7 +2211,7 @@ fn decided(
     ty: &Type,
     tr: &str,
 ) -> Option<bool> {
-    if has_var(ty) {
+    if has_var(ty) || has_unsettled(anon, ty) {
         return None;
     }
     if implements_at(impls, anon, local, ty, tr, 0).is_ok() {
@@ -2175,6 +2221,15 @@ fn decided(
         return Some(false);
     }
     None
+}
+
+/// Is there a closure in `t` whose captures aren't worked out yet, so
+/// neither what it implements? They are once its function's types are
+/// (`Checker::settle_closures`), and never of one with a mistake in it.
+fn has_unsettled(anon: &Anon, t: &Type) -> bool {
+    let this =
+        matches!(t, Type::Adt(s, ..) if anon.closures.get(s).is_some_and(|c| c.kind.is_none()));
+    this || t.parts().any(|p| has_unsettled(anon, p))
 }
 
 /// Is `t` the same type in every copy of the code it's in: nothing in it a

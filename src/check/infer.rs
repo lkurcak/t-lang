@@ -33,15 +33,26 @@
 use super::Checker;
 use super::Instance;
 use super::effects::Site;
+use super::generics::{Use, polymorphic_recursion};
 use super::scope::FnId;
 use crate::ast::*;
 use crate::error::{Error, Span};
 use crate::types::{Subst, Type};
 use std::collections::{HashMap, HashSet};
 
-/// More effects than any function's inferred ones can have, but by
-/// calling itself at bigger and bigger types (see `solve_group`).
-const MOST_EFFECTS: usize = 256;
+/// How big an effect can be, in types, that a site gives its function by a
+/// call that leads back to it: bigger than any that end
+/// (`Checker::endless`). Those that don't are each a few times as big as the
+/// last, with it in them, so of one with others in it, one in another, it's
+/// an eighth of that for each: four deep, none. A call of `h<G>`, which
+/// calls its `G` and a closure of it, gives two, one in the other: that's
+/// one deep, and of 3,761 programs made at random that end
+/// (`tests/generated/in_themselves.rs`), five have one so, and none a deeper
+/// one.
+///
+/// Of any other call it can be as big as it likes, as it's the same each
+/// time round: what calls of `wrap(wrap(..))` do doubles with each `wrap`.
+const BIGGEST_EFFECT: usize = 10_000;
 
 /// Does `f`, a method of `method` if it's one, have the effects its body
 /// has, rather than those it says? If it isn't exported, says no `with`,
@@ -293,6 +304,62 @@ pub(super) fn has_placeholder(t: &Type) -> bool {
     matches!(t, Type::Inferred(..)) || t.parts().any(has_placeholder)
 }
 
+/// Each function of `members` whose effects `t` has, with its type
+/// arguments, given to `f`.
+fn each_inferred<'m>(t: &Type, members: &'m HashSet<String>, f: &mut impl FnMut(&'m str, &[Type])) {
+    if let Type::Inferred(s, args) = t
+        && let Some(s) = members.get(s)
+    {
+        f(s, args);
+    }
+    t.parts().for_each(|p| each_inferred(p, members, f));
+}
+
+/// `t` without the effects in it that aren't known yet.
+fn known(t: &Type) -> Type {
+    match t.map(known) {
+        Type::Effects(items) => {
+            Type::effects((items.into_iter()).filter(|e| !matches!(e, Type::Inferred(..))))
+        }
+        t => t,
+    }
+}
+
+/// How many types `t` is made of, counted no further than `most` or so.
+fn size(t: &Type, most: usize) -> usize {
+    let mut n = 1;
+    for p in t.parts() {
+        if n > most {
+            break;
+        }
+        n += size(p, most - n);
+    }
+    n
+}
+
+/// `t` with each set of one effect in it as that effect: what a type
+/// parameter's calls do, `G::e`, is said as either where it's a type
+/// argument, by whether it was put there for another. For telling whether
+/// two are the same.
+fn plain(t: &Type) -> Type {
+    match t.map(plain) {
+        Type::Effects(mut items) if items.len() == 1 => items.remove(0),
+        t => t,
+    }
+}
+
+/// How many of the effects `given`, each with how many are in it, are in
+/// one another in `e`, other than `e` itself, at most: all of them `plain`.
+fn nested(e: &Type, given: &HashMap<Type, usize>) -> usize {
+    match given.is_empty() {
+        true => 0,
+        false => (e.parts())
+            .map(|p| given.get(p).map_or(0, |n| n + 1).max(nested(p, given)))
+            .max()
+            .unwrap_or(0),
+    }
+}
+
 /// Why function `.0` has an effect, if it's inferred: the first site in
 /// its body that has it, and the function that site calls, if it's one
 /// whose effects are inferred too, which has it for a reason of its own.
@@ -355,6 +422,54 @@ impl Checker {
         self.expand(t, &HashMap::new())
     }
 
+    /// Rejects a function called at bigger and bigger types round the group
+    /// `members`, whose sites are `sites`, as `Checker::no_polymorphic_recursion`
+    /// does once every body is checked: what it does would be at each, and
+    /// each can be many times the last. By the group's own calls, which are
+    /// all there are to go by where bodies are checked at once. What isn't
+    /// known yet of what an argument does is left out, as it may be no more
+    /// than what this one was given: what grows by that alone is `endless`.
+    fn no_bigger(&self, sites: &[(FnId, &Site)], members: &HashSet<String>) -> Result<(), Error> {
+        let mut uses = Vec::new();
+        for (f, site) in sites {
+            let effects = self.with_inferred(&site.effects);
+            each_inferred(&effects, members, &mut |to, args| {
+                uses.push(Use {
+                    from: &self.fns[f.0].symbol,
+                    to,
+                    args: args.iter().map(known).collect(),
+                    via: None,
+                    span: site.span,
+                });
+            });
+        }
+        let params: HashMap<&str, &[String]> = (self.waiting.iter())
+            .map(|f| &self.fns[f.0])
+            .map(|d| (d.symbol.as_str(), d.scheme.params.as_slice()))
+            .collect();
+        polymorphic_recursion(&uses, &params, &|_| true)
+    }
+
+    /// That the effects of function `f` would have themselves in them, by
+    /// what `site` gives it, `e`: what calls of an `impl Fn()` do, made of a
+    /// closure that calls `f`. Nothing says what those are but the type
+    /// they're of, which has the closure's in it, and those are `f`'s.
+    fn endless(&self, f: FnId, site: &Site, e: &Type) -> Error {
+        let name = &self.fns[f.0].name.name;
+        let error = Error::ty(
+            site.span,
+            format!(
+                "can't infer the effects of `{name}`, which would have themselves in them: {} may \
+                 do whatever what it's made of does, and that calls `{name}` again",
+                site.what
+            ),
+        );
+        match self.unwritable(e) {
+            Some((span, note)) => error.with_note(span, note),
+            None => error,
+        }
+    }
+
     /// Works out the effects of the functions in `group`, whose bodies are
     /// all checked by now, and those of the groups before it, if any had
     /// to wait: the least that holds for every site in each body. Then
@@ -393,12 +508,21 @@ impl Checker {
         let mut solution: HashMap<String, Vec<Type>> =
             members.iter().map(|s| (s.clone(), Vec::new())).collect();
         let mut witness: HashMap<(String, Type), Witness> = HashMap::new();
+        // What each site gave its function, each with how many of them are
+        // in one another in it.
+        let mut given: Vec<HashMap<Type, usize>> = vec![HashMap::new(); sites.len()];
+        self.no_bigger(&sites, &members)?;
         loop {
             let mut changed = false;
-            for (f, site) in &sites {
+            for ((f, site), given) in sites.iter().zip(&mut given) {
                 let symbol = &self.fns[f.0].symbol;
                 let effects = self.expand(&site.effects, &solution);
-                for e in effects.effect_items() {
+                // Does it call one of the group, and so may lead back?
+                let mut back = false;
+                each_inferred(&site.effects, &members, &mut |_, _| back = true);
+                let mut items: Vec<Type> = effects.effect_items().to_vec();
+                items.reverse();
+                while let Some(e) = &items.pop() {
                     let have = &solution[symbol];
                     if have.contains(e) {
                         continue;
@@ -408,6 +532,17 @@ impl Checker {
                     let callee = (site.callee.clone())
                         .filter(|c| self.inferred.contains_key(c) || members.contains(c))
                         .or_else(|| callee_of(&site.effects, e, |t| self.expand(t, &solution)));
+                    // Of those with themselves in them, what a bound says
+                    // they are at most, if one does, has an end.
+                    let same = plain(e);
+                    let depth = nested(&same, given);
+                    if depth > 0
+                        && let Some(most) = self.effect_bound(e, &[])
+                        && !most.effect_items().contains(e)
+                    {
+                        items.extend(most.effect_items().iter().cloned());
+                        continue;
+                    }
                     witness.insert(
                         (symbol.clone(), e.clone()),
                         Witness {
@@ -419,20 +554,10 @@ impl Checker {
                     let have = solution.get_mut(symbol).expect("a member");
                     have.push(e.clone());
                     changed = true;
-                    // Only a call of itself at bigger types, round the
-                    // group, which isn't allowed (docs/04-generics.md, checked
-                    // once all bodies are), makes them grow without end: end
-                    // that here, as nothing else would.
-                    if have.len() > MOST_EFFECTS {
-                        let name = &self.fns[f.0].name;
-                        return Err(Error::ty(
-                            name.span,
-                            format!(
-                                "the effects of `{}` grow without end: it's called at bigger \
-                                 and bigger types by the functions it calls; say them with `with`",
-                                name.name
-                            ),
-                        ));
+                    given.insert(same, depth);
+                    let most = BIGGEST_EFFECT >> (3 * depth);
+                    if back && size(e, most) > most {
+                        return Err(self.endless(*f, site, e));
                     }
                 }
             }
