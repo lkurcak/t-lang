@@ -2,10 +2,6 @@
 
 ## Now
 
-1. [t-life and t-maze stop when they're told to, however far behind](backlog/raw-wait-past.md): on
-   0.154.3, whose `raw.wait` sees a key however late. t-life starts its frames from now once it's
-   behind, and each has a test that stops it so.
-
 ## Later
 
 ### T
@@ -768,15 +764,11 @@
   `f".."` take `main.t` from 195 lines to 149, and `ok_or`, `parse` and a guard take 33 more off
   `eval.t` and `lexer.t`.
 
-### Several programs
-
-- The terminal tests of t-life, t-maze and t-nonograms (`play` in their `tests/terminal.py`) fail
-  now and then on a loaded machine: `before` is read once the program is running, which may have
-  changed the terminal by then, and its last output is given 0.2 seconds of wall time, which can
-  pass without a read. Two of the 11 programs' runs for 0.147.1 failed so, and passed again.
-
 ## Done
 
+- t-life and t-maze stop when they're told to, however far behind, each with a test of it, and t-life
+  goes on from now when a frame is late. Their terminal tests, and t-nonograms', no longer fail on a
+  busy machine.
 - `raw.wait` sees a key however late it's asked for: a t-life that had fallen behind could be stopped by
   no key, Ctrl-C included, and t-maze's agent only by the end of its lessons (0.154.3).
 - Helix and Neovim color `f64`, `char`, `str` and a refinement's `|` as they should, from the next release,
@@ -797,5 +789,3 @@
   0.60.0 or before (0.152.5): `&m` of a `&mut` lent `m` and not `*m`, `&mut f` could have a function that
   panics written in one that can't, and `name == n`, of a `&str` and a `&&str`, compared a string with an
   address. Programs of the same kinds that stopped `t check` check too.
-- A review of t-lang, whose code hadn't changed since the last one, so by programs written at random:
-  five findings, under Later, a hole in safe code before the rest.
