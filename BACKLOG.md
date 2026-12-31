@@ -2,6 +2,10 @@
 
 ## Now
 
+1. [t-life and t-maze stop when they're told to, however far behind](backlog/raw-wait-past.md): on
+   0.154.3, whose `raw.wait` sees a key however late. t-life starts its frames from now once it's
+   behind, and each has a test that stops it so.
+
 ## Later
 
 ### T
@@ -30,6 +34,10 @@
   last one's copies for a package of the user's. And they're never removed: 780 KB a start, 5.1 GB in
   the runner's `/tmp`. In `t`'s cache instead, by their hash: a patch, with its test. It also has
   `t run` leave nothing behind on Ctrl-C.
+- `t run` that's killed, by a `timeout` in a script or by who started it, leaves the program it started
+  running, with nothing to end it: `kill` of the `t` of an endless loop, and the loop goes on. Ten such
+  probes of an earlier session had taken a core each for 26 hours. `t` could become the program (`exec`)
+  or hand it the signal, and `SIGKILL` leaves only the first. Not tried.
 - [One mistake, two errors, in the editor](backlog/second-errors.md): after a syntax error in an item's
   header, `t lsp` often says "expected `fn`, `const`, .." of the `{` after it, which is right. So for
   one in five of the tokens left out of a header, and one in a hundred with a patch, with its test.
@@ -67,9 +75,6 @@
   generics, `fn f<>() {}` or `type A<> = u8;`, a closure's `|(n)|`, and `None()` as a pattern, though it
   formats `Option::None()`. It leaves out the `<>` and the parentheses, but `shape` compares them
   (`Generics::span`, and the `bool` of `PatternKind::Path`). t-fmt leaves them out.
-- [`Raw::wait` misses a key once its deadline is past](backlog/raw-wait-past.md): when a frame of
-  t-life's takes over 50 ms, no key stops it, not even Ctrl-C, and t-maze's "q: quit" was answered
-  after 23 s while its agent learned. One `poll` fixes both, tried in the C.
 - `if i < h % n { h / n + 1 }` in `for i in 0..n`, of `usize`s, isn't proved not to overflow ("the
   proof exceeded the solver's checked integer arithmetic range"), and it is in a `while i < n`, or
   of `u32`s. t-life's `pool::run` starts its threads in such a loop.
@@ -772,6 +777,8 @@
 
 ## Done
 
+- `raw.wait` sees a key however late it's asked for: a t-life that had fallen behind could be stopped by
+  no key, Ctrl-C included, and t-maze's agent only by the end of its lessons (0.154.3).
 - Helix and Neovim color `f64`, `char`, `str` and a refinement's `|` as they should, from the next release,
   and both go on with a `//!` comment. t-lang.nvim has lost what a `t` older than 0.24.0 needed.
 - `t check` answers what stopped it, or what it never ended on: closures, variants and patterns used in
@@ -792,5 +799,3 @@
   address. Programs of the same kinds that stopped `t check` check too.
 - A review of t-lang, whose code hadn't changed since the last one, so by programs written at random:
   five findings, under Later, a hole in safe code before the rest.
-- A review of t-aoc26, where only the pin has changed since the last one, so of what those two left
-  out: two findings, under Later, and more in the last ones' `t-aoc26-behind-t.md`.

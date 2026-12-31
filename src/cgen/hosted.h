@@ -593,18 +593,21 @@ static uint64_t t_raw_enter(void) {
 static void t_raw_leave(void) { t_raw_restore(); }
 
 /* Waits until there's input to read, or `t_clock_now()` is no less than
- * `deadline` (`Raw::wait`): 1, 0, or the failure. What's in the buffer
- * counts, and the output is written out first, as for a read. */
+ * `deadline` (`Raw::wait`): 1, 0, or the failure. 0 only if there's none:
+ * it looks once even if `deadline` was past from the start, or a program
+ * that's always late would never see a key. What's in the buffer counts,
+ * and the output is written out first, as for a read. */
 static uint64_t t_stdin_wait(uint64_t deadline) {
     if (fflush(stdout) != 0) return t_io_fail(errno);
     if (t_in_at < t_in_len) return 1;
     for (;;) {
         uint64_t now = t_clock_now();
-        if (now >= deadline) return 0;
-        uint64_t ms = (deadline - now + 999999u) / 1000000u;
+        /* Once it's past, one look that waits for nothing. */
+        uint64_t ms = now < deadline ? (deadline - now + 999999u) / 1000000u : 0;
         struct pollfd p = {.fd = 0, .events = POLLIN};
         int r = poll(&p, 1, ms > INT_MAX ? INT_MAX : (int)ms);
         if (r > 0) return 1;
+        if (r == 0 && ms == 0) return 0;
         if (r < 0 && errno != EINTR) return t_io_fail(errno);
     }
 }

@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.154.3 (2026-12-31)
+
+A program in raw mode sees a key however late it looks for one.
+
+### Fixed
+
+- `raw.wait(deadline)` gave `false` without looking for a key when `deadline` was
+  past already. A game whose frames took longer than it gave them never saw a key
+  again, and in raw mode Ctrl-C is a key too, so only a `kill` from elsewhere
+  stopped it. It looks once, whatever the time, and waits for nothing if the
+  deadline is past: `raw.wait(clock.now())` asks whether a key's there.
+
 ## Unreleased
 
 ### Fixed

@@ -263,6 +263,19 @@ loop {
 }
 ```
 
+A key that's there is seen however late it's asked for: a deadline that's
+past waits for nothing, and still looks. So `raw.wait(clock.now())` asks
+whether a key's there, as a long piece of work does now and then, and a game
+whose frames take longer than it gives them, so that `next` falls behind for
+good, can still be stopped. Until 0.154.3 it couldn't: `wait` looked at the
+clock first, and of a deadline that was past it said `false` without looking
+for a key. In raw mode Ctrl-C is a key too, so only a signal from elsewhere
+ended such a program.
+
+A game that has fallen behind draws its frames with no wait between them
+until it has caught up. One that would rather go on from where it is starts
+`next` from `clock.now()` again when it's past.
+
 ### Its size
 
 `stdout.size()` is how many columns and rows the terminal has now, as a
@@ -280,7 +293,7 @@ cares asks again before it draws.
 | `Entropy::os_fill(buf)` | writes all of `buf`, or none of what it promises, and says it failed |
 | `Stdin::os_raw_enter()` | keeps how the terminal was and puts it in raw mode, or fails and changes nothing |
 | `Stdin::os_raw_leave()` | puts back what `os_raw_enter` kept |
-| `Stdin::os_wait(deadline)` | touches no T memory; 1 if there's input, 0 once the deadline's past |
+| `Stdin::os_wait(deadline)` | touches no T memory; 1 if there's input, however late, 0 if there's none once the deadline's past |
 | `Stdout::os_size()` | touches no T memory |
 
 In C, the monotonic clock is `clock_gettime(CLOCK_MONOTONIC)`, waiting
