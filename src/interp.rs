@@ -1043,7 +1043,8 @@ pub trait Terminal {
     }
 
     /// Waits until there's input to read, or `now()` is no less than
-    /// `deadline`: whether there's input. Only in raw mode.
+    /// `deadline`: whether there's input, which it looks for even if
+    /// `deadline` was past from the start. Only in raw mode.
     fn wait(&mut self, _deadline: u64) -> std::io::Result<bool> {
         unsound("a wait for input, not in raw mode")
     }

@@ -130,7 +130,8 @@ impl Stdin {
     fn os_raw_leave(&mut self);
 
     /// Waits until there's input to read, or `os_now()` of the clock is no
-    /// less than `deadline`: 1 if there's input, 0 if not, or a failure.
+    /// less than `deadline`: 1 if there's input, even if `deadline` was past
+    /// from the start, 0 if not, or a failure.
     #[intrinsic]
     fn os_wait(&mut self, deadline: u64) -> u64;
 }
@@ -144,7 +145,9 @@ impl<'a> Raw<'a> {
     /// Waits until a key's been pressed, or `deadline` is past: `true` if
     /// there's one to read, which `read` then gives at once, or `false` if
     /// not. A game waits for its next key, or its next frame, whichever
-    /// comes first.
+    /// comes first. A key that's there is seen however late it's asked for,
+    /// so a deadline that's past, as `clock.now()` is, asks for one without
+    /// waiting.
     export fn wait(&mut self, deadline: crate::time::Instant) -> Result<bool, Error> {
         let r = self.stdin.os_wait(deadline.nanos);
         match failure(r) {

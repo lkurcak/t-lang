@@ -56,6 +56,41 @@ fn main(os: std::Os) -> Result<(), Error> {
 }
 "#;
 
+/// Says whether a key's there by a deadline that's past, before one's
+/// pressed, and then asks again by the same one until there is, as a game
+/// does whose frames take longer than it gave them; gives up after 10 s.
+const LATE: &str = r#"
+use core::io::Read;
+use core::time::Duration;
+use std::io::Error;
+
+fn main(os: std::Os) -> Result<(), Error> {
+    let mut out = os.stdout;
+    let mut input = os.stdin;
+    let clock = os.clock;
+    let past = clock.now();
+    let end = past.add(Duration::from_secs(10));
+    let mut raw = input.raw()?;
+    let before = raw.wait(past)?;
+    out.line(&f"before {before}")?;
+    out.line(&"ready")?;
+    let mut seen = false;
+    while !seen && clock.now() < end {
+        seen = raw.wait(past)?;
+        clock.sleep_until(clock.now().add(Duration::from_millis(1)));
+    }
+    out.line(&f"seen {seen}")?;
+    if seen {
+        let mut b = [0u8; 8];
+        let n = raw.read(b.as_mut_slice())?;
+        out.line(&f"got {n} {b[0]}")?;
+        let after = raw.wait(past)?;
+        out.line(&f"after {after}")?;
+    }
+    Ok(())
+}
+"#;
+
 /// A pseudo-terminal of 80 columns and 24 rows: the side a program is
 /// given, and the side that types into it and reads what it writes.
 struct Pty {
@@ -157,10 +192,15 @@ struct Ran {
     status: std::process::ExitStatus,
 }
 
-/// Runs the program, compiled or not, on a new terminal: once it's raw,
+/// Runs `PROGRAM`, as `run_program` does.
+fn run(compiled: bool, act: impl FnOnce(&Pty, &Child)) -> Ran {
+    run_program(PROGRAM, compiled, act)
+}
+
+/// Runs `program`, compiled or not, on a new terminal: once it's raw,
 /// `act` does something to it; then it must end, and the terminal must be
 /// back in line mode, echoing.
-fn run(compiled: bool, act: impl FnOnce(&Pty, &Child)) -> Ran {
+fn run_program(program: &str, compiled: bool, act: impl FnOnce(&Pty, &Child)) -> Ran {
     let dir = std::env::temp_dir().join(format!(
         "t-terminal-{compiled}-{}-{:?}",
         std::process::id(),
@@ -168,7 +208,7 @@ fn run(compiled: bool, act: impl FnOnce(&Pty, &Child)) -> Ran {
     ));
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join("main.t");
-    std::fs::write(&path, PROGRAM).unwrap();
+    std::fs::write(&path, program).unwrap();
     let command = if compiled {
         let exe = dir.join("main");
         let built: Output = Command::new(env!("CARGO_BIN_EXE_t"))
@@ -258,6 +298,20 @@ fn keys_waiting_are_seen() {
     both(|compiled| {
         let ran = run(compiled, press_later(b"qq"));
         assert!(ran.seen.contains("more true"), "{:?}", ran.seen);
+    });
+}
+
+/// A key that came is seen however late it's asked for, and a deadline
+/// that's past waits for none.
+#[test]
+fn a_key_is_seen_past_the_deadline() {
+    both(|compiled| {
+        let ran = run_program(LATE, compiled, |pty, _| pty.press(b"\x03"));
+        let seen = format!("{:?}, compiled: {compiled}", ran.seen);
+        assert_eq!(ran.status.code(), Some(0), "{seen}");
+        for line in ["before false", "seen true", "got 1 3", "after false"] {
+            assert!(ran.seen.contains(line), "{line:?} not in {seen}");
+        }
     });
 }
 

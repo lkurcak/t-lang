@@ -1302,14 +1302,12 @@ mod raw {
     }
 
     /// Waits until file descriptor 0 has input, or `deadline`, by
-    /// `interp::monotonic_now`: whether it has.
+    /// `interp::monotonic_now`: whether it has. It looks once even if
+    /// `deadline` was past from the start, as `t_stdin_wait` does.
     pub fn wait(deadline: u64) -> std::io::Result<bool> {
         loop {
-            let now = crate::interp::monotonic_now();
-            if now >= deadline {
-                return Ok(false);
-            }
-            let ms = (deadline - now).div_ceil(1_000_000).min(i32::MAX as u64) as i32;
+            let left = deadline.saturating_sub(crate::interp::monotonic_now());
+            let ms = left.div_ceil(1_000_000).min(i32::MAX as u64) as i32;
             let mut p = libc::pollfd {
                 fd: 0,
                 events: libc::POLLIN,
@@ -1318,6 +1316,7 @@ mod raw {
             // SAFETY: one valid `pollfd`.
             match unsafe { libc::poll(&mut p, 1, ms) } {
                 r if r > 0 => return Ok(true),
+                0 if ms == 0 => return Ok(false),
                 0 => {}
                 _ => {
                     let e = std::io::Error::last_os_error();
