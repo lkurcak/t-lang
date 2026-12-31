@@ -8,6 +8,23 @@ repository = "https://github.com/lkurcak/t-lang"
 readme = "README.md"
 keywords = ["language", "compiler", "type-theory", "lsp"]
 categories = ["compilers", "command-line-utilities"]
+# What `cargo install` downloads: what builds `t`, and what says what it is.
+# Not the tests, the docs or the backlog. A file the build needs that isn't
+# here fails CI's `package` job, which builds the crate from the package.
+include = [
+    "/src/",
+    "/core/",
+    "/alloc/",
+    "/std/",
+    "/build.rs",
+    "/editors/tree-sitter-t/src/parser.c",
+    "/editors/tree-sitter-t/src/tree_sitter/",
+    "/editors/tree-sitter-t/queries/",
+    "/README.md",
+    "/CHANGELOG.md",
+    "/LICENSE-APACHE",
+    "/LICENSE-MIT",
+]
 
 [[bin]]
 name = "t"

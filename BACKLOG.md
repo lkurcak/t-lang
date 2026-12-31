@@ -37,11 +37,8 @@
 - [One mistake, two errors, in the editor](backlog/second-errors.md): after a syntax error in an item's
   header, `t lsp` often says "expected `fn`, `const`, .." of the `{` after it, which is right. So for
   one in five of the tokens left out of a header, and one in a hundred with a patch, with its test.
-- Light: `cargo install t-lang` downloads the whole repo, 4,337 files, 3,862 of them tests, and the
-  backlog. An `include` in `Cargo.toml` of `src`, `core`, `alloc`, `std`, `build.rs`, the grammar's
-  `src/parser.c`, `src/tree_sitter` and `queries`, the README, the changelog and the licenses makes it
-  166 files, 1.6 MB for 3.8: tried, and it builds, runs a program and installs the grammar. That a
-  published crate leaves its tests and backlog out could be a check of forge's.
+- A check of forge's that a crate it publishes leaves out its repo's tests and backlog, as t-lang's
+  didn't up to 0.154.3: 3.8 MB a release for 1.6.
 - `t lsp` finishes a check that's been typed over, so what's typed last waits for that one and its own,
   up to 1.8 s in t-fmt's `main.t`. Since 0.152.4 a crash is caught round each check (`caught`,
   `src/lsp.rs`), so one could be given up the same way: before each body, ask whether a change is
@@ -766,6 +763,8 @@
 
 ## Done
 
+- `cargo install t-lang` downloads what builds `t`, 1.6 MB, not the whole repo's 3.8, from the next
+  release.
 - t-life and t-maze stop when they're told to, however far behind, each with a test of it, and t-life
   goes on from now when a frame is late. Their terminal tests, and t-nonograms', no longer fail on a
   busy machine.
@@ -785,7 +784,3 @@
   (0.153.0).
 - The libraries' tests catch the wrong versions of core and alloc that passed them all: a program of
   the ends of what their text and numbers take, and float arithmetic on NaN, infinity and -0 again.
-- What's used as another type is a value of its own wherever it's looked at, three holes in safe code since
-  0.60.0 or before (0.152.5): `&m` of a `&mut` lent `m` and not `*m`, `&mut f` could have a function that
-  panics written in one that can't, and `name == n`, of a `&str` and a `&&str`, compared a string with an
-  address. Programs of the same kinds that stopped `t check` check too.
