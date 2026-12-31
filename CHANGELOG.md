@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- The crate on crates.io holds what builds `t` and what says what it is, not the
+  tests, the docs or the backlog: `cargo install t-lang` downloads 1.6 MB, not 3.8.
+
 ## 0.154.3 (2026-12-31)
 
 A program in raw mode sees a key however late it looks for one.
@@ -11,11 +18,6 @@ A program in raw mode sees a key however late it looks for one.
   again, and in raw mode Ctrl-C is a key too, so only a `kill` from elsewhere
   stopped it. It looks once, whatever the time, and waits for nothing if the
   deadline is past: `raw.wait(clock.now())` asks whether a key's there.
-
-## Unreleased
-
-### Fixed
-
 - Helix and Neovim color `f32`, `f64`, `char` and `str` as built-in types, and a
   refinement's `|` as an operator. A function of your own named `swap` or
   `replace` isn't colored as built in.
