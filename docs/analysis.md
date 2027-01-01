@@ -69,7 +69,15 @@ checked again till something changes. A panic at a request is that request's
 error. A stack that overflows still ends the server.
 
 Library navigation uses read-only copies of the binary's embedded T sources
-in a private temporary directory per LSP server. The compiler keeps its
+in `t`'s cache, `sources/<hash of them>/`, beside the checkouts of
+`docs/27-git-dependencies.md`, or, if it can't write there, in a temporary
+directory of the server's own. The servers of one build share them, and each
+puts back, whole, what isn't there or has changed. So what an editor has open
+of them is still a library's in the next server it starts. Another build's,
+open from before an upgrade, are a library's too, not a program of the user's,
+but all that's said of one is its outline, as its text may differ from this
+build's. Before 0.154.4, each server had copies of its own, never removed, and
+showed errors in those of the last. The compiler keeps its
 `<core>`, `<alloc>` and `<std>` source identities and spans; only the editor
 URIs map to the copies. No paths or text from a compiler checkout are used,
 and no wrappers or newline conversions change offsets. Definition and
@@ -81,8 +89,8 @@ to a program snapshot. All library buffers share a separate cached analysis
 of an empty valid program, which reuses the already checked libraries.
 Their text comes from the binary even if an editor sends an altered overlay.
 Library buffers publish no diagnostics, offer no formatting or code actions,
-and do not invalidate program analyses. The copies remain readable after the
-server stops until the system temporary directory is cleared.
+and do not invalidate program analyses. The copies stay after the server
+stops, as the checkouts beside them do.
 
 ## Repeated-request measurement
 

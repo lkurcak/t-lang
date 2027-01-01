@@ -25,15 +25,10 @@
   it: `List<{ i: usize | i < tiles.len() }>` checks. The same for `for pick in picks`. t-aoc26 read
   such an index by `.get(index)` 30 times instead. A note, where the value's type is a type argument
   with no refinement. Not tried.
-- [`t lsp`'s copies of the libraries, new for each server](backlog/library-copies.md): an editor that
-  opens `list.t` again after a restart is shown an error in `arena.t`, as the next server takes the
-  last one's copies for a package of the user's. And they're never removed: 780 KB a start, 5.1 GB in
-  the runner's `/tmp`. In `t`'s cache instead, by their hash: a patch, with its test. It also has
-  `t run` leave nothing behind on Ctrl-C.
-- `t run` that's killed, by a `timeout` in a script or by who started it, leaves the program it started
-  running, with nothing to end it: `kill` of the `t` of an endless loop, and the loop goes on. Ten such
-  probes of an earlier session had taken a core each for 26 hours. `t` could become the program (`exec`)
-  or hand it the signal, and `SIGKILL` leaves only the first. Not tried.
+- What `t` still leaves when it's killed, by Ctrl-C too: the temporary directory of a `t test`, or of a
+  program that's being compiled, 120 KB and up, and on macOS the test it was waiting for, which goes on
+  (`docs/44-runs-and-holes.md`). A handler of the signals that can be caught could remove the one and
+  stop the other. Not tried.
 - [One mistake, two errors, in the editor](backlog/second-errors.md): after a syntax error in an item's
   header, `t lsp` often says "expected `fn`, `const`, .." of the `{` after it, which is right. So for
   one in five of the tokens left out of a header, and one in a hundred with a patch, with its test.
@@ -763,6 +758,9 @@
 
 ## Done
 
+- `t` leaves nothing running when it's killed: `t run` becomes its program, and on Linux a test ends with
+  `t test`. `t lsp`'s copies of the libraries are in `t`'s cache, once a build, and one that's open
+  again after a restart or an upgrade shows no error (0.154.4).
 - `cargo install t-lang` downloads what builds `t`, 1.6 MB, not the whole repo's 3.8, from the next
   release.
 - t-life and t-maze stop when they're told to, however far behind, each with a test of it, and t-life
@@ -782,5 +780,3 @@
 - `&text` as a `&str` and `&list` as a slice where one is wanted, as an array's was (0.154.0).
 - `out.line(f"..")` with no `&`, `os.stdin.read_to_string()` that gives the text, and `Iterator::take`
   (0.153.0).
-- The libraries' tests catch the wrong versions of core and alloc that passed them all: a program of
-  the ends of what their text and numbers take, and float arithmetic on NaN, infinity and -0 again.

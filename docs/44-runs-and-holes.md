@@ -19,12 +19,19 @@ it, had nowhere to go.
 
 ## Compiled by default
 
-`t main.t` and `t run main.t` now do what `t build` does, into a
-directory of their own that's removed after, then run the program with
-`t`'s own input and output, and end as it ends. `t test` writes one C
+`t main.t` and `t run main.t` now do what `t build` does, in a directory
+of their own, then become the program (`exec`), with `t`'s own input and
+output, and the program removes the directory as it starts. So whoever
+runs `t` runs the program: a signal sent to `t` is sent to it, `SIGKILL`
+too, how it ends is how `t` does, and what checking it took is given
+back. (Before 0.154.4, `t` ran it beside itself and waited for it, so a
+`t` that was killed left the program running, with nothing to end it, and
+the directory.) `t test` writes one C
 program holding every test, and runs it once for each, each as a
 process of its own: what docs/31-tests.md says a test is, a program,
-now literally. `--interp` runs either in the interpreter instead:
+now literally. A `t test` that's killed takes the test it's waiting for
+with it on Linux, whose `PR_SET_PDEATHSIG` is for that; on macOS the test
+goes on. `--interp` runs either in the interpreter instead:
 
 ```text
 $ t test main.t            # compiled
@@ -65,7 +72,7 @@ panicked from one that ran out of memory, which it must not pass:
 | a panic: `panic`, an assertion, overflow, division by zero, a failed `as` | 101 |
 | running out of memory | 1 |
 | running out of stack | 1 |
-| `unsafe` code, or a C library's, using an address nothing is at (compiled) | a signal, which `t` says |
+| `unsafe` code, or a C library's, using an address nothing is at (compiled) | a signal, once the program has said so |
 
 The C program marks a panic as it starts saying why it stops
 (`t_begin_panic`), and the hosted platform's `t_platform_halt` ends with

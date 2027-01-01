@@ -770,6 +770,120 @@ fn takes_no_temporary_directory_thats_there() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+/// `t run` becomes the program it made: it leaves no temporary directory,
+/// even while the program runs, and killed, by a signal no one can catch,
+/// it's the program that's stopped. Were that another process, it would
+/// have the output open still.
+#[test]
+#[cfg(unix)]
+fn a_run_that_is_killed_leaves_nothing() {
+    use std::io::Read;
+    use std::os::unix::process::ExitStatusExt;
+    let dir = std::env::temp_dir().join(format!("t-cli-killed-{}", std::process::id()));
+    // A name that C has to have escaped, as it's told its directory's.
+    let tmp = dir.join("its \"own\" é??/");
+    std::fs::create_dir_all(&tmp).unwrap();
+    let file = dir.join("waits.t");
+    // Not for ever, if it's left.
+    std::fs::write(
+        &file,
+        "use core::time::Duration;\n\
+         fn main(os: std::Os) -> Result<(), std::io::Error> {\n    \
+             let (mut out, clock) = (os.stdout, os.clock);\n    \
+             out.line(\"up\")?;\n    \
+             out.flush()?;\n    \
+             clock.sleep_until(clock.now().add(Duration::from_secs(120)));\n    \
+             Ok(())\n}\n",
+    )
+    .unwrap();
+    for release in [false, true] {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_t"));
+        command.args(release.then_some("--release"));
+        let mut child = command
+            .arg(&file)
+            .env("TMPDIR", &tmp)
+            .stdout(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut out = child.stdout.take().unwrap();
+        let mut up = [0; 3];
+        out.read_exact(&mut up).unwrap();
+        assert_eq!(&up, b"up\n");
+        let left: Vec<_> = std::fs::read_dir(&tmp).unwrap().collect();
+        assert!(left.is_empty(), "{left:?}");
+        child.kill().unwrap();
+        let status = child.wait().unwrap();
+        assert_eq!(status.signal(), Some(libc::SIGKILL), "{status:?}");
+        let (send, ended) = std::sync::mpsc::channel();
+        std::thread::spawn(move || send.send(out.read_to_end(&mut Vec::new())));
+        let ended = ended.recv_timeout(std::time::Duration::from_secs(30));
+        assert!(ended.is_ok(), "the program runs on");
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// A `t test` that's killed ends the test, or the transcript's run, that
+/// it's waiting for, which may never end by itself. On Linux, which has a
+/// way to ask for that.
+#[test]
+#[cfg(target_os = "linux")]
+fn a_test_run_that_is_killed_leaves_nothing_running() {
+    /// The process that runs a file in `dir`, if there's one.
+    fn running(dir: &Path) -> Option<i32> {
+        std::fs::read_dir("/proc").unwrap().find_map(|entry| {
+            let entry = entry.ok()?;
+            let pid = entry.file_name().to_str()?.parse().ok()?;
+            let exe = std::fs::read_link(entry.path().join("exe")).ok()?;
+            exe.starts_with(dir).then_some(pid)
+        })
+    }
+    fn until(what: impl Fn() -> bool) -> bool {
+        let end = std::time::Instant::now() + std::time::Duration::from_secs(30);
+        while !what() && std::time::Instant::now() < end {
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        what()
+    }
+    let top = std::env::temp_dir().join(format!("t-cli-killed-test-{}", std::process::id()));
+    for (name, src, run) in [
+        (
+            "test",
+            "fn main() {}\n#[test]\nfn forever() {\n    loop {}\n}\n",
+            None,
+        ),
+        (
+            "transcript",
+            "fn main() {\n    loop {}\n}\n",
+            Some("  $ transcript\n"),
+        ),
+    ] {
+        let dir = top.join(name);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("main.t"), src).unwrap();
+        if let Some(run) = run {
+            std::fs::write(dir.join("main.run"), run).unwrap();
+        }
+        let mut child = Command::new(env!("CARGO_BIN_EXE_t"))
+            .arg("test")
+            .arg(dir.join("main.t"))
+            .env("TMPDIR", &dir)
+            .stdout(std::process::Stdio::null())
+            .spawn()
+            .unwrap();
+        let started = until(|| running(&dir).is_some());
+        child.kill().unwrap();
+        child.wait().unwrap();
+        assert!(started, "{name}: it never started");
+        let ended = until(|| running(&dir).is_none());
+        if let Some(pid) = running(&dir) {
+            // SAFETY: a signal to what this test had started.
+            unsafe { libc::kill(pid, libc::SIGKILL) };
+        }
+        assert!(ended, "{name}: the program runs on");
+    }
+    std::fs::remove_dir_all(&top).unwrap();
+}
+
 /// No one but its user can write in a temporary directory of `t`'s, as it
 /// runs what it writes there; and where it can't make one, it says so, and
 /// writes nothing.

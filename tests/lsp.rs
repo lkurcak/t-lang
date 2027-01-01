@@ -91,7 +91,13 @@ fn copy_to_run(from: &std::path::Path, to: &std::path::Path) {
 
 /// Starts `t lsp` and initializes it.
 fn start() -> (std::process::Child, Client) {
-    start_command(Command::new(env!("CARGO_BIN_EXE_t")))
+    let mut command = Command::new(env!("CARGO_BIN_EXE_t"));
+    // Where the libraries' copies go: not in the cache of who runs the tests.
+    command.env(
+        "T_LANG_CACHE",
+        concat!(env!("CARGO_TARGET_TMPDIR"), "/lsp-cache"),
+    );
+    start_command(command)
 }
 
 fn start_command(mut command: Command) -> (std::process::Child, Client) {
@@ -3012,7 +3018,9 @@ fn library_location(
         path.ends_with(std::path::Path::new(library).join(file)),
         "{location}"
     );
-    assert!(!path.starts_with(env!("CARGO_MANIFEST_DIR")), "{location}");
+    // Not the checkout's own.
+    let checkout = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    assert!(!path.starts_with(checkout.join(library)), "{location}");
     assert_eq!(std::fs::read(&path).unwrap(), embedded.as_bytes());
     assert!(std::fs::metadata(&path).unwrap().permissions().readonly());
     let start = embedded.find(declaration).unwrap() + declaration.rfind(name).unwrap();
@@ -3219,10 +3227,103 @@ fn browses_open_library_sources_without_editing_them() {
     stop(child, c);
 }
 
+/// A library's file that's open is still one in the next server an editor
+/// starts, as when it opens again what it had: where the copies are is the
+/// same, so it's not a package of the user's.
+#[test]
+fn a_library_file_is_still_one_in_the_next_server() {
+    let src = "use alloc::arena;\nfn main() {}\n";
+    let ask = |c: &mut Client| {
+        let (mut d, _) = Doc::open(c, "file:///tmp/next-server.t", src);
+        d.ask(c, "textDocument/definition", "arena;", 0, json!({}))["result"]["uri"].clone()
+    };
+    let (child, mut c) = start();
+    let uri = ask(&mut c);
+    stop(child, c);
+    let (child, mut c) = start();
+    // `arena.t` declares an intrinsic, which only a library may.
+    let text = t_lang::load::ALLOC_FILES
+        .iter()
+        .find(|(f, _)| *f == "arena.t");
+    let (_, diagnostics) = Doc::open(&mut c, uri.as_str().unwrap(), text.unwrap().1);
+    assert!(diagnostics.is_empty(), "{diagnostics:?}");
+    assert_eq!(ask(&mut c), uri);
+    stop(child, c);
+}
+
+/// A copy that another build of `t` made, with other text, as an editor has
+/// open still after an upgrade, isn't a program of the user's: no error is
+/// shown in it, nothing is said of what this build's library has there, and
+/// it's formatted no more than this one's.
+#[test]
+fn another_builds_library_file_is_left_alone() {
+    let (child, mut c) = start();
+    let cache = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("lsp-cache");
+    let old = cache.join("sources/0123456789abcdef/alloc/arena.t");
+    let uri = format!("file:///{}", old.display().to_string().replace('\\', "/"));
+    let uri = uri.replace("file:////", "file:///");
+    let text = "#[intrinsic]\nfn old<T>(  n: usize) -> T;\n";
+    let (mut d, diagnostics) = Doc::open(&mut c, &uri, text);
+    assert!(diagnostics.is_empty(), "{diagnostics:?}");
+    for method in ["hover", "definition", "references", "formatting"] {
+        let more = json!({
+            "context": {"includeDeclaration": true},
+            "options": {"tabSize": 4, "insertSpaces": true}
+        });
+        let r = d.ask(&mut c, &format!("textDocument/{method}"), "usize", 0, more);
+        assert_eq!(r["result"], Value::Null, "{method}: {r}");
+    }
+    let r = d.ask(&mut c, "textDocument/documentSymbol", "old", 0, json!({}));
+    assert_eq!(r["result"][0]["name"], "old", "{r}");
+    stop(child, c);
+}
+
+/// With no cache it can write in, a server's copies are its own, in the
+/// temporary directory.
+#[test]
+fn library_files_need_no_cache() {
+    let dir = std::env::temp_dir().join(format!("t-lsp-no-cache-{}", std::process::id()));
+    std::fs::create_dir_all(dir.join("temporary")).unwrap();
+    std::fs::write(dir.join("a file"), "").unwrap();
+    let mut command = Command::new(env!("CARGO_BIN_EXE_t"));
+    command.env("T_LANG_CACHE", dir.join("a file"));
+    for key in ["TMPDIR", "TMP", "TEMP"] {
+        command.env(key, dir.join("temporary"));
+    }
+    let (child, mut c) = start_command(command);
+    let src = "fn main() { let _o: Option<i64> = Option::Some(1); }\n";
+    let (mut d, diagnostics) = Doc::open(&mut c, "file:///tmp/no-cache.t", src);
+    assert!(diagnostics.is_empty(), "{diagnostics:?}");
+    let r = d.ask(&mut c, "textDocument/definition", "Option", 0, json!({}));
+    let path = library_location(&r["result"], "core", "option.t", "enum Option", "Option");
+    assert!(path.starts_with(dir.join("temporary")), "{path:?}");
+    stop(child, c);
+    writable_tree(&dir);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// Windows removes no read-only file, as the libraries' copies are.
+fn writable_tree(dir: &std::path::Path) {
+    if !cfg!(windows) {
+        return;
+    }
+    for entry in std::fs::read_dir(dir).unwrap() {
+        let path = entry.unwrap().path();
+        if path.is_dir() {
+            writable_tree(&path);
+        } else {
+            let mut permissions = std::fs::metadata(&path).unwrap().permissions();
+            #[allow(clippy::permissions_set_readonly_false)] // on Windows alone
+            permissions.set_readonly(false);
+            std::fs::set_permissions(path, permissions).unwrap();
+        }
+    }
+}
+
 #[test]
 fn installed_binary_navigates_its_embedded_sources_outside_the_checkout() {
     let dir = std::env::temp_dir().join(format!("t-lsp-installed-{}", std::process::id()));
-    std::fs::create_dir_all(dir.join("temporary sources")).unwrap();
+    std::fs::create_dir_all(&dir).unwrap();
     // A nearby library checkout must never override the embedded version.
     std::fs::create_dir_all(dir.join("core")).unwrap();
     std::fs::write(dir.join("core/option.t"), "wrong library version\r\n").unwrap();
@@ -3230,9 +3331,7 @@ fn installed_binary_navigates_its_embedded_sources_outside_the_checkout() {
     copy_to_run(env!("CARGO_BIN_EXE_t").as_ref(), &binary);
     let mut command = Command::new(binary);
     command.current_dir(&dir);
-    for key in ["TMPDIR", "TMP", "TEMP"] {
-        command.env(key, dir.join("temporary sources"));
-    }
+    command.env("T_LANG_CACHE", dir.join("cached sources"));
     let (child, mut c) = start_command(command);
     let (mut d, diagnostics) = Doc::open(
         &mut c,
@@ -3242,7 +3341,7 @@ fn installed_binary_navigates_its_embedded_sources_outside_the_checkout() {
     assert!(diagnostics.is_empty(), "{diagnostics:?}");
     let r = d.ask(&mut c, "textDocument/definition", "Option", 0, json!({}));
     let path = library_location(&r["result"], "core", "option.t", "enum Option", "Option");
-    assert!(path.starts_with(dir.join("temporary sources")), "{path:?}");
+    assert!(path.starts_with(dir.join("cached sources")), "{path:?}");
     assert!(r["result"]["uri"].as_str().unwrap().contains("%20"));
     stop(child, c);
     assert!(
@@ -3250,21 +3349,6 @@ fn installed_binary_navigates_its_embedded_sources_outside_the_checkout() {
             .unwrap()
             .contains("enum Option")
     );
-    // Windows requires clearing the read-only bit before removing test files.
-    #[cfg(windows)]
-    fn writable_tree(dir: &std::path::Path) {
-        for entry in std::fs::read_dir(dir).unwrap() {
-            let path = entry.unwrap().path();
-            if path.is_dir() {
-                writable_tree(&path);
-            } else {
-                let mut permissions = std::fs::metadata(&path).unwrap().permissions();
-                permissions.set_readonly(false);
-                std::fs::set_permissions(path, permissions).unwrap();
-            }
-        }
-    }
-    #[cfg(windows)]
     writable_tree(&dir);
     std::fs::remove_dir_all(dir).unwrap();
 }

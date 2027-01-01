@@ -154,13 +154,13 @@ It formats files as `t fmt` does (see below).
 Definition and type-definition navigation also open the embedded `core`,
 `alloc` and `std` sources, including library methods, types and imports.
 Module imports open the module's file. At startup, `t lsp` writes read-only
-copies of its embedded sources to a private directory under the system's
-temporary directory and returns ordinary `file:` URIs, so no editor extension
-or compiler checkout is required. These are the exact sources built into the
-running binary, with their original bytes and source positions. Each server
-session gets its own directory, including for different builds of the same
-compiler version. The copies remain after shutdown until the temporary
-directory is cleared, so existing links and buffers can still be read.
+copies of its embedded sources to `t`'s cache (`$T_LANG_CACHE`, or the
+system's), unless they're there, and returns ordinary `file:` URIs, so no
+editor extension or compiler checkout is required. These are the exact sources
+built into the running binary, with their original bytes and source positions,
+in a directory named by what's in them: each build of `t` with other libraries
+has its own, and a library's file that an editor opens again after a restart
+is still a library's.
 
 Opened library files support further navigation, hovers and outlines using
 the embedded sources. They are for browsing: rename, formatting and code

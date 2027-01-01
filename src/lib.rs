@@ -941,6 +941,7 @@ pub fn test_native(
     if !tests.is_empty() {
         let symbols: Vec<String> = tests.iter().map(|t| t.symbol.clone()).collect();
         let c = cgen::emit_tests(&program, &sources, options, &symbols, &ptx);
+        let c = cgen::ends_with_t(&c);
         let dir = scratch_dir("test").map_err(cgen::CompileError::Failed)?;
         let exe = dir.join("tests");
         let result = cgen::compile_linked(&c, &exe, Target::Hosted, &linked, &[]).map(|()| {
@@ -967,7 +968,7 @@ pub fn test_native(
         let mut run = |command: &runs::Command, input: Option<&Path>| {
             let exe = built.get_or_insert_with(|| {
                 let shown = sources.seen_from(&dir);
-                let c = cgen::emit(&program, &shown, options, &ptx);
+                let c = cgen::ends_with_t(&cgen::emit(&program, &shown, options, &ptx));
                 let stem = path.file_stem().map_or("main".into(), |s| s.to_owned());
                 let exe = scratch.join(stem);
                 cgen::compile_linked(&c, &exe, Target::Hosted, &linked, &[]).map(|()| exe)

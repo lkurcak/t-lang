@@ -278,7 +278,8 @@ fn a_stack_that_runs_out_says_so() {
     assert!(err.contains(&"x".repeat(20000)), "{err}");
     assert!(!err.contains("stack overflow"), "{err}");
     assert_eq!(out.status.code(), Some(101));
-    // An address that nothing is at, but not the stack's, is no overflow.
+    // An address that nothing is at, but not the stack's, is no overflow:
+    // it's said whose mistake that is.
     use std::os::unix::process::ExitStatusExt;
     let out = std::process::Command::new(&exe)
         .arg("address")
@@ -289,7 +290,11 @@ fn a_stack_that_runs_out_says_so() {
         signal == Some(libc::SIGSEGV) || signal == Some(libc::SIGBUS),
         "{out:?}"
     );
-    assert_eq!(out.stderr, b"");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stderr),
+        "runtime error: an address that nothing is at was used: a mistake in `unsafe` code, \
+         or in a C library\n"
+    );
     let _ = fs::remove_dir_all(&dir);
 }
 

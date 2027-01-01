@@ -402,8 +402,9 @@ impl Docs {
         })
     }
 
+    /// Is the file at `uri` a copy of a library's, this build's or another's?
     fn is_library(&self, uri: &Uri) -> bool {
-        self.libraries.source(&uri_path(uri)).is_some()
+        self.libraries.is_copy(&uri_path(uri))
     }
 
     /// The editor has the file at `uri` open, with `text`.
@@ -462,6 +463,7 @@ impl Docs {
     fn analysed(&self, uri: &Uri) -> Option<Rc<Analysis>> {
         self.text(uri)?;
         if self.is_library(uri) {
+            self.libraries.source(&uri_path(uri))?;
             return self.cache.borrow().libraries.clone();
         }
         self.cached(&uri_path(uri), &Inputs::new(self))
@@ -483,6 +485,8 @@ impl Docs {
     fn analyse(&self, uri: &Uri) -> Option<Rc<Analysis>> {
         self.text(uri)?;
         if self.is_library(uri) {
+            // Of another build's, whose text may differ, nothing's known.
+            self.libraries.source(&uri_path(uri))?;
             let mut cache = self.cache.borrow_mut();
             return Some(
                 cache
@@ -954,7 +958,7 @@ fn republish(conn: &Connection, docs: &Docs, published: &mut Published) -> Resul
     let mut paths: Vec<_> = docs.files.keys().collect();
     paths.sort();
     for path in paths {
-        if docs.libraries.source(path).is_some() {
+        if docs.libraries.is_copy(path) {
             continue;
         }
         if let Some(a) = docs.analyse(&docs.files[path].uri) {
@@ -1557,7 +1561,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn library_copies_preserve_every_embedded_byte_and_have_separate_identities() {
+    fn library_copies_preserve_every_embedded_byte_where_every_server_finds_them() {
         let a = LibrarySources::new().unwrap();
         let b = LibrarySources::new().unwrap();
         for (name, files, dir) in crate::load::LIBRARIES {
@@ -1568,8 +1572,9 @@ mod tests {
                 assert_eq!(std::fs::read(&path).unwrap(), text.as_bytes());
                 assert!(std::fs::metadata(&path).unwrap().permissions().readonly());
                 assert_eq!(a.source(&path), Some(*text));
-                assert_ne!(b.path(&source).unwrap(), path);
-                assert_eq!(b.source(&path), None);
+                assert_eq!(b.path(&source).unwrap(), path);
+                // A checkout's isn't one.
+                assert!(!a.is_copy(&std::env::temp_dir().join(name).join(file)));
             }
         }
         assert_eq!(a.path(Path::new("core/option.t")), None);
