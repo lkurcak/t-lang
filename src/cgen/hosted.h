@@ -21,6 +21,7 @@
 #include <sys/types.h>
 #include <sys/random.h>
 #if defined(__linux__)
+#include <sys/prctl.h>
 #include <sys/syscall.h>
 #endif
 
@@ -682,7 +683,7 @@ static void t_nap(long ns) {
  * stack or its guard, the stack has run out: nothing else is unmapped
  * there. Then the program stops, saying so, with status 1, as when the
  * memory runs out. Anywhere else it's `unsafe` code's mistake, or a C
- * library's, and the program stops by the signal, as it would have.
+ * library's: it says that, and stops by the signal, as it would have.
  *
  * It waits for nothing without an end, as this thread may be what would
  * have to go on: the one saying already why the program stops
@@ -693,6 +694,11 @@ static void t_on_fault(int sig, siginfo_t *info, void *context) {
     (void)context;
     uintptr_t at = (uintptr_t)info->si_addr;
     if (at < t_stack_low || at >= t_stack_high) {
+        static const char whose[] =
+            "runtime error: an address that nothing is at was used: a mistake in `unsafe` code, "
+            "or in a C library\n";
+        ssize_t n = write(2, whose, sizeof whose - 1);
+        (void)n;
         t_raw_signal(sig);
         return;
     }
@@ -727,7 +733,25 @@ static void t_stack_known(size_t size, uint8_t spare[T_SPARE_STACK]) {
         (void)sigaltstack(&old, NULL);
 }
 
+/* What starts the program, before any of T's. Of one that `t` runs itself,
+ * `t` says so in lines before all this (`cgen::removes_itself`,
+ * `cgen::ends_with_t`).
+ *
+ * `t run` becomes the program, so it's no longer there to remove the
+ * directory it was made in, `T_RUN_DIR`, nor its file, `T_RUN_FILE`, which a
+ * program that runs needs no more.
+ *
+ * `t test` waits for it, and it ends with `t`, `T_ENDS_WITH_T`, however `t`
+ * does: a test that never ends would go on with no one to end it. Linux
+ * alone has a way to ask for that which costs nothing. */
 static void t_start(void) {
+#ifdef T_RUN_FILE
+    (void)unlink(T_RUN_FILE);
+    (void)rmdir(T_RUN_DIR);
+#endif
+#if defined(T_ENDS_WITH_T) && defined(__linux__)
+    (void)prctl(PR_SET_PDEATHSIG, SIGKILL);
+#endif
 #ifdef SIGPIPE
     signal(SIGPIPE, SIG_IGN);
 #endif

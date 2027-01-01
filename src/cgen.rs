@@ -203,6 +203,27 @@ pub fn emit_tests(
     g.finish()
 }
 
+/// Program `c`, for `t run` to become: it removes its file, `exe`, and the
+/// directory that's in as it starts, once the system has what it needs of
+/// them (`t_start` in `cgen/hosted.h`).
+#[cfg(unix)]
+pub fn removes_itself(c: &str, exe: &Path) -> String {
+    use std::os::unix::ffi::OsStrExt;
+    let text = |p: &Path| c_str(p.as_os_str().as_bytes());
+    let dir = exe.parent().expect("a file is in a directory");
+    format!(
+        "#define T_RUN_FILE {}\n#define T_RUN_DIR {}\n{c}",
+        text(exe),
+        text(dir)
+    )
+}
+
+/// Program `c`, for `t test` to run and wait for: it's stopped when `t` is,
+/// however that is, on Linux (`t_start` in `cgen/hosted.h`).
+pub(crate) fn ends_with_t(c: &str) -> String {
+    format!("#define T_ENDS_WITH_T 1\n{c}")
+}
+
 /// The C name of each integer type, and the suffix of the runtime's
 /// helpers for it.
 fn c_int(t: IntTy) -> &'static str {

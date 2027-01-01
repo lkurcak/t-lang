@@ -67,6 +67,9 @@ A checkout is fetched beside where it goes and then moved there whole, so
 two `t`s fetching the same commit at once both find all of it or nothing,
 and a fetch that fails leaves nothing to be taken for the package.
 
+Beside `git/`, `sources/` has the libraries' own files, which `t lsp` puts
+there for an editor to open (`docs/analysis.md`).
+
 `t check`, `t run` and the editor all fetch what's missing. In messages, a
 checkout's files are shown by the repository's name and rev, not by where
 the cache happens to be:

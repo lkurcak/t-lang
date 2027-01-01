@@ -1,9 +1,35 @@
 # Changelog
 
-## Unreleased
+## 0.154.4 (2027-01-01)
+
+`t` leaves nothing behind: no program running, and no new copy of the libraries
+each time an editor starts.
+
+### Fixed
+
+- `t run` that was killed, by a `timeout` in a script, say, left the program it had
+  started running, with nothing to end it, and its temporary directory. Now `t`
+  becomes the program, on Linux and macOS: any signal sent to `t` is sent to it,
+  `SIGKILL` too, and the program removes the directory as it starts. What checking
+  it took, 100 MB at least, is given back while it runs.
+- `t test` that was killed left the test it was waiting for running. On Linux the
+  test ends with it; on macOS it still goes on.
+- `t lsp` wrote new copies of core, alloc and std at each start and never removed
+  them, 780 KB a time. They're in `t`'s cache now (`$T_LANG_CACHE`, or the
+  system's), once for each build of `t` whose libraries differ.
+- A library's file that an editor opened again after a restart, as from a saved
+  session, was checked as a package of yours, and an error shown in it: "only
+  `core`, `alloc` and `std` can declare an intrinsic". It's still a library's, and
+  so is one that's open from before an upgrade of `t`.
 
 ### Changed
 
+- A program stopped by a signal ends `t run` by that signal, where `t` used to end
+  with 128 and the signal's number. A shell's `$?` is the same.
+- A program whose `unsafe` code, or a C library, uses an address that nothing is at
+  says so itself before the signal stops it, built with `t build` too: "runtime
+  error: an address that nothing is at was used". `t run` alone said it, of those it
+  ran.
 - The crate on crates.io holds what builds `t` and what says what it is, not the
   tests, the docs or the backlog: `cargo install t-lang` downloads 1.6 MB, not 3.8.
 

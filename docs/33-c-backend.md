@@ -252,8 +252,8 @@ the hosted target writes over the C library (docs/39-freestanding.md).
   Meeting the guard is a signal, which `t_on_fault` catches on a stack of
   its own. It writes out what the program wrote before, then says why the
   program stops. An address outside the stack and its guard isn't the
-  stack's end but `unsafe` code's mistake, or a C library's, and the
-  signal stops the program as it would have.
+  stack's end but `unsafe` code's mistake, or a C library's: the program
+  says so, and the signal stops it as it would have.
 
   Before 0.145.3 this lemma said the guard page was enough, and it wasn't.
   A function given an array has room for it that nothing writes till it's

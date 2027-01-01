@@ -295,10 +295,12 @@ fn run() -> ExitCode {
     ExitCode::from(run.status())
 }
 
-/// `t run <file.t>`, compiled: builds the program as `t build` does, into
-/// a directory of its own that's removed after, and runs it with this
-/// process's streams and environment, as `path`, with arguments `args`,
-/// ending as it ends. A `release` build, if it's one.
+/// `t run <file.t>`, compiled: builds the program as `t build` does, in a
+/// directory of its own, and becomes it: this process is the program from
+/// then on, as `path`, with arguments `args`, and removes the directory as it
+/// starts. So whoever started `t` has the program itself: a signal to `t`,
+/// `SIGKILL` too, is the program's, how it ends is how `t` does, and what
+/// checking it took is given back. A `release` build, if it's one.
 fn run_compiled(
     path: &std::path::Path,
     src: &str,
@@ -330,6 +332,8 @@ fn run_compiled(
     };
     let stem = path.file_stem().map_or("main".into(), |s| s.to_owned());
     let exe = dir.join(stem);
+    #[cfg(unix)]
+    let c = t_lang::cgen::removes_itself(&c, &exe);
     let linked = t_lang::cgen::compile_linked(&c, &exe, t_lang::Target::Hosted, &built.links, &[]);
     if let Err(e) = linked {
         let _ = std::fs::remove_dir_all(&dir);
@@ -338,16 +342,16 @@ fn run_compiled(
     let mut command = std::process::Command::new(&exe);
     command.args(args);
     #[cfg(unix)]
-    std::os::unix::process::CommandExt::arg0(&mut command, path);
-    let status = command.status();
+    let why = {
+        use std::os::unix::process::CommandExt;
+        command.arg0(path).exec()
+    };
+    // Nothing is compiled for anything else yet (`compile_linked`).
+    #[cfg(not(unix))]
+    let why = std::io::Error::from(std::io::ErrorKind::Unsupported);
     let _ = std::fs::remove_dir_all(&dir);
-    match status {
-        Ok(status) => ended(status),
-        Err(e) => {
-            eprintln!("error: cannot run the compiled program: {e}");
-            ExitCode::FAILURE
-        }
-    }
+    eprintln!("error: cannot run the compiled program: {why}");
+    ExitCode::FAILURE
 }
 
 /// Says why compiling failed: with no C compiler, that `--interp` runs
@@ -356,30 +360,6 @@ fn compile_failed(e: &t_lang::cgen::CompileError) -> ExitCode {
     eprintln!("error: {e}");
     if let t_lang::cgen::CompileError::NoCompiler(_) | t_lang::cgen::CompileError::Unsupported = e {
         eprintln!("note: `--interp` runs it in the interpreter, which needs no C compiler");
-    }
-    ExitCode::FAILURE
-}
-
-/// This process's end, for a program that ended with `status`: its status,
-/// or, if a signal stopped it, saying so, and 128 and the signal's number,
-/// as a shell does.
-fn ended(status: std::process::ExitStatus) -> ExitCode {
-    if let Some(code) = status.code() {
-        return ExitCode::from(u8::try_from(code).unwrap_or(1));
-    }
-    #[cfg(unix)]
-    {
-        use std::os::unix::process::ExitStatusExt;
-        if let Some(signal) = status.signal() {
-            let why = match signal {
-                11 => {
-                    " (a segmentation fault: `unsafe` code, or a C library's, used an address nothing is at)"
-                }
-                _ => "",
-            };
-            eprintln!("error: the program was stopped by signal {signal}{why}");
-            return ExitCode::from(u8::try_from(128 + signal).unwrap_or(1));
-        }
     }
     ExitCode::FAILURE
 }
