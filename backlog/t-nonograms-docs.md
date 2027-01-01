@@ -27,7 +27,8 @@ Found by the review of t-nonograms, 18 Dec 2026.
 - **`.gitignore`** lists `tests/actual.txt`, which nothing has written since the transcript came
   (t-nonograms#121), and `main`, which isn't what `t build main.t` makes: that's named after the
   directory, `t-nonograms`.
-- **A command's usage.** `x 9 9` and `c 9 9` say "Write it as `f ROW COL, ...`".
+- **A command's usage.** `x 9 9` and `c 9 9` say "Write it as `f ROW COL, ...`", and `play` alone
+  says "Write it as `play N, or play NAME`", with the "or" in the backticks. `main.run` has both.
 - **`keys` clears a cell with `.` too**, which neither `help` nor the README says.
 - **British spelling, where the owner asks for American:** "labelled" in FRICTION.md and
   "colours" in `tests/terminal.py`. The third T repo the reviews found it in, after t-maze and
