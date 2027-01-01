@@ -35,6 +35,8 @@ choose:
 
 Then the README's sentence says what holds.
 
+No test notices `BUDGET` made 20 (the review of the tests, 26 Dec 2026).
+
 The puzzles, `python3 gen.py DIR 60 30 0.5`, written as `tests/corner.txt` is:
 
 ```python

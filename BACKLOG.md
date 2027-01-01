@@ -710,9 +710,6 @@
 - [t-nonograms' `keys` on a terminal smaller than its board](backlog/t-nonograms-terminal-fit.md): on
   80 by 24, a random puzzle of 15 by 15 or more scrolls its column clues off the top after each key
   (59 of 60), and at 30 by 30 the cursor isn't on the screen.
-- Light: [What t-nonograms' tests miss](backlog/t-nonograms-tests.md): most of `keys`' keys, a board
-  ten cells wide, a mistake past row 1, a column's hint, the command line. Broken in 54 ways, it
-  passes with 49. A patch with the tests is there to apply, and with it they catch 50.
 - Light: [t-nonograms behind T](backlog/t-nonograms-behind-t.md), 158 lines fewer, tried in a copy that
   passes its tests: counts kept by hand, lists filled by a loop, and `join`, `max` and `pad` written
   out.
@@ -758,6 +755,8 @@
 
 ## Done
 
+- t-nonograms' tests cover `keys`' keys, boards ten cells wide, where a mistake is and the command
+  line: of 20 ways of breaking it, they caught none and now catch all (t-nonograms#147).
 - `t` leaves nothing running when it's killed: `t run` becomes its program, and on Linux a test ends with
   `t test`. `t lsp`'s copies of the libraries are in `t`'s cache, once a build, and one that's open
   again after a restart or an upgrade shows no error (0.154.4).
@@ -778,5 +777,3 @@
 - A closure can capture a value of any type `t check` takes, and be built: one behind an `impl`, an `I::Item`,
   an array of a const's length. Nor does one that calls what returned it stop `t` (0.154.1).
 - `&text` as a `&str` and `&list` as a slice where one is wanted, as an array's was (0.154.0).
-- `out.line(f"..")` with no `&`, `os.stdin.read_to_string()` that gives the text, and `Iterator::take`
-  (0.153.0).
