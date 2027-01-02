@@ -109,7 +109,8 @@ fn main(os: std::Os) -> Result<(), std::io::Error> {
     let mut out = os.stdout;
     let band = Band { lo: 1, hi: 4 };
     let Band { lo, hi } = band;
-    let level = match Level::High(5) {
+    let level = if lo == 1 { Level::High(5) } else { Level::Low };
+    let level = match level {
         Level::Low => 0,
         Level::High(h) => h,
     };

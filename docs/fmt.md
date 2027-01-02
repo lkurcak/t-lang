@@ -224,6 +224,10 @@ comment can go, it asks for the comments up to that point in the source:
                      // expect: 2
   ```
 
+  Under one after a `{`, they're the block's own instead, each a line of the
+  block: `) {` is as wide as an indentation is deep, so under it a comment
+  that's lined up and one that's the block's first line look the same.
+
 - **Dangling:** before the `}` or `)` that ends a block or list, the ones
   left, so a comment at the end of a block stays inside it.
 
@@ -231,7 +235,13 @@ Each comment is handed out once and the cursor only moves forward, so
 comments come out in the order they went in, and none can be lost or
 printed twice. A comment somewhere the printer never asks, like between
 `1 +` and `2`, comes out at the next place it does, on a line of its own
-after the statement. It moves, but it's kept.
+after the statement. It moves, but it's kept. `tests/fmt.rs` puts comments
+between the tokens of every program in `tests/t/`, a few at a time and at
+random, and checks that each is formatted, and is the same formatted again.
+Before 0.154.5 nothing did, and of comments put one to a program, 2% had it
+refused, or formatted into something else the second time.
+`tests/t/fmt_comments_stay.t` has one in each place that was wrong, and is
+formatted as it stands.
 
 A comment forces the groups around it to break: anything after a `//` on
 the same line would be part of the comment. In the doc, a trailing comment

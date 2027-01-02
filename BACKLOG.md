@@ -2,6 +2,10 @@
 
 ## Now
 
+1. t-fmt leaves comments where `t fmt` does since 0.154.5: what that changed in `src/pretty.rs` and
+   `src/trivia.rs`, ported, in one pull request with its pin, as its tests compare the two on
+   `tests/t/fmt_comments_stay.t`.
+
 ## Later
 
 ### T
@@ -47,14 +51,6 @@
   holes: `out.line(&f"{a} | {b} | ..")` with 16 takes `t check` 2.5 s, with 20, 6.8 and with 24, 16,
   as its type is nested as deep as it has pieces. Joining them two by two, a dozen lines in
   `Rewrite::format`, was tried: 0.4 s for 24, and the tests pass.
-- `out.line(a)` without its `&`, the first slip of anyone who writes T, is told "expected `&_`, found
-  `u32`" and no more; of a format string, "found `Cat<&'a u32, Cat<&'static str, ..>>`". "lend it:
-  `&a`", with its fix, was tried in `meant_value` (`src/check/meant.rs`), and golden passes: of `a + 1`,
-  the fix wants the parentheses the words have. And call a format string's type that.
-- [Comments `t fmt` moves, or can't keep](backlog/fmt-comments.md): it moves one before the `}` of a
-  struct with a refined field out of the struct, without a word, and one after `type A = u8;` to the
-  next line. One in a function's result type, or in an empty `mod`, it refuses as "a bug in
-  `t fmt`". Three small fixes, tried in t-lang and in t-fmt, which has the same bugs.
 - A lint for a count kept by hand beside a `for`, which `enumerate` would keep: a `let mut i = 0;`,
   an `i = i + 1;` at the end of the body, and no `i` after it. t-fmt has 23, one written on 24 Dec,
   and t-nonograms 5. In a copy of t-fmt, 22 were made `enumerate`s, and it checks and prints the
@@ -158,7 +154,8 @@
   or a merge through a buffer, `with alloc` ("What it doesn't do" in `docs/140-sorting.md`).
 - An error quotes a format string as what it's made into, which nobody wrote: `f"{x:020}".to_string()`
   is told "`alloc::string::String::of(&core::fmt::dec(&x, 20usize))` makes one" (`text` in
-  `src/check/meant.rs`).
+  `src/check/meant.rs`). Its type too: `let s: u8 = f"{a} and {a}";` is told "expected `u8`, found
+  `Cat<&'a u32, Cat<&'static str, &'a u32>>`", where "a format string" would do.
 - T's C for a Pike VM, at half Rust's speed: `regex`'s VM ported line for line to Rust takes 11 ns
   a byte, in tgrep 22 to 25 ("Speed" in t-grep's `FRICTION.md`); tgrep searches with `regex`'s
   lazy DFA now, and the VM runs for `Regex`'s own methods and where the DFA gives up.
@@ -755,6 +752,8 @@
 
 ## Done
 
+- `t fmt` leaves a comment where it is, in every place it can, and refuses no program for one: of
+  1.3 million with comments put in at random, none is refused or changes the second time (0.154.5).
 - t-nonograms' tests cover `keys`' keys, boards ten cells wide, where a mistake is and the command
   line: of 20 ways of breaking it, they caught none and now catch all (t-nonograms#147).
 - `t` leaves nothing running when it's killed: `t run` becomes its program, and on Linux a test ends with
@@ -776,4 +775,3 @@
 - Later is grouped by whose an item is: T, its crashes and hangs first, t-libs, and each program.
 - A closure can capture a value of any type `t check` takes, and be built: one behind an `impl`, an `I::Item`,
   an array of a const's length. Nor does one that calls what returned it stop `t` (0.154.1).
-- `&text` as a `&str` and `&list` as a slice where one is wanted, as an array's was (0.154.0).
