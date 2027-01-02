@@ -2,10 +2,6 @@
 
 ## Now
 
-1. t-fmt leaves comments where `t fmt` does since 0.154.5: what that changed in `src/pretty.rs` and
-   `src/trivia.rs`, ported, in one pull request with its pin, as its tests compare the two on
-   `tests/t/fmt_comments_stay.t`.
-
 ## Later
 
 ### T
@@ -29,6 +25,10 @@
   it: `List<{ i: usize | i < tiles.len() }>` checks. The same for `for pick in picks`. t-aoc26 read
   such an index by `.get(index)` 30 times instead. A note, where the value's type is a type argument
   with no refinement. Not tried.
+- `str::trim_end` reads the string from its start to find where its end is, and so does `trim`, so asked
+  once a line it takes the square of a file: t-fmt's port of 0.154.5 was 25 times slower for it, and
+  loops over the bytes backward instead. Rust's reads from the end. In `core/str.t`, `decode`'s other
+  way: back from a byte to where its char starts.
 - What `t` still leaves when it's killed, by Ctrl-C too: the temporary directory of a `t test`, or of a
   program that's being compiled, 120 KB and up, and on macOS the test it was waiting for, which goes on
   (`docs/44-runs-and-holes.md`). A handler of the signals that can be caught could remove the one and
@@ -753,7 +753,8 @@
 ## Done
 
 - `t fmt` leaves a comment where it is, in every place it can, and refuses no program for one: of
-  1.3 million with comments put in at random, none is refused or changes the second time (0.154.5).
+  1.3 million with comments put in at random, none is refused or changes the second time (0.154.5). So
+  does t-fmt (t-fmt#85).
 - t-nonograms' tests cover `keys`' keys, boards ten cells wide, where a mistake is and the command
   line: of 20 ways of breaking it, they caught none and now catch all (t-nonograms#147).
 - `t` leaves nothing running when it's killed: `t run` becomes its program, and on Linux a test ends with
