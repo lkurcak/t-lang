@@ -533,11 +533,11 @@ impl Printer<'_> {
         let Some(t) = &mut self.trivia else {
             return Vec::new();
         };
-        let mut first = first;
         t.leading(close)
             .into_iter()
-            .map(|c| {
-                let blank = c.blank && !std::mem::take(&mut first);
+            .enumerate()
+            .map(|(i, c)| {
+                let blank = c.blank && !(first && i == 0);
                 let doc = text(c.text) + Doc::BreakParent;
                 match blank {
                     true => Doc::HardLine + doc,
@@ -658,8 +658,7 @@ impl Printer<'_> {
                 }
                 Item::Fn(f) => lead_start(f.doc.as_ref(), &f.allows, fn_start(f)),
                 Item::Trait(t) => {
-                    let start = t.vis.span().map_or(t.span.start, |p| p.start);
-                    let start = t.intrinsic.map_or(start, |i| i.start.min(start));
+                    let start = t.intrinsic.map_or(trait_start(t), |i| i.start);
                     lead_start(t.doc.as_ref(), &t.allows, start)
                 }
                 Item::Impl(d) => lead_start(d.doc.as_ref(), &d.allows, d.span.start),
@@ -668,7 +667,7 @@ impl Printer<'_> {
             };
             doc = doc + self.element(start, i == 0);
             let end = match item {
-                Item::Type(_) => self.find(pos, &Tok::RBrace) + 1,
+                Item::Type(d) => d.span().end,
                 Item::Fn(f) => f.body.span.end,
                 Item::Trait(t) => t.span.end,
                 Item::Impl(d) => d.span.end,
@@ -725,11 +724,13 @@ impl Printer<'_> {
         let head = lead + vis(m.vis) + "mod " + &m.name.name + " ";
         let open = self.find(m.name.span.end, &Tok::LBrace);
         let close = m.span.end - 1;
+        // Asked before the first of them is taken, as `methods` does.
+        let commented = self.comments_before(close);
         let mut body = self.trailing(open + 1);
         let docs = m.doc.as_ref().map(inner_doc);
         let docs = self.with_inner_allows(docs, &m.inner_allows);
         let (items, mut empty) = self.items(program, i);
-        if empty && docs.is_none() && !self.comments_before(close) {
+        if empty && docs.is_none() && !commented {
             return head + "{}";
         }
         let has_docs = docs.is_some();
@@ -762,10 +763,11 @@ impl Printer<'_> {
 
     /// `trait Ord: Eq { .. }`
     fn trait_decl(&mut self, t: &TraitDecl) -> Doc {
-        let mut doc = self.lead(t.doc.as_ref(), &t.allows, t.span.start);
+        let start = t.intrinsic.map_or(trait_start(t), |at| at.start);
+        let mut doc = self.lead(t.doc.as_ref(), &t.allows, start);
         if let Some(at) = t.intrinsic {
             doc = doc + "#[intrinsic]" + self.trailing(at.end) + Doc::HardLine;
-            doc = doc + self.element(self.before(t.span.start), true);
+            doc = doc + self.element(trait_start(t), true);
         }
         let supers = bounded_by(&t.supers);
         let open = self.find(t.name.span.end, &Tok::LBrace);
@@ -916,13 +918,23 @@ impl Printer<'_> {
             bounds.last().map_or(p.span.end, |b| b.span.end)
         };
         let close = self.close(after, params.last().map(|p| end(p)), &Tok::Gt);
+        // One of another kind starts at the keyword before its name.
+        let params: Vec<(&Ident, usize)> = params
+            .into_iter()
+            .map(|p| {
+                let keyword =
+                    g.consts.iter().any(|(id, _)| *id == p.id) || g.is_effect(p) || g.is_unsized(p);
+                let start = p.span.start;
+                (p, if keyword { self.before(start) } else { start })
+            })
+            .collect();
         self.list(
             ANGLES,
             close,
             &params,
-            |p| (p.span.start, end(p)),
+            |(p, start)| (*start, end(p)),
             None,
-            |pp, p| {
+            |pp, (p, _)| {
                 let mut out = match g.consts.iter().find(|(id, _)| *id == p.id) {
                     Some((_, t)) => text("const ") + text(&p.name) + ": " + pp.ty(t),
                     None if g.is_effect(p) => text("effect ") + text(&p.name),
@@ -990,8 +1002,11 @@ impl Printer<'_> {
             TypeDecl::Alias(_) => "type ",
         };
         let name = d.name();
+        // Where its `pub` is, or else its `struct`.
+        let keyword_at = self.before(name.span.start);
+        let keyword_at = d.vis().span().map_or(keyword_at, |p| p.start);
         if let TypeDecl::Alias(a) = d {
-            let doc = self.lead_derives(d.doc(), d.allows(), &[], self.before(name.span.start));
+            let doc = self.lead_derives(d.doc(), d.allows(), &[], keyword_at);
             return doc
                 + vis(d.vis())
                 + keyword
@@ -1001,22 +1016,17 @@ impl Printer<'_> {
                 + self.ty(&a.ty)
                 + ";";
         }
-        let mut doc = self.lead_derives(
-            d.doc(),
-            d.allows(),
-            d.derives(),
-            self.before(name.span.start),
-        );
-        if let TypeDecl::Struct(StructDecl {
-            intrinsic: Some(at),
-            ..
-        }) = d
-        {
+        let intrinsic = match d {
+            TypeDecl::Struct(s) => s.intrinsic,
+            _ => None,
+        };
+        let start = intrinsic.map_or(keyword_at, |at| at.start);
+        let mut doc = self.lead_derives(d.doc(), d.allows(), d.derives(), start);
+        if let Some(at) = intrinsic {
             doc = doc + "#[intrinsic]" + self.trailing(at.end) + Doc::HardLine;
-            doc = doc + self.element(self.before(name.span.start), true);
+            doc = doc + self.element(keyword_at, true);
         }
-        let open = self.find(name.span.end, &Tok::LBrace);
-        let close = self.find(open, &Tok::RBrace);
+        let close = d.span().end.saturating_sub(1);
         if let Some(t) = &mut self.trivia {
             t.hold_docs(name.span.start, close);
         }
@@ -1264,8 +1274,8 @@ impl Printer<'_> {
         // either: not `-> Result<` with its arguments on lines of their own.
         let head = match params {
             Doc::Group { doc, hard } => Doc::Group {
+                hard: hard || ret.hard(),
                 doc: Box::new(*doc + ret),
-                hard,
             },
             params => params + ret,
         };
@@ -1875,7 +1885,9 @@ impl Printer<'_> {
             ([], Some(tail)) if !block_like(tail) => Doc::Line,
             _ => Doc::HardLine,
         };
-        let mut body = self.trailing(span.start + 1);
+        // In parentheses, `span` starts at the `(`.
+        let open = self.find(span.start, &Tok::LBrace);
+        let mut body = self.trailing(open + 1);
         for (i, stmt) in stmts.iter().enumerate() {
             let (start, end) = match stmt {
                 Stmt::Let {
@@ -1891,13 +1903,13 @@ impl Printer<'_> {
                 }
                 Stmt::Expr(e) | Stmt::BlockLike(e) => (e.span.start, e.span.end),
                 Stmt::Fn(f) => (
-                    lead_start(f.doc.as_ref(), &f.allows, f.span.start),
+                    lead_start(f.doc.as_ref(), &f.allows, fn_start(f)),
                     f.span.end,
                 ),
                 Stmt::Type(d) => {
                     let name = d.name().span;
                     let start = type_lead_start(d, self.before(name.start));
-                    (start, self.find(name.end, &Tok::RBrace) + 1)
+                    (start, d.span().end)
                 }
             };
             body = body + line.clone() + self.element(start, i == 0);
@@ -2264,6 +2276,13 @@ fn fn_start(f: &FnDecl) -> usize {
     let start = f.blame_caller.map_or(start, |i| i.start.min(start));
     let start = f.kernel.map_or(start, |i| i.start.min(start));
     f.test.map_or(start, |t| t.span.start.min(start))
+}
+
+/// Where trait `t` starts without its doc comment and attributes: at its
+/// `pub` or its `sealed`, if it has one.
+fn trait_start(t: &TraitDecl) -> usize {
+    let start = t.sealed.map_or(t.span.start, |s| s.start);
+    t.vis.span().map_or(start, |p| p.start)
 }
 
 /// `pub ` or `export `, as `v` is.
