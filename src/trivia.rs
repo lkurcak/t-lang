@@ -23,8 +23,6 @@ pub struct Trivia<'s> {
     comments: Vec<(usize, Comment)>,
     /// The first comment not printed yet.
     next: usize,
-    /// Where each comment is in the source, in order.
-    spans: Vec<Span>,
 }
 
 /// A comment after code on the same line, with any comments lined up under
@@ -51,7 +49,6 @@ impl<'s> Trivia<'s> {
         Trivia {
             src,
             toks,
-            spans: comments.iter().map(|c| c.span).collect(),
             comments: comments.into_iter().map(|c| (c.span.start, c)).collect(),
             next: 0,
         }
@@ -118,7 +115,8 @@ impl<'s> Trivia<'s> {
     }
 
     /// Takes the comment after the code that ends at `end`, if it's on the
-    /// same line with nothing but `,` or `;` between.
+    /// same line with nothing but `,` or `;` between, and those lined up
+    /// under it.
     pub fn trailing(&mut self, end: usize) -> Option<Trailing> {
         let (at, c) = self.comments.get(self.next)?;
         if *at != c.span.start
@@ -137,11 +135,17 @@ impl<'s> Trivia<'s> {
         }
         let text = self.text(c);
         let column = self.column(c.span.start);
+        // Those below one after a `{` are the block's own, lined up or not:
+        // under `) {`, lined up is where the block's own go.
+        let opens = self.toks[..self.tok_index(c.span.start)]
+            .last()
+            .is_some_and(|t| t.tok == Tok::LBrace);
         let mut prev_end = c.span.end;
         self.next += 1;
 
         let mut more = Vec::new();
-        while let Some((at, c)) = self.comments.get(self.next)
+        while !opens
+            && let Some((at, c)) = self.comments.get(self.next)
             && *at == c.span.start
             && self.src[prev_end..c.span.start].matches('\n').count() == 1
             && self.own_line(c)
@@ -154,16 +158,11 @@ impl<'s> Trivia<'s> {
         Some(Trailing { text, more })
     }
 
-    /// Is there a blank line between `pos` and the token or comment before
-    /// it?
+    /// Is there a blank line before `pos`, after whatever comes before it: a
+    /// token, a comment, or a doc comment, which is in neither list?
     pub fn blank_before(&self, pos: usize) -> bool {
-        let i = self.tok_index(pos);
-        let tok_end = if i == 0 { 0 } else { self.toks[i - 1].span.end };
-        let c = self.spans.partition_point(|c| c.start < pos);
-        let comment_end = if c == 0 { 0 } else { self.spans[c - 1].end };
-        let prev = tok_end.max(comment_end).min(pos);
-        // Only whitespace in between, so two newlines make a blank line.
-        prev > 0 && self.src[prev..pos].matches('\n').count() >= 2
+        let before = self.src[..pos].trim_end().len();
+        before > 0 && self.src[before..pos].matches('\n').count() >= 2
     }
 
     /// Where the first `tok` at or after `pos` starts.

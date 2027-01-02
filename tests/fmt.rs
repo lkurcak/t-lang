@@ -6,9 +6,12 @@
 //! already; test programs may keep their own layouts, since some of them
 //! test the parser on odd ones.
 
+#[path = "shared/cores.rs"]
+mod cores;
 #[path = "shared/words.rs"]
 mod words;
 
+use cores::on_all_cores;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -190,6 +193,112 @@ fn main() { // after the brace
 // at the end
 "
     );
+}
+
+/// A comment in each place `t fmt` once moved one from, or refused one in,
+/// stays where it is. t-fmt's tests compare it with `t fmt` on this file.
+#[test]
+fn comments_stay_where_they_are() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/t/fmt_comments_stay.t");
+    let src = fs::read_to_string(path).unwrap();
+    assert_eq!(fmt(&src), src);
+    // Only the built-in libraries have these.
+    for item in [
+        "struct S {}",
+        "pub struct S {}",
+        "trait T {}",
+        "sealed trait T {}",
+    ] {
+        for lead in ["", "/// Hi.\n", "#[allow(dead_code)]\n"] {
+            for comment in [" // why\n", "\n// why\n", "\n// why\n\n"] {
+                let src = format!("fn main() {{}}\n\n{lead}#[intrinsic]{comment}{item}\n");
+                assert_eq!(fmt(&src), src);
+            }
+        }
+    }
+}
+
+/// Comments anywhere between a program's tokens, several at a time: none is
+/// refused, and formatting what comes out changes nothing. Which programs,
+/// where and how is drawn at random, the same each time. It's the same on
+/// every platform, so Linux alone runs it.
+#[test]
+#[cfg(target_os = "linux")]
+fn a_comment_can_go_anywhere() {
+    let programs: Vec<(String, String)> = ["tests/t", "examples", "core", "alloc", "std"]
+        .into_iter()
+        .flat_map(programs)
+        .map(|p| (p.display().to_string(), fs::read_to_string(&p).unwrap()))
+        .filter(|(_, src)| format(src).is_ok())
+        .collect();
+    let tries: Vec<usize> = (0..programs.len() * 4).collect();
+    let failures: Vec<String> = on_all_cores(&tries, |&i| {
+        let (name, src) = &programs[i % programs.len()];
+        let src = with_comments(src, i as u64);
+        let once = match format(&src) {
+            Ok(once) => once,
+            Err(e) => return Some(format!("{}\n{src}", e.render(name, &src))),
+        };
+        match format(&once) {
+            Ok(twice) if twice == once => None,
+            Ok(twice) => Some(format!(
+                "{name}: formatting twice differs from once:\n{}",
+                t_lang::fmt::diff(name, &once, &twice)
+            )),
+            Err(e) => Some(e.render(name, &once)),
+        }
+    })
+    .into_iter()
+    .flatten()
+    .collect();
+    assert!(tries.len() > 10_000, "only {} programs tried", tries.len());
+    assert!(
+        failures.is_empty(),
+        "{} of {}, among them:\n\n{}",
+        failures.len(),
+        tries.len(),
+        failures[..failures.len().min(5)].join("\n\n")
+    );
+}
+
+/// `src` with two to nine comments between its tokens, as `seed` says.
+#[cfg(target_os = "linux")]
+fn with_comments(src: &str, seed: u64) -> String {
+    const COMMENTS: [&str; 5] = [
+        " // after\n",
+        "\n// below\n",
+        "\n\n    // apart\n\n",
+        "\n//// not a doc comment\n",
+        " // one\n       // under another\n",
+    ];
+    // xorshift64.
+    let mut state = (seed + 1).wrapping_mul(0x9E37_79B9_7F4A_7C15);
+    let mut below = |n: usize| {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        (state % n as u64) as usize
+    };
+    let toks = t_lang::lexer::lex(src).unwrap();
+    // Not in the middle of a `>>` or a `>=`, which are a `>` and what's next.
+    let places: Vec<usize> = toks
+        .windows(2)
+        .filter(|t| t[0].tok != Tok::Gt || t[0].span.end < t[1].span.start)
+        .map(|t| t[0].span.end)
+        .collect();
+    let mut at: Vec<usize> = (0..2 + below(8))
+        .map(|_| places[below(places.len())])
+        .collect();
+    at.sort_unstable();
+    at.dedup();
+    let mut out = String::new();
+    let mut from = 0;
+    for to in at {
+        out.push_str(&src[from..to]);
+        out.push_str(COMMENTS[below(COMMENTS.len())]);
+        from = to;
+    }
+    out + &src[from..]
 }
 
 #[test]

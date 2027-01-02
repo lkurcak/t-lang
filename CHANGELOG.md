@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.154.5 (2027-01-02)
+
+`t fmt` leaves a comment where you put it, and refuses no program for one.
+
+### Fixed
+
+- A comment before the `}` of a struct or enum with a refined field came out after
+  the `}`, above whatever was next. One at the end of that `}`'s line, or of an
+  alias's, `type A = u8; // bytes`, went to a line of its own.
+- A comment inside a function's result type, or after the `{` of an empty `mod`,
+  had `t fmt` refuse the file, "this is a bug in `t fmt`". A result with a comment
+  in it is printed with the parameters one to a line.
+- A blank line between two comments was lost where a block or a list had nothing
+  else in it. So was one between a comment and a `sealed trait`, a `pub` type or
+  trait with a doc comment or an attribute above the comment, or a generic
+  parameter that starts with `const`, `effect` or `unsized`.
+- A comment after a nested function's `#[blame_caller]` moved above it.
+- After `) {` and a comment, a comment on the body's first line was taken as lined
+  up with it, and moved to the right with it.
+
+### Changed
+
+- Comments under one after a `{` are the block's own, never lined up with it.
+
 ## 0.154.4 (2027-01-01)
 
 `t` leaves nothing behind: no program running, and no new copy of the libraries
